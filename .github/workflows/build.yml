@@ -80,6 +80,10 @@ jobs:
         with:
           node-version: '22'
 
+      # The scripts the release workflows run; they need nothing installed.
+      - name: Test the release helpers
+        run: npm run test:ci
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
         env:
