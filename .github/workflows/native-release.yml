@@ -484,7 +484,7 @@ jobs:
           issuer="$(security find-certificate -c "$name" -p "$keychain" | openssl x509 -noout -issuer)"
           echo "Certificate $issuer"
           if ! grep -Eq 'OU ?= ?G2' <<< "$issuer"; then
-            echo "::warning::This certificate comes from the earlier Developer ID authority, which stops signing on 2027-02-01. Issue a new Developer ID Application certificate (G2)."
+            echo "::warning::This certificate comes from the earlier Developer ID intermediate certificate, which expires on 2027-02-01. Issue a new Developer ID Application certificate (G2)."
           fi
 
           xcrun notarytool store-credentials atlas-notary --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
