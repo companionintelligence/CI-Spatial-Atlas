@@ -96,9 +96,9 @@ cd server
 npm run deploy         # wrangler deploy
 ```
 
-CI does this automatically on push to `main`
-(`.github/workflows/deploy-cloudflare.yml`), given `CLOUDFLARE_API_TOKEN` +
-`CLOUDFLARE_ACCOUNT_ID` repository secrets.
+In CI, `.github/workflows/deploy-cloudflare.yml` does this when it is dispatched with
+`deploy=true`, given the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository
+secrets. Without it, a run builds and bundles the Worker with `--dry-run` and changes nothing.
 
 **One manual step this repo cannot do for you:** attaching the
 `atlas.ci.computer` custom domain to the `ci-atlas-prod` Worker is a

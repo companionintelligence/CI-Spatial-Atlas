@@ -75,7 +75,12 @@ Rules that apply:
   15.0 target, so it meets both.
 - **Apple, April 2027.** Apple's app-store submission page says that from April 2027 uploads must use
   the iOS 27 SDK. The upcoming-requirements page does not list this. Treat it as coming, and check
-  again before April 2027. The build already uses the iOS 27 SDK.
+  again before April 2027. The local build used the iOS 27 SDK. `mobile-release.yml` builds with
+  Xcode 26.6 unless its `xcode_version` input names a 27 release, and warns when the SDK is older
+  than 27.
+- **Google Play, 16 KB pages.** From 1 February 2027, Play refuses updates that do not support 16 KB
+  memory pages on 64-bit devices (read 2026-12-04). The release workflows check every app bundle
+  and APK.
 - **Google Play, target API.** New apps and updates must target API 36 or higher from 31 August 2026
   (read 2026-11-01). The app targets 36, which is compliant, and no later increase had been announced
   at that date. Nothing was changed for this.
@@ -109,9 +114,9 @@ Rules that apply:
 
 1. Join the Apple Developer Program. Register the explicit App ID `com.companionintelligence.atlas`.
 2. In App Store Connect, create a new iOS app: name "Companion Atlas", primary language, bundle ID `com.companionintelligence.atlas`, and a unique SKU.
-3. In Xcode, open `viewer-react/mobile/ios/App/App.xcodeproj`. Select the App target, set your team (automatic signing), choose the Release configuration, and run Product, then Archive. Distribute to App Store Connect from the Organizer. Use your own signing identity; nothing from this repository is needed.
+3. Upload a build. Either run `mobile-release.yml` with `mode=upload` (an Apple Distribution certificate, an App Store profile and an App Store Connect API key in the secrets of section 10), or, in Xcode, open `viewer-react/mobile/ios/App/App.xcodeproj`, select the App target, set your team (automatic signing), choose the Release configuration, run Product, then Archive, and distribute to App Store Connect from the Organizer with your own signing identity.
 4. On the version page, fill in the screenshots (section 9), description and keywords (section 8), support URL and privacy policy URL, copyright, categories, age rating (section 7), App Privacy (section 5), and export compliance (section 6). If sign-in is in the build, give App Review a test account that you create yourself.
-5. Choose the processed build and submit it for review. Nothing in this repository submits or uploads.
+5. Choose the processed build and submit it for review. Nothing in this repository submits for review.
 
 ## 4. Android (Google Play)
 
@@ -143,11 +148,11 @@ JDK 21 (OpenJDK 21.0.13), `ANDROID_HOME` with platform 36 and build-tools 36.1.0
 
 1. Create a Play Console developer account (one-time fee and identity verification).
 2. Create the app: name "Companion Atlas", default language, app (not game), free.
-3. Accept Play App Signing (the default). Create an upload key on your own machine, keep the keystore out of git, and register its certificate as the upload key. Build the signed AAB locally with the `ATLAS_UPLOAD_*` inputs.
+3. Accept Play App Signing (the default). Create an upload key on your own machine, keep the keystore out of git, and register its certificate as the upload key. Build the signed AAB with `mobile-release.yml` (`mode=sign`), or locally with the `ATLAS_UPLOAD_*` inputs.
 4. Store listing: title, short and full description (section 8), icons, feature graphic, and screenshots (section 9).
 5. App content: privacy policy URL (TODO), ads (No), app access (describe the bundled sample journey, and give a test account if sign-in is in the build), the content rating questionnaire (section 7), target audience (adults; the app is not designed for children), Data safety (section 5), and the declarations that apply (government, financial, health and news are all No). Answer the trader-status declaration for your situation. Play's trader declarations start in November 2026.
 6. Export compliance (section 6).
-7. Internal testing first. Upload `app-release.aab` and upload `app/build/outputs/mapping/release/mapping.txt` so that crash reports are readable. Then roll out to production when you are ready. Nothing in this repository uploads.
+7. Internal testing first. Upload the first app bundle by hand in Play Console; after that, `mobile-release.yml` with `mode=upload` sends builds to the internal testing track. The app bundle carries the R8 mapping file, so crash reports are readable without a separate upload. Then roll out to production when you are ready. Nothing in this repository releases to production.
 
 ## 5. Privacy labels and Data safety (derived from the code)
 
@@ -258,10 +263,18 @@ Match the sign-in sentence to the decision in section 1, item 1.
 
 ## 10. CI secrets
 
-- No workflow in this change reads a secret. `.github/workflows/mobile-build.yml` is unchanged, and it builds only unsigned artifacts.
-- The Gradle inputs for a future signed build are the names `ATLAS_UPLOAD_STORE_FILE`, `ATLAS_UPLOAD_STORE_PASSWORD`, `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD`. A job would decode the keystore from a secret into a file and set these. Create secrets with names of your choice when that job is written.
-- Apple: no secret is wired. An upload job would need an App Store Connect API key (issuer ID, key ID and private key) and the team ID.
-- Google Play: no secret is wired. An upload job would need a service-account JSON key.
+`.github/workflows/mobile-build.yml` reads none and builds only unsigned artifacts. The release
+workflows read these only when a run asks them to sign or upload; put them in the repository or in
+its `production` environment.
+
+- Android: `ATLAS_UPLOAD_STORE_FILE` (the upload keystore, base64), `ATLAS_UPLOAD_STORE_PASSWORD`,
+  `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD`; for uploads,
+  `PLAY_SERVICE_ACCOUNT_JSON` (a service account with release permission for this app).
+- Apple, `mobile-release.yml`: `APPLE_TEAM_ID`, `IOS_DIST_CERT_P12_BASE64`,
+  `IOS_DIST_CERT_PASSWORD` and `IOS_PROVISIONING_PROFILE_BASE64` (an App Store profile for
+  `com.companionintelligence.atlas`); for uploads, `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID` and
+  `APPSTORE_PRIVATE_KEY` (an App Store Connect API key).
+- Desktop signing in `native-release.yml`: listed at the top of that workflow.
 
 ## 11. Verification log (2026-11-01)
 

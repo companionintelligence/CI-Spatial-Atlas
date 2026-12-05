@@ -7,6 +7,26 @@ git tag `vX.Y.Z` (`v0.1.0` and `v0.1.1` predate this policy) and sets the same
 version in every `package.json`, in `viewer-react/desktop` and in
 `viewer-react/mobile/ios/version.xcconfig`.
 
+## Unreleased
+
+### Added
+- **Store builds from CI.** `mobile-release.yml` (manual) builds an App Store IPA and a Google
+  Play app bundle: unsigned by default, signed with `mode=sign`, and sent to TestFlight and
+  Play's internal testing track with `mode=upload`. The Xcode version is an input, so a run can
+  use the iOS 27 SDK.
+- **Signed desktop releases.** `native-release.yml` takes `sign`: Windows installers and app
+  signed with Azure Artifact Signing, the macOS app and `.dmg` signed with Developer ID and
+  notarized, and the APK signed with the upload key. Unsigned Windows and macOS files end in
+  `_unsigned`.
+- **Release checks.** App bundles and APKs are checked for 16 KB page alignment, and the helper
+  scripts under `scripts/ci` have tests (`npm run test:ci`, also run by `build.yml`).
+
+### Changed
+- **Publishing is asked for.** `native-release.yml` creates a tag and pre-release only with
+  `publish=true`, `deploy-cloudflare.yml` migrates and deploys only with `deploy=true`, and
+  `publish-image.yml` pushes only with `publish=true`. Without them each run builds and reports.
+- The image jobs of `publish-image.yml` run on `ubuntu-24.04`.
+
 ## 0.2.2 — 2026-11-22
 
 Supersedes 0.2.1, which was merged to `main` but never tagged, built or deployed. Its six
