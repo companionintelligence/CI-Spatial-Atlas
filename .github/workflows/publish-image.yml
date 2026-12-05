@@ -1,15 +1,17 @@
 name: Publish images
 
-# Builds the two images hub/docker-compose.json tells CI-Hub to pull, smoke-tests each one, then
-# pushes it to GHCR:
+# Builds the two images hub/docker-compose.json tells CI-Hub to pull, smoke-tests each one and,
+# when asked, pushes it to GHCR:
 #   ghcr.io/companionintelligence/companion-atlas-viewer  (viewer-react/Dockerfile)
 #   ghcr.io/companionintelligence/companion-atlas-api     (server/Dockerfile)
 #
 # PUBLISHING IS MANUAL (same pattern as CI-Spatial's docker-publish.yml): run
 # this workflow from main and give it a `tag` input naming the git tag or ref
-# to build, e.g. v0.1.0. The ref is checked out and published as
-# :<tag> and an immutable :sha-<short>. :latest moves only when the workflow
-# itself is dispatched from main.
+# to build, e.g. v0.2.2. A run builds and smoke-tests both images and pushes
+# nothing. With publish=true the ref is published as :<tag> and an immutable
+# :sha-<short>, and :latest moves only when the workflow itself is dispatched
+# from main:
+#   gh workflow run publish-image.yml --ref main -f tag=v0.2.2 -f publish=true
 #
 # SECRET: the third_party/ci-common submodule points at the private
 # companionintelligence/CI-Common repo, which the default GITHUB_TOKEN cannot
@@ -21,9 +23,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Git tag or ref to build and publish (e.g. v0.1.0)"
+        description: "Git tag or ref to build (e.g. v0.2.2)"
         required: true
         type: string
+      publish:
+        description: "Push the images to GHCR. Off builds and smoke-tests only."
+        type: boolean
+        default: false
 
 concurrency:
   group: publish-${{ github.workflow }}-${{ inputs.tag }}
@@ -32,7 +38,7 @@ concurrency:
 jobs:
   publish-viewer:
     name: Viewer image - build, smoke-test, publish
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -112,9 +118,12 @@ jobs:
         run: docker rm -f app || true
 
       - name: Log in to GHCR
+        if: inputs.publish
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
 
       - name: Build and push
+        id: push
+        if: inputs.publish
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -127,9 +136,21 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Summarize
+        if: always()
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          PUSHED: ${{ steps.push.outcome }}
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            echo "$IMAGE_NAME push: ${PUSHED:-skipped}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$IMAGE_NAME: dry run, nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   publish-api:
     name: API image - build, smoke-test, publish
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -208,9 +229,12 @@ jobs:
         run: docker rm -f api || true
 
       - name: Log in to GHCR
+        if: inputs.publish
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
 
       - name: Build and push
+        id: push
+        if: inputs.publish
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -220,3 +244,15 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Summarize
+        if: always()
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          PUSHED: ${{ steps.push.outcome }}
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            echo "$IMAGE_NAME push: ${PUSHED:-skipped}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$IMAGE_NAME: dry run, nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
+          fi
