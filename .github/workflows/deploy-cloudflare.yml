@@ -6,7 +6,13 @@
 # server/wrangler.toml's header comment for what this deployment does and
 # does not cover.
 #
-# Requires repository secrets that this workflow does not create:
+# A run is a dry run unless it is dispatched with deploy=true:
+#   gh workflow run deploy-cloudflare.yml --ref main -f deploy=true
+# A dry run builds the viewer and bundles the Worker with `wrangler deploy
+# --dry-run`. It reads no Cloudflare or build-time secret, applies no
+# migration and deploys nothing.
+#
+# With deploy=true it requires repository secrets that this workflow does not create:
 #   CLOUDFLARE_API_TOKEN    a token with Workers Scripts:Edit, D1:Edit,
 #                           Workers R2 Storage:Edit for this account, plus
 #                           access to the ci.computer zone so the
@@ -23,9 +29,8 @@
 # Terrain) and VITE_GOOGLE_MAPS_API_KEY (3D buildings and Street View).
 #
 # Runs on workflow_dispatch while the push-to-main trigger is gated off (see
-# `on:` below). Once restored, it runs only on push to main, never from a
-# feature branch or a fork's pull request, so a deploy happens once a change
-# has actually merged.
+# `on:` below). A restored push trigger would run the dry run only: deploying
+# takes a dispatch with deploy=true.
 name: deploy-cloudflare
 
 # >>> ci-local:gated original triggers below, restore with `ci-local restore`
@@ -33,9 +38,19 @@ name: deploy-cloudflare
 #   push:
 #     branches: [main]
 #   workflow_dispatch:
+#     inputs:
+#       deploy:
+#         description: Apply the D1 migrations and deploy to atlas.ci.computer. Off is a dry run.
+#         type: boolean
+#         default: false
 # <<< ci-local:gated
 on:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Apply the D1 migrations and deploy to atlas.ci.computer. Off is a dry run.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,10 +61,10 @@ permissions:
   packages: read
 
 concurrency:
-  # A second push to main mid-deploy should replace the in-flight deploy,
-  # not queue behind it — the site should always end up matching the latest
-  # commit, not an intermediate one.
-  group: deploy-cloudflare
+  # A second deploy should replace the in-flight deploy, not queue behind it —
+  # the site should always end up matching the latest commit, not an
+  # intermediate one. Dry runs are grouped apart, so one never cancels a deploy.
+  group: ${{ inputs.deploy && 'deploy-cloudflare' || 'deploy-cloudflare-dry-run' }}
   cancel-in-progress: true
 
 jobs:
@@ -60,9 +75,10 @@ jobs:
       # Fail in seconds, before the checkout and build, when a Cloudflare secret
       # is missing. The migrate and deploy steps would fail the same way later.
       - name: Check Cloudflare secrets
+        if: inputs.deploy
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ inputs.deploy && secrets.CLOUDFLARE_API_TOKEN || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.deploy && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
         run: |
           : "${CLOUDFLARE_API_TOKEN:?add the CLOUDFLARE_API_TOKEN repository secret}"
           : "${CLOUDFLARE_ACCOUNT_ID:?add the CLOUDFLARE_ACCOUNT_ID repository secret}"
@@ -94,24 +110,46 @@ jobs:
       - name: Build viewer-react
         run: npm run build
         env:
-          VITE_CESIUM_ION_TOKEN: ${{ secrets.VITE_CESIUM_ION_TOKEN }}
-          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+          VITE_CESIUM_ION_TOKEN: ${{ inputs.deploy && secrets.VITE_CESIUM_ION_TOKEN || '' }}
+          VITE_GOOGLE_MAPS_API_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_API_KEY || '' }}
           VITE_OIDC_ISSUER: https://hub.ci.computer/api/auth
           VITE_OIDC_CLIENT_ID: companion-atlas
           VITE_OIDC_REDIRECT_URI: https://atlas.ci.computer/
 
+      - name: Bundle the Worker (dry run)
+        if: ${{ !inputs.deploy }}
+        working-directory: server
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker"
+
       # Schema before code. wrangler records which migrations it has applied, so
       # this is a no-op once the database is current.
       - name: Apply D1 migrations
+        id: migrate
+        if: inputs.deploy
         working-directory: server
         run: npx wrangler d1 migrations apply ci-atlas-prod --remote
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ inputs.deploy && secrets.CLOUDFLARE_API_TOKEN || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.deploy && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
 
       - name: Deploy to Cloudflare
+        id: deploy
+        if: inputs.deploy
         working-directory: server
         run: npx wrangler deploy
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ inputs.deploy && secrets.CLOUDFLARE_API_TOKEN || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.deploy && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+
+      - name: Summarize
+        if: always()
+        env:
+          DEPLOY: ${{ inputs.deploy }}
+          MIGRATED: ${{ steps.migrate.outcome }}
+          DEPLOYED: ${{ steps.deploy.outcome }}
+        run: |
+          if [ "$DEPLOY" = true ]; then
+            echo "D1 migrations: ${MIGRATED:-skipped}. Deploy: ${DEPLOYED:-skipped}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Dry run: nothing was migrated or deployed. Dispatch with deploy=true to deploy." >> "$GITHUB_STEP_SUMMARY"
+          fi

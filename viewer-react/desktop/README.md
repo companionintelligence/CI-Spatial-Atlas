@@ -56,8 +56,8 @@ store-ready binary.
 
 | Platform | Built on | Files | Signing |
 | --- | --- | --- | --- |
-| Windows | `windows-latest` | NSIS installer (`.exe`) and `.msi` | none |
-| macOS 12 or later | `macos-latest` | one universal app and `.dmg` (Apple silicon and Intel): `npm run build -- --target universal-apple-darwin` | ad hoc (`bundle.macOS.signingIdentity` is `-`), not notarized |
+| Windows | `windows-latest` | NSIS installer (`.exe`) and `.msi` | none; Azure Artifact Signing in a signed release |
+| macOS 12 or later | `macos-latest` | one universal app and `.dmg` (Apple silicon and Intel): `npm run build -- --target universal-apple-darwin` | ad hoc (`bundle.macOS.signingIdentity` is `-`), not notarized; Developer ID and notarized in a signed release |
 | Linux | `ubuntu-22.04` | `.deb` and `.rpm` | none |
 
 `bundle.targets` lists these formats, and each OS builds its own. There is no
@@ -120,7 +120,24 @@ Scripts still come only from the app itself (`'self'`) or the blobs it makes.
 platforms as workflow artifacts (manual dispatch). Pre-releases for download
 come from
 [`native-release.yml`](../../.github/workflows/native-release.yml), which builds
-the same installers and the Android APK from one commit and publishes them on
-the repository's Releases page with the licence files and `SHA256SUMS.txt`. The
+the same installers and the Android APK from one commit and, run with
+`publish=true`, publishes them on the repository's Releases page with the licence
+files and `SHA256SUMS.txt`. Without it the files stay on the run. The
 version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
 `package.json` (0.2.2); keep the three equal, as `npm run test:native` checks.
+
+With `sign=true` (secrets listed at the top of the workflow):
+
+- **Windows:** the app executable is signed with Azure Artifact Signing, the
+  installers are built around the signed executable (`tauri bundle
+  --no-binary-patching`) and then signed themselves. The uninstaller that NSIS
+  writes is not signed.
+- **macOS:** the app is re-signed with a Developer ID Application certificate and
+  the hardened runtime, notarized and stapled, and put in a new `.dmg` that is
+  signed, notarized and stapled too. The signing job warns when the certificate
+  is not from Apple's G2 Developer ID intermediate.
+- **Linux:** the packages are not signed.
+
+The signing jobs check nothing out, and the desktop build and packaging jobs get
+no signing secret. Files from a run without signing end in `_unsigned` (Windows and macOS).
+Microsoft Store and Mac App Store packages are not built.

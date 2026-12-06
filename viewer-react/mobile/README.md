@@ -111,26 +111,51 @@ The same two builds run in CI from
 [`.github/workflows/mobile-build.yml`](../../.github/workflows/mobile-build.yml)
 (manual dispatch only: `gh workflow run mobile-build.yml --ref <branch>`).
 
+## Store builds
+
+[`mobile-release.yml`](../../.github/workflows/mobile-release.yml) builds an App Store IPA and a
+Google Play app bundle (manual dispatch). Its `mode` input is `dry-run` by default:
+
+| `mode` | What it does |
+|---|---|
+| `dry-run` | Builds both in Release without any signing secret and keeps `UNSIGNED` artifacts (an `.xcarchive` and an `.aab`) on the run |
+| `sign` | Signs with the secrets listed at the top of the workflow and keeps the signed `.ipa` and `.aab` |
+| `upload` | Also sends the IPA to App Store Connect (TestFlight) and the bundle to Google Play's internal testing track |
+
+```sh
+gh workflow run mobile-release.yml --ref main
+gh workflow run mobile-release.yml --ref main -f mode=upload -f platform=android
+```
+
+It never submits for App Store review and never releases to Play production. Version and build
+number come from `ios/version.xcconfig`; the `version_name` and `build_number` inputs replace them
+for one run. `xcode_version` picks the Xcode: 26.x runs on `macos-26`, 27.x on the `xcode-27`
+runner. From April 2027 App Store Connect needs the iOS 27 SDK, so use a 27 release by then. The
+Android job checks the bundle's package, versions, target API and 16 KB page alignment before
+signing. A platform with none of its signing secrets still builds the unsigned artifact and says
+why in the run summary; a partly configured one fails and names what is missing.
+
 ## GitHub pre-releases (Android)
 
-[`native-release.yml`](../../.github/workflows/native-release.yml) publishes a release APK next
-to the desktop installers on the repository's Releases page, for sideloading. It is not a store
-build. The APK is not debuggable, is minified with R8, and carries `LICENSE.md` and
-`THIRD-PARTY-NOTICES.txt` in `assets/licenses`. Its version comes from `ios/version.xcconfig`
-(0.2.2, build 4; 0.2.1 was build 3, 0.2.0 was build 2), and the release tag must match it.
+[`native-release.yml`](../../.github/workflows/native-release.yml) builds a release APK next
+to the desktop installers and, run with `publish=true`, publishes it on the repository's
+Releases page for sideloading. It is not a store build. The APK is not debuggable, is minified
+with R8, and carries `LICENSE.md` and `THIRD-PARTY-NOTICES.txt` in `assets/licenses`. Its version
+comes from `ios/version.xcconfig` (0.2.2, build 4; 0.2.1 was build 3, 0.2.0 was build 2), and the
+release tag must match it.
 
 Android installs an update only over an app signed with the same key, so the workflow's
 `android_signing` input chooses the key, and the file name says which one was used:
 
 | `android_signing` | Key | File name ends in |
 |---|---|---|
-| `auto` (default) | the upload keystore when the `ATLAS_UPLOAD_STORE_FILE` secret is set, otherwise a throwaway key | either of the two below |
-| `keystore` | the upload keystore from the `ATLAS_UPLOAD_STORE_FILE` (base64), `ATLAS_UPLOAD_STORE_PASSWORD`, `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD` secrets; the run fails if one is missing | `_android_upload-key.apk` |
+| `auto` (default) | with `sign=true` and the four upload-key secrets, the upload keystore; with none of them or `sign` off, a throwaway key; a partial set fails | either of the two below |
+| `keystore` | the upload keystore from the `ATLAS_UPLOAD_STORE_FILE` (base64), `ATLAS_UPLOAD_STORE_PASSWORD`, `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD` secrets; needs `sign=true`, and the run fails if one is missing | `_android_upload-key.apk` |
 | `throwaway` | a key the job generates with `keytool` and never stores | `_android_throwaway-key.apk` |
 | `skip` | no APK in that release | |
 
-The job decodes the keystore secret to a temporary file and passes its path to Gradle as
-`ATLAS_UPLOAD_STORE_FILE`, which is what `android/app/build.gradle` reads. A later APK signed
+Gradle builds the APK unsigned and the job aligns it for 16 KB pages. Only the signing step
+receives the keystore secrets; it signs with `apksigner` and removes the key. A later APK signed
 with a different key does not install over an earlier one: people would have to uninstall first,
 which deletes the app's data on the phone. The release notes say so and give the certificate's
 SHA-256. Like the other CI builds, the APK carries no `VITE_*` values: it opens the labelled demo,

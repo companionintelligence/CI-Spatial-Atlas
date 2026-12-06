@@ -18,7 +18,8 @@
     "test": "npm run build -w packages/story-schema && npm test -w packages/story-schema && npm test -w viewer-react && npm test -w server",
     "typecheck": "npm run build -w packages/story-schema && npm run typecheck -w server",
     "lint:canon": "ci-lint-canon .",
-    "account:new": "tsx scripts/new-account.ts"
+    "account:new": "tsx scripts/new-account.ts",
+    "test:ci": "node --test scripts/ci/*.test.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

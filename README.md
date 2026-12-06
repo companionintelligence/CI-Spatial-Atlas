@@ -179,23 +179,30 @@ data, and the files you import.
 
 | Platform | Download | Before it opens |
 | --- | --- | --- |
-| Windows 10 and 11 (x64) | `.exe` installer or `.msi` | Not code-signed: in SmartScreen, click More info, then Run anyway. |
-| macOS 12 or later | universal `.dmg` (Apple silicon and Intel) | Ad-hoc signed, not notarized: right-click the app and choose Open, or allow it in Privacy & Security. |
+| Windows 10 and 11 (x64) | `.exe` installer or `.msi` | If unsigned: in SmartScreen, click More info, then Run anyway. |
+| macOS 12 or later | universal `.dmg` (Apple silicon and Intel) | If not notarized (ad-hoc signed): right-click the app and choose Open, or allow it in Privacy & Security. |
 | Linux x86_64 | `.deb` or `.rpm` | Built on Ubuntu 22.04; installs WebKitGTK 4.1 as a dependency. |
 | Android 7.0 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. |
+
+Windows and macOS files are signed only when the release is run with signing; unsigned ones
+end in `_unsigned`, and each release's notes say what is signed.
 
 **The desktop app is demo only for now:** the sample journey and local files, with no
 Companion Memory connection and no sign-in. On Android, Connect to Companion Memory reaches a
 Memory server you run, over HTTPS; it is experimental. These are pre-releases, not store
 builds. Each release includes `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` and `SHA256SUMS.txt`,
-and each app carries the two licence files. To publish one, from `main`:
+and each app carries the two licence files. The workflow publishes nothing unless asked:
 
 ```sh
+# Dry run: builds every platform and keeps the files and notes on the run.
 gh workflow run native-release.yml --ref main -f tag=v0.2.2
+# Signed, and published as a pre-release (from main, with a new tag).
+gh workflow run native-release.yml --ref main -f tag=v0.2.2 -f sign=true -f publish=true
 ```
 
-The tag must be new and match the app versions. Building and signing details:
-[`viewer-react/desktop/README.md`](viewer-react/desktop/README.md) and
+The tag must match the app versions. Store builds (an App Store IPA and a Google Play app
+bundle) come from [`mobile-release.yml`](.github/workflows/mobile-release.yml). Building and
+signing details: [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md) and
 [`viewer-react/mobile/README.md`](viewer-react/mobile/README.md).
 
 ## Quickstart — iOS and Android apps
@@ -214,10 +221,11 @@ npm run open:ios             # Xcode  (or: npm run open:android)
 ```
 
 Unsigned debug builds (Android APK, iOS Simulator `.app`) also run from the manual-dispatch
-[`mobile-build.yml`](.github/workflows/mobile-build.yml) workflow. The `VITE_*` settings above
+[`mobile-build.yml`](.github/workflows/mobile-build.yml) workflow, and store builds from
+[`mobile-release.yml`](.github/workflows/mobile-release.yml). The `VITE_*` settings above
 are baked in when the web bundle is built (there is no `?memory=` inside the app).
-The shell is a working, unsigned build; icons, signing, and privacy/store answers are
-still open — see [`viewer-react/mobile/README.md`](viewer-react/mobile/README.md).
+Signing keys and the store privacy answers come from the owner — see
+[`viewer-react/mobile/README.md`](viewer-react/mobile/README.md).
 
 ## Install as a web app (PWA)
 
