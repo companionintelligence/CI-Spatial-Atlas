@@ -448,16 +448,22 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          # The secrets leave the environment before any tool starts, so only a command that is
+          # given a value below ever sees it.
+          certificate="$APPLE_CERTIFICATE" certificate_password="$APPLE_CERTIFICATE_PASSWORD"
+          notary_account="$APPLE_ID" notary_password="$APPLE_PASSWORD" team_id="$APPLE_TEAM_ID"
+          unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
           keychain="$RUNNER_TEMP/developer-id.keychain-db"
           password="$(uuidgen)"
-          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$certificate" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          unset certificate
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" \
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$certificate_password" \
             -T /usr/bin/codesign
           rm -f "$RUNNER_TEMP/developer-id.p12"
-          unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+          unset certificate_password
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
 
@@ -478,7 +484,7 @@ jobs:
           identity="$(awk '{ print toupper($2) }' <<< "$line")"
           name="$(awk -F'"' '{ print $2 }' <<< "$line")"
           case "$name" in
-            *"($APPLE_TEAM_ID)") ;;
+            *"($team_id)") ;;
             *) echo "::error::The certificate does not belong to the team in APPLE_TEAM_ID."; exit 1 ;;
           esac
           issuer="$(security find-certificate -c "$name" -p "$keychain" | openssl x509 -noout -issuer)"
@@ -487,8 +493,9 @@ jobs:
             echo "::warning::This certificate comes from the earlier Developer ID intermediate certificate, which expires on 2027-02-01. Issue a new Developer ID Application certificate (G2)."
           fi
 
-          xcrun notarytool store-credentials atlas-notary --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_PASSWORD" --keychain "$keychain" > /dev/null
+          xcrun notarytool store-credentials atlas-notary --apple-id "$notary_account" --team-id "$team_id" \
+            --password "$notary_password" --keychain "$keychain" > /dev/null
+          unset notary_account notary_password
           {
             echo "SIGNING_IDENTITY=$identity"
             echo "SIGNING_KEYCHAIN=$keychain"
@@ -1054,7 +1061,9 @@ jobs:
             echo "::error::The APK has no v2 or later signature."
             exit 1
           fi
-          if grep -q 'certificate DN: CN=Android Debug' "$RUNNER_TEMP/apksigner.txt"; then
+          # The Android build tools name their debug certificate "C=US, O=Android, CN=Android Debug",
+          # so the CN is matched wherever it sits in the name.
+          if grep -Eq 'certificate DN: (.*, )?CN=Android Debug(,|$)' "$RUNNER_TEMP/apksigner.txt"; then
             echo "::error::The APK is signed with the Android debug key."
             exit 1
           fi

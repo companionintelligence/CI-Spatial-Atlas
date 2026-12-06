@@ -38,6 +38,11 @@ name: deploy-cloudflare
 #   push:
 #     branches: [main]
 #   workflow_dispatch:
+#     inputs:
+#       deploy:
+#         description: Apply the D1 migrations and deploy to atlas.ci.computer. Off is a dry run.
+#         type: boolean
+#         default: false
 # <<< ci-local:gated
 on:
   workflow_dispatch:
