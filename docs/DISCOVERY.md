@@ -15,9 +15,9 @@ Set these when the viewer is built. Vite inlines them, so they are public in the
 | `VITE_OIDC_CLIENT_ID` | The Portal client, `companion-atlas`. |
 | `VITE_OIDC_REDIRECT_URI` | The viewer's own URL. The Portal must accept it. |
 
-The Hub URL comes from the build only. The page address cannot set it.
+The Hub URL comes from the build only. The page address cannot set it. In the web app and installed PWA, a Memory address entered in **Connect your memories** is saved on that device. Atlas stores only the address, never a token or API key; **Forget saved address** clears it.
 
-A service URL the viewer will call must be `https://…`, or plain `http://` for `localhost`, `127.0.0.1`, `[::1]`, `*.localhost` or `*.test`. A URL with a username or password is refused. The check is `safeServiceUrl` in `viewer-react/src/discovery/companion.ts`.
+A Hub-discovered service URL must be `https://…`, or plain `http://` for `localhost`, `127.0.0.1`, `[::1]`, `*.localhost` or `*.test`. A URL with a username or password is refused. The check is `safeServiceUrl` in `viewer-react/src/discovery/companion.ts`. An address entered in the Connect sheet must be an HTTP(S) base URL without a username, password, query, or fragment; Atlas does not persist those fields.
 
 ## The resource document
 
@@ -49,15 +49,15 @@ Accept: application/json
 The first match wins:
 
 1. `?story=<url>` is an explicit choice. Discovery is skipped and the story loads from that URL.
-2. A Memory server from the build (`VITE_MEMORY_URL`), or from `?memory=` where the address bar is allowed to set it (see `viewer-react/src/story/useStory.ts`). Discovery is skipped.
-3. Neither, and `VITE_COMPANION_HUB_URL` is set. The viewer asks the Hub and uses the Memory server it names.
-4. Otherwise the bundled sample story opens, labelled as demo data.
+2. An explicit `?memory=` (outside embed mode), then `VITE_MEMORY_URL`, then a Memory address the person entered and saved in this browser. Discovery is skipped. Following a link with `?memory=` does not overwrite the saved address.
+3. None of those, and `VITE_COMPANION_HUB_URL` is set. The viewer asks the Hub and uses the Memory server it names.
+4. A native shell's saved Keychain connection, if present; otherwise the bundled sample story opens, labelled as demo data.
 
 A Memory server found through the Hub gets only the access token this tab holds for that exact server. It never gets the build's `VITE_MEMORY_TOKEN` or `VITE_MEMORY_API_KEY`. A Memory server named in the build keeps those build credentials, as before. A production build refuses `VITE_MEMORY_TOKEN` and `VITE_MEMORY_API_KEY` unless `ATLAS_BUNDLE_MEMORY_CREDENTIALS=1` is set, because the bundle is public (`viewer-react/vite.config.ts`).
 
 `useStory()` returns the discovery result as `companion`: the Hub, whether it named a Memory server, and the LLM it named. **The LLM is recorded only. Nothing calls it.** "Curate" in the scrapbook is a local template (`curateJourney` in `packages/story-schema`), not an LLM.
 
-The Hub URL is a build setting, so an embedding page cannot change it. Like `VITE_MEMORY_URL`, it applies in embed mode too.
+The Hub URL is a build setting, so an embedding page cannot change it. Like `VITE_MEMORY_URL`, it applies in embed mode too. An embed cannot use the browser's saved Memory address.
 
 ## Sign-on through the Portal
 
