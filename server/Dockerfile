@@ -3,8 +3,7 @@
 # (../docker/Dockerfile.worker). This container stays small and CPU-only.
 #
 # Build context must be the REPO ROOT (`docker build -f server/Dockerfile .`,
-# which is what docker-compose.yml does), with the third_party/ci-common
-# submodule checked out.
+# which is what docker-compose.yml does).
 #
 # Dependencies install from the root package-lock.json with `npm ci`: the same
 # lockfile that CI, the Cloudflare deploy and the viewer image install from, and
@@ -13,7 +12,7 @@
 # ranges allowed that day.
 #
 # npm ci checks the lockfile against every workspace manifest, so all of them
-# are copied (for the tokens workspace, that needs the submodule). Only the
+# are copied. Only the
 # server and story-schema workspaces are installed: the viewer's WebGL
 # dependencies never enter this image, and neither do the root's private
 # @companionintelligence dev tools, so no registry token is needed.
@@ -24,7 +23,6 @@ COPY package.json package-lock.json ./
 COPY packages/story-schema/package.json packages/story-schema/
 COPY server/package.json server/
 COPY viewer-react/package.json viewer-react/
-COPY third_party/ci-common/packages/tokens/package.json third_party/ci-common/packages/tokens/
 RUN npm ci --no-audit --no-fund --workspace server --workspace @companion-atlas/story
 
 # server/src imports @companion-atlas/story (packages/story-schema), which ships
@@ -42,13 +40,13 @@ COPY package.json package-lock.json ./
 COPY packages/story-schema/package.json packages/story-schema/
 COPY server/package.json server/
 COPY viewer-react/package.json viewer-react/
-COPY third_party/ci-common/packages/tokens/package.json third_party/ci-common/packages/tokens/
 RUN npm ci --no-audit --no-fund --omit=dev --workspace server \
     && mkdir -p server/node_modules
 
 FROM denoland/deno:debian-2.9.5 AS runtime
 WORKDIR /app/server
 ENV NODE_ENV=production
+ENV ATLAS_DB_PATH=/data/atlas.db
 # ffmpeg + exiftool are used by the ingest stage to sample video frames and
 # read EXIF/GPMF telemetry before handing dense work to the GPU worker
 # (server/src/pipeline.ts — currently orchestration stubs, not wired up to
@@ -67,6 +65,8 @@ COPY --from=build /app/packages/story-schema/package.json /app/packages/story-sc
 COPY --from=build /app/packages/story-schema/dist /app/packages/story-schema/dist
 COPY --from=build /app/server/dist ./dist
 COPY server/package.json ./
+RUN mkdir -p /data
+VOLUME ["/data"]
 EXPOSE 8787
 # No --allow-run is granted: pipeline.ts's exiftool-vendored calls are still
 # stubs (see comment above), so the running server never shells out today.
@@ -76,4 +76,4 @@ EXPOSE 8787
 # is sufficient (no need to grant "perl" itself), plus --allow-sys=cpus,uid,gid
 # and --allow-read covering that same path and /usr/bin/perl (see PR
 # description for the full verification transcript).
-CMD ["deno", "run", "--allow-net", "--allow-env", "--allow-read=.", "--allow-sys", "dist/index.js"]
+CMD ["deno", "run", "--allow-net", "--allow-env", "--allow-read=.,/data", "--allow-write=/data", "--allow-sys", "dist/index.js"]

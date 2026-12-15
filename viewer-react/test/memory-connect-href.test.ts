@@ -36,6 +36,13 @@ describe('memoryConnectHref', () => {
     )).toBe('https://atlas.ci.computer/?memory=https%3A%2F%2Fci-memory-ci-marketplace-core-2-aa.ci0.pw%2Fapi');
   });
 
+  it('drops old server credentials and a story when selecting a new Memory', () => {
+    const page = 'https://atlas.example/?story=https%3A%2F%2Fpublic.example%2Fstory.json&memory=https%3A%2F%2Fold.example&token=old-secret&apiKey=old-key&view=abc';
+    expect(memoryConnectHref(page, 'https://new.example')).toBe(
+      'https://atlas.example/?memory=https%3A%2F%2Fnew.example%2F&view=abc',
+    );
+  });
+
   it('refuses anything that is not a web address', () => {
     expect(memoryConnectHref(PAGE, '')).toBeNull();
     expect(memoryConnectHref(PAGE, 'demo-1')).toBeNull();
@@ -45,5 +52,6 @@ describe('memoryConnectHref', () => {
     expect(memoryConnectHref(PAGE, 'https://user:pass@memory.example.com')).toBeNull();
     expect(memoryConnectHref(PAGE, 'https://memory.example.com/memory?token=secret')).toBeNull();
     expect(memoryConnectHref(PAGE, 'https://memory.example.com/#token')).toBeNull();
+    expect(memoryConnectHref(PAGE, 'https://memory.example.com/?token=secret')).toBeNull();
   });
 });

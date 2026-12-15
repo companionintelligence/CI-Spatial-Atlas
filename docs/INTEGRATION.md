@@ -144,19 +144,15 @@ tokens itself (§6). No runtime CSS injection.
    `PORTAL_OIDC_AUDIENCE` (default allowlist omits it), or mint tokens with an
    allowed `aud` / use a scoped API key.
 
-## 6. Theming (CI-Common) ✅ — adopted in CSS, from a pinned submodule
+## 6. Theming (CI-Common) ✅ — adopted in CSS, from GitHub Packages
 
-CI canonical tokens are `@companionintelligence/tokens` **v0.3** — phthalo
+CI canonical tokens are `@companionintelligence/tokens` **v1.0.0** — phthalo
 `--primary` **#0a6358** (light) / **#c5e8dc** (dark), **Manrope** typography.
 
-They come from the pinned CI-Common submodule at `third_party/ci-common` (see
-[`docs/architecture.md` §8](architecture.md)). The root workspaces include
-`third_party/ci-common/packages/tokens`, and `package-lock.json` links
-`@companionintelligence/tokens` to it. [`viewer-react/src/theme/theme.css`](../viewer-react/src/theme/theme.css)
-line 12 `@import`s the bare specifier `@companionintelligence/tokens/tokens.css`. A
-checkout needs `git submodule update --init --recursive` first: without the submodule
-the import does not resolve, and `vite build` and the viewer's Docker image fail. The CI
-jobs check the submodule out with `submodules: true`.
+They come from the version pinned in `package-lock.json` on GitHub Packages.
+[`viewer-react/src/theme/theme.css`](../viewer-react/src/theme/theme.css)
+imports `@companionintelligence/tokens/tokens.css`. `npm ci` needs package read
+access; CI provides this through `GITHUB_TOKEN` and Docker through a BuildKit secret.
 
 Consumption is **CSS only**. There is no programmatic tokens import:
 `viewer-react/src/theme/index.ts` exported `primaryHex()`/`fontStack()` for the

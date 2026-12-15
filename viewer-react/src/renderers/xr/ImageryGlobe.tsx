@@ -28,6 +28,8 @@ import { GoogleCloudAuthPlugin, TileCompressionPlugin, XYZTilesPlugin } from '3d
 import { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
 import { EARTH_RADIUS_M } from './worldTransform.js';
 import { syncTileCameras } from './tileCameras.js';
+import { createTileHealth, recordTileError, recordTileModel } from './tileHealth.js';
+import { watchTileAttributions } from './tileAttributions.js';
 
 /** WGS84 polar radius over equatorial radius — the ellipsoid's flattening. */
 const POLAR_RATIO = 6_356_752.314245 / 6_378_137;
@@ -174,19 +176,14 @@ function Atmosphere() {
 function useAttributions(tiles: TilesRendererImpl | null, onAttributions: ((lines: string[]) => void) | undefined, extra: string[]) {
   useEffect(() => {
     if (!onAttributions) return;
-    const publish = () => {
-      const lines = tiles
-        ? tiles
-            .getAttributions()
-            .filter((a) => a.type === 'string' && a.value)
-            .map((a) => String(a.value))
-        : [];
-      onAttributions([...extra, ...lines]);
-    };
-    publish();
-    if (!tiles) return;
-    tiles.addEventListener('load-tileset', publish);
-    return () => tiles.removeEventListener('load-tileset', publish);
+    const feed = tiles ? {
+      read: () => tiles.getAttributions(),
+      listen: (event: 'load-tileset' | 'tile-visibility-change', callback: () => void) => {
+        tiles.addEventListener(event, callback);
+        return () => tiles.removeEventListener(event, callback);
+      },
+    } : null;
+    return watchTileAttributions(feed, extra, onAttributions);
     // `extra` is a literal array from the caller; depending on its contents
     // rather than its identity keeps this from re-subscribing every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,15 +198,14 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
   const [tiles, setTiles] = useState<TilesRendererImpl | null>(null);
   useAttributions(tiles, onAttributions, google ? ['Imagery © Google'] : [ESRI_CREDIT]);
 
-  // A single failed tile is normal — a request is cancelled the moment the
-  // viewer turns away from it. What is worth falling back over is a source that
-  // never delivers anything at all, so count errors against successes and only
-  // give up while the count of successes is still zero.
-  const health = useRef({ errors: 0, loaded: 0 });
+  // A coarse model can load successfully while every subsequent detail tile
+  // fails. Keep fallback available after that first success, but require a
+  // short burst of failures so a stray bad tile does not switch sources.
+  const health = useRef(createTileHealth());
   const registered = useRef(new Set<Camera>());
   const lastMotion = useRef(0);
   useEffect(() => {
-    health.current = { errors: 0, loaded: 0 };
+    health.current = createTileHealth();
     registered.current.clear();
     const next = new TilesRendererImpl(google ? undefined : ESRI_URL);
     next.errorTarget = google ? errorTarget : 3;
@@ -228,12 +224,10 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       next.registerPlugin(new XYZTilesPlugin({ levels: ESRI_MAX_LEVEL, shape: 'ellipsoid', useRecommendedSettings: false }));
     }
     const loadError = (event: { tile: unknown | null }) => {
-      health.current.errors++;
-      if (health.current.loaded === 0 && (event.tile === null || health.current.errors >= 3)) onFailed?.(source);
+      if (recordTileError(health.current, event.tile === null, performance.now())) onFailed?.(source);
     };
     const loadModel = (_event: { scene: Object3D }) => {
-      health.current.loaded++;
-      if (health.current.loaded === 1) onReady?.();
+      if (recordTileModel(health.current)) onReady?.();
     };
     next.addEventListener('load-error', loadError);
     next.addEventListener('load-model', loadModel);

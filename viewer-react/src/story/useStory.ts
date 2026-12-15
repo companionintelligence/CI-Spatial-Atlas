@@ -7,6 +7,7 @@ import { memoryCredentialsAllowed } from '../embed/index.js';
 import { companionHubFromEnv, discoverCompanionResources, type CompanionLlm, type CompanionResources } from '../discovery/companion.js';
 import { finishPortalSignIn } from '../auth/portalReturn.js';
 import { approvedHistoryMemory, hasHistoryGrant } from '../auth/historyGrant.js';
+import { rememberedMemoryUrl, selectedBrowserMemory, type BrowserMemoryChoice } from './rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 
@@ -26,9 +27,9 @@ export function isBundledSampleStory(explicit: string | null, origin: string): b
   }
 }
 
-/** A published story requested in the URL outranks build-time Memory settings. */
-export function explicitStoryWins(storyParam: string | null, memoryParam: string | null): boolean {
-  return Boolean(storyParam && !memoryParam);
+/** A published story requested in the URL outranks configured or saved Memory settings. */
+export function explicitStoryWins(storyParam: string | null, _memoryParam: string | null): boolean {
+  return Boolean(storyParam);
 }
 
 /** An addressed history grant never rides along with a caller-selected Memory URL. */
@@ -41,6 +42,25 @@ export function canUseApprovedHistoryGrant(input: {
 }): boolean {
   return !input.explicitStory && input.memoryParam === null && !input.configuredMemoryUrl &&
     !input.nativeMemoryUrl && !input.embed;
+}
+
+/** URL credentials belong only to the Memory named in that same URL. */
+export function credentialsForMemory(
+  source: BrowserMemoryChoice['source'],
+  input: {
+    urlToken?: string | null;
+    urlApiKey?: string | null;
+    storedToken?: string;
+    buildToken?: string;
+    buildApiKey?: string;
+  },
+): { token?: string; apiKey?: string } {
+  return {
+    token: (source === 'address-bar' ? input.urlToken : null) ?? input.storedToken ??
+      (source === 'build' ? input.buildToken : undefined),
+    apiKey: (source === 'address-bar' ? input.urlApiKey : null) ??
+      (source === 'build' ? input.buildApiKey : undefined),
+  };
 }
 
 export type StorySource = 'memory' | 'story';
@@ -60,15 +80,14 @@ export interface CompanionState {
  *    `&token=<jwt>` or `&apiKey=<key>`) or the `VITE_MEMORY_URL`,
  *    `VITE_MEMORY_TOKEN` / `VITE_MEMORY_API_KEY` env vars, or the short-lived
  *    token from the in-viewer sign-in, or the connection a native shell saved
- *    at its last sign-in —
- *    queries CI-Server's located `search()` and maps it to a Story. With none of
- *    those set, a person-approved history grant resolves its one Memory through
- *    Portal. Otherwise `VITE_COMPANION_HUB_URL` can discover a Memory server
+ *    at its last sign-in — queries CI-Server's located `search()` and maps it
+ *    to a Story. A person-approved history grant resolves its one Memory through
+ *    Portal ahead of an address saved in this PWA. Otherwise
+ *    `VITE_COMPANION_HUB_URL` discovers the Memory server from the Hub
  *    (docs/DISCOVERY.md).
  *  - **A published Story**: `?story=<url>` (accepts legacy Atlas + Earth-2
  *    documents), falling back to the bundled sample so the viewer renders out of
- *    the box. An explicit story wins over a build-time Memory URL; an explicit
- *    `?memory=` still wins when both URL parameters are present.
+ *    the box. An explicit story wins over a Memory URL or saved address.
  */
 export function useStory(): {
   story: Story | null;
@@ -110,25 +129,42 @@ export function useStory(): {
   // choice, not something a third-party page can write.
   const urlCredentials = memoryCredentialsAllowed(window.location.search);
   const memoryParam = urlCredentials ? params.get('memory') : null;
-  // An address in the URL or the build is an explicit choice. The Companion Hub (below)
-  // comes next, then a native shell's saved connection, which main.tsx restores before this
-  // hook runs. Portal and Hub discovery stay the primary path.
-  const configuredMemoryUrl = memoryParam ?? env.VITE_MEMORY_URL;
-  const memoryUrl = configuredMemoryUrl ?? nativeMemoryUrl();
+  // The installed PWA launches at `/`, without the `?memory=` the connect
+  // sheet used in the previous tab. Only the sheet saves a Memory address;
+  // a shared link never rewrites it, and embeds cannot read it.
+  const browserChoice = selectedBrowserMemory(
+    window.location.search,
+    env.VITE_MEMORY_URL,
+    urlCredentials,
+    urlCredentials ? rememberedMemoryUrl() : null,
+  );
+  const configuredMemoryUrl = browserChoice.url;
+  // The saved PWA address is user-controlled. Never pair it with a credential
+  // baked for a different deployment, even though it is a configured choice.
+  // A separately approved grant outranks a remembered browser address, while
+  // a URL choice, deployment setting, native connection, or embed still wins.
+  const useHistoryGrant = hasHistoryGrant() && canUseApprovedHistoryGrant({
+    explicitStory, memoryParam, configuredMemoryUrl: memoryParam ?? env.VITE_MEMORY_URL,
+    nativeMemoryUrl: nativeMemoryUrl(), embed: !urlCredentials,
+  });
+  // A story link must open that story even when this device has a remembered
+  // Memory. Otherwise Hub discovery comes after configured/browser choices,
+  // then the native shell's Keychain connection.
+  const memoryUrl = explicitStory || useHistoryGrant ? null : configuredMemoryUrl ?? nativeMemoryUrl();
   // A URL supplied in the address bar is an explicit connection choice. Do not
   // silently combine it with credentials baked into a different deployment:
   // that is especially dangerous for `?memory=/memory`, where the intended
-  // credential is the same-origin CI-Server session cookie. A caller can still
-  // opt into a bearer/key explicitly with `?token=` or `?apiKey=`.
+  // credential is the same-origin CI-Server session cookie. URL credentials
+  // apply only when `?memory=` explicitly selects their server.
   const sessionToken = memoryUrl ? storedMemoryToken(memoryUrl) : undefined;
-  const memoryToken = (urlCredentials ? params.get('token') : null) ?? sessionToken ?? (memoryParam == null ? env.VITE_MEMORY_TOKEN : undefined);
-  const memoryApiKey = (urlCredentials ? params.get('apiKey') : null) ?? (memoryParam == null ? env.VITE_MEMORY_API_KEY : undefined);
-  const preferStory = explicitStoryWins(explicitStory, memoryParam);
-  const useHistoryGrant = hasHistoryGrant() && canUseApprovedHistoryGrant({
-    explicitStory, memoryParam, configuredMemoryUrl, nativeMemoryUrl: nativeMemoryUrl(),
-    embed: !urlCredentials,
+  const { token: memoryToken, apiKey: memoryApiKey } = credentialsForMemory(browserChoice.source, {
+    urlToken: urlCredentials ? params.get('token') : null,
+    urlApiKey: urlCredentials ? params.get('apiKey') : null,
+    storedToken: sessionToken,
+    buildToken: env.VITE_MEMORY_TOKEN,
+    buildApiKey: env.VITE_MEMORY_API_KEY,
   });
-  const source: StorySource = (memoryUrl && !preferStory) || useHistoryGrant ? 'memory' : 'story';
+  const source: StorySource = memoryUrl || useHistoryGrant ? 'memory' : 'story';
 
   useEffect(() => {
     let cancelled = false;
@@ -160,16 +196,18 @@ export function useStory(): {
         if (!cancelled && COMPANION_HUB) {
           setCompanion({ hub: COMPANION_HUB, memory: Boolean(discovered?.memory), llm: discovered?.llm ?? null });
         }
-        const target = preferStory ? null : configuredMemoryUrl ?? discovered?.memory?.url ?? memoryUrl ?? null;
+        const target = explicit ? null : configuredMemoryUrl ?? discovered?.memory?.url ?? memoryUrl ?? null;
         if (target) {
-          // A configured Memory keeps its build credentials, read again after the Portal
-          // return above. A discovered or saved Memory gets only the token this tab signed in
-          // with for that exact server, never the build's own token or API key.
-          const urlToken = urlCredentials ? params.get('token') : null;
-          const token = configuredMemoryUrl
-            ? (urlToken ?? storedMemoryToken(target) ?? (memoryParam == null ? env.VITE_MEMORY_TOKEN : undefined))
-            : storedMemoryToken(target);
-          const apiKey = configuredMemoryUrl ? memoryApiKey : undefined;
+          // The build's Memory keeps its build credentials. A discovered or
+          // user-saved Memory gets only the token this tab signed in with for
+          // that exact server, never the build's token or API key.
+          const { token, apiKey } = credentialsForMemory(configuredMemoryUrl ? browserChoice.source : null, {
+            urlToken: urlCredentials ? params.get('token') : null,
+            urlApiKey: urlCredentials ? params.get('apiKey') : null,
+            storedToken: storedMemoryToken(target),
+            buildToken: env.VITE_MEMORY_TOKEN,
+            buildApiKey: env.VITE_MEMORY_API_KEY,
+          });
           // Reported before the request, so a load that fails still names the Memory it
           // tried: the load screen offers sign-in for that server.
           if (!cancelled) setResolved({ source: 'memory', memory: { url: target, token, apiKey } });
@@ -201,7 +239,7 @@ export function useStory(): {
     loading,
     source: resolved?.source ?? source,
     isSample,
-    memory: resolved?.memory ?? (memoryUrl && !preferStory ? { url: memoryUrl, token: memoryToken, apiKey: memoryApiKey } : null),
+    memory: resolved?.memory ?? (memoryUrl ? { url: memoryUrl, token: memoryToken, apiKey: memoryApiKey } : null),
     historyGrantActive: useHistoryGrant,
     companion,
   };

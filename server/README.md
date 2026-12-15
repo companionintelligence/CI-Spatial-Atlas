@@ -5,7 +5,7 @@ server that build, store, and publish 4D scrapbook stories, plus the
 orchestration for the image/video → 3D reconstruction pipeline and the
 Companion Intelligence suite connectors.
 
-> Scaffold status: stores are in‑memory, auth verifies Companion OIDC tokens once `COMPANION_OIDC_ISSUER` is set, and reconstruction
+> Scaffold status: the container stores stories and jobs in a durable SQLite file; local development uses an in-memory store unless `ATLAS_DB_PATH` is set. Auth verifies Companion OIDC tokens once `COMPANION_OIDC_ISSUER` is set, and reconstruction
 > shells out to tools that live in the GPU worker image. See
 > [`../REIMAGINE.md`](../REIMAGINE.md) for the roadmap. Heavy native tools
 > (COLMAP, OpenDroneMap, Nerfstudio, ffmpeg) are **not** npm deps — they run in
@@ -42,12 +42,19 @@ permission set (`--allow-net --allow-env --allow-read=. --allow-sys`) — no
 orchestration stubs. See the Dockerfile's comments for the exact `--allow-run`
 scoping to add once that's wired up.
 
+The container sets `ATLAS_DB_PATH=/data/atlas.db`. Mount `/data` on a named
+volume (as `hub/docker-compose.json` and `docker-compose.yml` do); a container
+started in production mode without `ATLAS_DB_PATH` refuses to boot rather than
+silently losing stories at restart. The SQLite file and write-ahead log stay on
+that volume. This does not make unfinished reconstruction jobs run.
+
 ## Layout
 
 | File | Responsibility |
 |---|---|
 | `src/schema.ts` | Zod runtime mirror of the `Story` schema |
-| `src/store.ts` | `StoryStore` + `JobStore` (in‑memory; swap for Postgres/Redis) |
+| `src/store.ts` | `StoryStore` + `JobStore` interfaces and local in-memory implementation |
+| `src/store-sqlite.ts` | Durable container implementation on `/data` |
 | `src/mcp.ts` | **MCP API** — the tool surface (see `../docs/mcp-api.md`) |
 | `src/api.ts` | REST API + the public `GET /api/public/stories/:id` viewer endpoint |
 | `src/compose.ts` | Auto‑composition (time ordering, flight pacing) |

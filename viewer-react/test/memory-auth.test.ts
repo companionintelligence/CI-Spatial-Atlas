@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isMemoryAuthError, signInToMemory, storedMemoryToken } from '../src/memory/auth.js';
+import { clearMemoryTokenForUrl, isMemoryAuthError, signInToMemory, storedMemoryToken, storeMemoryToken } from '../src/memory/auth.js';
 
 function storage() {
   const values = new Map<string, string>();
@@ -19,6 +19,14 @@ beforeEach(() => {
 });
 
 describe('viewer Memory authentication', () => {
+  it('forgets a saved-address token without clearing another server’s sign-in', () => {
+    storeMemoryToken('https://active.example/api', 'active-token');
+    expect(clearMemoryTokenForUrl('https://saved.example/api')).toBe(false);
+    expect(storedMemoryToken('https://active.example/api')).toBe('active-token');
+    expect(clearMemoryTokenForUrl('https://active.example/api/')).toBe(true);
+    expect(storedMemoryToken('https://active.example/api')).toBeUndefined();
+  });
+
   it('scopes a stored access token to the selected Memory connection', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify({ csrfToken: 'csrf' }), { status: 200 }))

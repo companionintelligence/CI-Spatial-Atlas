@@ -9,13 +9,9 @@
 > sharing, live Memory loading, and in-viewer Memory sign-in are implemented
 > and covered by automated checks plus Codex-browser smoke tests.
 >
-> **Builds from a clean checkout.** `@companionintelligence/tokens` is a pinned
-> git submodule at `third_party/ci-common` and an npm workspace, so
-> `git clone --recurse-submodules` then `npm ci` then `npm run build` works with
-> nothing else on the machine. It used to resolve to a sibling `../ci-common`
-> path outside the repo, which is why neither the build nor the image could ever
-> complete. Update the pin with
-> `git submodule update --remote third_party/ci-common` and commit the new SHA.
+> **Builds from a clean checkout.** `@companionintelligence/tokens` is pinned
+> in the root lockfile and fetched from GitHub Packages. Set `NODE_AUTH_TOKEN`
+> to a token with package read access, then run `npm ci` and `npm run build`.
 >
 > This is still a pre-release build: a physical-device matrix, screen-reader
 > audit, performance budget, and a Portal sign-in that works end to end (it
@@ -83,9 +79,6 @@ From [`../docs/CONSOLIDATION.md`](../docs/CONSOLIDATION.md):
    Cesium needs its own deterministic setup (offline imagery, ion disabled,
    locked camera and clock, masked dynamic regions, tolerant
    `maxDiffPixelRatio`). `tests/viewer.capture.ts` is the harness to build on.
-3. Publish `@companionintelligence/tokens` to a registry CI and Docker can
-   resolve, so `npm run build` and the image work from a clean checkout — the
-   git submodule closes this for a local/manual build, but CI and the Docker
-   image still resolve it via the workspace link.
+3. Verify the published viewer and API images against the Hub install contract.
 4. Register Portal's public `companion-atlas` client, so the Portal sign-in in
    `src/auth/portalReturn.ts` can complete (see `docs/INTEGRATION.md` §2, §7).

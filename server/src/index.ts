@@ -17,7 +17,7 @@ import { corsPolicyFromEnv } from './cors.js';
 import { createConnectors } from './connectors.js';
 import { registerMcpRoute } from './mcp-http.js';
 import { objectStoreFromEnv } from './object-store-s3.js';
-import { InMemoryStore } from './store.js';
+import { apiStoreFromEnv } from './store-sqlite.js';
 
 // Fail fast, before the port is bound: an issuer-less deployment would serve
 // every caller as the fully-scoped dev subject. Exiting non-zero (rather than
@@ -34,7 +34,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
 
 const deps: ApiDeps = {
-  store: new InMemoryStore(),
+  store: apiStoreFromEnv(),
   connectors: createConnectors(),
   viewerBaseUrl: process.env.ATLAS_VIEWER_BASE_URL ?? 'http://localhost:4173',
   apiBaseUrl: process.env.ATLAS_API_BASE_URL ?? `http://localhost:${PORT}/api`,

@@ -155,7 +155,6 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             onSourceChange={setSource}
             autoGoogle={tilePreference() === 'hybrid' && !!googleApiKey() && !googleFailed}
             onAttributions={setCredits}
-            showFlatTools={showFlatTools}
           />
         </XR>
       </Canvas>
@@ -174,7 +173,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             Enter AR
           </button>
         )}
-        <button type="button" style={styles.enter} aria-pressed={showFlatTools} onClick={() => setShowFlatTools((value) => !value)}>
+        <button type="button" style={styles.enter} aria-controls="atlas-xr-flat-controls" aria-expanded={showFlatTools} onClick={() => setShowFlatTools((value) => !value)}>
           Controls
         </button>
         {dataLabel && <span style={styles.dataLabel}>{dataLabel}</span>}
@@ -186,6 +185,14 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
               : 'Drag to turn the globe, scroll to zoom.'}
         </span>
       </div>
+      {showFlatTools && (
+        <aside id="atlas-xr-flat-controls" style={styles.flatControls} aria-label="Globe controls">
+          <strong style={styles.flatControlsHeading}>Explore the globe</strong>
+          <p style={styles.flatControlsText}>Drag to turn Earth. Scroll or pinch to zoom toward the pointer. Select a memory pin to turn to that place.</p>
+          <strong style={styles.flatControlsHeading}>In VR</strong>
+          <p style={styles.flatControlsText}>Squeeze a grip to grab Earth. Use both grips or the thumbstick to zoom. Press A or X to recenter; click the stick for comfort settings.</p>
+        </aside>
+      )}
       {entryError && <div role="alert" style={styles.entryError}>{entryError}</div>}
 
       {/* Third-party imagery: the credit is a condition of using it. In a
@@ -227,6 +234,25 @@ const styles: Record<string, CSSProperties> = {
     cursor: 'pointer',
   },
   note: { fontSize: 12, opacity: 0.7 },
+  flatControls: {
+    position: 'absolute',
+    zIndex: 2,
+    top: 68,
+    left: 16,
+    boxSizing: 'border-box',
+    width: 'min(300px, calc(100vw - 32px))',
+    maxHeight: 'calc(100vh - 112px)',
+    overflowY: 'auto',
+    borderRadius: 14,
+    border: '1px solid rgba(114, 221, 212, 0.38)',
+    background: 'rgba(4, 22, 32, 0.94)',
+    boxShadow: '0 12px 36px rgba(0, 0, 0, 0.34)',
+    padding: '16px 18px',
+    fontSize: 13,
+    lineHeight: 1.5,
+  },
+  flatControlsHeading: { display: 'block', fontSize: 13, color: '#72ddd4' },
+  flatControlsText: { margin: '5px 0 14px', color: '#d5e3e6' },
   dataLabel: {
     background: 'rgba(5, 31, 43, 0.82)',
     border: '1px solid rgba(114, 221, 212, 0.55)',

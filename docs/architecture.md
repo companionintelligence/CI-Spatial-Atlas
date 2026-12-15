@@ -372,29 +372,12 @@ stores and API in containers, the viewer on the host for HMR.
 
 ## 8. Known gaps / deliberately out of scope today
 
-- **The viewer builds from a clean checkout. CI needs a secret to.**
-  `@companionintelligence/tokens` used to be the one dependency
-  `package-lock.json` resolved to `link:../ci-common/packages/tokens` — a
-  sibling checkout outside this repository, and the reason neither
-  `vite build` nor the Docker image could ever complete from a clean clone.
-
-  CI-Common is now a **pinned git submodule** at `third_party/ci-common`
-  (`.gitmodules`) and an npm **workspace**, so the lockfile resolves the package
-  to an in-repo path. Node resolution then finds it for both the JS graph and
-  the bare CSS specifier in `theme/theme.css`, which is why no Vite alias was
-  needed. Verified by moving the sibling checkout aside entirely and running
-  `npm ci` and `npm run build -w viewer-react` — both succeed. The palette is
-  not forked: the submodule is the canonical file, and refreshing it is
-  `git submodule update --remote third_party/ci-common` plus a committed SHA.
-
-  What remains is CI-only, and it is a policy question rather than a technical
-  one. CI-Common is **private**, and `actions/checkout`'s default
-  `GITHUB_TOKEN` is scoped to this repository, so a workflow cannot clone the
-  submodule without a PAT or deploy key in repository secrets. This build
-  workflow's stated scope is "no secrets, nothing here needs a token", so either
-  that promise changes or the package gets published to GitHub Packages
-  (`viewer-react/.npmrc` already points the scope there) instead. Nothing about
-  the local or Docker path depends on that decision.
+- **The viewer needs GitHub Packages read access to build.**
+  `@companionintelligence/tokens` is pinned at 1.0.0 in `package-lock.json`.
+  `theme/theme.css` imports its CSS. CI jobs pass their `GITHUB_TOKEN` to npm,
+  and the Docker build receives it through a BuildKit secret. Local builds
+  need `NODE_AUTH_TOKEN` with read access. The former CI-Common submodule was
+  pinned at 0.3.1, so npm fetched 1.0.0 from the registry regardless.
 
   A trap worth recording for whoever revisits this: aliasing the CSS specifier
   to an empty stub, or configuring postcss-import to swallow it, makes the build

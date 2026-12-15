@@ -78,6 +78,8 @@ describe('the upload control in the panel', () => {
   it('explains when upload is unavailable and keeps its action disabled', () => {
     const html = render({ scene: SCENE, onUploadPhoto: noop });
     expect(html).toMatch(/upload is unavailable/i);
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*?Choose a file<\/button>/);
+    const chooseFile = html.match(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*Choose a file<\/button>/)?.[0] ?? '';
+    expect(chooseFile).not.toBe('');
+    expect(chooseFile).toMatch(/\bdisabled=/);
   });
 });

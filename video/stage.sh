@@ -14,12 +14,9 @@ stage_up() {
   export APP_URL="$STAGE_URL"
   [ "$STAGE_PORT" = 4174 ] || echo "note: :4174 was busy, using :$STAGE_PORT"
 
-  # The design tokens come from the third_party/ci-common submodule. `npm ci` is
-  # not used: package-lock.json is out of sync with package.json on main today
-  # (`npm ci` fails with EUSAGE), so install with `npm install`. That rewrites package-lock.json by a line;
-  # do not commit it. Without the lockfile the private @companionintelligence/config
-  # devDependency needs a GitHub Packages token (401), which this stage never supplies.
-  ( cd "$REPO_ROOT" && git submodule update --init --depth 1 third_party/ci-common && npm install --ignore-scripts --no-audit --no-fund --silent && npm run build -w packages/story-schema --silent )
+  # Design tokens and the root config package come from GitHub Packages.
+  # Set NODE_AUTH_TOKEN with package read access before staging.
+  ( cd "$REPO_ROOT" && npm ci --ignore-scripts --no-audit --no-fund --silent && npm run build -w packages/story-schema --silent )
 
   ( cd "$REPO_ROOT/viewer-react" && exec ../node_modules/.bin/vite --host 127.0.0.1 --port "$STAGE_PORT" --strictPort ) > "$STAGE_LOG" 2>&1 &
   STAGE_PID=$!

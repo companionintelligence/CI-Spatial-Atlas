@@ -114,7 +114,6 @@ export interface GlobeSceneProps {
   onSourceChange?: (source: TileSource) => void;
   autoGoogle?: boolean;
   onAttributions?: (lines: string[]) => void;
-  showFlatTools?: boolean;
 }
 
 /**
@@ -148,7 +147,6 @@ export function GlobeScene({
   onSourceChange,
   autoGoogle = false,
   onAttributions,
-  showFlatTools = false,
 }: GlobeSceneProps) {
   const globe = useRef<Group>(null);
   const hud = useRef<Group>(null);
@@ -565,7 +563,7 @@ export function GlobeScene({
 
       {/* The reachability half of the experience. Pins show what is in front of
           you; this is how you get to the other 284. */}
-      <WristMenu world={world} memories={memories} onTravel={travel} dominant={DOMINANT_HAND} flatVisible={showFlatTools} />
+      <WristMenu world={world} memories={memories} onTravel={travel} dominant={DOMINANT_HAND} flatVisible={false} />
 
       {/* Arrival, which the tiles cannot give on their own. At the altitude a
           memory sits at, photorealistic mesh is at its worst — and most of these
@@ -584,13 +582,13 @@ export function GlobeScene({
           credit has to be readable in the headset, where there is no DOM to
           put it in, without the wearer having to look at the floor. */}
       <group ref={hud} position={[0, 1.6, 0]}>
-        {(session || showFlatTools) &&
+        {session &&
           <InfoPanel world={world} heading="Companion Atlas" lines={panel} position={[0, -0.58, -1.2]} height={0.12} />}
         {/* The clock stays above the globe in the same arrival frame. */}
-        {clock && (session || showFlatTools) ? (
+        {clock && session ? (
           <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0, 0.44, -1.15]} height={0.12} />
         ) : null}
-        {(session ? showComfort : showFlatTools) &&
+        {session && showComfort &&
           <ComfortPanel
             world={world}
             settings={comfort}

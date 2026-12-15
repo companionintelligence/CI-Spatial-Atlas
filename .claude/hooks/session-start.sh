@@ -2,12 +2,8 @@
 # Claude Code on the web — SessionStart hook for Companion Atlas.
 #
 # Gets a fresh cloud checkout into a buildable/testable state:
-#   1. third_party/ci-common (private submodule; @companionintelligence/tokens,
-#      which viewer-react's theme imports directly) — not checked out by a
-#      plain `git clone` unless --recurse-submodules was used.
-#   2. `npm install` at the workspace root, which also needs a real
-#      read:packages token for @companionintelligence/config (+ its
-#      @companionintelligence/content dep) on npm.pkg.github.com — see .npmrc.
+#   `npm ci` at the workspace root needs a real read:packages token for
+#   @companionintelligence/tokens, config and content on npm.pkg.github.com.
 #      This session's own git-proxy GITHUB_TOKEN does not carry that scope
 #      (proven by hand: 401 unauthenticated), so a PAT must be supplied
 #      separately as NODE_AUTH_TOKEN.
@@ -26,17 +22,7 @@ cd "$CLAUDE_PROJECT_DIR" || exit 0
 
 echo "== Companion Atlas: session-start =="
 
-# ── 1. Private submodule ────────────────────────────────────────────────────
-if [ -f .gitmodules ]; then
-  echo "-> git submodule update --init third_party/ci-common"
-  if ! git submodule update --init --depth 1 third_party/ci-common; then
-    echo "!! Submodule init failed — if this session has no GitHub access to"
-    echo "!! companionintelligence/CI-Common, viewer-react's theme import"
-    echo "!! (@companionintelligence/tokens) will not resolve and the build will fail."
-  fi
-fi
-
-# ── 2. npm install (needs GitHub Packages auth for @companionintelligence/*) ─
+# npm install needs GitHub Packages auth for @companionintelligence/*.
 AUTH_TOKEN="${NODE_AUTH_TOKEN:-${GITHUB_TOKEN:-}}"
 
 if [ -z "$AUTH_TOKEN" ]; then
@@ -45,11 +31,7 @@ if [ -z "$AUTH_TOKEN" ]; then
   echo "!! @companionintelligence/content) is fetched from npm.pkg.github.com"
   echo "!! (.npmrc) and 401s without a token scoped read:packages on the"
   echo "!! companionintelligence org."
-  echo "!! @companionintelligence/tokens ALSO hits the registry despite the"
-  echo "!! third_party/ci-common submodule above: viewer-react asks for ^1.0.0"
-  echo "!! but the submodule's packages/tokens is pinned at 0.3.1 (latest on"
-  echo "!! CI-Common main as of this writing), so npm's workspace version match"
-  echo "!! fails and it falls through to the registry for that package too."
+  echo "!! @companionintelligence/tokens is also fetched from GitHub Packages."
   echo "!!"
   echo "!! Fix: add NODE_AUTH_TOKEN in this environment's settings (session"
   echo "!! title bar -> Edit -> environment variables) with a GitHub PAT"
@@ -59,9 +41,9 @@ if [ -z "$AUTH_TOKEN" ]; then
 fi
 
 export NODE_AUTH_TOKEN="$AUTH_TOKEN"
-echo "-> npm install"
-if ! npm install --no-audit --no-fund; then
-  echo "!! npm install failed. A 401/403 on @companionintelligence/* means the"
+echo "-> npm ci"
+if ! npm ci --no-audit --no-fund; then
+  echo "!! npm ci failed. A 401/403 on @companionintelligence/* means the"
   echo "!! configured NODE_AUTH_TOKEN lacks read:packages on companionintelligence."
   exit 0
 fi
