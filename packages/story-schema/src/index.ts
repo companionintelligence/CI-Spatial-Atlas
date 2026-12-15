@@ -12,6 +12,7 @@ export * from './normalize.js';
 export * from './czml.js';
 export * from './geojson.js';
 export * from './kml.js';
+export * from './gpx.js';
 export * from './kml-export.js';
 export * from './validate.js';
 export * from './memory.js';

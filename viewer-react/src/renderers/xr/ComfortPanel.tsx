@@ -181,11 +181,12 @@ export function ComfortPanel({ world, settings, onToggle, position, height = 0.2
   useFrame((state, _delta, frame) => {
     const node = group.current;
     if (!node) return;
-    state.camera.getWorldPosition(_viewer);
+    _viewer.copy(world.head);
     // Yaw only, like the credits panel: a control surface that rolls with the
     // head is both unreadable and, in a headset, faintly nauseating.
-    _toViewer.subVectors(_viewer, node.position);
-    node.rotation.set(0, Math.atan2(_toViewer.x, _toViewer.z), 0);
+    node.getWorldPosition(_toViewer);
+    _viewer.y = _toViewer.y;
+    node.lookAt(_viewer);
 
     // Controller rays, picked by hand.
     //

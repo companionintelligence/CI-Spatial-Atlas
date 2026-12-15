@@ -1,12 +1,17 @@
 import {
-  LOCATED_MEDIA_QUERY, SAVE_STORY_MUTATION, createEventInputFromStory, memoryToStory, type Story,
+  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, SAVE_STORY_MUTATION, createEventInputFromStory, memoryToStory, type Story,
   PLACES_QUERY, placesFromResponse, type Place,
 } from '@companion-atlas/story';
+import type { MemoryScope } from './scope.js';
 
 function endpointOf(url: string): { endpoint: string; origin: string } {
   const trimmed = url.replace(/\/+$/, '');
   const endpoint = /\/graphql$/.test(trimmed) ? trimmed : `${trimmed}/graphql`;
-  return { endpoint, origin: endpoint.replace(/\/graphql$/, '') };
+  // Hosted CI-Memory exposes GraphQL under /api/graphql, but its signed media
+  // paths live at the site root (/companion/...). A direct API server uses
+  // /graphql and also keeps media at its root. The dev /memory proxy is left
+  // intact because it forwards both GraphQL and media to the API server.
+  return { endpoint, origin: endpoint.replace(/\/(?:api\/)?graphql$/, '') };
 }
 
 /**
@@ -39,6 +44,12 @@ export async function memoryGraphQL<T>(
   variables: Record<string, unknown>,
   opts: { signal?: AbortSignal } = {},
 ): Promise<T> {
+  // An addressed history grant is deliberately narrower than the ordinary
+  // Memory connection. Keep every other query/mutation off this bearer even
+  // when a future UI accidentally calls the generic transport with it.
+  if (src.historyScope && query !== LOCATED_HISTORY_QUERY) {
+    throw new Error('This Companion approval permits located history only.');
+  }
   const { endpoint } = endpointOf(src.url);
   let res: Response;
   try {
@@ -51,7 +62,7 @@ export async function memoryGraphQL<T>(
       },
       // Keep cookies available for deployments that accept them. CI-Server's
       // guarded GraphQL path still needs the bearer/API key the viewer supplies.
-      credentials: 'include',
+      credentials: src.historyScope ? 'omit' : 'include',
       body: JSON.stringify({ query, variables }),
       signal: opts.signal,
     });
@@ -65,8 +76,9 @@ export async function memoryGraphQL<T>(
     // actually gets when CI-Server has no CORS allowlist for this origin.
     throw new Error(
       `Couldn't reach Companion Memory at ${redact(endpoint)}. If the server is up, it's likely CORS: ` +
-      `CI-Server must allow this origin with credentials (a wildcard is invalid with cookies), ` +
-      `or serve Atlas from the same origin.`,
+      (src.historyScope
+        ? 'CI-Server must allow this Atlas origin for bearer requests.'
+        : 'CI-Server must allow this origin with credentials (a wildcard is invalid with cookies), or serve Atlas from the same origin.'),
     );
   }
 
@@ -80,7 +92,7 @@ export async function memoryGraphQL<T>(
   if (json?.errors?.length) throw new Error(json.errors[0]?.message ?? 'Companion Memory GraphQL error');
   if (!res.ok) {
     const hint = res.status === 401 || res.status === 403
-      ? " — sign in, or pass ?token=<jwt> or ?apiKey=<key>."
+      ? ' — sign in to Companion Memory and reconnect Atlas.'
       : text ? ` — ${text.slice(0, 160)}` : ' — check the server URL.';
     throw new Error(`Companion Memory returned HTTP ${res.status}${hint}`);
   }
@@ -101,7 +113,7 @@ interface SearchEnvelope {
   };
 }
 
-export interface MemorySource {
+export interface MemorySource extends MemoryScope {
   /** CI-Server origin (`http://localhost:3030`) or full GraphQL endpoint. */
   url: string;
   /** Portal/CI-Server bearer token. CI-Server's guarded GraphQL path requires this or an API key. */
@@ -110,6 +122,8 @@ export interface MemorySource {
   apiKey?: string;
   /** Page size for the located-media query. */
   first?: number;
+  /** Use the field-limited query for a person-approved, appliance-addressed history token. */
+  historyScope?: boolean;
 }
 
 /**
@@ -124,23 +138,29 @@ export async function fetchMemoryStory(src: MemorySource): Promise<Story> {
   // server-side and never paged, so anyone with more than 100 located memories
   // just never saw the rest — with CI-Server's timed cursor, the native
   // newest-first order is the reliable direction for collecting every page.
-  const first = Math.min(src.first ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE);
+  const maxItems = Math.max(1, Math.min(src.maxItems ?? HARD_CAP, HARD_CAP));
+  const first = Math.max(1, Math.min(src.first ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE, maxItems));
   const edges: unknown[] = [];
   let after: string | undefined;
   let totalCount = 0;
   let pages = 0;
 
   do {
-    const data = await memoryGraphQL<SearchEnvelope>(src, LOCATED_MEDIA_QUERY, { first, after });
+    const data = await memoryGraphQL<SearchEnvelope>(src, src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY, {
+      first, after,
+      ...(src.startTime ? { startTime: src.startTime } : {}),
+      ...(src.endTime ? { endTime: src.endTime } : {}),
+      ...(src.bbox ? { bbox: src.bbox } : {}),
+    });
     const search = data?.search;
     totalCount = search?.totalCount ?? totalCount;
     const page = Array.isArray(search?.edges) ? search.edges : [];
-    edges.push(...page);
+    edges.push(...page.slice(0, maxItems - edges.length));
     const info = search?.pageInfo;
     after = info?.hasNextPage && info.endCursor ? info.endCursor : undefined;
     pages += 1;
     if (page.length === 0) break; // defensive: a server that lies about hasNextPage
-  } while (after && edges.length < HARD_CAP && pages < 50);
+  } while (after && edges.length < maxItems && pages < 50);
 
   if (totalCount > edges.length) {
     console.warn(`[atlas] Companion Memory reports ${totalCount} located memories; showing ${edges.length}.`);

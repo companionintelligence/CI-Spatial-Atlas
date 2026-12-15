@@ -51,8 +51,7 @@ export interface AtlasApiConfig {
 }
 
 export const NO_API_CONFIGURED =
-  'No Atlas API is configured for this viewer, so there is nowhere to upload files. ' +
-  'Set VITE_ATLAS_API (e.g. http://localhost:8787/api) and rebuild — Vite inlines it at build time.';
+  'Photo/video upload is unavailable here. Map file import still works.';
 
 /** Read the API base from Vite env, or null when it is unset. */
 export function atlasApiFromEnv(env: Record<string, string | undefined>): AtlasApiConfig | null {

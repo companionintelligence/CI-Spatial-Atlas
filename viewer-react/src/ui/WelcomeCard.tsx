@@ -37,18 +37,23 @@ export function WelcomeCard({ onTour, onConnect }: { onTour: () => void; onConne
   return (
     <section className="atlas-welcome" aria-label="About this demo">
       <div className="atlas-welcome-copy">
-        <strong>Companion Atlas</strong>
-        <span>
+        <strong>
+          <span className="atlas-welcome-desktop-title">Companion Atlas</span>
+          <span className="atlas-welcome-mobile-title">Demo</span>
+        </strong>
+        <span className="atlas-welcome-description">
           Your memories, placed on a globe and in time. You are looking at a demo story. Connect a
           Companion Memory to see yours.
         </span>
       </div>
       <div className="atlas-welcome-actions">
         <button type="button" className="atlas-btn primary" onClick={onTour}>
-          Take the tour
+          <span className="atlas-welcome-long-label">Take the tour</span>
+          <span className="atlas-welcome-short-label">Tour</span>
         </button>
         <button type="button" className="atlas-btn" onClick={onConnect}>
-          Connect my memories
+          <span className="atlas-welcome-long-label">Connect my memories</span>
+          <span className="atlas-welcome-short-label">Connect</span>
         </button>
       </div>
       <button type="button" className="atlas-welcome-close" aria-label="Dismiss" onClick={dismiss}>

@@ -133,9 +133,11 @@ export interface WristMenuProps {
   onTravel: (memory: AtlasMemory) => void;
   /** Which hand points. The panel rides the other one. */
   dominant?: XRHandedness;
+  /** Flat preview opens the list on demand; headset users glance at the wrist. */
+  flatVisible?: boolean;
 }
 
-export function WristMenu({ world, memories, onTravel, dominant = 'right' }: WristMenuProps) {
+export function WristMenu({ world, memories, onTravel, dominant = 'right', flatVisible = true }: WristMenuProps) {
   const root = useRef<Group>(null);
   const panel = useRef<Mesh>(null);
   const highlight = useRef<Mesh>(null);
@@ -279,6 +281,10 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right' }: Wri
     const xr = frameState.gl.xr;
     const session = xr.getSession?.() ?? undefined;
     const space = xr.getReferenceSpace?.() ?? undefined;
+    if (!session && !flatVisible) {
+      group.visible = false;
+      return;
+    }
     const off = other(dominant);
     const height = panelHeight(card.aspect);
 
@@ -318,7 +324,10 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right' }: Wri
     // is the path an ordinary browser can still check.
     let target = 1;
     if (onHand) {
-      frameState.camera.getWorldDirection(_gaze);
+      const view = frame && space ? frame.getViewerPose(space) : null;
+      const o = view?.transform.orientation;
+      if (o) _gaze.set(0, 0, -1).applyQuaternion(_inv.set(o.x, o.y, o.z, o.w));
+      else frameState.camera.getWorldDirection(_gaze);
       _toHand.copy(grip.current).sub(world.head);
       const reach = _toHand.length();
       glance.current =

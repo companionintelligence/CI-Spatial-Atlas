@@ -60,7 +60,7 @@ function WarningList({ warnings }: { warnings: readonly string[] }) {
   );
 }
 
-export function MemoryImportSection({ transfer }: { transfer: MemoryTransferState }) {
+export function MemoryImportSection({ transfer, onConnect }: { transfer: MemoryTransferState; onConnect?: () => void }) {
   const {
     connected, filter, setFilter, clearFilter,
     importing, progress, lastImport, problems, runImport, cancelImport,
@@ -73,16 +73,14 @@ export function MemoryImportSection({ transfer }: { transfer: MemoryTransferStat
     <section className="io-section">
       <h3>Import from Memory</h3>
       {!connected ? (
-        <p className="io-hint">
-          Not connected to a Companion Memory. Open Atlas with <code>?memory=</code> pointed
-          at a CI-Server (or set <code>VITE_MEMORY_URL</code>) to import your own archive.
-        </p>
+        <>
+          <p className="io-hint">Connect Companion Memory to bring in your places and moments.</p>
+          {onConnect && <button type="button" className="atlas-btn" onClick={onConnect}>Connect memories</button>}
+        </>
       ) : (
         <>
           <p className="io-hint">
-            Brings in places, located memories and any story you previously saved back.
-            Narrow it first — a whole archive is rarely what you want, and the import is
-            bounded, so an unfiltered one is likely to come back partial.
+            Choose dates or an area to bring in part of your archive. Large imports may be partial.
           </p>
 
           <div className="io-fields">
@@ -182,9 +180,7 @@ export function MemoryExportSection({
     <section className="io-section">
       <h3>Export to Memory</h3>
       <p className="io-hint">
-        Writes this story back as memory — the story document, its authored pins, and the
-        places it knows. The write is idempotent, so exporting the same story twice
-        updates it rather than duplicating it.
+        Save this story and its places to Companion Memory.
       </p>
       <div className="io-actions">
         <button

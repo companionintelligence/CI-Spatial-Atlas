@@ -15,6 +15,7 @@
  */
 import {
   geoJsonToItems,
+  gpxToItems,
   kmlToItems,
   loadStory,
   storyEntities,
@@ -73,6 +74,9 @@ export function importText(fileName: string, text: string, headBytes?: Uint8Arra
       case 'kml':
         return { fileName, format, items: kmlToItems(text, { idPrefix }) };
 
+      case 'gpx':
+        return { fileName, format, items: gpxToItems(text, { idPrefix }) };
+
       case 'geojson':
         return { fileName, format, items: geoJsonToItems(JSON.parse(text), { idPrefix }) };
 
@@ -99,7 +103,7 @@ export function importText(fileName: string, text: string, headBytes?: Uint8Arra
           fileName,
           format,
           items: [],
-          error: "Not a KML, GeoJSON or Atlas story file. Check the file's contents, not just its name.",
+          error: "Not a KML, GPX, GeoJSON or Atlas story file. Check the file's contents, not just its name.",
         };
     }
   } catch (err) {

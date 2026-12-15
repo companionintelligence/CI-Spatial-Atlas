@@ -254,18 +254,18 @@ const s2cloudless = (root: string, layer: string) => () =>
  * date, so the ground under a memory can be the ground *on the day of the
  * memory* rather than a timeless mosaic.
  *
- * The EPSG:4326 endpoint is used rather than 3857 because its tile matrix sets
- * are a 2x1 root — exactly Cesium's GeographicTilingScheme — so no reprojection
- * and no tiling-scheme surprise. Tiles are 512px (checked in GetCapabilities);
- * saying 256 here would make Cesium's LOD maths refine a level too far, the
- * same four-times-the-tiles bug documented on the Mapbox provider above.
+ * Use the EPSG:3857 matrix, which doubles 1x1 → 2x2 → 4x4 exactly as Cesium's
+ * WebMercatorTilingScheme does. GIBS's EPSG:4326 `250m` matrix has a 2x1 root
+ * but then 3x2 at level 1, while Cesium's geographic scheme asks for 4x2 —
+ * valid-looking URLs return HTTP 400 TileOutOfRange near the date line.
  */
-const GIBS_WMTS = 'https://gibs.earthdata.nasa.gov/wmts/epsg4326/best';
-
 /** Suomi-NPP VIIRS true colour: global, daily, 250 m — the "Earth today" layer. */
 export const GIBS_DEFAULT_LAYER = 'VIIRS_SNPP_CorrectedReflectance_TrueColor';
 
-/** The `250m` matrix set has 9 levels, 0-8. Level 8 is ~250 m/px: coarse, and honest about it. */
+/** First date published for the default VIIRS SNPP true-colour layer. */
+export const GIBS_FIRST_DATE = '2015-11-24';
+
+/** The Web Mercator Level9 matrix set has 9 levels, 0-8. */
 const GIBS_MAX_LEVEL = 8;
 
 /**
@@ -315,6 +315,27 @@ export function gibsDailyTimes(from: Date, to: Date): Cesium.TimeIntervalCollect
 }
 
 /**
+ * Only attach the story clock when the whole window can be served by GIBS.
+ * A timeless or older archive should still get a useful recent Earth, rather
+ * than a grey globe from requests for days that predate the satellite.
+ */
+export function gibsTimesForWindow(
+  from: Date,
+  to: Date,
+  latest: string = gibsDefaultDate(),
+): Cesium.TimeIntervalCollection | null {
+  const firstMs = Date.parse(`${GIBS_FIRST_DATE}T00:00:00Z`);
+  const latestMs = Date.parse(`${latest}T23:59:59Z`);
+  const startMs = from.getTime();
+  const stopMs = to.getTime();
+  if (
+    !Number.isFinite(startMs) || !Number.isFinite(stopMs) || !Number.isFinite(latestMs) ||
+    startMs < firstMs || stopMs > latestMs || stopMs < startMs
+  ) return null;
+  return gibsDailyTimes(from, to);
+}
+
+/**
  * NASA GIBS/EOSDIS imagery is a US Government work: no copyright, no licence to
  * comply with. NASA nonetheless *ask* for the acknowledgement, and it costs
  * nothing to give it, so the credit is present — just not forced on screen the
@@ -334,15 +355,15 @@ const gibs = (layer: string, fallbackDate: string) => (opts: BasemapOptions = {}
     // WebMapTileServiceImageryProvider and not a UrlTemplateImageryProvider
     // like everything else here: the URL-template provider has no dimension
     // support, so the date would be frozen at construction.
-    url: `${GIBS_WMTS}/${layer}/default/{Time}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.jpg`,
+    url: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/{Time}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.jpeg`,
     layer,
     style: 'default',
     format: 'image/jpeg',
-    tileMatrixSetID: '250m',
-    tileWidth: 512,
-    tileHeight: 512,
+    tileMatrixSetID: 'GoogleMapsCompatible_Level9',
+    tileWidth: 256,
+    tileHeight: 256,
     maximumLevel: GIBS_MAX_LEVEL,
-    tilingScheme: new Cesium.GeographicTilingScheme(),
+    tilingScheme: new Cesium.WebMercatorTilingScheme(),
     credit: new Cesium.Credit(GIBS_CREDIT, false),
     ...(driven
       ? { clock: opts.clock, times: opts.times }

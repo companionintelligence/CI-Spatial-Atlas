@@ -2,14 +2,8 @@
 #
 # Companion Atlas's stage: the Vite dev server of viewer-react, no backend.
 #
-# WHY THERE ARE NO COMMITTED SHOTS YET. The viewer is a live Cesium globe, and
-# four things stop a frame from being filmable honestly today (see README.md):
-#   1. the timeline plays in real time, so the clock in every frame differs;
-#   2. basemap imagery is fetched live, so tiles arrive in a different order;
-#   3. the bundled sample story shows "Unnamed location" / "Unknown place";
-#   4. with no `?story=` the viewer prints "Demo data - not connected".
-# This stage is complete enough to try the recipes; it is not a promise they
-# are deterministic.
+# The film uses disclosed sample stories. Imagery arrives from live providers,
+# so captures need to wait for the globe and will not be byte-for-byte stable.
 
 STAGE_PID=""
 
@@ -44,8 +38,7 @@ stage_down() {
     kill "$STAGE_PID" 2>/dev/null || true
     wait "$STAGE_PID" 2>/dev/null || true
   fi
-  local pid
-  pid="$(lsof -ti "tcp:${STAGE_PORT:-4174}" -sTCP:LISTEN 2>/dev/null | head -1 || true)"
-  [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+  # Only stop the server started by this stage. Port 4174 may belong to a
+  # developer's own viewer when the runner picks the next available port.
   STAGE_PID=""
 }

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { PinIcon, ClockIcon, CameraIcon, SunIcon, MoonIcon, PlaneIcon, SaveIcon } from './icons.js';
 import { mediaThumb, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
@@ -29,8 +30,9 @@ function formatDuration(mins: number): string {
 const TOD_LABEL: Record<AtlasMemory['tod'], string> = { dawn: 'Dawn', day: 'Daylight', dusk: 'Dusk', night: 'Night' };
 
 /**
- * The moment badge: time of day, wall clock, and what the sky was actually
- * doing. One component for all three heads — photo hero, Street View hero, and
+ * The moment badge: time of day, wall clock, and available weather context.
+ * Archive values are modeled estimates, not observations at this exact place.
+ * One component for all three heads — photo hero, Street View hero, and
  * the plain head a memory with no imagery gets. It was three hand-copied blocks,
  * and the copy that leads the *photo* hero never got the weather span, so the
  * chip vanished on exactly the memories that have something to look at.
@@ -41,7 +43,10 @@ function MomentBadge({ memory, weather }: { memory: AtlasMemory; weather?: Memor
       {memory.tod === 'night' ? <MoonIcon /> : <SunIcon />}{TOD_LABEL[memory.tod]} · {memory.whenTime}
       {/* No weather is the common case — the archive has gaps and lags real time
           by days — so it drops out silently rather than leaving an empty chip. */}
-      {weather && <span className="wx">{Math.round(weather.tempC)}°C · {weather.label}</span>}
+      {weather && <span className="wx">
+        {weather.source === 'embedded' ? '' : 'Est. '}{Math.round(weather.tempC)}°C · {weather.label}
+        {weather.attribution && <>{' · '}<a href={weather.attribution.url} target="_blank" rel="noopener noreferrer" title={weather.attribution.text} aria-label={`${weather.attribution.text}, ${weather.attribution.licence}`}>Open-Meteo · {weather.attribution.licence}</a></>}
+      </span>}
     </div>
   );
 }
@@ -51,7 +56,7 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
   related: AtlasMemory[];
   /** Everything else that happened at this memory's place, for the visit history. */
   place?: AtlasPlaceSummary | null;
-  /** Actual weather at this memory's place and hour, when the archive has it. */
+  /** Weather metadata or a modeled archive estimate for this place and hour. */
   weather?: MemoryWeather | null;
   /** Street View of the venue — the real preview when the memory has no photo. */
   streetView?: StreetViewShot | null;
@@ -66,15 +71,37 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
    *  appear to work and go nowhere. */
   onCollect?: () => void;
 }) {
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  useEffect(() => { setMobileExpanded(false); }, [memory?.id]);
   if (!memory) return null;
   const coord = memory.lat != null && memory.lon != null
     ? `${Math.abs(memory.lat).toFixed(2)}°${memory.lat >= 0 ? 'N' : 'S'} ${Math.abs(memory.lon).toFixed(2)}°${memory.lon >= 0 ? 'E' : 'W'}`
     : '—';
   const hero = mediaThumb(memory);
   const tags = memory.tags?.length ? memory.tags : ['this journey', memory.tod, 'located'];
-  const mediaLabel = memory.media?.kind === 'video' ? 'Video' : memory.media ? 'Photo' : 'Companion Memory';
+  const mediaLabel = memory.media?.kind === 'video' ? 'Video' : memory.media ? 'Photo'
+    : memory.sourceKind === 'import' && memory.itemType === 'marker' ? 'Imported waypoint'
+    : memory.sourceKind === 'ci-memory' ? 'Companion Memory'
+    : 'Place';
+  const peekWeather = weather
+    ? `${weather.source === 'embedded' ? '' : 'Est. '}${Math.round(weather.tempC)}°C · ${weather.label}`
+    : null;
   return (
-    <aside className="atlas-inspector" aria-label="Memory detail">
+    <aside className={`atlas-inspector${mobileExpanded ? ' mobile-expanded' : ' mobile-peek'}`} aria-label="Memory detail">
+      <button
+        type="button"
+        className="atlas-insp-peek"
+        aria-expanded={mobileExpanded}
+        aria-label={`${mobileExpanded ? 'Collapse' : 'Expand'} details for ${memory.title}${peekWeather ? `, ${peekWeather}` : ''}`}
+        onClick={() => setMobileExpanded((open) => !open)}
+      >
+        <span className="atlas-insp-peek-main">
+          <span className="atlas-insp-peek-title">{memory.title}</span>
+          {peekWeather && <span className="atlas-insp-peek-weather">{peekWeather}</span>}
+        </span>
+        <span className="atlas-insp-peek-date">{memory.whenDate}</span>
+        <span className="atlas-insp-peek-arrow" aria-hidden="true">{mobileExpanded ? '⌄' : '⌃'}</span>
+      </button>
       {/* A hero only when there is a real image. This used to paint
           `memory.gradient` — an invented colour wash — into a photo frame for
           every memory, and a personal archive's located events are almost all

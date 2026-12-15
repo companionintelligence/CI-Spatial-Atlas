@@ -29,6 +29,7 @@
 
 .io-head { display: flex; align-items: center; gap: 8px; }
 .io-head h2 { margin: 0; font-size: 14px; font-weight: 700; color: var(--atlas-fg-hi); }
+.io-minimize, .io-peek { display: none; }
 .io-close {
   margin-left: auto; width: 28px; height: 28px; border-radius: 8px;
   border: 1px solid transparent; background: transparent;
@@ -47,6 +48,7 @@
 .io-hint { margin: 0; font-size: 12px; line-height: 1.55; color: var(--atlas-fg-dim); }
 .io-hint code { font: 500 10.5px var(--atlas-mono); color: var(--atlas-teal); }
 .io-note { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--atlas-fg-dim); }
+.io-upload-status { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--atlas-fg-dim); }
 .io-summary { margin: 0; font-size: 12px; font-weight: 600; color: var(--atlas-mint); }
 
 /* The real input is driven by the styled button beside it, which is the

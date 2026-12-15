@@ -91,11 +91,7 @@ export function MediaUploadSection({
   heading = 'Add a photo or video',
   hint = (
     <>
-      Uploaded to this Atlas server and pinned at the middle of the view, so it
-      travels with the story — onto the globe, out through an export, and, for a
-      photo, into the scene editor&rsquo;s backgrounds. An uploaded video has no
-      still frame, so it can be shown on the globe but not chosen as a scene
-      background.
+      Add a photo or video at the center of the map.
     </>
   ),
 }: MediaUploadSectionProps) {
@@ -148,10 +144,10 @@ export function MediaUploadSection({
   return (
     <section className="io-section">
       <h3>{heading}</h3>
-      <p className="io-hint">{hint}</p>
+      {upload.available && <p className="io-hint">{hint}</p>}
 
       {!upload.available && upload.reason && (
-        <p className="io-note" role="status">{upload.reason}</p>
+        <p className="io-upload-status" role="status">{upload.reason}</p>
       )}
 
       {/* Opened by the button below; see the same input in InteropPanel. Out of

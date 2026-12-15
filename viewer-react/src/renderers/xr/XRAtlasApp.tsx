@@ -9,18 +9,36 @@
  * Loading, failure and "connected but empty" are worth the same care here as in
  * the flat app: a blank sky in a headset is indistinguishable from a crash.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStory } from '../../story/useStory.js';
+import { readLocalHandoff } from '../../story/localHandoff.js';
 import { deriveModel } from '../../model/atlasModel.js';
 import { XRStoryScene, type XREntry } from '../XRStoryScene.js';
+import { storyPaths } from './pathData.js';
 import { StoryLoadError } from '../../ui/StoryLoadError.js';
 
 /** `entry` says which session the scene leads with: see `XRStoryScene`. */
 export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
-  const { story, error, loading, source, memory } = useStory();
+  const { story: loadedStory, error, loading, source, isSample, memory } = useStory();
+  const [localStory, setLocalStory] = useState<typeof loadedStory>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [localLoading, setLocalLoading] = useState(true);
+  useEffect(() => {
+    if (!loadedStory || loading || error) return;
+    let live = true;
+    setLocalLoading(true);
+    void readLocalHandoff(loadedStory, source)
+      .then((next) => { if (live) setLocalStory(next); })
+      .catch((reason: unknown) => {
+        if (live) setLocalError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => { if (live) setLocalLoading(false); });
+    return () => { live = false; };
+  }, [loadedStory, source, loading, error]);
+  const story = localStory ?? loadedStory;
   const model = useMemo(() => (story ? deriveModel(story) : null), [story]);
 
-  if (loading) {
+  if (loading || (loadedStory && localLoading)) {
     return (
       <div className="atlas-boot">
         <div className="msg">Loading Companion Atlas…</div>
@@ -28,11 +46,11 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     );
   }
 
-  if (error || !model || !story) {
-    return <StoryLoadError error={error} memoryUrl={memory?.url} />;
+  if (error || localError || !model || !story) {
+    return <StoryLoadError error={error ?? localError} memoryUrl={memory?.url} />;
   }
 
-  if (source === 'memory' && model.memories.length === 0) {
+  if (source === 'memory' && model.memories.length === 0 && storyPaths(story).length === 0) {
     return (
       <div className="atlas-boot">
         <div className="msg">
@@ -47,5 +65,12 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     );
   }
 
-  return <XRStoryScene story={story} memories={model.memories} entry={entry} />;
+  return (
+    <XRStoryScene
+      story={story}
+      memories={model.memories}
+      entry={entry}
+      dataLabel={localStory ? 'Local import' : isSample ? 'Demo data' : source === 'memory' ? 'Companion Memory' : 'Published story'}
+    />
+  );
 }

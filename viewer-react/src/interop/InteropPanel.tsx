@@ -11,7 +11,7 @@
  * network's worth of state (progress, warnings, a lossiness report) that has
  * nothing to do with reading a dropped file.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Story } from '@companion-atlas/story';
 import { INTEROP_ACCEPT } from './detectFormat.js';
 import { importFiles, type ImportedFile } from './importFile.js';
@@ -63,6 +63,7 @@ export interface InteropPanelProps {
    * what makes `deriveModel`'s entity fallback project every row.
    */
   onMemoryImported: (result: MemoryImport) => void;
+  onConnectMemory?: () => void;
   /** Link to store on an exported story event. Already scrubbed of `?memory=`
    *  and `?token=` — a share URL is a public artifact. */
   shareUrl?: () => string | undefined;
@@ -81,13 +82,41 @@ export interface InteropPanelProps {
 
 export function InteropPanel({
   open, onClose, story, files, onImported, onRemoveFile, onClearImported, onFrameImported,
-  memory, onMemoryImported, shareUrl, uploadPosition, onShare,
+  memory, onMemoryImported, onConnectMemory, shareUrl, uploadPosition, onShare,
 }: InteropPanelProps) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const compactTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seenFileCount = useRef(files.length);
+  const wasOpen = useRef(open);
+
+  const cancelCompactTimer = useCallback(() => {
+    if (compactTimer.current) clearTimeout(compactTimer.current);
+    compactTimer.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (open && !wasOpen.current) setCompact(false);
+    wasOpen.current = open;
+  }, [open]);
+
+  useEffect(() => {
+    const added = files.slice(seenFileCount.current);
+    seenFileCount.current = files.length;
+    if (!files.length) { cancelCompactTimer(); setCompact(false); return; }
+    if (!open || !added.some((f) => !f.error && (f.items.length || f.layers?.length))) return;
+    if (!window.matchMedia('(max-width: 760px)').matches) return;
+    cancelCompactTimer();
+    // Show the result long enough to read, then give the map back. The compact
+    // strip keeps the count and an Expand action in view.
+    compactTimer.current = setTimeout(() => setCompact(true), 2500);
+  }, [files, open, cancelCompactTimer]);
+
+  useEffect(() => cancelCompactTimer, [cancelCompactTimer]);
   // Above the `!open` early return: a closed panel must still be allowed to
   // hold a running import, or closing the drawer would cancel one mid-page.
-  const transfer = useMemoryTransfer(memory, { onImported: onMemoryImported, shareUrl });
+  const transfer = useMemoryTransfer(memory?.historyScope ? null : memory, { onImported: onMemoryImported, shareUrl });
 
   const take = useCallback(
     async (list: FileList | File[] | null) => {
@@ -126,11 +155,26 @@ export function InteropPanel({
   const failed = files.filter((f) => f.error);
 
   return (
-    <aside className="atlas-interop" aria-label="Import and export">
+    <aside
+      className={`atlas-interop${compact ? ' is-compact' : ''}`}
+      aria-label="Import and export"
+      onPointerDown={cancelCompactTimer}
+      onScroll={cancelCompactTimer}
+    >
       <header className="io-head">
         <h2>Import &amp; export</h2>
+        <button
+          type="button"
+          className="io-minimize"
+          aria-expanded={!compact}
+          onClick={() => { cancelCompactTimer(); setCompact((value) => !value); }}
+        >{compact ? 'Expand' : 'Minimize'}</button>
         <button className="io-close" aria-label="Close import and export" onClick={onClose}>✕</button>
       </header>
+      <div className="io-peek" role="status">
+        <span>{summarise(files)}</span>
+        <button type="button" onClick={() => setCompact(false)}>Show files</button>
+      </div>
 
       {onShare && (
         // First, because it is the exit most people want and the only one that
@@ -145,16 +189,7 @@ export function InteropPanel({
               "or an <iframe>" here regardless would have made that promise in
               exactly the state this panel is most used in, and the control it
               replaced ("Copy link to this view") never did. */}
-          <p className="io-hint">
-            {memory
-              ? 'A link that reopens the globe at this camera and this moment. Your Companion Memory address and token are never included — which is also why a private archive cannot be embedded in a page.'
-              : (
-                <>
-                  A link that reopens the globe at this camera and this moment, or an{' '}
-                  <code>&lt;iframe&gt;</code> to paste into a page.
-                </>
-              )}
-          </p>
+          {memory && <p className="io-hint">The link saves this camera and time without private memories.</p>}
           <div className="io-actions">
             <button className="atlas-btn primary" onClick={onShare}>
               <ShareIcon />{memory ? 'Copy a link to this view' : 'Copy a link or embed code'}
@@ -166,9 +201,7 @@ export function InteropPanel({
       <section className="io-section">
         <h3>Bring data in</h3>
         <p className="io-hint">
-          Drop a file anywhere on the globe, or choose one. KML, GeoJSON and Atlas
-          story files. Everything imported becomes part of the story, so it can be
-          exported again, collected, and seen in a headset.
+          Drop or choose KML, GPX, GeoJSON, or an Atlas story.
         </p>
         {/* The button below is the control: it opens this picker. The input is
             only the mechanism, so it is kept out of the tab order and the
@@ -192,7 +225,9 @@ export function InteropPanel({
 
       <MediaUploadSection api={ATLAS_API} onUploaded={took} position={uploadPosition} />
 
-      <MemoryImportSection transfer={transfer} />
+      {memory?.historyScope ? (
+        <p className="io-hint">Your approved connection shows located history on the globe. To import more from Memory or save to it, connect with a separate Memory account.</p>
+      ) : <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} />}
 
       {files.length > 0 && (
         <section className="io-section">
@@ -227,8 +262,7 @@ export function InteropPanel({
       <section className="io-section">
         <h3>Take data out</h3>
         <p className="io-hint">
-          KML opens in Google Earth, QGIS and most GIS tools. Times travel with it —
-          a <code>gx:Track</code> keeps a journey&rsquo;s per-point timestamps.
+          KML for Google Earth; story JSON for the full Atlas story.
         </p>
         <div className="io-actions">
           <button className="atlas-btn" disabled={!story} onClick={() => story && downloadKml(story)}>
@@ -238,13 +272,9 @@ export function InteropPanel({
             <DownloadIcon />Export story JSON
           </button>
         </div>
-        <p className="io-note">
-          Scenes, cameras and narration are not represented in KML and will not survive
-          the round trip. Export story JSON to keep them.
-        </p>
       </section>
 
-      <MemoryExportSection transfer={transfer} story={story} />
+      {!memory?.historyScope && <MemoryExportSection transfer={transfer} story={story} />}
     </aside>
   );
 }
@@ -256,7 +286,7 @@ export function DropOverlay({ visible }: { visible: boolean }) {
     <div className="atlas-dropzone" role="presentation">
       <div className="dz-card">
         <strong>Drop to import</strong>
-        <span>KML, GeoJSON or an Atlas story</span>
+        <span>KML, GPX, GeoJSON or an Atlas story</span>
       </div>
     </div>
   );

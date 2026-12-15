@@ -222,7 +222,7 @@ export function useSkyGrab(world: WorldHandle, opts: SkyGrabOptions): void {
  * photorealistic tiles arrive with PBR materials, and a fixed key light leaves
  * a street at midnight lit from the same corner as one at noon.
  */
-export function SkyLight({ world, timeMs }: { world: WorldHandle; timeMs: () => number }) {
+export function SkyLight({ world, timeMs, intensityMultiplier = 1 }: { world: WorldHandle; timeMs: () => number; intensityMultiplier?: number }) {
   const light = useRef<DirectionalLight>(null);
 
   // `timeMs` is a getter, not a value. The scrubbed instant lives in a ref so
@@ -234,7 +234,7 @@ export function SkyLight({ world, timeMs }: { world: WorldHandle; timeMs: () => 
     if (light.current) light.current.position.copy(world.head).addScaledVector(_dir, 8);
   });
 
-  return <directionalLight ref={light} intensity={2.4} />;
+  return <directionalLight ref={light} intensity={2.4 * intensityMultiplier} />;
 }
 
 /**

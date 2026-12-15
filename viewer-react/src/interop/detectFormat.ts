@@ -13,6 +13,7 @@
 
 export type InteropFormat =
   | 'kml'
+  | 'gpx'
   | 'geojson'
   | 'story'
   | 'kmz'
@@ -46,7 +47,8 @@ export function detectFormat(fileName: string, head: string, headBytes?: Uint8Ar
   // by a declaration, a BOM (already stripped by trimStart for our purposes),
   // or comments. Matching on the root element rather than the declaration
   // avoids claiming every XML file is KML.
-  if (/^<\?xml|^<kml[\s>]/i.test(trimmed)) {
+  if (/^<\?xml|^<(?:[A-Za-z_][\w.-]*:)?(?:kml|gpx)[\s>]/i.test(trimmed)) {
+    if (/<(?:[A-Za-z_][\w.-]*:)?gpx[\s>]/i.test(head)) return 'gpx';
     if (/<kml[\s>]/i.test(head)) return 'kml';
     return 'unknown';
   }
@@ -68,6 +70,7 @@ export function detectFormat(fileName: string, head: string, headBytes?: Uint8Ar
   }
 
   if (name.endsWith('.kml')) return 'kml';
+  if (name.endsWith('.gpx')) return 'gpx';
   if (name.endsWith('.kmz')) return 'kmz';
   if (name.endsWith('.geojson')) return 'geojson';
 
@@ -77,4 +80,4 @@ export function detectFormat(fileName: string, head: string, headBytes?: Uint8Ar
 /** File-picker `accept` value. `.json` is included because GeoJSON is very
  *  often saved that way, and `detectFormat` separates a story from a
  *  FeatureCollection by content. */
-export const INTEROP_ACCEPT = '.kml,.kmz,.geojson,.json,application/geo+json,application/vnd.google-earth.kml+xml';
+export const INTEROP_ACCEPT = '.kml,.kmz,.gpx,.geojson,.json,application/geo+json,application/gpx+xml,application/vnd.google-earth.kml+xml';

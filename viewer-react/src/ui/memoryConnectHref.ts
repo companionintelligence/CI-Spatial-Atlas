@@ -1,25 +1,41 @@
+import { safeServiceUrl } from '../discovery/companion.js';
+
 /**
- * The address the viewer reloads into to connect a Companion Memory: the current page with
- * `?memory=` set to the address the person typed. Null when the typed value is not an
- * http(s) base address without embedded credentials or query data, so the
- * sheet can say why instead of reloading into a broken or unsafe link.
- *
- * Pure, so the rule that decides what a visitor is connected to is testable on its own.
+ * Normalize a pasted Memory app page or API base. A copied hosted page may
+ * contain its harmless view filter; no credential, fragment, or other query
+ * reaches Atlas's shareable address bar.
  */
-import { memoryAddress } from '../story/rememberedMemory.js';
+export function memoryAddressFromInput(currentHref: string, address: string): string | null {
+  let memory: URL;
+  let current: URL;
+  try {
+    if (address.length > 2048 || address.includes('#')) return null;
+    const safe = safeServiceUrl(address);
+    if (!safe) return null;
+    memory = new URL(safe);
+    current = new URL(currentHref);
+  } catch {
+    return null;
+  }
 
+  if (memory.origin !== current.origin && /^\/memory(?:\/|$)/.test(memory.pathname)) {
+    if ([...memory.searchParams.keys()].some((key) => key !== 'view')) return null;
+    memory.pathname = '/api';
+    memory.search = '';
+  } else if (memory.search) {
+    return null;
+  }
+  return memory.href;
+}
+
+/** Connect to a sanitized address without carrying credentials from a prior Memory. */
 export function memoryConnectHref(currentHref: string, address: string): string | null {
-  const memory = memoryAddress(address);
+  const memory = memoryAddressFromInput(currentHref, address);
   if (!memory) return null;
-
   const next = new URL(currentHref);
-
   next.searchParams.set('memory', memory);
-  // A previous Memory's URL credentials must not follow the user to a newly
-  // selected server. A story link would also override this new connection.
   next.searchParams.delete('token');
   next.searchParams.delete('apiKey');
   next.searchParams.delete('story');
-
   return next.href;
 }

@@ -158,12 +158,16 @@ export function storyToCzml(story: Story): CzmlResult {
         // A single-sample track has no span — extend availability to the doc stop
         // so the entity stays visible instead of flashing for zero seconds.
         const last = path.length > 1 ? iso(path[path.length - 1]!.time) : iso(bounds.stop);
+        const trailTime = Math.max(0, (Date.parse(last) - Date.parse(first)) / 1000);
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
           availability: `${first}/${last}`,
           position: { epoch: first, cartographicDegrees: relativeSamples(path) },
-          path: { material: { solidColor: { color: cssToRgba(item.color ?? '#39c0ff') } }, width: 3, leadTime: 0 },
+          // Cesium otherwise shows only its short default trail. A track from
+          // an imported GPX should grow as time plays and remain wholly visible
+          // at the end, including the route between its waypoints.
+          path: { material: { solidColor: { color: cssToRgba(item.color ?? '#39c0ff') } }, width: 3, leadTime: 0, trailTime },
           point: { pixelSize: 8, color: cssToRgba(item.color ?? '#39c0ff') },
         });
         break;

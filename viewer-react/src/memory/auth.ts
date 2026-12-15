@@ -85,6 +85,18 @@ export function clearMemoryToken(): void {
   }
 }
 
+/** Forget only the tab token filed under this Memory address. */
+export function clearMemoryTokenForUrl(memoryUrl: string): boolean {
+  const stored = readStoredAuth();
+  if (!stored || stored.memoryUrl !== normalizeMemoryUrl(memoryUrl)) return false;
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function responseMessage(res: Response, fallback: string): Promise<string> {
   try {
     const body = (await res.json()) as { message?: string; error?: string };

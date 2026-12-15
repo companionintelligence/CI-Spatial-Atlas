@@ -67,6 +67,7 @@ const _forward = new Vector3();
 const _bearing = new Vector3();
 const _handPos = new Vector3();
 const _handQuat = new Quaternion();
+const _viewQuat = new Quaternion();
 const _offset = new Vector3();
 const _look = new Matrix4();
 
@@ -180,6 +181,16 @@ export function StreetViewPlate({ world, memories, focusedId, hand = 'left' }: S
     // to stop is here: with no key there is nothing to peek at, and the scan
     // would otherwise walk every memory four times a second for nothing.
     if (!configured) return;
+    // A scrapbook picture belongs to a selected memory. Automatically
+    // opening it for the first gaze candidate crowded the globe on arrival.
+    if (!focusedId) {
+      if (chosen.current !== null) {
+        chosen.current = null;
+        setPeekId(null);
+      }
+      if (group.current) group.current.visible = false;
+      return;
+    }
 
     // Re-target a few times a second. The scan is the same horizon-and-gaze test
     // the pin labels run, and at 4 Hz over a few hundred memories it costs
@@ -187,7 +198,11 @@ export function StreetViewPlate({ world, memories, focusedId, hand = 'left' }: S
     // because the plate deliberately resists changing its mind (see `margin`).
     if (state.clock.elapsedTime > nextScan.current) {
       nextScan.current = state.clock.elapsedTime + 0.25;
-      state.camera.getWorldDirection(_forward);
+      const space = state.gl.xr.getReferenceSpace?.();
+      const view = frame && space ? frame.getViewerPose(space) : null;
+      const o = view?.transform.orientation;
+      if (o) _forward.set(0, 0, -1).applyQuaternion(_viewQuat.set(o.x, o.y, o.z, o.w));
+      else state.camera.getWorldDirection(_forward);
       const found = candidates.current;
       found.length = 0;
       for (const point of points) {
@@ -204,6 +219,7 @@ export function StreetViewPlate({ world, memories, focusedId, hand = 'left' }: S
 
     const node = group.current;
     if (!node) return;
+    node.visible = true;
 
     // Ride the off hand when there is one. Grip poses and the head are read in
     // the same reference space, so no XR-origin transform is needed here — the

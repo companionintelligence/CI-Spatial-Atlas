@@ -20,12 +20,16 @@
  * whose terms require the credit, and in a headset there is no DOM to put it
  * in, so the attributions are lifted out to the caller to render in-scene.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackSide, Color, DoubleSide } from 'three';
-import { TilesPlugin, TilesRenderer } from '3d-tiles-renderer/r3f';
-import { GoogleCloudAuthPlugin, TileCompressionPlugin, TilesFadePlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
-import type { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { buildModuleUrl } from 'cesium';
+import { BackSide, CanvasTexture, Color, DoubleSide, LinearMipmapLinearFilter, SRGBColorSpace, Vector2, type Camera, type Object3D } from 'three';
+import { GoogleCloudAuthPlugin, TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
+import { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
 import { EARTH_RADIUS_M } from './worldTransform.js';
+import { syncTileCameras } from './tileCameras.js';
+import { createTileHealth, recordTileError, recordTileModel } from './tileHealth.js';
+import { watchTileAttributions } from './tileAttributions.js';
 
 /** WGS84 polar radius over equatorial radius — the ellipsoid's flattening. */
 const POLAR_RATIO = 6_356_752.314245 / 6_378_137;
@@ -36,6 +40,9 @@ const ESRI_CREDIT =
   'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community';
 /** Esri's World Imagery cache tops out here; asking beyond it only 404s. */
 const ESRI_MAX_LEVEL = 18;
+/** Cesium ships these Natural Earth II tiles with Atlas already. Level 1 is a
+ * 1024 × 512 whole-Earth image, available locally while network tiles stream. */
+const BASEMAP_LEVELS = [1, 2] as const;
 
 export type TileSource = 'esri' | 'google';
 
@@ -50,6 +57,10 @@ export interface ImageryGlobeProps {
   onAttributions?: (lines: string[]) => void;
   /** Called when the chosen source cannot load, so the caller can fall back. */
   onFailed?: (source: TileSource) => void;
+  /** Called when the first visible source model has arrived. */
+  onReady?: () => void;
+  /** Current comfort motion, used to lower tile work during movement. */
+  motion?: { vection: number };
 }
 
 /**
@@ -67,10 +78,57 @@ export interface ImageryGlobeProps {
  * spare and is still invisible from orbit and 64 km underfoot at street level.
  */
 function GlobeBody() {
+  const [texture, setTexture] = useState<CanvasTexture | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const loadTile = (level: number, x: number, y: number): Promise<HTMLImageElement> =>
+      new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('Natural Earth tile unavailable'));
+        image.src = buildModuleUrl(`Assets/Textures/NaturalEarthII/${level}/${x}/${y}.jpg`);
+      });
+
+    const upgrade = async (level: number) => {
+      const columns = 2 ** (level + 1);
+      const rows = 2 ** level;
+      const images = await Promise.all(Array.from({ length: columns * rows }, (_, i) =>
+        loadTile(level, i % columns, Math.floor(i / columns))));
+      if (!live) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = columns * 256;
+      canvas.height = rows * 256;
+      const context = canvas.getContext('2d');
+      if (!context) return;
+      // Natural Earth uses TMS rows (south first); canvas runs north first.
+      images.forEach((image, i) => context.drawImage(image, (i % columns) * 256, (rows - 1 - Math.floor(i / columns)) * 256));
+      const next = new CanvasTexture(canvas);
+      next.colorSpace = SRGBColorSpace;
+      next.generateMipmaps = true;
+      next.minFilter = LinearMipmapLinearFilter;
+      next.anisotropy = 4;
+      next.needsUpdate = true;
+      setTexture(next);
+    };
+    void (async () => {
+      for (const level of BASEMAP_LEVELS) {
+        try { await upgrade(level); } catch { break; }
+      }
+    })();
+
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => () => texture?.dispose(), [texture]);
+
   return (
     <mesh rotation={[Math.PI / 2, 0, 0]} scale={[1, POLAR_RATIO, 1]}>
       <sphereGeometry args={[EARTH_RADIUS_M * 0.99, 64, 32]} />
-      <meshBasicMaterial color="#062434" side={DoubleSide} />
+      {/* A material compiled before its map arrives has no USE_MAP shader
+          define. Remount when the texture changes; otherwise its white base
+          colour shows through every gap in the streamed tile mesh. */}
+      <meshBasicMaterial key={texture?.uuid ?? 'solid'} color={texture ? '#ffffff' : '#062434'} map={texture} side={DoubleSide} />
     </mesh>
   );
 }
@@ -115,102 +173,102 @@ function Atmosphere() {
 }
 
 /** Pull the human-readable credits off a tile set as it loads. */
-function useAttributions(onAttributions: ((lines: string[]) => void) | undefined, extra: string[]) {
-  const [tiles, setTiles] = useState<TilesRendererImpl | null>(null);
-
+function useAttributions(tiles: TilesRendererImpl | null, onAttributions: ((lines: string[]) => void) | undefined, extra: string[]) {
   useEffect(() => {
     if (!onAttributions) return;
-    const publish = () => {
-      const lines = tiles
-        ? tiles
-            .getAttributions()
-            .filter((a) => a.type === 'string' && a.value)
-            .map((a) => String(a.value))
-        : [];
-      onAttributions([...extra, ...lines]);
-    };
-    publish();
-    if (!tiles) return;
-    tiles.addEventListener('load-tileset', publish);
-    return () => tiles.removeEventListener('load-tileset', publish);
+    const feed = tiles ? {
+      read: () => tiles.getAttributions(),
+      listen: (event: 'load-tileset' | 'tile-visibility-change', callback: () => void) => {
+        tiles.addEventListener(event, callback);
+        return () => tiles.removeEventListener(event, callback);
+      },
+    } : null;
+    return watchTileAttributions(feed, extra, onAttributions);
     // `extra` is a literal array from the caller; depending on its contents
     // rather than its identity keeps this from re-subscribing every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tiles, onAttributions, extra.join('|')]);
 
-  return setTiles;
 }
 
-export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed }: ImageryGlobeProps) {
+const _drawingSize = new Vector2();
+
+export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onReady, motion }: ImageryGlobeProps) {
   const google = source === 'google';
-  const setTiles = useAttributions(onAttributions, google ? ['Imagery © Google'] : [ESRI_CREDIT]);
+  const [tiles, setTiles] = useState<TilesRendererImpl | null>(null);
+  useAttributions(tiles, onAttributions, google ? ['Imagery © Google'] : [ESRI_CREDIT]);
 
-  // A single failed tile is normal — a request is cancelled the moment the
-  // viewer turns away from it. What is worth falling back over is a source that
-  // never delivers anything at all, so count errors against successes and only
-  // give up while the count of successes is still zero.
-  const health = useRef({ errors: 0, loaded: 0 });
+  // A coarse model can load successfully while every subsequent detail tile
+  // fails. Keep fallback available after that first success, but require a
+  // short burst of failures so a stray bad tile does not switch sources.
+  const health = useRef(createTileHealth());
+  const registered = useRef(new Set<Camera>());
+  const lastMotion = useRef(0);
   useEffect(() => {
-    health.current = { errors: 0, loaded: 0 };
-  }, [source]);
-  const onLoadError = useCallback(() => {
-    health.current.errors += 1;
-    if (health.current.loaded === 0 && health.current.errors >= 3) onFailed?.(source);
-  }, [onFailed, source]);
-  const onLoadContent = useCallback(() => {
-    health.current.loaded += 1;
-  }, []);
+    health.current = createTileHealth();
+    registered.current.clear();
+    const next = new TilesRendererImpl(google ? undefined : ESRI_URL);
+    next.errorTarget = google ? errorTarget : 3;
+    // The library's defaults retain ~430 MB and thousands of models, beyond
+    // a standalone browser's useful GPU budget. Evict unused content sooner.
+    next.lruCache.minBytesSize = 96 * 1024 * 1024;
+    next.lruCache.maxBytesSize = 160 * 1024 * 1024;
+    next.lruCache.minSize = 192;
+    next.lruCache.maxSize = 320;
+    next.downloadQueue.maxJobs = 4;
+    next.parseQueue.maxJobs = 2;
+    if (google) {
+      next.registerPlugin(new GoogleCloudAuthPlugin({ apiToken: googleApiKey() ?? '', autoRefreshToken: true, useRecommendedSettings: false }));
+      next.registerPlugin(new TileCompressionPlugin({ disableMipmaps: false }));
+    } else {
+      next.registerPlugin(new XYZTilesPlugin({ levels: ESRI_MAX_LEVEL, shape: 'ellipsoid', useRecommendedSettings: false }));
+    }
+    const loadError = (event: { tile: unknown | null }) => {
+      if (recordTileError(health.current, event.tile === null, performance.now())) onFailed?.(source);
+    };
+    const loadModel = (_event: { scene: Object3D }) => {
+      if (recordTileModel(health.current)) onReady?.();
+    };
+    next.addEventListener('load-error', loadError);
+    next.addEventListener('load-model', loadModel);
+    setTiles(next);
+    const env = (import.meta as unknown as { env: Record<string, unknown> }).env;
+    if (env.DEV) {
+      (window as unknown as { __atlasTiles?: unknown }).__atlasTiles = {
+        stats: () => ({ cameras: next.cameras.length, visible: next.visibleTiles.size, active: next.activeTiles.size,
+          errorTarget: next.errorTarget, cacheMaxBytes: next.lruCache.maxBytesSize }),
+      };
+    }
+    return () => {
+      next.removeEventListener('load-error', loadError);
+      next.removeEventListener('load-model', loadModel);
+      next.dispose();
+      registered.current.clear();
+      setTiles(null);
+      delete (window as unknown as { __atlasTiles?: unknown }).__atlasTiles;
+    };
+  }, [source, google, errorTarget, onFailed, onReady]);
 
-  // These have to be referentially stable. `<TilesPlugin>` compares `args` one
-  // level deep, so a fresh `[{ … }]` literal counts as a change and the plugin
-  // is torn down and rebuilt on every render of this component. The rebuilt
-  // instance never gets `loadRootTileset` again — the tile set is already
-  // loaded — so it comes up with no tiling scheme and every tile fetch dies in
-  // `getTileBounds`. The globe stays empty and nothing says why.
-  const esriArgs = useMemo(
-    () => [
-      {
-        levels: ESRI_MAX_LEVEL,
-        shape: 'ellipsoid' as const,
-        // The plugin's "recommended" preset pins errorTarget to 1, which is a
-        // desktop map viewer's budget, not a headset's.
-        useRecommendedSettings: false,
-      },
-    ],
-    [],
-  );
-  const googleArgs = useMemo(() => [{ apiToken: googleApiKey() ?? '', autoRefreshToken: true }], []);
+  useFrame((state) => {
+    if (!tiles) return;
+    const { gl, camera } = state;
+    const presenting = gl.xr.isPresenting;
+    const eyes = presenting ? gl.xr.getCamera().cameras : null;
+    const size = presenting ? gl.getDrawingBufferSize(_drawingSize) : state.size;
+    syncTileCameras(tiles, registered.current, camera, eyes, size);
+    if (motion?.vection && motion.vection > 0.2) lastMotion.current = performance.now();
+    const moving = performance.now() - lastMotion.current < 350;
+    tiles.errorTarget = google
+      ? (presenting ? (moving ? 18 : 10) : errorTarget)
+      : (presenting ? (moving ? 8 : 4) : 3);
+    tiles.group.updateWorldMatrix(true, true);
+    tiles.update();
+  }, -50);
 
   return (
     <>
       <GlobeBody />
-      {google ? (
-        <TilesRenderer
-          key="google"
-          ref={setTiles}
-          errorTarget={errorTarget}
-          onLoadError={onLoadError}
-          onLoadContent={onLoadContent}
-        >
-          <TilesPlugin plugin={GoogleCloudAuthPlugin} args={googleArgs} />
-          {/* Google's tiles arrive as uncompressed glTF; packing the attributes
-              on load is the difference between a comfortable frame budget and
-              a stuttering one on standalone headsets. */}
-          <TilesPlugin plugin={TileCompressionPlugin} />
-          <TilesPlugin plugin={TilesFadePlugin} />
-        </TilesRenderer>
-      ) : (
-        <TilesRenderer
-          key="esri"
-          ref={setTiles}
-          url={ESRI_URL}
-          errorTarget={errorTarget}
-          onLoadError={onLoadError}
-          onLoadContent={onLoadContent}
-        >
-          <TilesPlugin plugin={XYZTilesPlugin} args={esriArgs} />
-        </TilesRenderer>
-      )}
+      {tiles && <primitive object={tiles.group} />}
       <Atmosphere />
     </>
   );
@@ -224,7 +282,12 @@ export function googleApiKey(): string | undefined {
 
 /** Resolve `?tiles=` against what is actually configured. */
 export function initialTileSource(): TileSource {
+  const preference = tilePreference();
+  return preference !== 'esri' && preference !== 'hybrid' && googleApiKey() ? 'google' : 'esri';
+}
+
+/** `hybrid` saves tile memory by using Esri at orbit scale. */
+export function tilePreference(): 'auto' | 'hybrid' | TileSource {
   const wanted = new URLSearchParams(window.location.search).get('tiles');
-  if (wanted === 'esri' || wanted === 'google') return wanted === 'google' && !googleApiKey() ? 'esri' : wanted;
-  return googleApiKey() ? 'google' : 'esri';
+  return wanted === 'esri' || wanted === 'google' || wanted === 'hybrid' ? wanted : 'auto';
 }

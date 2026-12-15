@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { isMemoryAuthError, signInToMemory } from '../memory/auth.js';
 import { portalSignInAvailable, startPortalSignIn } from '../auth/portalReturn.js';
 import { DeleteMemoryAccount } from './DeleteMemoryAccount.js';
+import { HistoryGrantConnect } from './HistoryGrantConnect.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 
@@ -15,7 +16,9 @@ function retry(): void {
  * server is empty, offline, or unauthorised; this keeps those outcomes distinct
  * and gives live-memory users a path back into the product.
  */
-export function StoryLoadError({ error, memoryUrl }: { error: string | null; memoryUrl?: string }) {
+export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
+  error: string | null; memoryUrl?: string; historyScope?: boolean;
+}) {
   const authError = Boolean(memoryUrl) && isMemoryAuthError(error);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -55,6 +58,19 @@ export function StoryLoadError({ error, memoryUrl }: { error: string | null; mem
       setBusy(false);
     }
   };
+
+  if (historyScope) {
+    return (
+      <div className="atlas-boot">
+        <div className="msg" role="alert">
+          <strong>Couldn’t load your approved Memory.</strong>
+          <span>{error ?? 'The approved Memory could not be reached.'}</span>
+          <HistoryGrantConnect />
+          <button className="atlas-btn" type="button" onClick={retry}>Try again</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="atlas-boot">

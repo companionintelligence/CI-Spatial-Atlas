@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { Viewer, CzmlDataSource, Cesium3DTileset, type CesiumComponentRef } from 'resium';
-import { storyToCzml, type Story, type Place } from '@companion-atlas/story';
+import { storyToCzml, timelineBounds, type Story, type Place } from '@companion-atlas/story';
 import type { AtlasMemory } from '../model/atlasModel.js';
-import { BASEMAPS, DEFAULT_BASEMAP, offlineImagery, resolveBasemap } from './basemaps.js';
+import type { MemoryWeather } from '../memory/weather.js';
+import { weatherScenePreset } from './historicalAtmosphere.js';
+import { BASEMAPS, DEFAULT_BASEMAP, gibsTimesForWindow, offlineImagery, resolveBasemap } from './basemaps.js';
 import { createTerrain } from './terrain.js';
 import { createLayerScene, isAtlasManagedImagery, type LayerScene } from '../layers/cesium.js';
 import type { AtlasLayer } from '../layers/model.js';
@@ -156,6 +158,51 @@ function applySunLighting(globe: Cesium.Globe, on: boolean, stock: { out: number
   globe.lightingFadeInDistance = on ? LIT_FADE_IN : stock.in;
 }
 
+/** Keep the working globe visible until Google's initial view has loaded. */
+export function attachPhotorealisticTiles(
+  viewer: Cesium.Viewer,
+  tileset: Cesium.Cesium3DTileset,
+  onUnavailable: () => void,
+  timeoutMs = 20_000,
+): () => void {
+  let active = true;
+  let ready = false;
+  let hasVisibleTile = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onReady = () => {
+    if (!active || !hasVisibleTile || viewer.isDestroyed()) return;
+    ready = true;
+    if (timer) clearTimeout(timer);
+    viewer.scene.globe.show = false;
+    nudge(viewer);
+  };
+  const stopVisible = tileset.tileVisible.addEventListener(() => { hasVisibleTile = true; });
+  const stopReady = tileset.initialTilesLoaded.addEventListener(onReady);
+  const detach = () => {
+    if (!active) return;
+    active = false;
+    if (timer) clearTimeout(timer);
+    stopVisible();
+    stopReady();
+    if (viewer.isDestroyed()) return;
+    viewer.scene.primitives.remove(tileset);
+    viewer.scene.globe.show = true;
+    nudge(viewer);
+  };
+  try {
+    viewer.scene.primitives.add(tileset);
+  } catch (e) {
+    detach();
+    throw e;
+  }
+  if (!ready) timer = setTimeout(() => {
+    if (!active) return;
+    detach();
+    onUnavailable();
+  }, timeoutMs);
+  return detach;
+}
+
 /**
  * The globe. CesiumJS via Resium, framed inside the redesign shell (not
  * fullscreen; the shell owns the chrome, so Cesium's own widgets are off). The
@@ -181,11 +228,72 @@ const EMPTY_IDS: readonly string[] = [];
 export type SceneModeName = '3d' | '2d' | 'columbus';
 
 const SCENE_MORPH_SECONDS = 1.2;
+const MOBILE_MAP_MIN_SPAN_METRES = 80_000;
+const MOBILE_MAP_MAX_SPAN_METRES = 3_000_000;
+
+type MobileProjectionView = { lat: number; lon: number; spanMetres: number };
+
+/** Capture the area the reader was exploring before Cesium changes projection.
+ * A whole-world camera is narrowed around the current place on phones; close
+ * views keep their centre and scale so an imported route survives the switch. */
+function mobileProjectionView(
+  viewer: Cesium.Viewer,
+  focus: Pick<AtlasMemory, 'lat' | 'lon'> | null,
+): MobileProjectionView {
+  const { camera, scene } = viewer;
+  const radius = scene.globe.ellipsoid.maximumRadius;
+  const rectangle = scene.mode !== Cesium.SceneMode.MORPHING
+    ? camera.computeViewRectangle(scene.globe.ellipsoid) : undefined;
+  const rectangleSpan = rectangle ? (rectangle.north - rectangle.south) * radius : NaN;
+  const height = camera.positionCartographic.height;
+  const span = Number.isFinite(rectangleSpan) && rectangleSpan > 0
+    ? rectangleSpan : Number.isFinite(height) ? Math.abs(height) * 1.3 : MOBILE_MAP_MAX_SPAN_METRES;
+  const focusValid = focus?.lat != null && focus.lon != null &&
+    Number.isFinite(focus.lat) && Number.isFinite(focus.lon);
+  const centre = rectangle ? Cesium.Rectangle.center(rectangle) : null;
+  const picked = !centre && scene.mode !== Cesium.SceneMode.MORPHING
+    ? camera.pickEllipsoid(
+      new Cesium.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2),
+      scene.globe.ellipsoid,
+    ) : undefined;
+  const pickedCentre = picked ? Cesium.Cartographic.fromCartesian(picked) : null;
+  const useFocus = focusValid && (span > MOBILE_MAP_MAX_SPAN_METRES || (!centre && !pickedCentre));
+  const lat = useFocus ? focus!.lat! : Cesium.Math.toDegrees((centre ?? pickedCentre)?.latitude ?? 0);
+  const lon = useFocus ? focus!.lon! : Cesium.Math.toDegrees((centre ?? pickedCentre)?.longitude ?? 0);
+  return {
+    lat, lon,
+    spanMetres: Cesium.Math.clamp(span, MOBILE_MAP_MIN_SPAN_METRES, MOBILE_MAP_MAX_SPAN_METRES),
+  };
+}
+
+function frameMobileProjection(viewer: Cesium.Viewer, mode: Cesium.SceneMode, view: MobileProjectionView): void {
+  const { camera, scene } = viewer;
+  if (mode === Cesium.SceneMode.SCENE2D) {
+    const radius = scene.globe.ellipsoid.maximumRadius;
+    const halfLat = view.spanMetres / (2 * radius);
+    const halfLon = halfLat * scene.canvas.clientWidth / Math.max(1, scene.canvas.clientHeight);
+    const latitude = Cesium.Math.clamp(
+      Cesium.Math.toRadians(view.lat), -Math.PI / 2 + halfLat, Math.PI / 2 - halfLat,
+    );
+    const longitude = Cesium.Math.toRadians(view.lon);
+    camera.setView({ destination: new Cesium.Rectangle(
+      Cesium.Math.negativePiToPi(longitude - halfLon), latitude - halfLat,
+      Cesium.Math.negativePiToPi(longitude + halfLon), latitude + halfLat,
+    ) });
+  } else if (mode === Cesium.SceneMode.SCENE3D) {
+    camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(view.lon, view.lat, view.spanMetres * 0.9),
+      orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+    });
+  }
+  scene.requestRender();
+}
 
 export function CesiumStoryViewer({
   story, memories, places = [], focusedId, basemap = DEFAULT_BASEMAP, sunLighting = false,
+  weather = null, weatherLocation = null, mapFocus = null,
   buildings = false,
-  onViewer, onPick, onPickPlace, onHover, onInteract,
+  onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable,
   layers = [], claimedUrls, timeMs = null, extraItemIds = EMPTY_IDS,
   sceneMode = '3d', reduceMotion = false, hideJourneyRoute = false, showImages = false,
 }: {
@@ -197,6 +305,11 @@ export function CesiumStoryViewer({
   basemap?: string;
   /** Cast the real sun terminator across the globe. */
   sunLighting?: boolean;
+  /** Historical conditions for the current place and timeline moment. */
+  weather?: MemoryWeather | null;
+  weatherLocation?: Pick<AtlasMemory, 'lat' | 'lon'> | null;
+  /** The place to preserve when a phone switches between globe and map. */
+  mapFocus?: Pick<AtlasMemory, 'lat' | 'lon'> | null;
   /** Google Photorealistic 3D Tiles — real buildings and terrain geometry. */
   buildings?: boolean;
   onViewer?: (v: Cesium.Viewer | null) => void;
@@ -204,6 +317,8 @@ export function CesiumStoryViewer({
   onPickPlace?: (p: Place) => void;
   onHover?: (id: string | null) => void;
   onInteract?: () => void;
+  /** An unavailable Google surface restores the globe and resets the toggle. */
+  onBuildingsUnavailable?: (reason: string) => void;
   /** User-added data sources (see src/layers/). Drawn above the basemap and
    *  below nothing — the story's own entities live in a CZML data source, which
    *  Cesium renders separately from the imagery stack. */
@@ -259,6 +374,10 @@ export function CesiumStoryViewer({
   basemapRef.current = basemap;
 
   const { czml, tilesets } = useMemo(() => storyToCzml(story), [story]);
+  const gibsTimes = useMemo(() => {
+    const window = timelineBounds(story);
+    return gibsTimesForWindow(new Date(window.start), new Date(window.stop));
+  }, [story]);
   // `storyToCzml` turns a story's 3d-tiles and gaussian-splat layers into
   // tilesets, and the layer stack now also adopts those same layers (AtlasApp
   // merges `story.layers` into it, so they are toggleable and get an opacity
@@ -293,11 +412,20 @@ export function CesiumStoryViewer({
   const onPickPlaceRef = useRef(onPickPlace); onPickPlaceRef.current = onPickPlace;
   const onHoverRef = useRef(onHover); onHoverRef.current = onHover;
   const onInteractRef = useRef(onInteract); onInteractRef.current = onInteract;
+  const onBuildingsUnavailableRef = useRef(onBuildingsUnavailable);
+  onBuildingsUnavailableRef.current = onBuildingsUnavailable;
   const focusedIdRef = useRef(focusedId); focusedIdRef.current = focusedId;
   const sunLightingRef = useRef(sunLighting); sunLightingRef.current = sunLighting;
   // Cesium's own fade band, read off the globe before we ever narrow it, so
   // turning the sun back off restores exactly what it shipped with.
   const stockFadeRef = useRef<{ out: number; in: number } | null>(null);
+  const stockAtmosphereRef = useRef<{
+    skyBrightness: number;
+    skySaturation: number;
+    fogVisualDensity: number;
+    fogMinimumBrightness: number;
+    light: Cesium.Light;
+  } | null>(null);
   const memMapRef = useRef(new Map<string, AtlasMemory>());
   memMapRef.current = useMemo(() => new Map(memories.map((m) => [m.id, m])), [memories]);
   // The live memory layer, so a focus change can repaint its two affected
@@ -611,6 +739,8 @@ export function CesiumStoryViewer({
   // the scene is already there, and this effect re-runs for reasons that have
   // nothing to do with the projection.
   const requestedModeRef = useRef<Cesium.SceneMode | null>(null);
+  const mapFocusRef = useRef(mapFocus);
+  mapFocusRef.current = mapFocus;
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
     const scene = viewer.scene;
@@ -631,10 +761,23 @@ export function CesiumStoryViewer({
     // one is not.
     if (requestedModeRef.current === want) return;
     requestedModeRef.current = want;
+    if (scene.mode === want && want === Cesium.SceneMode.SCENE3D) return;
+    const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
+    const mobileView = mobile && (want === Cesium.SceneMode.SCENE2D || want === Cesium.SceneMode.SCENE3D)
+      ? mobileProjectionView(viewer, mapFocusRef.current) : null;
+    let removeMorphListener: (() => void) | undefined;
+    if (mobileView) {
+      removeMorphListener = scene.morphComplete.addEventListener((_transitioner, _previous, next: Cesium.SceneMode) => {
+        if (next !== want) return;
+        removeMorphListener?.();
+        if (!viewer.isDestroyed()) frameMobileProjection(viewer, next, mobileView);
+      });
+    }
     const seconds = reduceMotion ? 0 : SCENE_MORPH_SECONDS;
     if (want === Cesium.SceneMode.SCENE2D) scene.morphTo2D(seconds);
     else if (want === Cesium.SceneMode.COLUMBUS_VIEW) scene.morphToColumbusView(seconds);
     else scene.morphTo3D(seconds);
+    return () => removeMorphListener?.();
   }, [viewer, sceneMode, reduceMotion]);
 
   // camera, clock and entity layers all survive a basemap change.
@@ -667,7 +810,9 @@ export function CesiumStoryViewer({
     if (!entry.create || (hasIon && entry.id === DEFAULT_BASEMAP)) { clearOverlay(); return; }
 
     try {
-      const provider = entry.create();
+      const provider = entry.create(entry.id === 'gibs' && gibsTimes
+        ? { clock: viewer.clock, times: gibsTimes }
+        : undefined);
       if (cancelled || viewer.isDestroyed()) return;
       clearOverlay();
       viewer.imageryLayers.add(new Cesium.ImageryLayer(provider));
@@ -675,7 +820,7 @@ export function CesiumStoryViewer({
       console.error('[cesium] basemap swap failed', e);
     }
     return () => { cancelled = true; };
-  }, [viewer, basemap]);
+  }, [viewer, basemap, gibsTimes]);
 
   // ---- sun / day-night terminator ----
   // Off by default: sun-accurate lighting puts every memory on the night side
@@ -693,6 +838,75 @@ export function CesiumStoryViewer({
     nudge(viewer); // plain property sets on `globe`; Cesium cannot see them
   }, [viewer, sunLighting]);
 
+  // ---- a memory's estimated historical atmosphere ----
+  // The sun's astronomical direction is still owned by viewer.clock. Archive
+  // weather only adjusts its strength and places a few translucent local clouds
+  // near the current memory; it does not paint the entire planet with one
+  // location's modeled weather. Every scene value is restored on change.
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed()) return;
+    const scene = viewer.scene;
+    const sky = scene.skyAtmosphere;
+    stockAtmosphereRef.current ??= {
+      skyBrightness: sky?.brightnessShift ?? 0,
+      skySaturation: sky?.saturationShift ?? 0,
+      fogVisualDensity: scene.fog.visualDensityScalar,
+      fogMinimumBrightness: scene.fog.minimumBrightness,
+      light: scene.light,
+    };
+    const stock = stockAtmosphereRef.current;
+    const preset = weatherScenePreset(weather);
+    if (sky) {
+      sky.brightnessShift = stock.skyBrightness + (preset?.sky.brightnessShift ?? 0);
+      sky.saturationShift = stock.skySaturation + (preset?.sky.saturationShift ?? 0);
+    }
+    scene.fog.visualDensityScalar = stock.fogVisualDensity * (preset?.fog.visualDensityMultiplier ?? 1);
+    scene.fog.minimumBrightness = preset?.fog.minimumBrightness ?? stock.fogMinimumBrightness;
+    scene.light = preset
+      ? new Cesium.SunLight({ intensity: 2 * preset.sunlightMultiplier })
+      : stock.light;
+
+    let clouds: Cesium.CloudCollection | null = null;
+    const lat = weatherLocation?.lat;
+    const lon = weatherLocation?.lon;
+    if (preset && sceneMode === '3d' && typeof lat === 'number' && typeof lon === 'number' &&
+        Number.isFinite(lat) && Number.isFinite(lon) && preset.cloudCover > 0.15) {
+      clouds = scene.primitives.add(new Cesium.CloudCollection({ noiseDetail: 8 }));
+      const count = Math.max(2, Math.round(24 * preset.cloudCover));
+      const cosLat = Math.max(0.15, Math.cos(Cesium.Math.toRadians(lat)));
+      for (let i = 0; i < count; i++) {
+        // Golden-angle spacing avoids random clumps and remains stable when the
+        // same memory is revisited. Leave the pin itself uncovered.
+        const angle = i * 2.399963229728653;
+        const radius = 4_000 + 22_000 * Math.sqrt((i + 0.5) / count);
+        const cloudLat = lat + Math.cos(angle) * radius / 111_320;
+        const cloudLon = lon + Math.sin(angle) * radius / (111_320 * cosLat);
+        const width = 3_000 + (i % 4) * 550;
+        const height = 1_200 + (i % 3) * 260;
+        clouds.add({
+          position: Cesium.Cartesian3.fromDegrees(cloudLon, cloudLat, 1_800 + (i % 4) * 500),
+          scale: new Cesium.Cartesian2(width, height),
+          maximumSize: new Cesium.Cartesian3(width, height, height),
+          color: Cesium.Color.WHITE.withAlpha(0.58),
+          slice: (i % 5) / 5,
+        });
+      }
+    }
+    nudge(viewer);
+    return () => {
+      if (viewer.isDestroyed()) return;
+      if (clouds) scene.primitives.remove(clouds);
+      if (sky) {
+        sky.brightnessShift = stock.skyBrightness;
+        sky.saturationShift = stock.skySaturation;
+      }
+      scene.fog.visualDensityScalar = stock.fogVisualDensity;
+      scene.fog.minimumBrightness = stock.fogMinimumBrightness;
+      scene.light = stock.light;
+      nudge(viewer);
+    };
+  }, [viewer, weather, weatherLocation?.lat, weatherLocation?.lon, sceneMode]);
+
   // ---- Google Photorealistic 3D Tiles (buildings) ----
   // Loaded on demand, not at mount: it is a metered Google service and a heavy
   // stream, so it should only bill and download when the user asks for it.
@@ -700,28 +914,30 @@ export function CesiumStoryViewer({
     if (!viewer || viewer.isDestroyed() || !buildings) return;
     if (!Cesium.GoogleMaps.defaultApiKey) {
       console.warn('[atlas] buildings need VITE_GOOGLE_MAPS_API_KEY');
+      onBuildingsUnavailableRef.current?.('3D buildings need a Google Maps key.');
       return;
     }
     let cancelled = false;
-    let tileset: Cesium.Cesium3DTileset | undefined;
+    let detach: (() => void) | undefined;
     void Cesium.createGooglePhotorealistic3DTileset()
       .then((ts) => {
         if (cancelled || viewer.isDestroyed()) { ts.destroy?.(); return; }
-        tileset = ts;
-        viewer.scene.primitives.add(ts);
-        // Google's tiles carry their own surface; the ellipsoid globe underneath
-        // would z-fight through the streets.
-        viewer.scene.globe.show = false;
-        nudge(viewer);
+        // The tileset object exists before it has visible ground. Keep the
+        // regular globe in place until the first view is fully rendered; a
+        // stalled or rejected tile otherwise leaves a black planet.
+        detach = attachPhotorealisticTiles(viewer, ts, () => {
+          console.warn('[atlas] photorealistic tiles did not load in time');
+          onBuildingsUnavailableRef.current?.('3D buildings timed out. Check the Google Maps key or network and retry.');
+        });
       })
-      .catch((e) => console.error('[atlas] photorealistic tiles failed', e));
+      .catch((e) => {
+        if (cancelled) return;
+        console.error('[atlas] photorealistic tiles failed', e);
+        onBuildingsUnavailableRef.current?.('3D buildings failed to load. Check the Google Maps key or network and retry.');
+      });
     return () => {
       cancelled = true;
-      if (!viewer.isDestroyed()) {
-        if (tileset) viewer.scene.primitives.remove(tileset);
-        viewer.scene.globe.show = true;
-        nudge(viewer);
-      }
+      detach?.();
     };
   }, [viewer, buildings]);
 

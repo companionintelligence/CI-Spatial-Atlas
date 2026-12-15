@@ -73,7 +73,7 @@ export function selectedBrowserMemory(
   rememberedUrl: string | null,
 ): BrowserMemoryChoice {
   const params = new URLSearchParams(search);
-  if (params.get('story')) return { url: null, source: null };
+  if (params.get('story')?.trim()) return { url: null, source: null };
   const addressBarUrl = allowBrowserMemory ? params.get('memory') : null;
   if (addressBarUrl) return { url: addressBarUrl, source: 'address-bar' };
   if (buildUrl) return { url: buildUrl, source: 'build' };

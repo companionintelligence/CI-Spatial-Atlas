@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 
-import { memoryConnectHref } from './memoryConnectHref.js';
-import { clearMemoryToken } from '../memory/auth.js';
+import { memoryAddressFromInput, memoryConnectHref } from './memoryConnectHref.js';
+import { HistoryGrantConnect } from './HistoryGrantConnect.js';
+import { clearMemoryTokenForUrl } from '../memory/auth.js';
 import { forgetMemoryUrl, memoryAddress, rememberMemoryUrl, rememberedMemoryUrl } from '../story/rememberedMemory.js';
 
 /**
@@ -18,14 +19,15 @@ export function ConnectMemorySheet({ onClose }: { onClose: () => void }) {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    const next = memoryConnectHref(window.location.href, address);
+    const normalized = memoryAddressFromInput(window.location.href, address);
+    const next = normalized ? memoryConnectHref(window.location.href, normalized) : null;
 
-    if (!next) {
-      setError('Enter a Memory address without account details, query text, or a fragment.');
+    if (!normalized || !next) {
+      setError('Enter an HTTPS Memory page or API address without account details.');
       return;
     }
 
-    rememberMemoryUrl(address);
+    rememberMemoryUrl(normalized);
     window.location.assign(next);
   };
 
@@ -36,8 +38,8 @@ export function ConnectMemorySheet({ onClose }: { onClose: () => void }) {
     }
     const next = new URL(window.location.href);
     const currentMemory = memoryAddress(next.searchParams.get('memory'));
+    if (savedAddress) clearMemoryTokenForUrl(savedAddress);
     if (!currentMemory || currentMemory === savedAddress) {
-      clearMemoryToken();
       next.searchParams.delete('memory');
       next.searchParams.delete('token');
       next.searchParams.delete('apiKey');
@@ -50,16 +52,18 @@ export function ConnectMemorySheet({ onClose }: { onClose: () => void }) {
       <form className="atlas-auth-form atlas-connect-card" onSubmit={submit}>
         <strong id="atlas-connect-title">Connect your memories</strong>
         <span className="atlas-connect-lede">
-          Enter the address of your Companion Memory. Your memories load in this tab, and you sign
-          in to that account here. Atlas remembers the address on this device for the next launch.
+          Approve one Companion Memory through Portal to see its located history. You can also
+          enter its address directly; Atlas remembers that address on this device.
         </span>
+        <HistoryGrantConnect />
+        <span className="atlas-auth-note">Or connect directly to a Memory address:</span>
         <label>
           Companion Memory address
           <input
             type="url"
             inputMode="url"
             autoComplete="url"
-            placeholder="https://memory.example.com"
+            placeholder="https://memory.example.com/memory?view=list"
             value={address}
             onChange={(event) => {
               setAddress(event.target.value);

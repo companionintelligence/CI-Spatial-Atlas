@@ -26,7 +26,8 @@ import {
 export function Rail({
   onFrameAll, onPeople, peopleOpen, onCollections, collectionsOpen, scrapbookCount,
   onPresent, onInterop, interopOpen, canPresent, importedCount, onDraw, drawing,
-  onScenes, scenesOpen, sceneCount, authoring = true, onMemory, memoryConnected, memoryOpen,
+  onScenes, scenesOpen, sceneCount, authoring = true, interopEnabled = true,
+  onMemory, memoryConnected, memoryOpen,
 }: {
   onPeople: () => void;
   peopleOpen: boolean;
@@ -50,9 +51,10 @@ export function Rail({
   scenesOpen: boolean;
   /** Badge, and the honest signal that a story is being written. */
   sceneCount: number;
-  /** Drawing, scenes and import write the story. A visitor to a demo or a shared story
-   *  is shown only the tools that read it, so the rail is a short list of real choices. */
+  /** Drawing and scene editing are hidden on a bundled demo. */
   authoring?: boolean;
+  /** Local file import and export work on the demo too, without a Memory server. */
+  interopEnabled?: boolean;
   /** Native shell only: opens the connect dialog. Omitted in a browser, which has no Keychain. */
   onMemory?: () => void;
   memoryConnected?: boolean;
@@ -72,7 +74,7 @@ export function Rail({
     ...(canPresent ? [{ key: 'present', label: 'Present the story', short: 'Present', Icon: SlidesIcon, onClick: onPresent }] : []),
     ...(authoring ? [{ key: 'draw', label: drawing ? 'Stop drawing' : 'Draw on the globe', short: drawing ? 'Stop' : 'Draw', Icon: PencilIcon, onClick: onDraw, active: drawing }] : []),
     ...(authoring ? [{ key: 'scenes', label: 'Scenes', short: 'Scenes', Icon: CameraIcon, onClick: onScenes, active: scenesOpen, badge: sceneCount }] : []),
-    ...(authoring ? [{ key: 'interop', label: 'Import & export', short: 'Import', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
+    ...(interopEnabled ? [{ key: 'interop', label: 'Import & export', short: 'Import', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
     // Connecting is not authoring: the native shell offers it in every mode, demo included.
     ...(onMemory ? [{
       key: 'memory',
@@ -120,7 +122,8 @@ const SCENE_MODES: { id: SceneModeName; short: string; label: string }[] = [
  *  view out of Atlas, which is what the Import & export panel is for, and that
  *  panel is where the other three exits already live. */
 export function TopBar({
-  onSearch, onFrameAll, onViewInAR, live, sample, showPlaces, onTogglePlaces, layers, visibility,
+  onSearch, onFrameAll, onViewInAR, onViewInVR, handoffError,
+  live, sample, localData, showPlaces, onTogglePlaces, layers, visibility,
   sceneMode = '3d', onSceneMode,
   locating = false, onToggleLocating, nearby = false, onToggleNearby, deviceNote, onConnect,
 }: {
@@ -131,6 +134,9 @@ export function TopBar({
   /** Reload into the AR entry. Passed only where the device can start AR and the
    *  page is not in an iOS WebView (see `useViewInAR`); absent means no control. */
   onViewInAR?: () => void;
+  /** Reload into the immersive VR root, carrying local files in this tab. */
+  onViewInVR?: () => void;
+  handoffError?: string | null;
   /** "Show my location": on while the device position is tracked in the
    *  foreground. Its pressed state is the switch, not the fix. */
   locating?: boolean;
@@ -145,6 +151,8 @@ export function TopBar({
   live?: boolean;
   /** Showing the bundled demo story because no Companion Memory is connected. */
   sample?: boolean;
+  /** Locally imported files are on this globe but have not been saved to Memory. */
+  localData?: boolean;
   /** Opens the connect sheet from the demo badge: the one place a visitor is told how to
    *  see their own memories. */
   onConnect?: () => void;
@@ -178,11 +186,16 @@ export function TopBar({
       ) : (
         <span
           className="atlas-sample"
-          title="Demo story: these are bundled places, not your memories. Pass ?memory=<ci-server-url> to load real data."
+          title="Demo story: these are bundled places. Connect your memories to see yours."
         >
           <i /><span className="long">Demo story · not connected</span><span className="short">Demo</span>
         </span>
       ))}
+      {localData && (
+        <span className="atlas-sample" title="Local data in this tab. Use Import & export to download a copy or save it to Companion Memory.">
+          <i /><span className="long">Local data · unsaved</span><span className="short">Local</span>
+        </span>
+      )}
       <div className="atlas-grow" />
       {/* Search was a 340px box pretending to be a text field — clicking it
           opened a palette that has its own input, so the bar carried a second
@@ -235,6 +248,17 @@ export function TopBar({
           onClick={onViewInAR}
         >
           <ARIcon />
+        </button>
+      )}
+      {onViewInVR && (
+        <button
+          className="atlas-icon-btn"
+          data-label="VR"
+          title="View in VR — local data carries into this browser tab only; other devices need a saved story"
+          aria-label="View in VR"
+          onClick={onViewInVR}
+        >
+          <GlobeIcon />
         </button>
       )}
       {onToggleLocating && (
@@ -304,6 +328,7 @@ export function TopBar({
         </button>
       )}
       {deviceNote && <span className="atlas-device-note" role="status">{deviceNote}</span>}
+      {handoffError && <span className="atlas-device-note" role="alert">{handoffError}</span>}
     </header>
   );
 }

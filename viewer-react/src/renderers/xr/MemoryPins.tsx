@@ -24,7 +24,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Color, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
+import { Color, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { earthToPlayer, geodeticToEarth, type WorldTransform } from './worldTransform.js';
@@ -47,6 +47,7 @@ const _q = new Quaternion();
 const _scale = new Vector3();
 const _forward = new Vector3();
 const _cameraQuat = new Quaternion();
+const _screen = new Vector3();
 
 interface PinPoint {
   memory: AtlasMemory;
@@ -143,7 +144,7 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [points, focusedId]);
 
-  useFrame((state) => {
+  useFrame((state, _delta, frame) => {
     const mesh = dots.current;
     if (!mesh) return;
     const t = world.transform;
@@ -153,7 +154,11 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
     if (rank) {
       visible.current.clear();
       scores.current.clear();
-      state.camera.getWorldDirection(_forward);
+      const space = state.gl.xr.getReferenceSpace?.();
+      const pose = frame && space ? frame.getViewerPose(space) : null;
+      const o = pose?.transform.orientation;
+      if (o) _forward.set(0, 0, -1).applyQuaternion(_cameraQuat.set(o.x, o.y, o.z, o.w));
+      else state.camera.getWorldDirection(_forward);
     }
 
     for (let i = 0; i < points.length; i++) {
@@ -169,7 +174,7 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
           // the cards that appear are the ones being looked at.
           const bearing = bearings[i]!.copy(_p).sub(head).normalize();
           const towards = bearing.dot(_forward);
-          if (towards > 0.55) {
+          if (towards > 0.88) {
             scores.current.set(point.memory.id, towards);
             visible.current.set(point.memory.id, bearing);
           }
@@ -258,14 +263,18 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
     };
   }, [title, whenDate, whenTime, place, focused]);
 
-  useFrame((state) => {
+  useFrame((state, _delta, frame) => {
     const node = mesh.current;
     if (!node || !card) return;
     const distance = locate(world.transform, world.head, point, _p);
     node.visible = distance > 0;
     if (distance < 0) return;
 
-    state.camera.getWorldQuaternion(_cameraQuat);
+    const space = state.gl.xr.getReferenceSpace?.();
+    const pose = frame && space ? frame.getViewerPose(space) : null;
+    const o = pose?.transform.orientation;
+    if (o) _cameraQuat.set(o.x, o.y, o.z, o.w);
+    else state.camera.getWorldQuaternion(_cameraQuat);
     node.quaternion.copy(_cameraQuat);
     const height = distance * CARD_ANGLE;
     node.scale.set(height * card.aspect, height, 1);
@@ -273,6 +282,18 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
     // overlaps the marker whichever way the viewer's head is tilted.
     _n.set(0, 1, 0).applyQuaternion(_cameraQuat);
     node.position.copy(_p).addScaledVector(_n, height * 0.75);
+    // On a narrow flat preview the pin can sit at the globe's edge while the
+    // card extends off-screen. Keep a selected card inside the visible area;
+    // immersive labels keep their true world-space position.
+    if (!state.gl.xr.isPresenting && state.size.width < 600) {
+      const camera = state.camera as PerspectiveCamera;
+      const tangent = Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
+      const halfWidthNdc = Math.min(0.9, (height * card.aspect * 0.5) / (distance * tangent));
+      _screen.copy(node.position).project(camera);
+      const edge = 1 - halfWidthNdc - 0.04;
+      const clamped = Math.max(-edge, Math.min(edge, _screen.x));
+      node.position.addScaledVector(_n.set(1, 0, 0).applyQuaternion(_cameraQuat), (clamped - _screen.x) * distance * tangent);
+    }
   });
 
   if (!card) return null;

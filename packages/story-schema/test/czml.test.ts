@@ -18,6 +18,9 @@ describe('storyToCzml', () => {
     const track = czml.find((p) => p.id === 'trk_walk_day1');
     expect(track?.path).toBeTruthy();
     expect((track?.position as any).epoch).toBe('2026-05-09T09:20:00.000Z');
+    // The whole route must remain visible at the end of playback. Cesium's
+    // short default trail made long imported walks look like a lone dot.
+    expect((track?.path as { trailTime: number }).trailTime).toBeGreaterThan(60);
 
     const photo = czml.find((p) => p.id === 'ph_comercio');
     expect(photo?.billboard).toBeTruthy();

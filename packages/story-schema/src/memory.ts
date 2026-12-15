@@ -87,6 +87,57 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
   }
 `;
 
+/**
+ * The same located-event journey for an appliance-addressed Portal `history`
+ * token. CI-Memory's historyScope guard rejects free-text `SearchInput.query`,
+ * EventType.description and participantEntityIds, even when the query asks only
+ * for located events. Keep this selection within its documented read surface;
+ * never relax the Memory server guard to make an Atlas query pass.
+ */
+export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
+  query AtlasLocatedHistory($first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
+    search(input: {
+      includeTypes: ["event"]
+      eventTypes: $eventTypes
+      hasLocation: true
+      startTime: $startTime
+      endTime: $endTime
+      bbox: $bbox
+      sortBy: "time"
+      sortOrder: "desc"
+      first: $first
+      after: $after
+    }) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      edges {
+        cursor
+        node {
+          __typename
+          ... on EventType {
+            id
+            title
+            startTime
+            endTime
+            locationName
+            locationCoordinates
+            mediaContentType
+            previewUrl
+            mediaUrl
+            mediaWidth
+            mediaHeight
+            category
+            durationMinutes
+            sourceSystem
+            timeSource
+            location { id name placeKind }
+          }
+        }
+      }
+    }
+  }
+`;
+
 /** Idempotent write-back: save a finished story as a located, timestamped
  *  memory. Dedups on (sourceType, sourceSystem, sourceId) server-side. */
 export const SAVE_STORY_MUTATION = /* GraphQL */ `

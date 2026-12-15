@@ -7,6 +7,7 @@ import {
   buildBasemaps,
   gibsDailyTimes,
   gibsDefaultDate,
+  gibsTimesForWindow,
   resolveBasemap,
   s2cloudlessAttribution,
   s2cloudlessLicence,
@@ -171,7 +172,7 @@ describe('NASA GIBS date axis', () => {
     expect(gibsDefaultDate(new Date('2026-01-01T00:30:00Z'))).toBe('2025-12-30');
   });
 
-  it('puts the date in the tile URL, and 512px tiles in the LOD maths', () => {
+  it('uses the Web Mercator matrix Cesium can address without out-of-range columns', () => {
     const gibs = buildBasemaps({ VITE_GIBS_DATE: '2024-07-04' }).find((b) => b.id === 'gibs')!;
     const provider = gibs.create!() as unknown as {
       url: string;
@@ -180,10 +181,10 @@ describe('NASA GIBS date axis', () => {
       maximumLevel: number;
     };
     expect(provider.dimensions.Time).toBe('2024-07-04');
+    expect(provider.url).toContain('/wmts/epsg3857/best/');
     expect(provider.url).toContain('{Time}');
-    // 512, because the matrix set serves 512px tiles: saying 256 makes Cesium
-    // refine a level too far and fetch four times the tiles it needs.
-    expect(provider.tileWidth).toBe(512);
+    expect(provider.tileWidth).toBe(256);
+    expect((provider as unknown as Cesium.ImageryProvider).tilingScheme).toBeInstanceOf(Cesium.WebMercatorTilingScheme);
     expect(provider.maximumLevel).toBe(8);
   });
 
@@ -200,6 +201,18 @@ describe('NASA GIBS date axis', () => {
     expect(times.length).toBe(4);
     expect((times.get(0)!.data as { Time: string }).Time).toBe('2024-03-01');
     expect((times.get(3)!.data as { Time: string }).Time).toBe('2024-03-04');
+  });
+
+  it('drives a dated story within the VIIRS archive and keeps older stories on recent imagery', () => {
+    const available = gibsTimesForWindow(
+      new Date('2024-07-03T12:00:00Z'),
+      new Date('2024-07-04T18:00:00Z'),
+      '2024-07-04',
+    );
+    expect(available?.length).toBe(2);
+    expect((available?.get(0)?.data as { Time: string }).Time).toBe('2024-07-03');
+    expect(gibsTimesForWindow(new Date('2010-01-01'), new Date('2010-01-02'), '2024-07-04')).toBeNull();
+    expect(gibsTimesForWindow(new Date('2024-07-03'), new Date('2024-07-05'), '2024-07-04')).toBeNull();
   });
 
   it('refuses to allocate a million intervals for a nonsense range', () => {

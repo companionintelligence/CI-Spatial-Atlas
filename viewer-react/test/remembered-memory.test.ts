@@ -53,6 +53,10 @@ describe('remembered Memory address for a PWA launch', () => {
       .toEqual({ url: 'https://built.example', source: 'build' });
     expect(selectedBrowserMemory('?story=https://public.example/story.json', undefined, true, saved))
       .toEqual({ url: null, source: null });
+    expect(selectedBrowserMemory('?story=%20%20&memory=https://linked.example', undefined, true, saved))
+      .toEqual({ url: 'https://linked.example', source: 'address-bar' });
+    expect(selectedBrowserMemory('?story=%20%20', undefined, true, saved))
+      .toEqual({ url: saved, source: 'saved' });
     expect(selectedBrowserMemory('?embed=1&memory=https://linked.example', undefined, false, saved))
       .toEqual({ url: null, source: null });
   });

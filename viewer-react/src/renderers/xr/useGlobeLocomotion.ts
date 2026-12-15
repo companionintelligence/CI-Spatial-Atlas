@@ -94,6 +94,8 @@ export interface WorldHandle {
    * hand in here.
    */
   uiHands: Set<XRHandedness>;
+  /** Increments when the globe is recentered, so a held grip re-anchors. */
+  recenterEpoch?: number;
 }
 
 /**
@@ -155,8 +157,22 @@ const _drag = new Vector3();
 const _forward = new Vector3();
 const _deltaQuat = new Quaternion();
 const _prevQuat = new Quaternion();
+const _gaze = new Vector3();
+const _zoomPivot = new Vector3();
 /** Player +Y: snap turn is about the room's vertical, never the world's. */
 const TURN_AXIS = new Vector3(0, 1, 0);
+
+/** The visible surface under gaze, or the nearest surface when looking away. */
+export function gazeSurfacePivot(t: WorldTransform, head: Vector3, gaze: Vector3, target: Vector3): Vector3 {
+  _sphere.center.copy(t.position);
+  _sphere.radius = EARTH_RADIUS_M * t.scale;
+  _ray.origin.copy(head);
+  _ray.direction.copy(gaze).normalize();
+  if (_ray.intersectSphere(_sphere, target)) return target;
+  target.copy(head).sub(_sphere.center);
+  if (target.lengthSq() < 1e-8) target.copy(gaze).negate();
+  return target.normalize().multiplyScalar(_sphere.radius).add(_sphere.center);
+}
 
 /**
  * The thumbstick, as one number.
@@ -176,6 +192,18 @@ function readTurnAxis(session: XRSession): number {
     if (Math.abs(value) > Math.abs(strongest)) strongest = value;
   }
   return strongest;
+}
+
+/** Vertical thumbstick travel gives a continuous, gaze-anchored Earth zoom. */
+export function readZoomAxis(session: XRSession): number {
+  let strongest = 0;
+  for (const source of session.inputSources) {
+    const axes = source.gamepad?.axes;
+    if (!axes || axes.length < 2) continue;
+    const value = (axes.length >= 4 ? axes[3] : axes[1]) ?? 0;
+    if (Math.abs(value) > Math.abs(strongest)) strongest = value;
+  }
+  return Math.abs(strongest) < 0.18 ? 0 : strongest;
 }
 
 /** Sources currently pinching, so the pinch has hysteresis instead of chattering. */
@@ -326,6 +354,8 @@ export interface LocomotionOptions {
  */
 export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3D | null }, opts: LocomotionOptions = {}): void {
   const grab = useRef({ hands: 0, worldStart: new Matrix4(), grabStart: new Matrix4() });
+  const lastSession = useRef<XRSession | null>(null);
+  const lastRecenter = useRef(world.recenterEpoch ?? 0);
   const poses = useRef<GrabPose[]>([]);
   const depth = useRef({ near: 0, far: 0 });
   const snap = useRef(createSnapTurnState());
@@ -348,6 +378,16 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
     const xr = state.gl.xr;
     const session = xr.getSession?.() ?? undefined;
     const space = xr.getReferenceSpace?.() ?? undefined;
+    if ((session ?? null) !== lastSession.current || (world.recenterEpoch ?? 0) !== lastRecenter.current) {
+      // A new session has a new room reference and potentially new controller
+      // poses. A grab that started in AR cannot be continued from its old
+      // matrices when the viewer enters VR (or vice versa).
+      lastSession.current = session ?? null;
+      lastRecenter.current = world.recenterEpoch ?? 0;
+      grab.current.hands = 0;
+      previous.current.seeded = false;
+      snap.current = createSnapTurnState();
+    }
     readHead(frame, space, state.camera, world.head);
     const comfort = world.comfort ?? DEFAULT_COMFORT;
 
@@ -398,6 +438,23 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
     if (world.hands !== grab.current.hands) {
       world.hands = grab.current.hands;
       onHandsChanged?.(world.hands);
+    }
+
+    // The stick zooms toward the surface under the viewer's gaze. A surface
+    // pivot keeps a city under the reticle while moving from globe scale to
+    // street scale; scaling about the room origin made it race out of view.
+    if (session && held.length === 0) {
+      const axis = readZoomAxis(session);
+      if (axis !== 0) {
+        const view = frame && space ? frame.getViewerPose(space) : null;
+        const o = view?.transform.orientation;
+        if (o) _gaze.set(0, 0, -1).applyQuaternion(_quat.set(o.x, o.y, o.z, o.w));
+        else state.camera.getWorldDirection(_gaze);
+        gazeSurfacePivot(world.transform, world.head, _gaze, _zoomPivot);
+        const travel = Math.sign(axis) * (Math.abs(axis) - 0.18) / 0.82;
+        setScaleAbout(world.transform, world.transform.scale * Math.exp(-travel * 2.8 * delta), _zoomPivot);
+        clampWorld(world.transform, world.head, world.limits, _zoomPivot);
+      }
     }
 
     // Snap turn. The player never moves in this app — the world does — so a
