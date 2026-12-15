@@ -49,6 +49,7 @@ RUN npm ci --no-audit --no-fund --omit=dev --workspace server \
 FROM denoland/deno:debian-2.9.5 AS runtime
 WORKDIR /app/server
 ENV NODE_ENV=production
+ENV ATLAS_DB_PATH=/data/atlas.db
 # ffmpeg + exiftool are used by the ingest stage to sample video frames and
 # read EXIF/GPMF telemetry before handing dense work to the GPU worker
 # (server/src/pipeline.ts — currently orchestration stubs, not wired up to
@@ -67,6 +68,8 @@ COPY --from=build /app/packages/story-schema/package.json /app/packages/story-sc
 COPY --from=build /app/packages/story-schema/dist /app/packages/story-schema/dist
 COPY --from=build /app/server/dist ./dist
 COPY server/package.json ./
+RUN mkdir -p /data
+VOLUME ["/data"]
 EXPOSE 8787
 # No --allow-run is granted: pipeline.ts's exiftool-vendored calls are still
 # stubs (see comment above), so the running server never shells out today.
@@ -76,4 +79,4 @@ EXPOSE 8787
 # is sufficient (no need to grant "perl" itself), plus --allow-sys=cpus,uid,gid
 # and --allow-read covering that same path and /usr/bin/perl (see PR
 # description for the full verification transcript).
-CMD ["deno", "run", "--allow-net", "--allow-env", "--allow-read=.", "--allow-sys", "dist/index.js"]
+CMD ["deno", "run", "--allow-net", "--allow-env", "--allow-read=.,/data", "--allow-write=/data", "--allow-sys", "dist/index.js"]

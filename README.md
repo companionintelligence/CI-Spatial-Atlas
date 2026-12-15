@@ -55,7 +55,7 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
   globe, or the same `Story` in a headset via React-Three-Fiber. `npm run dev`,
   then visit `http://127.0.0.1:4174`.
 - **Processing server + MCP API** (`server/`) — see [`server/README.md`](server/README.md).
-- **Containerized stack** — `docker compose up viewer atlas-api minio postgres redis`
+- **Containerized stack** — `docker compose up viewer atlas-api minio redis` (stories and jobs persist on the `atlas-data` volume)
   (add `--profile gpu up worker` for reconstruction). See [`docker-compose.yml`](docker-compose.yml).
 - **4D Story schema** — [`packages/story-schema/`](packages/story-schema)
   (`@companion-atlas/story`, Zod source of truth → generated JSON Schema),
@@ -164,7 +164,7 @@ See [`server/README.md`](server/README.md) and [`docs/mcp-api.md`](docs/mcp-api.
 ## Quickstart — full containerized stack
 
 ```sh
-docker compose up viewer atlas-api minio postgres redis
+docker compose up viewer atlas-api minio redis
 # add reconstruction (requires an NVIDIA GPU):
 docker compose --profile gpu up worker
 ```

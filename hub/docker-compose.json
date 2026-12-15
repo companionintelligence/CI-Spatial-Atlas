@@ -13,8 +13,10 @@
       "name": "companion-atlas-api",
       "image": "ghcr.io/companionintelligence/companion-atlas-api:latest",
       "internalPort": 8787,
+      "volumes": [{ "volumeName": "atlas-data", "containerPath": "/data" }],
       "environment": [
         { "key": "PORT", "value": "8787" },
+        { "key": "ATLAS_DB_PATH", "value": "/data/atlas.db" },
         { "key": "COMPANION_OIDC_ISSUER", "value": "${COMPANION_OIDC_ISSUER}" },
         { "key": "COMPANION_OIDC_AUDIENCE", "value": "companion-atlas" },
         { "key": "CI_MEMORY_URL", "value": "${CI_MEMORY_URL}" },
