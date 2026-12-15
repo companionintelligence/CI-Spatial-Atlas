@@ -93,10 +93,25 @@ jobs:
           echo "dist size: $(du -sh viewer-react/dist | cut -f1), files: $(find viewer-react/dist -type f | wc -l)"
 
       - uses: actions/upload-artifact@v4
+        id: viewer_artifact
         with:
           name: atlas-viewer-dist
           path: viewer-react/dist
           retention-days: 7
+
+      - name: Summarize viewer evidence
+        env:
+          ARTIFACT_DIGEST: ${{ steps.viewer_artifact.outputs.artifact-digest }}
+        run: |
+          {
+            printf '### Viewer evidence\n\n'
+            printf -- '- Commit `%s`\n' "$(git rev-parse HEAD)"
+            printf -- '- Viewer build and packaged Cesium assets verified\n'
+            printf -- '- Artifact `atlas-viewer-dist`\n'
+            if [[ -n "$ARTIFACT_DIGEST" ]]; then
+              printf -- '- Archive digest `%s`\n' "$ARTIFACT_DIGEST"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   schema:
     name: Story schema build
