@@ -5,12 +5,9 @@
 # @companion-atlas/story via the npm workspace, so the root package.json and
 # packages/story-schema must be in the build context.
 #
-# The @companionintelligence/tokens dependency used to make this image
-# impossible to build: package-lock.json resolved it to `link:../ci-common`, a
-# path outside the build context. It is now a pinned git submodule inside the
-# repo (third_party/ci-common) and an npm workspace, so a clean checkout with
-# `--recurse-submodules` builds with nothing else on the machine. Verified by
-# building with the sibling checkout removed entirely.
+# @companionintelligence/tokens is pinned in package-lock.json and fetched
+# from GitHub Packages with the same short-lived token as the other private
+# @companionintelligence packages. No CI-Common submodule is needed.
 
 FROM node:22-alpine AS build
 WORKDIR /app
@@ -18,13 +15,6 @@ COPY package*.json ./
 COPY packages/story-schema/package.json packages/story-schema/tsconfig.json packages/story-schema/
 COPY packages/story-schema/src packages/story-schema/src
 COPY viewer-react/package.json viewer-react/
-# The tokens package is an npm *workspace* now, vendored as a pinned submodule
-# at third_party/ci-common (see .gitmodules). npm ci reads the lockfile before
-# `COPY . .` lands, and a workspace whose directory is absent fails the install
-# outright — so its manifest has to be here already. The whole package is copied
-# rather than just package.json because the build consumes its tokens.css
-# directly, and it is ~7KB.
-COPY third_party/ci-common/packages/tokens third_party/ci-common/packages/tokens
 # @companionintelligence/* resolve to npm.pkg.github.com in package-lock.json, which
 # needs a token even for reads. The token comes in as a BuildKit secret (never an
 # ARG/ENV, so it is not in any layer) and the scope npmrc is written and removed in

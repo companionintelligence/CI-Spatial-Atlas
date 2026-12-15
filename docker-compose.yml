@@ -6,11 +6,11 @@
 #   atlas-api  3D processing API + MCP server (REST + /mcp)
 #   worker     GPU reconstruction worker (photogrammetry / gaussian splat)
 #   minio      S3-compatible object store for media + generated 3D Tiles
-#   postgres   story / scene / media metadata
+#   atlas-api  stores story and job documents in a SQLite file on atlas-data
 #   redis      job queue (ingest → reconstruct → tile)
 #
 # Bring up the app tier (viewer + api + stores):
-#   docker compose up viewer atlas-api minio postgres redis
+#   docker compose up viewer atlas-api minio redis
 # The viewer can also run alone, talking directly to an external CI-Server with
 # no atlas-api dependency — set VITE_MEMORY_URL:
 #   docker compose up viewer
@@ -64,7 +64,7 @@ services:
       PORT: "8787"
       ATLAS_VIEWER_BASE_URL: ${ATLAS_VIEWER_BASE_URL:-http://localhost:4174}
       ATLAS_API_BASE_URL: ${ATLAS_API_BASE_URL:-http://localhost:8787/api}
-      DATABASE_URL: postgres://atlas:atlas@postgres:5432/atlas
+      ATLAS_DB_PATH: /data/atlas.db
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000
       S3_BUCKET: atlas
@@ -91,8 +91,9 @@ services:
       COMPANION_OIDC_AUDIENCE: ${COMPANION_OIDC_AUDIENCE:-}
     ports:
       - "8787:8787"
+    volumes:
+      - atlas-data:/data
     depends_on:
-      - postgres
       - redis
       - minio
 
@@ -128,18 +129,9 @@ services:
     volumes:
       - minio-data:/data
 
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: atlas
-      POSTGRES_PASSWORD: atlas
-      POSTGRES_DB: atlas
-    volumes:
-      - pg-data:/var/lib/postgresql/data
-
   redis:
     image: redis:7-alpine
 
 volumes:
   minio-data:
-  pg-data:
+  atlas-data:

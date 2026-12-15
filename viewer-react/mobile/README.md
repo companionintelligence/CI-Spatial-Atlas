@@ -64,8 +64,7 @@ would change the root `package-lock.json` that the Docker image installs with
 ## Prerequisites
 
 - Node 22, and the root install done (`npm install` at the repo root, with
-  `NODE_AUTH_TOKEN` set for GitHub Packages and the `third_party/ci-common`
-  submodule checked out — see the root README).
+  `NODE_AUTH_TOKEN` set for GitHub Packages — see the root README).
 - **iOS:** macOS and Xcode 26 or newer. Dependencies come from Swift Package Manager, so
   there is no CocoaPods step; the first build downloads `capacitor-swift-pm`.
 - **Android:** JDK 21 and an Android SDK with `platforms;android-36` (`ANDROID_HOME` set).
