@@ -216,7 +216,7 @@ jobs:
       - name: "Gate: API story survives container restart"
         run: |
           set -euo pipefail
-          docker exec api deno eval --allow-read=.,/data --allow-write=/data '
+          docker exec api deno eval '
             const { SqliteStore } = await import("./dist/store-sqlite.js");
             const store = new SqliteStore("/data/atlas.db");
             await store.createStory({ id: "ci-smoke-story", title: "Persistence smoke", access: { visibility: "private", oidcSubject: "ci-smoke-owner" } });
@@ -227,7 +227,7 @@ jobs:
             if curl -fsS --max-time 5 http://127.0.0.1:18787/healthz >/dev/null; then break; fi
             sleep 1
           done
-          docker exec api deno eval --allow-read=.,/data --allow-write=/data '
+          docker exec api deno eval '
             const { SqliteStore } = await import("./dist/store-sqlite.js");
             const store = new SqliteStore("/data/atlas.db");
             const story = await store.getStory("ci-smoke-story");
