@@ -2,9 +2,7 @@
  * The share section only promises what it can deliver.
  *
  * Sharing moved out of the top bar and into the Import & export panel, and the
- * new copy read "A link that reopens the globe at this camera and this moment,
- * or an <iframe> to paste into a page" with a button labelled "Copy a link or
- * embed code" — unconditionally.
+ * the first version offered an embed in its explanatory copy unconditionally.
  *
  * That is false in exactly the state this panel is most used in. A view backed
  * by Companion Memory cannot be embedded: the credentials are stripped on the
@@ -44,11 +42,10 @@ const panel = (props: Partial<InteropPanelProps> = {}): string =>
 const CONNECTED = { url: 'https://ci.example/graphql', token: 't' };
 
 describe('a story that can be embedded', () => {
-  it('offers the iframe, because there is one to offer', () => {
+  it('offers an embed action, because there is one to offer', () => {
     const html = panel();
     expect(html).toContain('Share this view');
-    expect(html).toMatch(/iframe/);
-    expect(html).toContain('Copy a link or embed code');
+    expect(html).toMatch(/Copy a link or embed code/i);
   });
 });
 
@@ -65,12 +62,10 @@ describe('a memory-backed story, which cannot be embedded', () => {
     expect(html).not.toContain('Copy a link or embed code');
   });
 
-  it('still offers the link, and says why the embed is missing', () => {
-    // Silence would read as a bug in the panel. The reason is the same one
-    // SharePanel gives, stated before the click rather than after it.
+  it('still offers the link and explains that private memories are excluded', () => {
     const html = panel({ memory: CONNECTED });
-    expect(html).toMatch(/reopens the globe/i);
-    expect(html).toMatch(/cannot be embedded/i);
+    expect(html).toMatch(/Copy a link to this view/i);
+    expect(html).toMatch(/private memories/i);
   });
 });
 

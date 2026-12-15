@@ -2,7 +2,19 @@
 
 How the Companion Atlas viewer finds its Companion Memory server, and how a person signs in to that server with their Companion account.
 
-**Status.** The viewer side is built and tested. Three things outside this repository decide whether it works live. The Companion Hub does not publish its resource document yet, so discovery finds nothing until it does. CI-Portal lists `companion-atlas` on its main branch, but a deployed Atlas also needs its redirect registered. CI-Memory refuses the Portal's access token, so sign-in alone does not reach Memory.
+**Status (2026-12-14).** The viewer side is built and tested. The live Hub's
+`/.well-known/companion-resources` currently serves HTML instead of a resource
+document, so automatic Memory discovery finds nothing. Current CI-Portal source
+registers `https://atlas.ci.computer/` as an exact redirect and issues JWT access
+tokens for `companion-atlas`; current CI-Memory source accepts that client, but
+limits it to capture/write scope. A Portal sign-in therefore cannot read the
+located memories that the globe needs. Deployment versions were not verified.
+An authenticated CI-Memory browser session showed located map pins and Places.
+Atlas has not yet read that account: the hosted Memory
+API rejects cross-origin browser preflight from Atlas, and the Portal Atlas
+client has no history-read authority. A separate, person-approved history grant
+is implemented in the viewer and in draft Portal/Memory PRs; it is not deployed.
+See [Hosted CI-Memory connection](#hosted-ci-memory-connection).
 
 ## Build settings
 
@@ -50,8 +62,9 @@ The first match wins:
 
 1. `?story=<url>` is an explicit choice. Discovery is skipped and the story loads from that URL.
 2. A Memory server from the build (`VITE_MEMORY_URL`), or from `?memory=` where the address bar is allowed to set it (see `viewer-react/src/story/useStory.ts`). Discovery is skipped.
-3. Neither, and `VITE_COMPANION_HUB_URL` is set. The viewer asks the Hub and uses the Memory server it names.
-4. Otherwise the bundled sample story opens, labelled as demo data.
+3. A previously approved `companion-atlas-history` grant in this tab, if there is no URL/build/native Memory choice and the viewer is not embedded. Portal returns its one addressed Memory; Atlas uses only that returned address.
+4. Neither, and `VITE_COMPANION_HUB_URL` is set. The viewer asks the Hub and uses the Memory server it names.
+5. Otherwise the bundled sample story opens, labelled as demo data.
 
 A Memory server found through the Hub gets only the access token this tab holds for that exact server. It never gets the build's `VITE_MEMORY_TOKEN` or `VITE_MEMORY_API_KEY`. A Memory server named in the build keeps those build credentials, as before. A production build refuses `VITE_MEMORY_TOKEN` and `VITE_MEMORY_API_KEY` unless `ATLAS_BUNDLE_MEMORY_CREDENTIALS=1` is set, because the bundle is public (`viewer-react/vite.config.ts`).
 
@@ -72,11 +85,114 @@ A refusal is shown in the Portal's own words, for example `Portal login: authori
 
 Code: `viewer-react/src/auth/portalReturn.ts` (the flow), `viewer-react/src/auth/portal.ts` (the PKCE protocol), `viewer-react/src/ui/StoryLoadError.tsx` (the button), `viewer-react/src/story/useStory.ts` (discovery and the return).
 
+## Connect a known Memory
+
+Find the URL of the Companion Memory that holds your data in your Hub's installed
+apps. In the Atlas web viewer, choose **Connect your memories** and paste the
+Memory app's `/memory?view=list` URL. Atlas converts that UI URL to its `/api`
+base, which serves `/api/graphql`. You can also enter the `/api` base directly.
+For a direct API server on port 3030, enter its root URL instead. The viewer keeps its short-lived
+access token in this tab's `sessionStorage`. The Memory must allow the viewer's
+origin with credentialed CORS; for the hosted viewer, that origin is
+`https://atlas.ci.computer`. Do not put a Memory token or API key in a `VITE_*`
+build variable or a shareable URL.
+
+For local development, the Vite proxy avoids cross-origin requests. With a
+reachable local Memory, run this from `viewer-react/`:
+
+```sh
+VITE_DEV_MEMORY_PROXY=http://127.0.0.1:3030 npm run dev
+```
+
+Open `http://127.0.0.1:4174/?memory=/memory` and sign in on the load screen.
+If the Memory is behind a proxy that exposes the API under `/api`, set
+`VITE_DEV_MEMORY_PROXY` to that HTTPS origin plus `/api`. The proxy is a development setting;
+it is not a credential. CI-Memory's GraphQL and sign-in endpoints must be
+reachable from the machine running Vite. If Docker or the Memory host is down,
+start or reconnect that service first.
+
+### Bounded journeys
+
+Atlas's Memory query selects located events only (`hasLocation: true`) and
+never requests the entire record archive. It pages at most 2,000 located items
+by default. A large Memory can have many more located events, so a useful first
+journey should select a date range or area. Add these optional parameters
+to the Atlas URL:
+
+| Parameter | Meaning |
+|---|---|
+| `memoryStart=2025-05-01` | Start of that UTC date; a full UTC timestamp also works. |
+| `memoryEnd=2025-05-07` | End of that UTC date; a full UTC timestamp also works. |
+| `memoryBbox=-123,32,-116,38` | West, south, east, north in degrees. |
+| `memoryLimit=120` | Maximum returned items, from 1 to 2,000. |
+
+The parameters become server-side GraphQL filters, so the browser receives only
+the chosen slice. The approved history connection defaults to the newest 200
+located items; an explicit `memoryLimit` can request up to 2,000. Other direct
+Memory connections retain their 2,000-item cap. Invalid filters stop the load
+with an error; they never cause an unfiltered fallback. To see another journey,
+change the URL filters and reload. Do not put a token or API key in that URL.
+
+### Hosted CI-Memory connection
+
+The authenticated Memory web UI works through Hub SSO. Its production gateway
+exposes GraphQL at `/api/graphql`; `/graphql` is not the public API path.
+Read-only OPTIONS probes of `/api/graphql` from `https://atlas.ci.computer`
+and `http://localhost:4174` returned 204 with no `Access-Control-Allow-Origin`,
+so neither browser origin can call it directly today. Its web app sends a
+Memory bearer JWT to the API; a Hub SSO session in the Memory tab does not
+give Atlas a token on its different origin. A local Vite proxy does not transfer
+the Memory site's cookies to localhost.
+
+The Memory UI currently offers an account-wide NDJSON export. Its server streams
+every user table and the bytes of attached files; it has no bounded located
+slice export. Atlas does not use that potentially large archive as a connection
+workaround. A direct Atlas smoke with `memoryLimit=1` reached the load screen
+and reported the CORS failure above, before receiving a record.
+
+For a hosted direct connection, the Memory operator must allow the exact Atlas
+origin in `CORS_ALLOWED_ORIGINS` and keep credentialed CORS enabled. Then Atlas
+still needs a **person-approved history-read credential addressed to this
+Memory**. The current `companion-atlas` Portal client is in
+`PORTAL_OIDC_CAPTURE_CLIENTS`, whose token can write captures but cannot read
+history. Moving it to `PORTAL_OIDC_DEVICE_READ_CLIENTS` alone is insufficient:
+that path rejects an unaddressed token, and Atlas's current web PKCE sign-in
+does not ask the person to select a Memory appliance. Direct Memory sign-in can
+return a bearer JWT after the person enters their credentials into Atlas, if
+the gateway and CORS permit those endpoints. The production operator should
+first establish the intended read grant and test it with one bounded query;
+the viewer must not bundle an account key or broaden the Memory API to the
+public internet.
+
+Atlas has a `historyScope` connector mode for an eventual addressed grant. It
+uses `LOCATED_HISTORY_QUERY`, which omits description, participant IDs, and the
+free-text `query` argument that CI-Memory's `history` guard disallows. The mode
+now obtains a separate grant through Portal's device approval flow. The person
+selects exactly one Memory. Atlas then calls Portal's bearer-only
+`GET /api/users/me/apps?slug=ci-memory` and sends the resulting token only to
+the returned HTTPS Memory app origin at `/api/graphql`. A pasted `?memory=`
+address, build setting, Hub discovery, or saved native address never receives
+this history token. A missing or multiple-app response fails closed. The token
+and rotating refresh token stay in this tab's `sessionStorage`, never a URL or
+Vite bundle. It is a read-only connection: Places, bulk import and save-back
+need a separate Memory sign-in. The existing capture/PKCE sign-in remains
+separate and unchanged.
+
+The Portal and Memory support for this flow are in draft PRs
+([Portal #1148](https://github.com/companionintelligence/CI-Portal/pull/1148),
+[Memory #3925](https://github.com/companionintelligence/Companion-Memory/pull/3925)).
+They have not been deployed or granted to an account. The Portal draft allows
+the hosted Atlas origin and local port 4174 for the device and app lookup
+routes. The Memory operator must still add the exact Atlas origin to that
+Memory's `CORS_ALLOWED_ORIGINS` for GraphQL. Add the local viewer origin there
+too if testing locally. No account token or API key belongs in `VITE_*`
+settings.
+
 ## Not done yet
 
 - The Companion Hub does not publish `/.well-known/companion-resources`. Until it does, discovery finds nothing.
-- CI-Portal lists `companion-atlas` in `PUBLIC_CLIENTS` on its main branch. A deployed Atlas's origin still has to be registered with the Portal (`docs/INTEGRATION.md` §5).
-- The Memory server refuses the Portal's access token. The Portal issues an opaque token, and the Memory server accepts only JWTs. Changing that takes work in both the Portal and the Memory server (`docs/INTEGRATION.md` §5). This was checked against `origin/main` in each repository, not against a live server.
+- The Portal redirect and JWT token code are present in current source, but the live Portal and Atlas token exchange have not been tested together.
+- CI-Memory's default `companion-atlas` authority is capture/write only. The separate `companion-atlas-history` approval and read scope are in draft PRs, pending review and deployment. Direct Memory sign-in remains available for a known server.
 - The Portal token is not sent to the Atlas API. The upload client takes a `token` only from its caller, and the app passes none.
 - The LLM resource is recorded and never called.
 - A store build has no redirect the app can receive, so keep `VITE_OIDC_*` unset there (see `viewer-react/mobile/README.md`).
@@ -86,3 +202,4 @@ Code: `viewer-react/src/auth/portalReturn.ts` (the flow), `viewer-react/src/auth
 - `viewer-react/test/companion-discovery.test.ts`: the URL rules, the document parser, and the fetch behaviour (credentials, failures, timeout).
 - `viewer-react/test/portal-return.test.ts`: when the sign-in is offered, a return this tab did not start, the token exchange, the StrictMode double call, and the Portal's refusal.
 - `viewer-react/test/portal-auth.test.ts`: the PKCE failure paths.
+- `viewer-react/test/history-grant.test.ts`: device approval, single approved app resolution, URL and source precedence, rotating refresh, and history-only transport.

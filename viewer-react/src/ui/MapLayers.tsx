@@ -32,7 +32,7 @@ import '../layers/layers.css';
  * to invent one.
  */
 export function MapLayers({
-  open, basemap, sunLighting, buildings, buildingsAvailable,
+  open, basemap, sunLighting, buildings, buildingsAvailable, buildingsError,
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
   layers, catalog = LAYER_CATALOG,
 }: {
@@ -42,6 +42,7 @@ export function MapLayers({
   buildings: boolean;
   /** False when no Google key is configured — the control explains itself. */
   buildingsAvailable: boolean;
+  buildingsError?: string | null;
   onBasemap: (id: string) => void;
   onToggleSun: () => void;
   onToggleBuildings: () => void;
@@ -102,6 +103,7 @@ export function MapLayers({
                 sunLighting={sunLighting}
                 buildings={buildings}
                 buildingsAvailable={buildingsAvailable}
+                buildingsError={buildingsError}
                 onBasemap={onBasemap}
                 onToggleSun={onToggleSun}
                 onToggleBuildings={onToggleBuildings}
@@ -151,11 +153,12 @@ function Tab({ id, current, onSelect, count, children }: {
 
 /** The original popover contents, unchanged apart from being lifted into their
  *  own component so the tabs can switch between panels. */
-function BasemapPanel({ basemap, sunLighting, buildings, buildingsAvailable, onBasemap, onToggleSun, onToggleBuildings }: {
+function BasemapPanel({ basemap, sunLighting, buildings, buildingsAvailable, buildingsError, onBasemap, onToggleSun, onToggleBuildings }: {
   basemap: string;
   sunLighting: boolean;
   buildings: boolean;
   buildingsAvailable: boolean;
+  buildingsError?: string | null;
   onBasemap: (id: string) => void;
   onToggleSun: () => void;
   onToggleBuildings: () => void;
@@ -188,7 +191,9 @@ function BasemapPanel({ basemap, sunLighting, buildings, buildingsAvailable, onB
         <BuildingIcon />
         <span className="lay-label">3D buildings</span>
         <span className="lay-hint">
-          {!buildingsAvailable
+          {buildingsError
+            ? buildingsError
+            : !buildingsAvailable
             ? 'Needs a Google Maps key'
             : buildings
               ? 'Google Photorealistic 3D Tiles'

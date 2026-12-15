@@ -35,7 +35,9 @@ export function usePlaces(
       setError(null);
       return;
     }
-    if (!memory) {
+    // The addressed Atlas history grant permits located search only, not the
+    // broader Places roster. Names already present on located records render.
+    if (!memory || memory.historyScope) {
       setPlaces([]);
       setError(null);
       return;

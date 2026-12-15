@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 
 import { memoryConnectHref } from './memoryConnectHref.js';
+import { HistoryGrantConnect } from './HistoryGrantConnect.js';
 
 /**
  * Connect this viewer to a Companion Memory. The address is where the memories live. Signing
@@ -30,16 +31,17 @@ export function ConnectMemorySheet({ onClose }: { onClose: () => void }) {
       <form className="atlas-auth-form atlas-connect-card" onSubmit={submit}>
         <strong id="atlas-connect-title">Connect your memories</strong>
         <span className="atlas-connect-lede">
-          Enter the address of your Companion Memory. Your memories load in this tab, and you sign
-          in to that account here.
+          Approve one Companion Memory through Portal to see its located history.
         </span>
+        <HistoryGrantConnect />
+        <span className="atlas-auth-note">Or connect directly to a Memory address:</span>
         <label>
           Companion Memory address
           <input
             type="url"
             inputMode="url"
             autoComplete="url"
-            placeholder="https://memory.example.com"
+            placeholder="https://memory.example.com/memory?view=list"
             value={address}
             onChange={(event) => {
               setAddress(event.target.value);

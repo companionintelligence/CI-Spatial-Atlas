@@ -28,6 +28,7 @@
         "lon": -21.9426,
         "height": 0
       },
+      "locationName": "Reykjavík, Iceland",
       "sourceMemoryId": "mem_demo_reykjavik"
     },
     {
@@ -41,6 +42,7 @@
         "lon": -0.187,
         "height": 0
       },
+      "locationName": "Accra, Ghana",
       "sourceMemoryId": "mem_demo_accra"
     },
     {
@@ -54,6 +56,7 @@
         "lon": 103.8198,
         "height": 0
       },
+      "locationName": "Singapore",
       "sourceMemoryId": "mem_demo_singapore"
     }
   ],

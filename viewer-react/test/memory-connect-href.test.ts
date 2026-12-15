@@ -29,10 +29,21 @@ describe('memoryConnectHref', () => {
     );
   });
 
+  it('turns a copied hosted Memory page into its API address', () => {
+    expect(memoryConnectHref(
+      'https://atlas.ci.computer/',
+      'https://ci-memory-ci-marketplace-core-2-aa.ci0.pw/memory?view=list',
+    )).toBe('https://atlas.ci.computer/?memory=https%3A%2F%2Fci-memory-ci-marketplace-core-2-aa.ci0.pw%2Fapi');
+  });
+
   it('refuses anything that is not a web address', () => {
     expect(memoryConnectHref(PAGE, '')).toBeNull();
     expect(memoryConnectHref(PAGE, 'demo-1')).toBeNull();
     expect(memoryConnectHref(PAGE, 'ftp://memory.example.com')).toBeNull();
     expect(memoryConnectHref(PAGE, 'javascript:alert(1)')).toBeNull();
+    expect(memoryConnectHref(PAGE, 'http://memory.example.com')).toBeNull();
+    expect(memoryConnectHref(PAGE, 'https://user:pass@memory.example.com')).toBeNull();
+    expect(memoryConnectHref(PAGE, 'https://memory.example.com/memory?token=secret')).toBeNull();
+    expect(memoryConnectHref(PAGE, 'https://memory.example.com/#token')).toBeNull();
   });
 });

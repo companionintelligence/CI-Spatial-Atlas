@@ -1,15 +1,15 @@
 /**
- * Historical weather for a memory, from Open-Meteo's archive API.
+ * Historical weather for a memory, from embedded Story facts and Open-Meteo's
+ * archive API. Archive values are modeled reanalysis, not an observation of a
+ * person's exact street or a photograph of that day's sky.
  *
- * The archive endpoint is keyless and sends `Access-Control-Allow-Origin: *`,
- * so the browser can call it directly — no proxy, no credential, nothing for an
- * operator to provision. That matters here: every other candidate (Google,
- * Cesium ion) needs a key someone has to widen or pay for.
+ * Open-Meteo's free, noncommercial archive endpoint is keyless and allows
+ * browser requests. A commercial deployment needs a paid server-side API key.
  *
  * Deliberately the *archive*, not a forecast. These memories are years old; what
- * makes "9:52 AM, October 2016" feel real is the weather that was actually
- * happening then, not today's. Reanalysis data starts in 1940 and lags real time
- * by ~5 days, so very recent memories legitimately return nothing — treated as
+ * helps recreate "9:52 AM, October 2016" from the best available estimate,
+ * not today's forecast. Reanalysis data starts in 1940 and lags real time
+ * by several days, so very recent memories legitimately return nothing — treated as
  * "unknown" rather than an error.
  */
 
@@ -19,7 +19,27 @@ export interface MemoryWeather {
   /** WMO weather code. */
   code: number;
   label: string;
+  /** Open-Meteo's hourly cloud fraction, 0..100. */
+  cloudCoverPct?: number;
+  /** Precipitation during the preceding hour, in millimetres. */
+  precipitationMm?: number;
+  /** Snowfall during the preceding hour, in centimetres. */
+  snowfallCm?: number;
+  /** Modeled wind speed 10 metres above ground, in km/h. */
+  windSpeedKmh?: number;
+  /** Mean shortwave radiation during the preceding hour, in W/m². */
+  shortwaveRadiationWm2?: number;
+  /** Distinguish Story-supplied metadata from a modeled archive estimate. */
+  source: 'embedded' | 'open-meteo-reanalysis' | 'mixed';
+  /** Required when any Open-Meteo data is shown. */
+  attribution?: { text: string; url: string; licence: 'CC BY 4.0' };
 }
+
+export const OPEN_METEO_ATTRIBUTION = {
+  text: 'Historical weather: Open-Meteo (modeled reanalysis)',
+  url: 'https://open-meteo.com/',
+  licence: 'CC BY 4.0',
+} as const;
 
 /** WMO 4677 weather codes, grouped to the distinctions a person would notice. */
 function labelFor(code: number): string {
@@ -42,12 +62,15 @@ function labelFor(code: number): string {
  * the weather of that morning's 9 AM meeting at the same venue.
  */
 interface DayHours {
-  /** Seconds to add to a UTC instant to get the place's own wall clock. */
-  offsetSec: number;
-  /** Local ISO stamps, e.g. "2016-03-23T18:00". */
-  time: string[];
+  /** UTC epoch seconds. UTC avoids the archive's fixed-offset DST ambiguity. */
+  time: number[];
   tempC: (number | null)[];
   code: (number | null)[];
+  cloudCover: (number | null)[];
+  precipitation: (number | null)[];
+  snowfall: (number | null)[];
+  windSpeed: (number | null)[];
+  shortwaveRadiation: (number | null)[];
 }
 
 const cache = new Map<string, DayHours | null>();
@@ -61,17 +84,55 @@ function keyFor(lat: number, lon: number, day: string): string {
   return `${lat.toFixed(2)},${lon.toFixed(2)},${day}`;
 }
 
-const DAY_MS = 86_400_000;
-
 /** The UTC calendar date of an instant, as the archive's `YYYY-MM-DD`. */
 function utcDay(ms: number): string {
   const d = new Date(ms);
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
-/** The place's own wall-clock hour for an instant, as `YYYY-MM-DDTHH`. */
-function localHourStamp(ms: number, offsetSec: number): string {
-  return new Date(ms + offsetSec * 1000).toISOString().slice(0, 13);
+type EmbeddedFields = Partial<Pick<MemoryWeather,
+  'tempC' | 'code' | 'cloudCoverPct' | 'precipitationMm' | 'snowfallCm' | 'windSpeedKmh' | 'shortwaveRadiationWm2'
+>>;
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : null;
+}
+
+function numeric(value: unknown, min = -Infinity, max = Infinity): number | undefined {
+  const n = typeof value === 'number' ? value
+    : typeof value === 'string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim())
+      ? Number(value.trim()) : undefined;
+  return n !== undefined && Number.isFinite(n) && n >= min && n <= max ? n : undefined;
+}
+
+function weatherCode(value: unknown): number | undefined {
+  const code = numeric(value, 0, 99);
+  return code !== undefined && Number.isInteger(code) ? code : undefined;
+}
+
+/** Recognised fields in a Story's `media[].exif.weather` or item provenance.
+ * Explicit units only: an unqualified "temperature" may be Fahrenheit. */
+function embeddedFields(raw: unknown): EmbeddedFields {
+  const outer = record(raw);
+  const data = record(outer?.weather) ?? outer;
+  if (!data) return {};
+  return {
+    tempC: numeric(data.tempC ?? data.temperatureC ?? data.temperature_2m, -100, 70),
+    code: weatherCode(data.code ?? data.weatherCode ?? data.weather_code),
+    cloudCoverPct: numeric(data.cloudCoverPct ?? data.cloud_cover, 0, 100),
+    precipitationMm: numeric(data.precipitationMm ?? data.precipitation, 0),
+    snowfallCm: numeric(data.snowfallCm ?? data.snowfall, 0),
+    windSpeedKmh: numeric(data.windSpeedKmh ?? data.wind_speed_10m, 0),
+    shortwaveRadiationWm2: numeric(data.shortwaveRadiationWm2 ?? data.shortwave_radiation, 0),
+  };
+}
+
+/** A complete local weather record can render immediately, even offline. */
+export function weatherFromMetadata(raw: unknown): MemoryWeather | null {
+  const fields = embeddedFields(raw);
+  if (fields.tempC === undefined || fields.code === undefined) return null;
+  return { ...fields, tempC: fields.tempC, code: fields.code, label: labelFor(fields.code), source: 'embedded' };
 }
 
 export async function fetchMemoryWeather(
@@ -79,62 +140,106 @@ export async function fetchMemoryWeather(
   lon: number,
   timeMs: number,
   signal?: AbortSignal,
+  metadata?: unknown,
 ): Promise<MemoryWeather | null> {
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(timeMs)) return null;
+  const local = weatherFromMetadata(metadata);
+  // A complete attached reading needs no network at all.
+  if (local && local.cloudCoverPct !== undefined && local.precipitationMm !== undefined &&
+      local.snowfallCm !== undefined && local.windSpeedKmh !== undefined &&
+      local.shortwaveRadiationWm2 !== undefined) return local;
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
+      !Number.isFinite(lon) || lon < -180 || lon > 180 ||
+      !Number.isFinite(timeMs) || timeMs < Date.UTC(1940, 0, 1) || signal?.aborted) return local;
 
   const key = keyFor(lat, lon, utcDay(timeMs));
 
-  // Ask for the day either side as well. `timezone=auto` makes the archive
-  // answer on the *place's* calendar, while the cache key is a UTC date, and the
-  // two disagree for every memory whose local evening falls after UTC midnight —
-  // which is every evening in the Americas. Asking for one UTC day therefore
-  // returned the wrong day's sky: a 6 PM memory on 23 Mar 2016 in Santa Monica
-  // was reported "22°C · Clear" off 24 Mar, when 23 Mar was 21°C and partly
-  // cloudy. A three-day window guarantees the memory's own local day is in the
-  // response, and `utc_offset_seconds` says which row to read.
+  // Ask for UTC epoch hours. The archive's timezone=auto response applies one
+  // fixed offset across the whole requested range, even when DST changed in
+  // between. Epoch hours identify the exact instant and need one day of rows.
+  const day = utcDay(timeMs);
   const url =
     `https://archive-api.open-meteo.com/v1/archive?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-    `&start_date=${utcDay(timeMs - DAY_MS)}&end_date=${utcDay(timeMs + DAY_MS)}` +
-    `&hourly=temperature_2m,weather_code&timezone=auto`;
+    `&start_date=${day}&end_date=${day}` +
+    `&hourly=temperature_2m,weather_code,cloud_cover,precipitation,snowfall,wind_speed_10m,shortwave_radiation` +
+    `&timezone=GMT&timeformat=unixtime`;
 
-  const hours = await loadDayHours(key, url, signal);
-  if (!hours) return null;
+  const hours = await loadDayHours(key, url);
+  if (!hours || signal?.aborted) return local;
 
-  // Floor to the hour the memory started in — the archive's row at 18:00 covers
-  // 18:00–19:00 local.
-  const stamp = localHourStamp(timeMs, hours.offsetSec);
-  const i = hours.time.findIndex((t) => t.startsWith(stamp));
-  if (i < 0) return null;
+  // The row at HH:00 covers that UTC hour. Precipitation is the preceding
+  // hour's sum, as documented by Open-Meteo; the other fields are instantaneous
+  // or a preceding-hour mean.
+  const hourEpoch = Math.floor(timeMs / 3_600_000) * 3_600;
+  const i = hours.time.indexOf(hourEpoch);
+  if (i < 0) return local;
 
-  const tempC = hours.tempC[i];
-  const code = hours.code[i];
-  if (!Number.isFinite(tempC) || !Number.isFinite(code)) return null;
-  return { tempC: tempC as number, code: code as number, label: labelFor(code as number) };
+  const tempC = numeric(hours.tempC[i], -100, 70);
+  const code = weatherCode(hours.code[i]);
+  if (tempC === undefined || code === undefined) return local;
+  const archive: MemoryWeather = {
+    tempC, code, label: labelFor(code),
+    cloudCoverPct: numeric(hours.cloudCover[i], 0, 100),
+    precipitationMm: numeric(hours.precipitation[i], 0),
+    snowfallCm: numeric(hours.snowfall[i], 0),
+    windSpeedKmh: numeric(hours.windSpeed[i], 0),
+    shortwaveRadiationWm2: numeric(hours.shortwaveRadiation[i], 0),
+    source: 'open-meteo-reanalysis',
+    attribution: OPEN_METEO_ATTRIBUTION,
+  };
+  const embedded = embeddedFields(metadata);
+  if (Object.values(embedded).every((value) => value === undefined)) return archive;
+  const selectedCode = embedded.code ?? code;
+  return {
+    ...archive,
+    ...(embedded.tempC !== undefined ? { tempC: embedded.tempC } : {}),
+    ...(embedded.code !== undefined ? { code: embedded.code } : {}),
+    ...(embedded.cloudCoverPct !== undefined ? { cloudCoverPct: embedded.cloudCoverPct } : {}),
+    ...(embedded.precipitationMm !== undefined ? { precipitationMm: embedded.precipitationMm } : {}),
+    ...(embedded.snowfallCm !== undefined ? { snowfallCm: embedded.snowfallCm } : {}),
+    ...(embedded.windSpeedKmh !== undefined ? { windSpeedKmh: embedded.windSpeedKmh } : {}),
+    ...(embedded.shortwaveRadiationWm2 !== undefined ? { shortwaveRadiationWm2: embedded.shortwaveRadiationWm2 } : {}),
+    label: labelFor(selectedCode),
+    source: 'mixed',
+  };
 }
 
 /** Fetch (or reuse) one place-day's hourly series. */
-async function loadDayHours(key: string, url: string, signal?: AbortSignal): Promise<DayHours | null> {
+async function loadDayHours(key: string, url: string): Promise<DayHours | null> {
   if (cache.has(key)) return cache.get(key) ?? null;
   const pending = inFlight.get(key);
   if (pending) return pending;
 
   const req = (async (): Promise<DayHours | null> => {
     try {
-      const res = await fetch(url, { signal });
+      // Do not abort a shared place-day request when one inspector focus leaves:
+      // another focus can already be awaiting the same in-flight request.
+      const res = await fetch(url);
       if (!res.ok) return null;
       const json = (await res.json()) as {
-        utc_offset_seconds?: number;
-        hourly?: { time?: string[]; temperature_2m?: (number | null)[]; weather_code?: (number | null)[] };
+        hourly?: {
+          time?: number[];
+          temperature_2m?: (number | null)[];
+          weather_code?: (number | null)[];
+          cloud_cover?: (number | null)[];
+          precipitation?: (number | null)[];
+          snowfall?: (number | null)[];
+          wind_speed_10m?: (number | null)[];
+          shortwave_radiation?: (number | null)[];
+        };
       };
       const time = json.hourly?.time;
       const tempC = json.hourly?.temperature_2m;
       const code = json.hourly?.weather_code;
       if (!Array.isArray(time) || !Array.isArray(tempC) || !Array.isArray(code)) return null;
       return {
-        offsetSec: Number.isFinite(json.utc_offset_seconds) ? (json.utc_offset_seconds as number) : 0,
         time,
         tempC,
         code,
+        cloudCover: json.hourly?.cloud_cover ?? [],
+        precipitation: json.hourly?.precipitation ?? [],
+        snowfall: json.hourly?.snowfall ?? [],
+        windSpeed: json.hourly?.wind_speed_10m ?? [],
+        shortwaveRadiation: json.hourly?.shortwave_radiation ?? [],
       };
     } catch {
       return null; // offline, or a date the archive doesn't cover yet
@@ -145,9 +250,8 @@ async function loadDayHours(key: string, url: string, signal?: AbortSignal): Pro
 
   inFlight.set(key, req);
   const result = await req;
-  // An aborted request must not poison the cache — the next focus on this same
-  // place-day would inherit the null and show no weather for the rest of the
-  // session. Only a real answer (or a real refusal) is worth remembering.
-  if (!signal?.aborted) cache.set(key, result);
+  // A network failure or a recent date that has not entered the archive yet
+  // can recover on retry; do not cache null for the entire session.
+  if (result) cache.set(key, result);
   return result;
 }

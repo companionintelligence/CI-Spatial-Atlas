@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
 import { connectionUrlError, forgetMemoryConnection, signInToMemory } from '../memory/auth.js';
+import { memoryAddressFromInput } from './memoryConnectHref.js';
+import { forgetHistoryGrant } from '../auth/historyGrant.js';
 
 /**
  * Connect the native shell to a Companion Memory server. The address and the short-lived
  * access token go to the Keychain, so a relaunch opens the memories without asking for the
  * password again. The password is only sent to the server; it is never stored.
  */
-export function ConnectToMemory({ connectedUrl, onClose }: { connectedUrl?: string; onClose: () => void }) {
+export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }: {
+  connectedUrl?: string; historyScope?: boolean; onClose: () => void;
+}) {
   const [address, setAddress] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,7 +25,12 @@ export function ConnectToMemory({ connectedUrl, onClose }: { connectedUrl?: stri
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const problem = connectionUrlError(address);
+    const memoryUrl = memoryAddressFromInput(window.location.href, address);
+    if (!memoryUrl) {
+      setError('Enter a Memory app URL or API address without a token.');
+      return;
+    }
+    const problem = connectionUrlError(memoryUrl);
     if (problem) {
       setError(problem);
       return;
@@ -31,7 +40,7 @@ export function ConnectToMemory({ connectedUrl, onClose }: { connectedUrl?: stri
     setError(null);
 
     try {
-      await signInToMemory({ memoryUrl: address.trim(), email, password });
+      await signInToMemory({ memoryUrl, email, password });
       // signInToMemory has saved the connection to the Keychain. Reloading starts the viewer on it.
       window.location.reload();
     } catch (err) {
@@ -42,6 +51,15 @@ export function ConnectToMemory({ connectedUrl, onClose }: { connectedUrl?: stri
 
   const disconnect = async () => {
     setBusy(true);
+    if (historyScope) {
+      if (!connectedUrl || !forgetHistoryGrant(connectedUrl)) {
+        setError('This approved Memory could not be disconnected. Reload and try again.');
+        setBusy(false);
+        return;
+      }
+      window.location.reload();
+      return;
+    }
     await forgetMemoryConnection();
     window.location.reload();
   };
@@ -49,6 +67,23 @@ export function ConnectToMemory({ connectedUrl, onClose }: { connectedUrl?: stri
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' && !busy) onClose();
   };
+
+  if (historyScope) {
+    return (
+      <div className="atlas-connect-scrim" onClick={() => { if (!busy) onClose(); }} onKeyDown={onKeyDown}>
+        <div className="atlas-auth-form atlas-connect" role="dialog" aria-modal="true" aria-labelledby="atlas-connect-title" onClick={(event) => event.stopPropagation()}>
+          <h2 id="atlas-connect-title">Companion Memory</h2>
+          <span className="atlas-auth-note">Located history from {connectedUrl}. Approved through Companion Portal for this browser tab.</span>
+          <span className="atlas-auth-note">This connection can read located history. Saving to Memory needs a separate connection.</span>
+          {error && <span className="atlas-auth-error" role="alert">{error}</span>}
+          <div className="atlas-auth-actions">
+            <button className="atlas-btn ghost" type="button" onClick={onClose} disabled={busy}>Close</button>
+            <button className="atlas-btn ghost" type="button" onClick={() => void disconnect()} disabled={busy}>Disconnect</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -77,7 +112,7 @@ export function ConnectToMemory({ connectedUrl, onClose }: { connectedUrl?: stri
             autoComplete="url"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="https://memory.example.com"
+            placeholder="https://memory.example.com/memory?view=list"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             required

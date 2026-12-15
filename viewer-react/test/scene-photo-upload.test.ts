@@ -75,8 +75,9 @@ describe('the upload control in the panel', () => {
     expect(html).not.toContain('Add a new photo');
   });
 
-  it('says what makes it different from the generic upload panel', () => {
+  it('explains when upload is unavailable and keeps its action disabled', () => {
     const html = render({ scene: SCENE, onUploadPhoto: noop });
-    expect(html).toMatch(/attached to this scene/i);
+    expect(html).toMatch(/upload is unavailable/i);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*?Choose a file<\/button>/);
   });
 });

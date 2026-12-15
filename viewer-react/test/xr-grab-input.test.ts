@@ -9,8 +9,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Group, Matrix4, Quaternion, Vector3 } from 'three';
-import { readGrabPoses } from '../src/renderers/xr/useGlobeLocomotion.js';
-import { applyGrab, createWorldTransform, grabFrame, toMatrix } from '../src/renderers/xr/worldTransform.js';
+import { gazeSurfacePivot, readGrabPoses, readZoomAxis } from '../src/renderers/xr/useGlobeLocomotion.js';
+import { applyGrab, createWorldTransform, EARTH_RADIUS_M, grabFrame, toMatrix } from '../src/renderers/xr/worldTransform.js';
 
 type Pose = { position: [number, number, number]; orientation?: [number, number, number, number] };
 
@@ -75,6 +75,25 @@ function makeFrame(sources: XRInputSource[]) {
 
 const session = (sources: XRInputSource[]) => ({ inputSources: sources }) as unknown as XRSession;
 const SPACE = {} as XRReferenceSpace;
+
+describe('gaze-anchored zoom', () => {
+  it('reads the vertical stick with a dead zone', () => {
+    const source = (axis: number) => ({ gamepad: { axes: [0, 0, 0, axis] } }) as XRInputSource;
+    expect(readZoomAxis(session([source(0.1)]))).toBe(0);
+    expect(readZoomAxis(session([source(-0.8)]))).toBe(-0.8);
+  });
+
+  it('pivots on the visible Earth surface and has a stable off-globe fallback', () => {
+    const transform = createWorldTransform();
+    transform.position.set(0, 1.5, -1.15);
+    transform.scale = 0.45 / EARTH_RADIUS_M;
+    const head = new Vector3(0, 1.5, 0);
+    const pivot = gazeSurfacePivot(transform, head, new Vector3(0, 0, -1), new Vector3());
+    expect(pivot.z).toBeCloseTo(-0.7, 5);
+    const away = gazeSurfacePivot(transform, head, new Vector3(1, 0, 0), new Vector3());
+    expect(away.z).toBeCloseTo(-0.7, 5);
+  });
+});
 
 describe('reading grabs from a WebXR session', () => {
   it('grabs on the grip, not the trigger', () => {

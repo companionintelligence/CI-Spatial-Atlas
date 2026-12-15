@@ -1,26 +1,42 @@
-/**
- * The address the viewer reloads into to connect a Companion Memory: the current page with
- * `?memory=` set to the address the person typed. Null when the typed value is not an
- * http(s) address, so the sheet can say why instead of reloading into a broken link.
- *
- * Pure, so the rule that decides what a visitor is connected to is testable on its own.
- */
-export function memoryConnectHref(currentHref: string, address: string): string | null {
+import { safeServiceUrl } from '../discovery/companion.js';
+
+/** A safe API address from a pasted Memory app URL or an explicit API base. */
+export function memoryAddressFromInput(currentHref: string, address: string): string | null {
   let memory: URL;
+  let current: URL;
 
   try {
-    memory = new URL(address.trim());
+    if (address.includes('#')) return null;
+    const safe = safeServiceUrl(address);
+    if (!safe) return null;
+    memory = new URL(safe);
+    current = new URL(currentHref);
   } catch {
     return null;
   }
 
-  if (memory.protocol !== 'https:' && memory.protocol !== 'http:') {
+  // A person's copied URL is usually the Memory app's /memory?view=list page.
+  // Its gateway exposes the API at /api/graphql. Drop the UI-only view filter;
+  // reject every other query parameter so a credential is never copied into
+  // Atlas's shareable ?memory= address.
+  if (memory.origin !== current.origin && /^\/memory(?:\/|$)/.test(memory.pathname)) {
+    if ([...memory.searchParams.keys()].some((key) => key !== 'view')) return null;
+    memory.pathname = '/api';
+    memory.search = '';
+  } else if (memory.search) {
     return null;
   }
 
+  return memory.href;
+}
+
+/** The current viewer page with a sanitized ?memory= address. */
+export function memoryConnectHref(currentHref: string, address: string): string | null {
+  const memory = memoryAddressFromInput(currentHref, address);
+  if (!memory) return null;
   const next = new URL(currentHref);
 
-  next.searchParams.set('memory', memory.href);
+  next.searchParams.set('memory', memory);
 
   return next.href;
 }

@@ -31,10 +31,21 @@ const GEOJSON = JSON.stringify({
   ],
 });
 
+const GPX = `<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1">
+  <wpt lat="37.7" lon="-122.4"><name>Home</name></wpt>
+  <trk><trkseg><trkpt lat="37.7" lon="-122.4"><time>2026-05-09T10:00:00Z</time></trkpt>
+    <trkpt lat="37.8" lon="-122.5"><time>2026-05-09T10:05:00Z</time></trkpt></trkseg></trk>
+</gpx>`;
+
 describe('detectFormat', () => {
   it('reads KML from its root element, not its extension', () => {
     expect(detectFormat('trip.txt', KML)).toBe('kml');
     expect(detectFormat('trip.kml', KML)).toBe('kml');
+  });
+
+  it('reads GPX by its root element even when the extension is misleading', () => {
+    expect(detectFormat('route.txt', GPX)).toBe('gpx');
+    expect(detectFormat('route.gpx', GPX)).toBe('gpx');
   });
 
   it('reads GeoJSON from its type member even when saved as .json', () => {
@@ -69,6 +80,14 @@ describe('importText', () => {
     const r = importText('places.geojson', GEOJSON);
     expect(r.error).toBeUndefined();
     expect(r.items.map((i) => i.type).sort()).toEqual(['marker', 'polygon']);
+  });
+
+  it('imports GPX as canonical marker and sampled track items', () => {
+    const result = importText('my-route.gpx', GPX);
+    expect(result.error).toBeUndefined();
+    expect(result.format).toBe('gpx');
+    expect(result.items.map((item) => item.type)).toEqual(['marker', 'track']);
+    expect(result.items[1]?.id).toBe('my-route_trk_0_seg_0');
   });
 
   it('reports KMZ as an error naming the fix, not as a crash', () => {

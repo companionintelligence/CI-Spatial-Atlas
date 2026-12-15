@@ -1,12 +1,14 @@
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fetchMemoryStory } from '../src/memory/client.js';
+import { fetchMemoryStory, memoryOrigin } from '../src/memory/client.js';
 
 const PORT = 4611;
 const N = 250; // deliberately more than one server page
 let mode: 'ok' | 'gqlerror' | 'unauth' = 'ok';
 let lastHeaders: http.IncomingHttpHeaders = {};
 let lastQuery = '';
+let lastVariables: Record<string, unknown> = {};
+let lastPath = '';
 
 const mk = (i: number) => ({
   cursor: `c${i}`,
@@ -23,10 +25,12 @@ const ALL = Array.from({ length: N }, (_, i) => mk(i));
 
 const server = http.createServer(async (req, res) => {
   lastHeaders = req.headers;
+  lastPath = req.url ?? '';
   let b = ''; for await (const c of req) b += c;
-  const body = JSON.parse(b || '{}') as { query?: string; variables?: { first?: number; after?: string } };
+  const body = JSON.parse(b || '{}') as { query?: string; variables?: { first?: number; after?: string; startTime?: string; endTime?: string; bbox?: number[] } };
   lastQuery = body.query ?? '';
   const { variables = {} } = body;
+  lastVariables = variables;
   if (mode === 'gqlerror') { // Apollo/Nest return 400 WITH a valid errors body
     res.writeHead(400, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ errors: [{ message: 'Unknown argument "bbox" on field "search".' }] }));
@@ -37,7 +41,11 @@ const server = http.createServer(async (req, res) => {
   }
   const first = Math.min(variables.first ?? 100, 100); // the server CLAMPS to 100
   const start = variables.after ? Number(String(variables.after).slice(1)) + 1 : 0;
-  const slice = ALL.slice(start, start + first);
+  const slice = ALL.slice(start, start + first).map((edge) => {
+    if (!lastQuery.includes('AtlasLocatedHistory')) return edge;
+    const { description: _description, participantEntityIds: _participants, ...allowed } = edge.node;
+    return { ...edge, node: allowed };
+  });
   const last = slice[slice.length - 1];
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ data: { search: {
@@ -67,6 +75,33 @@ describe('Companion Memory client', () => {
     mode = 'ok';
     await fetchMemoryStory({ ...src, apiKey: 'test-api-key' });
     expect(lastHeaders['x-api-key']).toBe('test-api-key');
+  });
+
+  it('passes bounded time and area filters and stops at the requested item limit', async () => {
+    mode = 'ok';
+    const story = await fetchMemoryStory({
+      ...src, startTime: '2025-05-01T00:00:00.000Z', endTime: '2025-05-07T23:59:59.999Z',
+      bbox: [-123, 32, -116, 38], maxItems: 25,
+    });
+    expect(story.media).toHaveLength(25);
+    expect(lastVariables).toMatchObject({ first: 25, startTime: '2025-05-01T00:00:00.000Z',
+      endTime: '2025-05-07T23:59:59.999Z', bbox: [-123, 32, -116, 38] });
+  });
+
+  it('uses the hosted /api/graphql endpoint while media stays at the site root', async () => {
+    mode = 'ok';
+    expect(memoryOrigin({ url: 'https://memory.example.com/api' })).toBe('https://memory.example.com');
+    await fetchMemoryStory({ ...src, url: `${src.url}/api`, maxItems: 1 });
+    expect(lastPath).toBe('/api/graphql');
+  });
+
+  it('maps a bounded history-scope response without requesting forbidden fields', async () => {
+    mode = 'ok';
+    const story = await fetchMemoryStory({ ...src, historyScope: true, maxItems: 3 });
+    expect(story.media).toHaveLength(3);
+    expect(lastQuery).toContain('hasLocation: true');
+    expect(lastQuery).not.toMatch(/\bdescription\b|\bparticipantEntityIds\b|\bquery\s*:/);
+    expect(story.media?.[0]?.uri).toContain('/media/');
   });
 
   it('surfaces a GraphQL error returned with HTTP 400', async () => {

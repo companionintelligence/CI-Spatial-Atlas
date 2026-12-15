@@ -34,6 +34,11 @@ const render = (over: Record<string, unknown> = {}) =>
     ...over,
   }));
 
+/** Match the action by its accessible name, independent of its icon and the
+ * desktop/mobile label spans inside the button. */
+const curateButton = (html: string): string =>
+  html.match(/<button\b[^>]*aria-label="Curate with Companion"[^>]*>/)?.[0] ?? '';
+
 describe('offering the deck as journey stops', () => {
   it('is absent when there are no authored scenes at all', () => {
     const html = render({ scenes: [] });
@@ -69,8 +74,8 @@ describe('offering the deck as journey stops', () => {
 describe('Curate and Play operate on the journey, not only on collected memories', () => {
   it('are disabled with nothing collected and nothing checked in', () => {
     const html = render({ entries: [], scenes: SCENES, selectedSceneIds: new Set() });
-    expect(html).toMatch(/Curate with Companion<\/button>/); // sanity: button exists
-    const curateBtn = html.match(/<button[^>]*>[^<]*<svg[^>]*>.*?<\/svg>Curate with Companion<\/button>/s)?.[0] ?? '';
+    const curateBtn = curateButton(html);
+    expect(curateBtn).not.toBe('');
     expect(curateBtn).toContain('disabled');
   });
 
@@ -78,13 +83,15 @@ describe('Curate and Play operate on the journey, not only on collected memories
     // This is the actual gap being closed: a written scene, with no collected
     // memories at all, must be playable/curatable as its own one-stop journey.
     const html = render({ entries: [], scenes: SCENES, selectedSceneIds: new Set(['s1']) });
-    const curateBtn = html.match(/<button[^>]*>[^<]*<svg[^>]*>.*?<\/svg>Curate with Companion<\/button>/s)?.[0] ?? '';
+    const curateBtn = curateButton(html);
+    expect(curateBtn).not.toBe('');
     expect(curateBtn).not.toContain('disabled');
   });
 
   it('are enabled when memories are collected, even with no scene checked in', () => {
     const html = render({ entries: [MEMORY], scenes: SCENES, selectedSceneIds: new Set() });
-    const curateBtn = html.match(/<button[^>]*>[^<]*<svg[^>]*>.*?<\/svg>Curate with Companion<\/button>/s)?.[0] ?? '';
+    const curateBtn = curateButton(html);
+    expect(curateBtn).not.toBe('');
     expect(curateBtn).not.toContain('disabled');
   });
 });

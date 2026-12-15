@@ -164,24 +164,26 @@ export function ScrapbookDrawer({
       )}
 
       <div className="sb-actions">
-        <button className="atlas-btn primary" disabled={journeyEmpty} onClick={onCurate} title="Fills in missing narratives and any missing title from a built-in template, in this browser">
-          <SparkIcon />Curate with Companion
+        <button className="atlas-btn primary" disabled={journeyEmpty} onClick={onCurate} aria-label="Curate with Companion" title="Fills in missing narratives and any missing title from a built-in template, in this browser">
+          <SparkIcon /><span className="sb-action-full">Curate with Companion</span><span className="sb-action-short" aria-hidden="true">Curate</span>
         </button>
-        <button className="atlas-btn" disabled={journeyEmpty} title="Play journey" onClick={onPlay}><PlayIcon />Play journey</button>
+        <button className="atlas-btn" disabled={journeyEmpty} title="Play journey" aria-label="Play journey" onClick={onPlay}><PlayIcon /><span className="sb-action-full">Play journey</span><span className="sb-action-short" aria-hidden="true">Play</span></button>
         <button
           className="atlas-btn"
           disabled={nothingToSave || !canSave || saveState.s === 'saving'}
           onClick={onSave}
-          title={canSave ? 'Save into Companion Memory (shares per visibility)' : 'Connect Companion Memory (?memory=…) to save'}
+          aria-label={saveState.s === 'saving' ? 'Saving to Memory' : 'Save to Memory'}
+          title={canSave ? 'Save into Companion Memory (shares per visibility)' : 'Connect your memories to save'}
         >
           <SaveIcon />
-          {saveState.s === 'saving' ? 'Saving…' : 'Save to Memory'}
+          <span className="sb-action-full">{saveState.s === 'saving' ? 'Saving…' : 'Save to Memory'}</span>
+          <span className="sb-action-short" aria-hidden="true">{saveState.s === 'saving' ? 'Saving' : 'Save'}</span>
         </button>
-        <button className="atlas-btn" disabled={nothingToSave} title="Download .story.json" onClick={onDownload}><DownloadIcon />Download .story.json</button>
+        <button className="atlas-btn" disabled={nothingToSave} title="Download .story.json" aria-label="Download .story.json" onClick={onDownload}><DownloadIcon /><span className="sb-action-full">Download .story.json</span><span className="sb-action-short" aria-hidden="true">Export</span></button>
         {/* Gate Clear on the raw draft, not on resolvable entries: a draft whose
             ids this story can't resolve renders zero rows, and disabling Clear
             there left the only reset affordance dead exactly when it was needed. */}
-        <button className="atlas-btn ghost" disabled={!canClear} title="Clear" onClick={onClear}><TrashIcon />Clear</button>
+        <button className="atlas-btn ghost" disabled={!canClear} title="Clear" aria-label="Clear" onClick={onClear}><TrashIcon /><span className="sb-action-full">Clear</span><span className="sb-action-short" aria-hidden="true">Clear</span></button>
       </div>
 
       {saveState.s === 'done' && (
@@ -189,7 +191,7 @@ export function ScrapbookDrawer({
       )}
       {saveState.s === 'error' && <p className="sb-status err" role="alert">{saveState.msg}</p>}
       {!canSave && !empty && saveState.s === 'idle' && (
-        <p className="sb-status dim">Not connected to Companion Memory — Play and Download work; connect with <code>?memory=&lt;server&gt;</code> to save &amp; share.</p>
+        <p className="sb-status dim">Connect your memories to save and share this journey. Play and download work now.</p>
       )}
     </aside>
   );

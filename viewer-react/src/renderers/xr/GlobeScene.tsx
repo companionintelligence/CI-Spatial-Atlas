@@ -8,10 +8,13 @@
  * arrives.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useThree } from '@react-three/fiber';
-import { Group, Vector3 } from 'three';
+import { useFrame, useThree } from '@react-three/fiber';
+import { Group, Quaternion, Vector3 } from 'three';
 import { useXR, useXRStore } from '@react-three/xr';
+import type { Story } from '@companion-atlas/story';
 import { nearestMemory, solarLocal, type AtlasMemory } from '../../model/atlasModel.js';
+import { useWeather } from '../../story/useWeather.js';
+import { weatherScenePreset } from '../historicalAtmosphere.js';
 import { ComfortField } from './ComfortField.js';
 import { ComfortPanel } from './ComfortPanel.js';
 import { ImageryGlobe, type TileSource } from './ImageryGlobe.js';
@@ -22,6 +25,9 @@ import { clearAlphaFor, skyboxVisible, type XRMode } from './sessionMode.js';
 import { NightShell, SkyLight, useSkyGrab } from './SkyGrab.js';
 import { MEMORY_WINDOW_MS, memoriesInWindow } from './skyTime.js';
 import { StreetViewPlate } from './StreetViewPlate.js';
+import { StoryPaths } from './StoryPaths.js';
+import { pathCentre, pathViewRadius, storyPaths } from './pathData.js';
+import { nextAutoTileSource } from './tilePolicy.js';
 import { WristMenu } from './WristMenu.js';
 import { createWorldMotion, loadComfort, saveComfort, type ComfortSettings } from './comfort.js';
 import { framingForMemory, renderedRadius, travelRadius } from './memoryIndex.js';
@@ -58,6 +64,10 @@ const HOME = {
 /** Scratch for the travel framing; `travel` runs on a click, not per frame, but
  *  the file's habit of not allocating in the render path is worth keeping. */
 const _forward = new Vector3();
+const _arrivalForward = new Vector3();
+const _arrivalCentre = new Vector3();
+const _arrivalQuaternion = new Quaternion();
+const _arrivalUp = new Vector3(0, 1, 0);
 
 /**
  * Which hand points at the wrist menu. Right-handed by default, `?hand=left`
@@ -93,12 +103,18 @@ function centroid(memories: AtlasMemory[]): { lat: number; lon: number } {
 }
 
 export interface GlobeSceneProps {
+  story: Story;
   memories: AtlasMemory[];
+  timeline: { startMs: number; stopMs: number };
+  dataLabel?: string;
   focusedId: string | null;
   onFocus: (memory: AtlasMemory) => void;
   source: TileSource;
   onSourceFailed: (source: TileSource) => void;
+  onSourceChange?: (source: TileSource) => void;
+  autoGoogle?: boolean;
   onAttributions?: (lines: string[]) => void;
+  showFlatTools?: boolean;
 }
 
 /**
@@ -121,14 +137,21 @@ function AlphaForMode({ mode }: { mode: XRMode }) {
 }
 
 export function GlobeScene({
+  story,
   memories,
+  timeline,
+  dataLabel,
   focusedId,
   onFocus,
   source,
   onSourceFailed,
+  onSourceChange,
+  autoGoogle = false,
   onAttributions,
+  showFlatTools = false,
 }: GlobeSceneProps) {
   const globe = useRef<Group>(null);
+  const hud = useRef<Group>(null);
   const mode = useXR((state) => state.mode);
   const sky = skyboxVisible(mode);
   const session = useXR((state) => state.session);
@@ -145,6 +168,7 @@ export function GlobeScene({
       motion: createWorldMotion(),
       comfort: loadComfort(),
       uiHands: new Set<XRHandedness>(),
+      recenterEpoch: 0,
     }),
     [],
   );
@@ -168,7 +192,9 @@ export function GlobeScene({
     [world],
   );
 
-  const home = useMemo(() => centroid(memories), [memories]);
+  const paths = useMemo(() => storyPaths(story), [story]);
+  const routeCentre = useMemo(() => pathCentre(paths), [paths]);
+  const home = useMemo(() => memories.length ? centroid(memories) : routeCentre ?? centroid([]), [memories, routeCentre]);
 
   // ————— time, the second axis —————
   //
@@ -178,31 +204,25 @@ export function GlobeScene({
   // every other. Grabbing the sky turns time on (see SkyGrab.tsx). Until it is
   // grabbed nothing changes — all pins, flat lighting — because arriving inside
   // a one-month window would look like an archive that had lost its data.
-  const span = useMemo(() => {
-    let startMs = Infinity;
-    let stopMs = -Infinity;
-    for (const m of memories) {
-      if (!Number.isFinite(m.timeMs)) continue;
-      startMs = Math.min(startMs, m.timeMs);
-      stopMs = Math.max(stopMs, m.timeMs);
-    }
-    return Number.isFinite(startMs) ? { startMs, stopMs } : { startMs: 0, stopMs: 0 };
-  }, [memories]);
+  const span = timeline;
 
   // The live instant is a ref, not state: the terminator has to move every
   // frame while a hand is dragging it, and re-rendering React at 90 Hz to
   // animate a shader uniform would be absurd. `activeMs` is the throttled
   // mirror — the value the pin window, the readout and the sky bodies are
   // allowed to change on.
-  const liveMs = useRef(span.stopMs);
+  const liveMs = useRef(span.startMs);
   const lastPush = useRef(0);
-  const [activeMs, setActiveMs] = useState<number | null>(null);
+  const [activeMs, setActiveMs] = useState(span.startMs);
+  const [timeFiltered, setTimeFiltered] = useState(false);
   // The sun and moon show the instant being looked at, so grabbing the sky to
   // scrub time visibly moves the bodies that cause the lighting.
-  const skyMs = activeMs ?? span.stopMs;
+  const skyMs = activeMs;
   useEffect(() => {
-    liveMs.current = span.stopMs;
-  }, [span.stopMs]);
+    liveMs.current = span.startMs;
+    setActiveMs(span.startMs);
+    setTimeFiltered(false);
+  }, [span.startMs]);
 
   const getLiveMs = useCallback(() => liveMs.current, []);
 
@@ -212,6 +232,7 @@ export function GlobeScene({
   // card at that rate costs nothing next to the frame itself.
   const takeTime = useCallback((ms: number) => {
     liveMs.current = ms;
+    setTimeFiltered(true);
     const now = performance.now();
     if (now - lastPush.current < 80) return;
     lastPush.current = now;
@@ -234,18 +255,112 @@ export function GlobeScene({
 
   // What the pins show: everything, until time is switched on.
   const windowed = useMemo(
-    () => (activeMs == null ? memories : memoriesInWindow(memories, activeMs)),
-    [memories, activeMs],
+    () => (timeFiltered ? memoriesInWindow(memories, activeMs) : memories),
+    [memories, activeMs, timeFiltered],
   );
+
+  const weatherMemory = useMemo(() => nearestMemory(memories, activeMs), [memories, activeMs]);
+  const weather = useWeather(weatherMemory);
+  const weatherPreset = useMemo(() => weatherScenePreset(weather), [weather]);
 
   // Arrive looking at the person's own memories. Once, when they first land: a
   // later story swap must not yank the globe out of the viewer's hands.
   const arrived = useRef(false);
   useEffect(() => {
-    if (arrived.current || memories.length === 0) return;
+    if (arrived.current || (memories.length === 0 && paths.length === 0)) return;
     arrived.current = true;
-    frameGlobe(world.transform, { ...home, centre: HOME.centre, facing: HOME.head, radius: HOME.radius });
-  }, [home, memories.length, world]);
+    const portrait = window.innerWidth < 600 && window.innerHeight > window.innerWidth;
+    const previewRadius = portrait ? 0.38 : HOME.radius;
+    const previewCentre = portrait ? HOME.centre.clone().add(new Vector3(0, 0.1, 0)) : HOME.centre;
+    frameGlobe(world.transform, { ...home, centre: previewCentre, facing: HOME.head, radius: previewRadius });
+  }, [home, memories.length, paths.length, world]);
+
+  const recenter = useCallback((head: Vector3, orientation: Quaternion) => {
+    _arrivalForward.set(0, 0, -1).applyQuaternion(orientation);
+    // Keep the globe at eye level even when the viewer was looking up or down.
+    _arrivalForward.y = 0;
+    if (_arrivalForward.lengthSq() < 1e-4) _arrivalForward.set(0, 0, -1);
+    _arrivalForward.normalize();
+    _arrivalCentre.copy(head).addScaledVector(_arrivalForward, 1.15);
+    _arrivalCentre.y -= 0.08;
+    cancelFlight(world);
+    frameGlobe(world.transform, { ...home, centre: _arrivalCentre, facing: head, radius: HOME.radius });
+    // The scene panels share the arrival frame instead of staying at the
+    // local-floor origin, which may be a metre from a seated viewer.
+    if (hud.current) {
+      hud.current.position.copy(head);
+      hud.current.quaternion.setFromAxisAngle(_arrivalUp, Math.atan2(-_arrivalForward.x, -_arrivalForward.z));
+    }
+    world.recenterEpoch = (world.recenterEpoch ?? 0) + 1;
+  }, [home, world]);
+
+  // A local-floor origin is a room anchor, not the viewer's head. On the Quest
+  // used for this smoke the first tracked head was almost a metre left of that
+  // origin and at sitting height. The flat preview's fixed HOME frame therefore
+  // became a tiny globe off to the side in the actual headset. Rebuild arrival
+  // from the first valid pose of *each* immersive session, including AR → VR.
+  const arrivedInSession = useRef<XRSession | null>(null);
+  const recenterHeld = useRef(false);
+  const routeHeld = useRef(false);
+  const comfortHeld = useRef(false);
+  const [showComfort, setShowComfort] = useState(false);
+  const viewOrientation = useRef(new Quaternion());
+  useFrame((state, _delta, frame) => {
+    const current = state.gl.xr.getSession?.() ?? null;
+    if (!current) {
+      arrivedInSession.current = null;
+      recenterHeld.current = false;
+      routeHeld.current = false;
+      comfortHeld.current = false;
+      return;
+    }
+    if (!frame) return;
+    const space = state.gl.xr.getReferenceSpace?.();
+    const pose = space ? frame.getViewerPose(space) : null;
+    if (!pose) return;
+
+    const p = pose.transform.position;
+    const q = pose.transform.orientation;
+    world.head.set(p.x, p.y, p.z);
+    _arrivalQuaternion.set(q.x, q.y, q.z, q.w);
+    viewOrientation.current.copy(_arrivalQuaternion);
+    // A/X is the primary headset recovery action. The globe can be carried
+    // away with a grip, and the wearer may have moved since entering the app.
+    const down = [...current.inputSources].some((input) => {
+      const button = input.gamepad?.buttons?.[4];
+      return !!button && (button.pressed || button.value > 0.6);
+    });
+    const pressed = down && !recenterHeld.current;
+    recenterHeld.current = down;
+    if (arrivedInSession.current !== current || pressed) {
+      recenter(world.head, _arrivalQuaternion);
+      arrivedInSession.current = current;
+    }
+    const routeDown = [...current.inputSources].some((input) => {
+      const button = input.gamepad?.buttons?.[5];
+      return !!button && (button.pressed || button.value > 0.6);
+    });
+    // Fly on release so the button itself does not immediately cancel the
+    // flight through the locomotion hook's any-input interruption rule.
+    if (routeHeld.current && !routeDown && routeCentre) {
+      const target = createWorldTransform();
+      _arrivalForward.set(0, 0, -1).applyQuaternion(_arrivalQuaternion);
+      framingForMemory(target, {
+        ...routeCentre,
+        head: world.head,
+        forward: _arrivalForward,
+        radius: pathViewRadius(paths, routeCentre),
+      });
+      flyTo(world, target, 1.8);
+    }
+    routeHeld.current = routeDown;
+    const comfortDown = [...current.inputSources].some((input) => {
+      const button = input.gamepad?.buttons?.[3];
+      return !!button && (button.pressed || button.value > 0.6);
+    });
+    if (comfortDown && !comfortHeld.current) setShowComfort((value) => !value);
+    comfortHeld.current = comfortDown;
+  }, -101);
 
   // A dev-only handle on the live scene. There is no other way to drive this
   // renderer from a test: the interesting state is a mutable transform updated
@@ -266,13 +381,34 @@ export function GlobeScene({
       // emulator can assert on numbers rather than on a screenshot.
       time: () => liveMs.current,
       windowed: () => windowed,
+      recenter: () => recenter(world.head, viewOrientation.current),
+      viewRoute: () => {
+        if (!routeCentre) return;
+        const target = createWorldTransform();
+        framingForMemory(target, {
+          ...routeCentre,
+          head: world.head,
+          forward: _arrivalForward.set(0, 0, -1).applyQuaternion(viewOrientation.current),
+          radius: pathViewRadius(paths, routeCentre),
+        });
+        flyTo(world, target, 1.8);
+      },
     };
     return () => {
       delete w.__atlasXR;
     };
-  }, [world, r3f, store, memories, windowed]);
+  }, [world, r3f, store, memories, windowed, recenter, routeCentre, paths]);
 
   useGlobeLocomotion(world, globe, { origin: () => origin });
+  // The globe overview needs gap-free global imagery; photorealistic 3D tiles
+  // earn their cost once a route or place is near enough to inspect. Hysteresis
+  // avoids source churn as a hand zooms around the threshold.
+  useFrame(() => {
+    if (!autoGoogle || !onSourceChange) return;
+    const radius = renderedRadius(world.transform);
+    const next = nextAutoTileSource(source, radius);
+    if (next !== source) onSourceChange(next);
+  }, -40);
   // Mouse control is the flat-window fallback; inside a session the controllers
   // are the input and the canvas sees no pointer events anyway.
   useFlatGlobeControls(world, !session);
@@ -329,6 +465,9 @@ export function GlobeScene({
   );
 
   const [credits, setCredits] = useState<string[]>([]);
+  const [readySource, setReadySource] = useState<TileSource | null>(null);
+  const imageryReady = readySource === source;
+  const takeImageryReady = useCallback(() => setReadySource(source), [source]);
   const takeAttributions = useCallback(
     (lines: string[]) => {
       setCredits(lines);
@@ -339,6 +478,9 @@ export function GlobeScene({
 
   const panel = useMemo(
     () => [
+      ...(dataLabel ? [dataLabel] : []),
+      ...(paths.length ? [`${paths.length} imported ${paths.length === 1 ? 'route or outline' : 'routes and outlines'} on Earth`] : []),
+      ...(!imageryReady ? ['Loading detailed Earth imagery…'] : []),
       ...(session
         ? [
             // The memory list only comes up when it is looked at now
@@ -347,13 +489,17 @@ export function GlobeScene({
             `Look at your ${DOMINANT_HAND === 'left' ? 'right' : 'left'} hand for every memory`,
             'Squeeze a grip to grab the world and drag it',
             'Grab with both hands, pull apart to zoom',
+            'Thumbstick up or down zooms where you look',
+            'Press A or X to recenter the globe',
+            ...(paths.length ? ['Press B or Y to fly to your route'] : []),
+            'Click the stick for comfort settings',
             'Reach into the sky and pull the trigger to drag the sun',
             ...(comfort.snapTurn ? ['Thumbstick left or right to turn 30°'] : []),
           ]
         : ['Drag to turn the globe · scroll to zoom', 'Press Enter VR to reach out and grab it']),
       ...credits,
     ],
-    [session, credits, comfort.snapTurn],
+    [session, credits, comfort.snapTurn, dataLabel, imageryReady, paths.length],
   );
 
   // The date and time, in the scene, because there is nowhere else to put it.
@@ -361,7 +507,6 @@ export function GlobeScene({
   // the flat app's Time Machine gives — so the clock agrees with the terminator
   // rather than with the browser's timezone.
   const clock = useMemo(() => {
-    if (activeMs == null) return null;
     const near = nearestMemory(windowed.length ? windowed : memories, activeMs);
     const when = solarLocal(activeMs, near?.lon);
     const days = Math.round(MEMORY_WINDOW_MS / 86_400_000);
@@ -390,28 +535,37 @@ export function GlobeScene({
       {/* Photorealistic tiles arrive with PBR materials and need lighting; the
           raster globe is unlit and ignores these. Once the sky has been grabbed
           the fixed key light gives way to the real sun for that instant. */}
-      <ambientLight intensity={1.6} />
-      {activeMs == null ? (
-        <directionalLight intensity={2.2} position={[1, 1.5, 1]} />
-      ) : (
-        <SkyLight world={world} timeMs={getLiveMs} />
-      )}
+      <ambientLight intensity={1.25 * (weatherPreset?.sunlightMultiplier ?? 1)} />
+      <SkyLight world={world} timeMs={getLiveMs} intensityMultiplier={weatherPreset?.sunlightMultiplier ?? 1} />
       {/* The sky is scenery in VR and an occluder in AR — see sessionMode.ts. */}
       {sky && <Starfield world={world} />}
       {sky && <Celestials world={world} timeMs={skyMs} />}
 
       <group ref={globe}>
-        <ImageryGlobe source={source} onFailed={onSourceFailed} onAttributions={takeAttributions} />
+        <ImageryGlobe
+          source={source}
+          motion={world.motion}
+          onFailed={onSourceFailed}
+          onAttributions={takeAttributions}
+          onReady={takeImageryReady}
+        />
         {/* Inside the world group, so the terminator turns and scales with the
             planet instead of being re-derived from the transform every frame. */}
-        {activeMs == null ? null : <NightShell world={world} timeMs={getLiveMs} />}
+        <NightShell world={world} timeMs={getLiveMs} />
       </group>
 
-      <MemoryPins world={world} memories={windowed} focusedId={focusedId} onPick={focus} />
+      <MemoryPins
+        world={world}
+        memories={windowed}
+        focusedId={focusedId}
+        onPick={focus}
+        maxLabels={!session && window.innerWidth < 600 && !focusedId ? 0 : 1}
+      />
+      <StoryPaths story={story} memories={memories} world={world} />
 
       {/* The reachability half of the experience. Pins show what is in front of
           you; this is how you get to the other 284. */}
-      <WristMenu world={world} memories={memories} onTravel={travel} dominant={DOMINANT_HAND} />
+      <WristMenu world={world} memories={memories} onTravel={travel} dominant={DOMINANT_HAND} flatVisible={showFlatTools} />
 
       {/* Arrival, which the tiles cannot give on their own. At the altitude a
           memory sits at, photorealistic mesh is at its worst — and most of these
@@ -429,13 +583,22 @@ export function GlobeScene({
       {/* Just under the globe and inside a 60° field of view: the imagery
           credit has to be readable in the headset, where there is no DOM to
           put it in, without the wearer having to look at the floor. */}
-      <InfoPanel heading="Companion Atlas" lines={panel} position={[0, 1.02, -1.2]} height={0.14} />
-
-      {/* Above the globe rather than below it, where the sun is: the date has
-          to be legible without looking away from the hand that is moving it. */}
-      {clock ? (
-        <InfoPanel heading={clock.heading} lines={clock.lines} position={[0, 2.04, -1.15]} height={0.15} />
-      ) : null}
+      <group ref={hud} position={[0, 1.6, 0]}>
+        {(session || showFlatTools) &&
+          <InfoPanel world={world} heading="Companion Atlas" lines={panel} position={[0, -0.58, -1.2]} height={0.12} />}
+        {/* The clock stays above the globe in the same arrival frame. */}
+        {clock && (session || showFlatTools) ? (
+          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0, 0.44, -1.15]} height={0.12} />
+        ) : null}
+        {(session ? showComfort : showFlatTools) &&
+          <ComfortPanel
+            world={world}
+            settings={comfort}
+            onToggle={toggleComfort}
+            position={[-0.67, -0.42, -1.02]}
+            height={0.24}
+          />}
+      </group>
 
       {/* The tunnel and the room grid it opens onto. Last in the scene because
           it draws over everything, which is the point of it. */}
@@ -443,12 +606,6 @@ export function GlobeScene({
 
       {/* Beside the credits, not buried in a menu: someone who needs these is
           already wearing the headset and already uncomfortable. */}
-      <ComfortPanel
-        world={world}
-        settings={comfort}
-        onToggle={toggleComfort}
-        position={[-0.72, 1.16, -1.02]}
-      />
     </>
   );
 }

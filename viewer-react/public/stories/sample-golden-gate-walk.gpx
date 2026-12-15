@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Companion Atlas sample" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Sample Golden Gate walk</name></metadata>
+  <wpt lat="37.8078" lon="-122.4750"><name>South end</name><time>2025-05-10T17:00:00Z</time></wpt>
+  <wpt lat="37.8324" lon="-122.4795"><name>North end</name><time>2025-05-10T17:30:00Z</time></wpt>
+  <trk>
+    <name>Sample Golden Gate walk</name>
+    <trkseg>
+      <trkpt lat="37.8078" lon="-122.4750"><ele>67</ele><time>2025-05-10T17:00:00Z</time></trkpt>
+      <trkpt lat="37.8120" lon="-122.4758"><ele>70</ele><time>2025-05-10T17:05:00Z</time></trkpt>
+      <trkpt lat="37.8162" lon="-122.4765"><ele>71</ele><time>2025-05-10T17:10:00Z</time></trkpt>
+      <trkpt lat="37.8204" lon="-122.4772"><ele>71</ele><time>2025-05-10T17:15:00Z</time></trkpt>
+      <trkpt lat="37.8246" lon="-122.4780"><ele>70</ele><time>2025-05-10T17:20:00Z</time></trkpt>
+      <trkpt lat="37.8288" lon="-122.4787"><ele>68</ele><time>2025-05-10T17:25:00Z</time></trkpt>
+      <trkpt lat="37.8324" lon="-122.4795"><ele>61</ele><time>2025-05-10T17:30:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

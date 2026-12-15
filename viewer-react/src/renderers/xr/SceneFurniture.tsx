@@ -121,6 +121,8 @@ export function Starfield({ world, count = 1400 }: { world: WorldHandle; count?:
 export interface InfoPanelProps {
   heading: string;
   lines: string[];
+  /** Current tracked head position, when this panel is inside a headset. */
+  world?: WorldHandle;
   /** Where it sits in player space. */
   position: [number, number, number];
   /** Panel height in player metres. */
@@ -128,7 +130,7 @@ export interface InfoPanelProps {
 }
 
 /** A flat panel that turns to face the viewer but stays put. */
-export function InfoPanel({ heading, lines, position, height = 0.16 }: InfoPanelProps) {
+export function InfoPanel({ heading, lines, world, position, height = 0.16 }: InfoPanelProps) {
   const mesh = useRef<Mesh>(null);
   const [card, setCard] = useState<LabelCard | null>(null);
   const key = lines.join('\n');
@@ -152,11 +154,13 @@ export function InfoPanel({ heading, lines, position, height = 0.16 }: InfoPanel
   useFrame((state) => {
     const node = mesh.current;
     if (!node) return;
-    state.camera.getWorldPosition(_viewer);
+    if (world) _viewer.copy(world.head);
+    else state.camera.getWorldPosition(_viewer);
     // Face the viewer, but stay upright: a panel that rolls with the head is
     // unreadable and, in a headset, faintly nauseating.
-    _toViewer.subVectors(_viewer, node.position);
-    node.rotation.set(0, Math.atan2(_toViewer.x, _toViewer.z), 0);
+    node.getWorldPosition(_toViewer);
+    _viewer.y = _toViewer.y;
+    node.lookAt(_viewer);
   });
 
   if (!card) return null;

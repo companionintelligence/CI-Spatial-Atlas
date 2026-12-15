@@ -32,6 +32,11 @@ export interface AtlasMemory {
   placeId?: string;
   /** calendar | travel | commerce — where this memory came from. */
   category?: string;
+  /** The entity's provenance and type, so an imported waypoint is not called a Memory. */
+  sourceKind?: string;
+  itemType?: string;
+  /** Weather attached to the original Story/media, preferred over reanalysis. */
+  weather?: unknown;
   /** Minutes, when the source knew how long it lasted. */
   durationMinutes?: number;
 }
@@ -124,7 +129,7 @@ export function deriveModel(story: Story): AtlasModel {
   // Index media + tags by location so scene-memories can pick up the real photo
   // and entity tags that sit at the same coordinate (the CI-Server shape: a
   // memory scene + its media entity share a place).
-  const byLoc = new Map<string, { media?: AtlasMedia; tags?: string[]; place?: string; people?: string[] }>();
+  const byLoc = new Map<string, { media?: AtlasMedia; tags?: string[]; place?: string; people?: string[]; weather?: unknown }>();
   for (const e of entities) {
     const pos = 'position' in e ? e.position : undefined;
     if (!pos) continue;
@@ -137,6 +142,7 @@ export function deriveModel(story: Story): AtlasModel {
       };
     }
     if (e.tags?.length) cur.tags = e.tags;
+    if (e.source?.weather != null) cur.weather = e.source.weather;
     byLoc.set(locKey(pos.lat, pos.lon), cur);
   }
   // Real place labels + participants ride on the source media (a memory event's
@@ -147,6 +153,7 @@ export function deriveModel(story: Story): AtlasModel {
     const cur = byLoc.get(k) ?? {};
     if (mi.locationName) cur.place = mi.locationName;
     if (mi.people?.length) cur.people = mi.people;
+    if (mi.exif?.weather != null) cur.weather = mi.exif.weather;
     byLoc.set(k, cur);
   }
   const extraFor = (lat?: number, lon?: number) =>
@@ -172,6 +179,7 @@ export function deriveModel(story: Story): AtlasModel {
       media: extra?.media,
       tags: extra?.tags,
       people: extra?.people,
+      weather: extra?.weather,
       placeId: (sc as { placeId?: string }).placeId,
       category: (sc as { category?: string }).category,
       durationMinutes: (sc as { durationMinutes?: number }).durationMinutes,
@@ -182,7 +190,7 @@ export function deriveModel(story: Story): AtlasModel {
   // authored scenes — project those entities into memories so every memory
   // surface (scrapbook / inspector / time-machine / globe) still populates.
   if (memories.length === 0) {
-    const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number }[] = [];
+    const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number; sourceKind?: string; itemType?: string; weather?: unknown }[] = [];
     for (const e of entities) {
       const pos = 'position' in e ? e.position : undefined;
       const ms = timeSpecMs(e.time);
@@ -196,6 +204,8 @@ export function deriveModel(story: Story): AtlasModel {
           place: ex.placeName ?? extra?.place,
           lat: pos.lat, lon: pos.lon, ms, media: extra?.media, tags: extra?.tags ?? e.tags,
           placeId: ex.placeId, category: ex.category, durationMinutes: ex.durationMinutes,
+          sourceKind: e.source?.kind, itemType: e.type,
+          weather: e.source?.weather ?? extra?.weather,
         });
       }
     }
@@ -222,6 +232,9 @@ export function deriveModel(story: Story): AtlasModel {
       people: extraFor(x.lat, x.lon)?.people,
       placeId: x.placeId,
       category: x.category,
+      sourceKind: x.sourceKind,
+      itemType: x.itemType,
+      weather: x.weather,
       durationMinutes: x.durationMinutes,
     }));
   }

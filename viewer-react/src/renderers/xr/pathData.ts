@@ -1,0 +1,120 @@
+/** Located Story lines that the immersive globe can draw in player space. */
+import { storyEntities, type Story } from '@companion-atlas/story';
+import { EARTH_RADIUS_M } from './worldTransform.js';
+import type { AtlasMemory } from '../../model/atlasModel.js';
+
+export interface PathPoint { lat: number; lon: number; height?: number }
+export interface StoryPath {
+  id: string;
+  title: string;
+  color: string;
+  points: PathPoint[];
+  closed: boolean;
+  width: number;
+  /** A dotted straight-line connection between memories, not a recorded GPS track. */
+  inferred?: boolean;
+}
+
+const MAX_SEGMENTS = 6000;
+const MAX_POINTS_PER_PATH = 2048;
+const HEX = /^#[0-9a-f]{3,8}$/i;
+
+function sampled(points: readonly PathPoint[]): PathPoint[] {
+  if (points.length <= MAX_POINTS_PER_PATH) return [...points];
+  const step = Math.ceil((points.length - 1) / (MAX_POINTS_PER_PATH - 1));
+  const result = points.filter((_, i) => i % step === 0);
+  if (result.at(-1) !== points.at(-1)) result.push(points.at(-1)!);
+  return result;
+}
+
+/** Tracks, drawn lines and polygon outlines from GPX, KML, GeoJSON or Story. */
+export function storyPaths(story: Story): StoryPath[] {
+  const result: StoryPath[] = [];
+  let segments = 0;
+  const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2) => {
+    if (raw.length < 2 || segments >= MAX_SEGMENTS) return;
+    const points = sampled(raw);
+    const needed = points.length - 1 + Number(closed);
+    if (segments + needed > MAX_SEGMENTS) return;
+    result.push({ id, title: title || 'Imported route', color: color && HEX.test(color) ? color : '#58ebbf', points, closed, width });
+    segments += needed;
+  };
+
+  for (const item of storyEntities(story)) {
+    if (item.type === 'track') add(item.id, item.title, item.color, item.path, false, 3);
+    if (item.type === 'line') add(item.id, item.title, item.color, item.positions, false, item.width ?? 2);
+    if (item.type === 'polygon') {
+      if ((item.outlineWidth ?? 2) > 0) {
+        add(item.id, item.title, item.outlineColor, item.positions, true, item.outlineWidth ?? 2);
+        item.holes?.forEach((ring, i) => add(`${item.id}:hole:${i}`, item.title, item.outlineColor, ring, true, item.outlineWidth ?? 2));
+      }
+    }
+  }
+  return result;
+}
+
+/** A route's spherical centre; degree averaging puts date-line routes in the wrong ocean. */
+export function pathCentre(paths: readonly StoryPath[]): { lat: number; lon: number } | null {
+  let x = 0, y = 0, z = 0, count = 0;
+  for (const path of paths) for (const p of path.points) {
+    const lat = p.lat * Math.PI / 180;
+    const lon = p.lon * Math.PI / 180;
+    x += Math.cos(lat) * Math.cos(lon);
+    y += Math.cos(lat) * Math.sin(lon);
+    z += Math.sin(lat);
+    count++;
+  }
+  return count ? { lat: Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI, lon: Math.atan2(y, x) * 180 / Math.PI } : null;
+}
+
+/** Planet radius that puts a path's extent into a reachable local Earth view. */
+export function pathViewRadius(paths: readonly StoryPath[], centre: { lat: number; lon: number }): number {
+  const lat0 = centre.lat * Math.PI / 180;
+  const lon0 = centre.lon * Math.PI / 180;
+  let spread = 0;
+  for (const path of paths) for (const point of path.points) {
+    const lat = point.lat * Math.PI / 180;
+    const lon = point.lon * Math.PI / 180;
+    const cosine = Math.sin(lat0) * Math.sin(lat) + Math.cos(lat0) * Math.cos(lat) * Math.cos(lon - lon0);
+    spread = Math.max(spread, EARTH_RADIUS_M * Math.acos(Math.max(-1, Math.min(1, cosine))));
+  }
+  // A half-metre footprint fits a walking route without sending the viewer
+  // inside terrain. The cap also avoids an enormous planet for a short line.
+  return Math.max(2, Math.min(2_000, EARTH_RADIUS_M * 0.35 / Math.max(100, spread)));
+}
+
+/** Link dated places with a raised great-circle arc when no GPS path exists. */
+export function journeyLinks(memories: readonly AtlasMemory[]): StoryPath[] {
+  const places = memories.filter((m) => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs);
+  const result: StoryPath[] = [];
+  for (let i = 1; i < places.length; i++) {
+    const from = places[i - 1]!;
+    const to = places[i]!;
+    const aLat = from.lat! * Math.PI / 180;
+    const aLon = from.lon! * Math.PI / 180;
+    const bLat = to.lat! * Math.PI / 180;
+    const bLon = to.lon! * Math.PI / 180;
+    const a = [Math.cos(aLat) * Math.cos(aLon), Math.cos(aLat) * Math.sin(aLon), Math.sin(aLat)];
+    const b = [Math.cos(bLat) * Math.cos(bLon), Math.cos(bLat) * Math.sin(bLon), Math.sin(bLat)];
+    const angle = Math.acos(Math.max(-1, Math.min(1, a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!)));
+    if (angle < 1e-4) continue;
+    const steps = Math.max(12, Math.min(96, Math.ceil(angle * 64)));
+    const sine = Math.sin(angle);
+    const points: PathPoint[] = [];
+    for (let j = 0; j <= steps; j++) {
+      const t = j / steps;
+      const ka = sine > 1e-5 ? Math.sin((1 - t) * angle) / sine : 1 - t;
+      const kb = sine > 1e-5 ? Math.sin(t * angle) / sine : t;
+      const x = ka * a[0]! + kb * b[0]!;
+      const y = ka * a[1]! + kb * b[1]!;
+      const z = ka * a[2]! + kb * b[2]!;
+      points.push({
+        lat: Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI,
+        lon: Math.atan2(y, x) * 180 / Math.PI,
+        height: 80_000 + Math.sin(Math.PI * t) * 400_000,
+      });
+    }
+    result.push({ id: `journey:${i}`, title: 'Approximate journey between memories', color: '#72ddd4', points, closed: false, width: 3, inferred: true });
+  }
+  return result;
+}

@@ -66,7 +66,7 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
 | Feature | What it provides |
 |---|---|
 | **Shared Story model** | Render Story data as a Cesium globe or an XR scene. |
-| **Multiple inputs** | Load a URL, local draft or Memory query. |
+| **Multiple inputs** | Load a URL, local draft or Memory query; import KML, GPX, GeoJSON or an Atlas story file. GPX waypoints, routes and track segments enter the shared Story model for both web and WebXR. |
 | **Processing status** | Separate shipped viewer from scaffolded API, worker, store and connectors. |
 
 
