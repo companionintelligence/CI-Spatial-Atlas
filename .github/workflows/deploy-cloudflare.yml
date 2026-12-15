@@ -18,11 +18,6 @@
 #                           access to the ci.computer zone so the
 #                           atlas.ci.computer custom domain can attach
 #   CLOUDFLARE_ACCOUNT_ID
-#   CI_COMMON_ACCESS_TOKEN  a PAT (fine-grained, scoped to just this repo +
-#                           companionintelligence/CI-Common, Contents:Read
-#                           on both) — the default GITHUB_TOKEN cannot fetch
-#                           the private CI-Common submodule; see the
-#                           checkout step below and build.yml's "viewer" job.
 #
 # Optional build-time secrets, read by viewer-react when it builds. Unset, the
 # viewer falls back without them: VITE_CESIUM_ION_TOKEN (World Imagery and
@@ -83,15 +78,7 @@ jobs:
           : "${CLOUDFLARE_API_TOKEN:?add the CLOUDFLARE_API_TOKEN repository secret}"
           : "${CLOUDFLARE_ACCOUNT_ID:?add the CLOUDFLARE_ACCOUNT_ID repository secret}"
 
-      # `token:` matters here, not just `submodules: true`: GITHUB_TOKEN is
-      # scoped to this one repo and cannot fetch the private
-      # companionintelligence/CI-Common submodule ("Repository not found").
-      # Falls back to GITHUB_TOKEN, unchanged, if CI_COMMON_ACCESS_TOKEN
-      # isn't set — see the header comment above for what that secret needs.
       - uses: actions/checkout@v4
-        with:
-          submodules: true
-          token: ${{ secrets.CI_COMMON_ACCESS_TOKEN || secrets.GITHUB_TOKEN }}
 
       - uses: actions/setup-node@v4
         with:

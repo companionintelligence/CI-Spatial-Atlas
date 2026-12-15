@@ -3,8 +3,7 @@
 # (../docker/Dockerfile.worker). This container stays small and CPU-only.
 #
 # Build context must be the REPO ROOT (`docker build -f server/Dockerfile .`,
-# which is what docker-compose.yml does), with the third_party/ci-common
-# submodule checked out.
+# which is what docker-compose.yml does).
 #
 # Dependencies install from the root package-lock.json with `npm ci`: the same
 # lockfile that CI, the Cloudflare deploy and the viewer image install from, and
@@ -13,7 +12,7 @@
 # ranges allowed that day.
 #
 # npm ci checks the lockfile against every workspace manifest, so all of them
-# are copied (for the tokens workspace, that needs the submodule). Only the
+# are copied. Only the
 # server and story-schema workspaces are installed: the viewer's WebGL
 # dependencies never enter this image, and neither do the root's private
 # @companionintelligence dev tools, so no registry token is needed.
@@ -24,7 +23,6 @@ COPY package.json package-lock.json ./
 COPY packages/story-schema/package.json packages/story-schema/
 COPY server/package.json server/
 COPY viewer-react/package.json viewer-react/
-COPY third_party/ci-common/packages/tokens/package.json third_party/ci-common/packages/tokens/
 RUN npm ci --no-audit --no-fund --workspace server --workspace @companion-atlas/story
 
 # server/src imports @companion-atlas/story (packages/story-schema), which ships
@@ -42,7 +40,6 @@ COPY package.json package-lock.json ./
 COPY packages/story-schema/package.json packages/story-schema/
 COPY server/package.json server/
 COPY viewer-react/package.json viewer-react/
-COPY third_party/ci-common/packages/tokens/package.json third_party/ci-common/packages/tokens/
 RUN npm ci --no-audit --no-fund --omit=dev --workspace server \
     && mkdir -p server/node_modules
 

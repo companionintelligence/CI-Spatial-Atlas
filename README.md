@@ -126,19 +126,9 @@ URL params override all of them per load: `?memory=<url>&token=<jwt>` for live
 memory, `?story=<url>` for a published story, `?renderer=cesium|xr` to force a
 renderer.
 
-> **Note:** clone with `--recurse-submodules`, or run
-> `git submodule update --init` afterwards. The design tokens come from
-> [CI-Common](https://github.com/companionintelligence/CI-Common), pinned as a
-> submodule at `third_party/ci-common` and wired in as an npm workspace, so
-> `npm install` and `npm run build` both work with nothing else on the machine.
-> `npm ci` works too: the committed `package-lock.json` covers every workspace,
-> `server` included. CI still runs `npm install`.
-> CI-Common is a private repository, so you need access to it.
->
-> This used to resolve to a sibling `../ci-common` checkout outside the repo,
-> which is why the viewer build and its Docker image could never complete from a
-> clean clone. Refresh the pin with
-> `git submodule update --remote third_party/ci-common` and commit the new SHA.
+> **Note:** `@companionintelligence/tokens` comes from GitHub Packages and is
+> pinned in `package-lock.json`. Set `NODE_AUTH_TOKEN` to a token with package
+> read access before `npm ci`; GitHub Actions uses its scoped `GITHUB_TOKEN`.
 
 ## Quickstart — processing server + MCP API
 
@@ -329,8 +319,7 @@ These files are configured to support continuous, scoped iterations gated on
 `npm test` and `npm run build`.
 
 `.claude/hooks/session-start.sh` is Claude Code on the web's equivalent: a
-SessionStart hook that inits the private `third_party/ci-common` submodule
-and runs `npm install` so a cloud session is immediately buildable/testable,
+SessionStart hook that runs `npm install` so a cloud session is buildable/testable,
 given a `NODE_AUTH_TOKEN` (GitHub PAT, `read:packages` on
 `companionintelligence`) configured in the environment's settings.
 

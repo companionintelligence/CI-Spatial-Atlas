@@ -9,7 +9,7 @@
 #
 # Scope is deliberately limited to BUILD VERIFICATION:
 #   - no registry push
-#   - no secrets (nothing here needs a token)
+#   - GitHub Packages read token for private dependencies
 #   - no deployment to any domain
 # Publishing the image and wiring a host are separate, reviewed decisions.
 name: build
@@ -54,26 +54,10 @@ jobs:
       # no workspace deps of its own) was removed — viewer-react is now the
       # only viewer, and `npm run build` at the root means story-schema +
       # viewer-react's real `tsc --noEmit && vite build`. That needs the full
-      # workspace tree installed, including the @companionintelligence/tokens
-      # submodule viewer-react's theme imports.
-      #
-      # `token:` is required here, not just `submodules: true`: the default
-      # GITHUB_TOKEN is scoped to this one repo and cannot fetch the private
-      # companionintelligence/CI-Common submodule ("Repository not found"),
-      # so submodule checkout 404s on every run until CI_COMMON_ACCESS_TOKEN
-      # is set — see the repo's Settings → Secrets and variables → Actions.
-      # It needs Contents:Read on both this repo and CI-Common (a
-      # fine-grained PAT scoped to just those two repos is enough); falls
-      # back to GITHUB_TOKEN, unchanged, when unset.
-      #
-      # `persist-credentials: false`: the checkout fetches the submodule
-      # itself and no later step talks to a git remote, so the token is
-      # removed from .git/config when the checkout ends instead of staying
-      # readable by every install and build script that runs after it.
+      # workspace tree installed. Design tokens come from GitHub Packages,
+      # authenticated by the job's GITHUB_TOKEN during npm install.
       - uses: actions/checkout@v4
         with:
-          submodules: true
-          token: ${{ secrets.CI_COMMON_ACCESS_TOKEN || secrets.GITHUB_TOKEN }}
           persist-credentials: false
 
       - uses: actions/setup-node@v4
@@ -205,17 +189,9 @@ jobs:
       # the vanilla-TS viewer (and its root-level Dockerfile) was removed —
       # viewer-react is now the only viewer, and its Dockerfile documents that
       # the build context must stay the repo root (it COPYs
-      # packages/story-schema and third_party/ci-common/packages/tokens,
-      # resolved via the npm workspace). The submodule checkout is required
-      # for that COPY to have real content.
-      #
-      # See the "viewer" job above for why `token:` is required for a
-      # private-submodule checkout, what CI_COMMON_ACCESS_TOKEN needs, and
-      # why the token is not persisted.
+      # packages/story-schema, resolved via the npm workspace).
       - uses: actions/checkout@v4
         with:
-          submodules: true
-          token: ${{ secrets.CI_COMMON_ACCESS_TOKEN || secrets.GITHUB_TOKEN }}
           persist-credentials: false
 
       - name: Build image
@@ -260,12 +236,8 @@ jobs:
     name: API image (build and boot, no push)
     runs-on: ubuntu-latest
     steps:
-      # The server Dockerfile COPYs the tokens workspace from the submodule, so the checkout
-      # needs it. See the "viewer" job above for why `token:` is required.
       - uses: actions/checkout@v4
         with:
-          submodules: true
-          token: ${{ secrets.CI_COMMON_ACCESS_TOKEN || secrets.GITHUB_TOKEN }}
           persist-credentials: false
 
       - name: Build image

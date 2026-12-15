@@ -8,8 +8,7 @@
   "workspaces": [
     "packages/*",
     "viewer-react",
-    "server",
-    "third_party/ci-common/packages/tokens"
+    "server"
   ],
   "scripts": {
     "dev": "npm run build -w packages/story-schema && npm run dev -w viewer-react",
