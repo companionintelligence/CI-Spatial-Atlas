@@ -1,35 +1,47 @@
-# Companion Atlas — product video (storyboard only, shots not yet captured)
+# Companion Atlas product video
 
 > **Private & Confidential — Property of Lifescope Inc. Do not distribute.**
 
-`storyboard.json` is the editorial and capture spec for a 16:9 and 9:16 film of the Atlas viewer
-(7 scenes, about 51 s, narration committed). **`assets/shots/` is deliberately empty.** A render today
-would be placeholder slates, so do not render until the shots below exist.
+`storyboard.json` defines the 16:9 and 9:16 cuts. The film uses the bundled Pacific
+journey and a public sample GPX walk across the Golden Gate Bridge. They are
+labelled as demo/local data on screen. The WebXR shot is a desktop preview of
+the rewritten scene; the user stopped headset testing, so the film makes no
+claim of a final headset check.
 
-## Why no shots are committed
+The historical sky shot uses the sample Accra moment and an Open-Meteo modeled
+weather estimate. The scene describes it as an estimate, and the app links its
+source and attribution. Direct access to the demo-2 Companion Memory remains
+blocked by its cross-origin authorization flow, so the film shows the working
+local import path and says the direct Memory connection is in progress.
 
-The recipes run (`./video/make.sh --no-render` captured 5 of 6 on the GPU Chromium build), but the frames
-are not honest enough to ship:
+## Build
 
-1. **Placeholder place names.** The bundled sample story renders `Unnamed location` and `Unknown place` in the
-   map label and memory card on every frame. That reads as a bug and is not a claim we can stand behind.
-2. **Disclosed fixture.** The only story that loads without a Companion Memory is the bundled sample
-   ("Pacific Crossing, Spring 2026"). Without `?story=` the viewer prints "Demo data - not connected". The
-   storyboard says "bundled sample story" in captions; a real run needs a real Memory connection or a
-   fixture story whose places resolve.
-3. **Hard-coded identity.** Fixed in 0.2.2: the rail avatar that showed `LB` to every visitor is gone (`viewer-react/src/ui/Shell.tsx`).
-4. **Live imagery.** Basemap tiles are fetched at capture time, so byte-stable shots are not expected.
-5. **The flat-map shot barely differs** from the globe shot at this zoom; reframe it before capturing.
-6. **SwiftShader fails.** The kit's default rasteriser times out on `page.screenshot` (30 s) for the Cesium
-   globe at 3840x2160. `capture.config.mjs` sets `launch.channel: "chromium"`, which works but re-rasterises text.
+From the repository root, with `CI-Common/packages/video-kit` available:
 
-Also: the `flat-map` mobile recipe times out on its click (the projection switch is not on the phone layout),
-and `npm ci` fails on `main` because `package-lock.json` is out of sync with `package.json`; `npm install`
-without the lockfile needs a GitHub Packages token for the private `@companionintelligence/config`. `stage.sh`
-uses `npm install` and leaves the lockfile edit uncommitted.
+```sh
+node --experimental-strip-types --disable-warning=ExperimentalWarning \
+  /Users/liam/devel/ci/CI-Common/packages/video-kit/bin/ci-video.ts build --project video
+node --experimental-strip-types --disable-warning=ExperimentalWarning \
+  /Users/liam/devel/ci/CI-Common/packages/video-kit/bin/ci-video.ts check --project video
+node --experimental-strip-types --disable-warning=ExperimentalWarning \
+  /Users/liam/devel/ci/CI-Common/packages/video-kit/bin/ci-video.ts render --project video --format both
+```
 
-## Claims, and where each comes from
+The checked-in PNG shots are the captured Atlas UI at the storyboard's
+viewports, scaled to the video kit's output dimensions. The source captures are
+`assets/shots/*.raw.png` and are ignored because they can be regenerated.
+This host's overloaded GPU made the kit's native 3840×2160 browser screenshots
+time out, so the captured CSS-size frames were enlarged with Lanczos before
+compositing. The underlying screen content is unaltered.
 
-Every caption/narration line is taken from `README.md` (feature set, "Processing status"), `CHANGELOG.md`
-and the viewer's own strings. The film deliberately says the processing server is scaffolded and does not
-mention 3D reconstruction. WebXR is not mentioned because it cannot be filmed here.
+The imagery providers serve live tiles. Repeated captures may differ as their
+tiles, timeouts, and attribution change.
+
+## Rendered files
+
+- `out/ci-spatial-atlas-landscape.mp4` — 1920×1080, H.264/AAC, 69.6 seconds.
+- `out/ci-spatial-atlas-portrait.mp4` — 1080×1920, H.264/AAC, 69.6 seconds.
+
+Both compositions pass `ci-video check` with every shot present. The renderer
+reported no silence in the mixed audio. `out/` is ignored by Git; keep the MP4s
+as local deliverables or upload them through an approved publishing workflow.

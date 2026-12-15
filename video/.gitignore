@@ -1,5 +1,6 @@
 # rendered videos — regenerate with `ci-video render`
 out/
+assets/shots/*.raw.png
 
 # generated compositions — fully derived from storyboard.json + the kit version,
 # and rebuilt before every check and render. Committing them would put a

@@ -49,8 +49,8 @@
       }
     },
     "what-ships": {
-      "text": "Today the viewer is what ships. It loads a story from a link, a local draft or Companion Memory, and works on offline imagery without a token. The processing server is still being built.",
-      "seconds": 12.597,
+      "text": "Bring your own places and routes into Atlas. GPX, KML, GeoJSON and story files work today. A direct Companion Memory connection is still in progress.",
+      "seconds": 12.287,
       "prosody": {
         "rate": "-5%",
         "pitch": "-1Hz",
@@ -63,6 +63,33 @@
       "prosody": {
         "rate": "-8%",
         "pitch": "-2Hz",
+        "volume": "+0%"
+      }
+    },
+    "webxr-preview": {
+      "text": "The WebXR preview places the same journey on a globe designed to explore in a headset.",
+      "seconds": 5.768,
+      "prosody": {
+        "rate": "-3%",
+        "pitch": "+0Hz",
+        "volume": "+0%"
+      }
+    },
+    "bring-a-route": {
+      "text": "Bring in a route or places from GPX, KML or GeoJSON, and Atlas puts them on the globe.",
+      "seconds": 7.113,
+      "prosody": {
+        "rate": "-3%",
+        "pitch": "+0Hz",
+        "volume": "+0%"
+      }
+    },
+    "historical-sky": {
+      "text": "Move through time and the sunlight follows. Historical weather estimates add clouds and haze around that place.",
+      "seconds": 6.817,
+      "prosody": {
+        "rate": "-3%",
+        "pitch": "+0Hz",
         "volume": "+0%"
       }
     }

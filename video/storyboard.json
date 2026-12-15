@@ -61,7 +61,7 @@
       "shots": [
         {
           "id": "globe-story",
-          "url": "atlas.ci.computer",
+          "url": "Local Atlas preview",
           "alt": "The Atlas viewer showing the bundled sample story 'Pacific Crossing, Spring 2026' on a Cesium globe, with a memory card, journey line and timeline.",
           "motion": "push-in",
           "focus": {
@@ -91,6 +91,9 @@
                 "wait": 12000
               },
               {
+                "eval": "() => { document.querySelector('button[aria-label=\"Dismiss\"]')?.click(); }"
+              },
+              {
                 "eval": "() => { const b = document.querySelector('button.tm-play[aria-label=\"Pause\"]'); if (b) b.click(); }"
               }
             ],
@@ -99,6 +102,37 @@
         }
       ],
       "seconds": 9.8
+    },
+    {
+      "id": "webxr-preview",
+      "kind": "screen",
+      "chapter": "viewer",
+      "transition": "cut",
+      "caption": "WebXR rewrite preview · desktop check only.",
+      "narration": "The WebXR preview places the same journey on a globe designed to explore in a headset.",
+      "shots": [
+        {
+          "id": "webxr-globe",
+          "url": "Local WebXR preview",
+          "alt": "Desktop preview of the WebXR globe showing the bundled sample story and memory pins; no headset session is active.",
+          "motion": "push-in",
+          "focus": {
+            "landscape": { "x": 0.08, "y": 0.08, "w": 0.84, "h": 0.84 },
+            "portrait": { "x": 0, "y": 0, "w": 1, "h": 1 }
+          },
+          "capture": {
+            "path": "/?renderer=xr&story=/stories/sample-pacific-journey.json",
+            "waitUntil": "domcontentloaded",
+            "waitFor": "canvas",
+            "settle": 2500,
+            "before": [
+              { "wait": 15000 }
+            ],
+            "mask": []
+          }
+        }
+      ],
+      "seconds": 6.5
     },
     {
       "id": "flat-map",
@@ -110,7 +144,7 @@
       "shots": [
         {
           "id": "flat-map",
-          "url": "atlas.ci.computer",
+          "url": "Local Atlas preview",
           "alt": "The same sample story on the flat 2D map.",
           "motion": "pull-back",
           "focus": {
@@ -140,10 +174,13 @@
                 "wait": 12000
               },
               {
+                "eval": "() => { document.querySelector('button[aria-label=\"Dismiss\"]')?.click(); }"
+              },
+              {
                 "eval": "() => { const b = document.querySelector('button.tm-play[aria-label=\"Pause\"]'); if (b) b.click(); }"
               },
               {
-                "click": "button[data-mode=\"2d\"]"
+                "eval": "() => { const b = document.querySelector(innerWidth <= 760 ? 'button[aria-label=\"Switch to the flat map\"]' : 'button[data-mode=\"2d\"]'); if (!b) throw new Error('2D projection control missing'); b.click(); }"
               },
               {
                 "wait": 6000
@@ -156,6 +193,81 @@
       "seconds": 5.6
     },
     {
+      "id": "historical-sky",
+      "kind": "screen",
+      "chapter": "viewer",
+      "transition": "cut",
+      "caption": "The sun follows the moment; historical weather estimates shape the sky.",
+      "narration": "Move through time and the sunlight follows. Historical weather estimates add clouds and haze around that place.",
+      "shots": [
+        {
+          "id": "historical-sky",
+          "url": "Local Atlas preview",
+          "alt": "Atlas in an angled globe view over Accra at a sample story moment, with a historical weather estimate and a sunlit atmosphere.",
+          "motion": "push-in",
+          "focus": {
+            "landscape": { "x": 0.05, "y": 0.05, "w": 0.9, "h": 0.9 },
+            "portrait": { "x": 0, "y": 0, "w": 1, "h": 1 }
+          },
+          "capture": {
+            "path": "/?renderer=cesium&story=/stories/sample-pacific-journey.json",
+            "waitUntil": "domcontentloaded",
+            "waitFor": "canvas",
+            "settle": 2000,
+            "before": [
+              { "wait": 12000 },
+              { "eval": "() => { document.querySelector('button[aria-label=\"Dismiss\"]')?.click(); document.querySelector('button[aria-label=\"Next memory\"]')?.click(); }" },
+              { "wait": 1800 },
+              { "eval": "() => { document.querySelector('button[aria-label=\"Tilt globe\"]')?.click(); }" },
+              { "eval": "() => { if (innerWidth > 760) { const zoom = document.querySelector('button[aria-label=\"Zoom out\"]'); for (let i = 0; i < 3; i++) zoom?.click(); } }" },
+              { "wait": 5500 }
+            ],
+            "mask": []
+          }
+        }
+      ],
+      "seconds": 7.2
+    },
+    {
+      "id": "bring-a-route",
+      "kind": "screen",
+      "chapter": "viewer",
+      "transition": "cut",
+      "caption": "Import a sample GPX route; your own files follow the same path.",
+      "narration": "Bring in a route or places from GPX, KML or GeoJSON, and Atlas puts them on the globe.",
+      "shots": [
+        {
+          "id": "gpx-import",
+          "url": "Local Atlas preview",
+          "alt": "Atlas showing an imported sample GPX walk across the Golden Gate Bridge; the data panel shows the file on desktop and a compact import summary on phones.",
+          "motion": "push-in",
+          "focus": {
+            "landscape": { "x": 0.05, "y": 0.05, "w": 0.9, "h": 0.9 },
+            "portrait": { "x": 0, "y": 0, "w": 1, "h": 1 }
+          },
+          "capture": {
+            "path": "/?renderer=cesium&story=/stories/sample-pacific-journey.json",
+            "waitUntil": "domcontentloaded",
+            "waitFor": "canvas",
+            "settle": 2500,
+            "before": [
+              { "wait": 12000 },
+              { "eval": "() => { document.querySelector('button[aria-label=\"Dismiss\"]')?.click(); const b = document.querySelector('button[title=\"Import & export\"]'); if (!b) throw new Error('Import control missing'); b.click(); }" },
+              { "waitFor": "aside[aria-label=\"Import and export\"]" },
+              { "eval": "async () => { const xml = await (await fetch('/stories/sample-golden-gate-walk.gpx')).text(); const input = document.querySelector('aside[aria-label=\"Import and export\"] input.io-file'); if (!input) throw new Error('GPX file input missing'); const transfer = new DataTransfer(); transfer.items.add(new File([xml], 'sample-golden-gate-walk.gpx', { type: 'application/gpx+xml' })); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); }" },
+              { "waitFor": "aside[aria-label=\"Import and export\"] .io-list" },
+              { "wait": 700 },
+              { "eval": "() => { document.querySelector('button[aria-label=\"Next memory\"]')?.click(); }" },
+              { "eval": "() => { if (innerWidth <= 760) document.querySelector('button[aria-label=\"Fit all data\"]')?.click(); }" },
+              { "wait": 5000 }
+            ],
+            "mask": []
+          }
+        }
+      ],
+      "seconds": 7.5
+    },
+    {
       "id": "scrapbook",
       "kind": "screen",
       "chapter": "viewer",
@@ -165,7 +277,7 @@
       "shots": [
         {
           "id": "scrapbook",
-          "url": "atlas.ci.computer",
+          "url": "Local Atlas preview",
           "alt": "The Scrapbook drawer with one collected memory, a journey title field, and Play journey and Download story.json buttons.",
           "motion": "push-in",
           "focus": {
@@ -198,16 +310,22 @@
                 "eval": "() => { const b = document.querySelector('button.tm-play[aria-label=\"Pause\"]'); if (b) b.click(); }"
               },
               {
-                "click": "text=Collect"
+                "eval": "() => { document.querySelector('button[aria-label=\"Dismiss\"]')?.click(); document.querySelector('button[aria-label=\"Next memory\"]')?.click(); }"
               },
               {
-                "wait": 500
+                "wait": 700
               },
               {
-                "click": "button[title=\"Scrapbook\"]"
+                "eval": "async () => { const save = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Save'); if (!save) throw new Error('Save memory button missing'); save.click(); await new Promise((r) => setTimeout(r, 150)); const scrapbook = document.querySelector('button[title=\"Scrapbook\"]'); if (!scrapbook) throw new Error('Scrapbook button missing'); scrapbook.click(); }"
               },
               {
                 "waitFor": "aside[aria-label=\"Scrapbook\"]"
+              },
+              {
+                "eval": "() => { if (innerWidth <= 760) { const b = document.querySelector('button[aria-label=\"Zoom out\"]'); for (let i = 0; i < 7; i++) b?.click(); } }"
+              },
+              {
+                "wait": 2500
               }
             ],
             "mask": []
@@ -220,32 +338,29 @@
       "id": "what-ships",
       "kind": "feature",
       "reveal": "paced",
-      "title": "What ships today",
-      "caption": "The viewer is shipped. The processing server is scaffolded.",
-      "narration": "Today the viewer is what ships. It loads a story from a link, a local draft or Companion Memory, and works on offline imagery without a token. The processing server is still being built.",
+      "title": "Make the map yours",
+      "caption": "Import your own places and routes; Memory connection is in progress.",
+      "narration": "Bring your own places and routes into Atlas. GPX, KML, GeoJSON and story files work today. A direct Companion Memory connection is still in progress.",
       "items": [
         {
-          "label": "Viewer",
-          "value": "shipped"
+          "label": "Import",
+          "value": "GPX, KML, GeoJSON, story files"
         },
         {
-          "label": "Inputs",
-          "value": "URL, draft or Memory"
+          "label": "Explore",
+          "value": "globe, timeline, scrapbook"
         },
         {
-          "label": "Without a token",
-          "value": "offline imagery"
-        },
-        {
-          "label": "Processing server",
-          "value": "scaffolded"
+          "label": "Memory",
+          "value": "direct connection in progress"
         }
       ],
-      "seconds": 13.7
+      "seconds": 11.5
     },
     {
       "id": "close",
       "kind": "outro",
+      "transition": "cut",
       "cta": "UnCloud your life.",
       "url": "ci.computer",
       "mark": "brand:logo.full",

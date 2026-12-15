@@ -5,9 +5,8 @@
  * stated explicitly so the page does not stall. Cesium also needs the
  * `--ignore-gpu-blocklist` flag in headless Chromium.
  *
- * Every shot loads the BUNDLED sample story through `?story=`, which is a
- * disclosed fixture ("Pacific Crossing, Spring 2026"): it is not anyone's
- * memories and the film says so. `?renderer=cesium` pins the renderer.
+ * Viewer shots use disclosed bundled samples, including a GPX import. The
+ * capture does not claim these are anyone's private memories.
  */
 export default {
   baseURL: process.env.APP_URL ?? "http://127.0.0.1:4174",
