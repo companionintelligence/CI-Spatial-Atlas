@@ -203,7 +203,8 @@ jobs:
             sleep 1
           done
 
-          curl -fsS http://127.0.0.1:18080/ | grep -q '<title>'
+          curl -fsS -o /tmp/atlas-viewer-index.html http://127.0.0.1:18080/
+          grep -q '<title>' /tmp/atlas-viewer-index.html
 
           # The SPA fallback returns index.html with HTTP 200 for ANY unknown
           # path, so a bare status check would pass even with the Cesium assets
@@ -218,7 +219,8 @@ jobs:
           esac
 
           # SPA fallback: unknown deep links must resolve to index.html.
-          curl -fsS http://127.0.0.1:18080/some/deep/link | grep -q '<title>'
+          curl -fsS -o /tmp/atlas-viewer-deep-link.html http://127.0.0.1:18080/some/deep/link
+          grep -q '<title>' /tmp/atlas-viewer-deep-link.html
 
           docker rm -f atlas-ci
 
