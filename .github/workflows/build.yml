@@ -142,17 +142,7 @@ jobs:
       - name: Test
         run: npm test --workspace @companion-atlas/viewer-react
 
-      # The full `npm run build --workspace @companion-atlas/viewer-react`
-      # (tsc --noEmit && vite build) is deliberately NOT run here.
-      # viewer-react depends on @companionintelligence/tokens, which
-      # package-lock.json resolves to `link:../ci-common/packages/tokens` — a
-      # path outside this repository, same as the `viewer` job above works
-      # around for the root app. Unlike that job, viewer-react's own source
-      # (src/theme/index.ts) imports it directly, so there's no way to build
-      # or typecheck viewer-react in a single-repo CI checkout today. The
-      # tests above don't touch that import and so aren't affected. Add a
-      # build/typecheck step here once that dependency is published to a
-      # registry this checkout can resolve.
+      # The separate viewer job typechecks and builds the same workspace.
 
   server:
     name: server — typecheck + test
