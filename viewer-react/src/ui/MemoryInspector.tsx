@@ -51,9 +51,10 @@ function MomentBadge({ memory, weather }: { memory: AtlasMemory; weather?: Memor
 interface AerialAction {
   onRooftop?: (m: AtlasMemory) => void;
   rooftopBusy?: boolean;
+  rooftop3D?: boolean;
 }
 
-function PlaceViews({ memory, panorama, onRooftop, rooftopBusy }: AerialAction & {
+function PlaceViews({ memory, panorama, onRooftop, rooftop3D, rooftopBusy }: AerialAction & {
   memory: AtlasMemory;
   panorama: string;
 }) {
@@ -72,8 +73,8 @@ function PlaceViews({ memory, panorama, onRooftop, rooftopBusy }: AerialAction &
       <div className="atlas-insp-actions">
         {onRooftop && (
           <button type="button" className="atlas-btn" disabled={rooftopBusy} aria-busy={rooftopBusy}
-            title="Fly closer for an aerial view" onClick={() => onRooftop(memory)}>
-            <BuildingIcon aria-hidden="true" />{rooftopBusy ? 'Flying…' : 'Fly closer'}
+            title={rooftop3D ? 'Load 3D buildings and fly to the surface here' : 'Fly closer for an aerial view'} onClick={() => onRooftop(memory)}>
+            <BuildingIcon aria-hidden="true" />{rooftopBusy ? 'Flying…' : rooftop3D ? '3D rooftop' : 'Fly closer'}
           </button>
         )}
         {configured ? (
@@ -93,7 +94,7 @@ function PlaceViews({ memory, panorama, onRooftop, rooftopBusy }: AerialAction &
   );
 }
 
-export function MemoryInspector({ memory, related, place, weather, onRooftop, rooftopBusy, onDismiss, onFly, onExpand, collected, onCollect }: AerialAction & {
+export function MemoryInspector({ memory, related, place, weather, onRooftop, rooftop3D, rooftopBusy, onDismiss, onFly, onExpand, collected, onCollect }: AerialAction & {
   memory: AtlasMemory | null;
   related: AtlasMemory[];
   /** Everything else that happened at this memory's place, for the visit history. */
@@ -176,6 +177,7 @@ export function MemoryInspector({ memory, related, place, weather, onRooftop, ro
         </div>
         {panorama && (
           <PlaceViews key={JSON.stringify([memory.id, memory.lat, memory.lon])} memory={memory} panorama={panorama}
+            rooftop3D={rooftop3D}
             onRooftop={onRooftop && (m => { setMobileExpanded(false); onRooftop(m); })} rooftopBusy={rooftopBusy} />
         )}
         <div className="atlas-meta-row"><PinIcon />{memory.place ?? 'Unknown place'} <span className="m">{coord}</span></div>

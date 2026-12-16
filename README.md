@@ -78,6 +78,11 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
 - **Real Cesium ion imagery, terrain, and 3D buildings**, degrading
   independently — with no ion token the globe falls back to Cesium's bundled
   offline Natural Earth II raster rather than going blank.
+- **3D rooftop** loads 3D buildings on demand and flies to the selected
+  memory in one click. Atlas samples the local surface, which may be a street
+  or tree, and keeps an aerial view where no height is available. Turn off
+  the layer under **Map → 3D buildings**. **Street View** opens an interactive
+  panorama inside Atlas where current Google coverage is available.
 - **Live Companion Memory integration** — point the viewer at a CI-Server with
   `?memory=<url>` (`&token=`) and it renders your located photos and videos as
   a 4D story, with people, places, weather, and Street View peeks.
@@ -86,7 +91,7 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
 - **Timeline playback** — scrub or play the journey in time order, with
   day/night lighting driven off the clock.
 - **WebXR** — grab-to-rotate and squeeze-to-zoom locomotion, memory pins, a
-  wrist menu, and Street View plates in the headset.
+  wrist menu, and an option to open Street View in the Atlas browser and return to VR.
 
   WebXR controller triggers select pins and wrist controls. Tracked-hand pinches
   can grab the globe, but selecting wrist rows and comfort toggles with hands
