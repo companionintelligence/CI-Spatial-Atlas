@@ -119,6 +119,11 @@
 .atlas-menu-head button:hover { background: rgba(114,221,212,.12); color: var(--atlas-fg-hi); }
 .atlas-app:has(.atlas-layers-pop, .atlas-vis-pop) .atlas-place-chip { visibility: hidden; }
 .laym-tab { min-height: 36px; font-size: 12px; }
+@media (max-width: 760px) {
+  /* The larger targets borrow vertical space from the menu header margin. */
+  .atlas-app .atlas-menu-head button { width: 44px; height: 44px; flex: none; margin-block: -4px; }
+  .atlas-app .laym-tab { min-height: 44px; }
+}
 .laym-search input, .laym-form input[type="url"], .laym-form input[type="text"], .laym-form select { min-height: 40px; font-size: 13px; }
 .laym-cat-row { padding: 11px; gap: 4px 8px; }
 .laym-cat-row .laym-desc, .laym-credit { font-size: 11.5px; line-height: 1.4; }
