@@ -266,3 +266,24 @@ describe('in-flight dedupe', () => {
     expect(calls).toHaveLength(2);
   });
 });
+
+describe('Street View panorama inside Atlas', () => {
+  it('uses the Embed location syntax with a bounded search and no story identifiers', async () => {
+    const { streetViewEmbedUrl } = await load();
+    const url = new URL(streetViewEmbedUrl(40.760003, -73.980004, 'test/browser')!);
+    expect(url.origin + url.pathname).toBe('https://www.google.com/maps/embed/v1/streetview');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      location: '40.76000,-73.98000', key: 'test/browser', radius: '120', fov: '85',
+    });
+  });
+
+  it('does not build an unusable frame for missing credentials or invalid coordinates', async () => {
+    const { streetViewEmbedUrl } = await load();
+    expect(streetViewEmbedUrl(40, 10, '  ')).toBeNull();
+    expect(streetViewEmbedUrl(0, 181, 'example')).toBeNull();
+    expect(streetViewEmbedUrl(91, 0, 'example')).toBeNull();
+    expect(streetViewEmbedUrl(0, undefined, 'example')).toBeNull();
+    expect(streetViewEmbedUrl(NaN, -120, 'example')).toBeNull();
+    expect(streetViewEmbedUrl(0, 0, 'example')).toContain('location=0.00000%2C0.00000');
+  });
+});

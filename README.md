@@ -121,7 +121,8 @@ bundled demo story on offline imagery, and says so. To go further, put these in
 | Variable | Gets you |
 |---|---|
 | `VITE_CESIUM_ION_TOKEN` | Real ion World Imagery, World Terrain, OSM Buildings — free from [ion.cesium.com](https://ion.cesium.com/) |
-| `VITE_GOOGLE_MAPS_API_KEY` | Photorealistic 3D buildings and Street View peeks |
+| `VITE_GOOGLE_MAPS_API_KEY` | Photorealistic 3D buildings, WebXR Street View Static previews and the web panorama when no separate embed key is set |
+| `VITE_GOOGLE_MAPS_EMBED_KEY` | Optional dedicated Maps Embed API key for interactive Street View. Restrict it to the Atlas website and Maps Embed API. |
 | `VITE_MAPBOX_TOKEN` | Sharper satellite basemap |
 | `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN` | Your real located memories from CI-Server |
 | `VITE_COMPANION_HUB_URL` | Your Companion Hub, which names the Memory server when `VITE_MEMORY_URL` is not set ([docs/DISCOVERY.md](docs/DISCOVERY.md)) |

@@ -99,6 +99,7 @@ jobs:
         env:
           VITE_CESIUM_ION_TOKEN: ${{ inputs.deploy && secrets.VITE_CESIUM_ION_TOKEN || '' }}
           VITE_GOOGLE_MAPS_API_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_API_KEY || '' }}
+          VITE_GOOGLE_MAPS_EMBED_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_EMBED_KEY || '' }}
           VITE_OIDC_ISSUER: https://hub.ci.computer/api/auth
           VITE_OIDC_CLIENT_ID: companion-atlas
           VITE_OIDC_REDIRECT_URI: https://atlas.ci.computer/
