@@ -69,6 +69,8 @@ const EMPTY_HIDDEN: ReadonlySet<Item['type']> = new Set();
  */
 
 export interface UseAuthoringOptions {
+  /** Suppress third-party place lookups while displaying Google 3D Tiles. */
+  allowGeocoding?: boolean;
   /** The story being edited — used only for id collision avoidance, and to
    *  re-adopt shapes drawn in a previous session. */
   story?: Story | null;
@@ -174,7 +176,7 @@ export function useAuthoring(
   viewer: Cesium.Viewer | null,
   options: UseAuthoringOptions = {},
 ): AuthoringControl {
-  const { story = null, enabled = true, scope = null, hiddenCategories = EMPTY_HIDDEN } = options;
+  const { story = null, allowGeocoding = true, enabled = true, scope = null, hiddenCategories = EMPTY_HIDDEN } = options;
 
   const [mode, setModeState] = useState<AuthoringMode>('idle');
   const [draft, setDraft] = useState<DraftSnapshot>(() => snapshot(createDraft('idle')));
@@ -483,14 +485,14 @@ export function useAuthoring(
    *  wrong Springfield should cost a click, not a mystery pin. */
   const searchAddress = useCallback(async (query: string) => {
     const q = query.trim();
-    if (q.length < 2) { setAddressResults([]); return; }
+    if (!allowGeocoding || q.length < 2) { setAddressResults([]); return; }
     setAddressBusy(true);
     try {
       setAddressResults(await geocode(q, { limit: 5 }));
     } finally {
       setAddressBusy(false);
     }
-  }, []);
+  }, [allowGeocoding]);
 
   /** Place one of those results and adopt its label as the pin's name. */
   const useAddress = useCallback((place: GeoPlace) => {
@@ -533,6 +535,10 @@ export function useAuthoring(
       if (!stagedKey) { setPlaceState('idle'); setPlaceLabelState(''); adoptedRef.current = null; }
       return;
     }
+    if (!allowGeocoding) {
+      setPlaceState(state => state === 'looking' ? 'idle' : state);
+      return;
+    }
     if (adoptedRef.current === stagedKey) return;
     adoptedRef.current = stagedKey;
 
@@ -553,7 +559,7 @@ export function useAuthoring(
     return () => ac.abort();
     // `staged` is read through the key, which is what changes meaningfully.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stagedKey, mode]);
+  }, [stagedKey, mode, allowGeocoding]);
 
   const toolbarProps = useMemo<AuthoringToolbarProps>(() => ({
     mode,
@@ -571,7 +577,7 @@ export function useAuthoring(
     onPlaceLabel: setPlaceLabel,
     addressResults,
     addressBusy,
-    onSearchAddress: (q: string) => { void searchAddress(q); },
+    onSearchAddress: allowGeocoding ? (q: string) => { void searchAddress(q); } : undefined,
     onUseAddress: useAddress,
     selection,
     onDelete: deleteSelected,
@@ -594,7 +600,7 @@ export function useAuthoring(
     mode, setMode, draft, finish, cancel, undoVertex, style, setStyle,
     noteText, setNoteText, selection, deleteSelected, captureCamera, camera, enabled,
     measurement, clearMeasurement, units, setUnits, measureMode, setMeasureMode, historyState, undo, redo,
-    placeLabel, placeState, setPlaceLabel, addressResults, addressBusy, searchAddress, useAddress,
+    placeLabel, placeState, setPlaceLabel, addressResults, addressBusy, searchAddress, useAddress, allowGeocoding,
   ]);
 
   return {

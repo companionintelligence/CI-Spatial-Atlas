@@ -18,7 +18,7 @@ import { cue } from '../../story/sound.js';
 import { weatherScenePreset } from '../historicalAtmosphere.js';
 import { ComfortField } from './ComfortField.js';
 import { ComfortPanel } from './ComfortPanel.js';
-import { ImageryGlobe, type TileSource } from './ImageryGlobe.js';
+import { ImageryGlobe } from './ImageryGlobe.js';
 import { MemoryPins } from './MemoryPins.js';
 import { Celestials } from './Celestials.js';
 import { InfoPanel, Starfield } from './SceneFurniture.js';
@@ -29,7 +29,7 @@ import { resetHistoricalTime, timeCountLabel, timeForMemory } from './timeSelect
 import { StreetViewPlate } from './StreetViewPlate.js';
 import { StoryPaths } from './StoryPaths.js';
 import { pathCentre, pathViewRadius, storyPaths } from './pathData.js';
-import { nextAutoTileSource } from './tilePolicy.js';
+import { nextAutoTileSource, type TileSource, type PhotorealSource } from './tilePolicy.js';
 import { WristMenu } from './WristMenu.js';
 import { createWorldMotion, loadComfort, saveComfort, type ComfortSettings } from './comfort.js';
 import { framingForMemory, renderedRadius } from './memoryIndex.js';
@@ -121,9 +121,9 @@ export interface GlobeSceneProps {
   onDetail: (detail: DetailState) => void;
   controls: { current: JourneyControls | null };
   source: TileSource;
-  onSourceFailed: (source: TileSource) => void;
+  onSourceFailed: (source: TileSource, allowIon?: boolean) => void;
   onSourceChange?: (source: TileSource) => void;
-  autoGoogle?: boolean;
+  autoGoogle?: PhotorealSource | null;
   onAttributions?: (lines: string[]) => void;
 }
 
@@ -159,7 +159,7 @@ export function GlobeScene({
   source,
   onSourceFailed,
   onSourceChange,
-  autoGoogle = false,
+  autoGoogle = null,
   onAttributions,
 }: GlobeSceneProps) {
   const globe = useRef<Group>(null);
@@ -472,7 +472,7 @@ export function GlobeScene({
   useFrame(() => {
     if (!autoGoogle || !onSourceChange) return;
     const radius = renderedRadius(world.transform);
-    const next = nextAutoTileSource(source, radius);
+    const next = nextAutoTileSource(source, radius, autoGoogle);
     if (next !== source) onSourceChange(next);
   }, -40);
   // Mouse control is the flat-window fallback; inside a session the controllers
@@ -487,7 +487,8 @@ export function GlobeScene({
   }, [onDetail]);
   const takeAttributions = useCallback(
     (lines: string[]) => {
-      setCredits(lines);
+      // Keep each HUD row inside the 900px label texture without ellipses.
+      setCredits(lines.flatMap(line => line.match(/.{1,44}(?:\s+|$)|.{44}/gu)?.map(part => part.trim()) ?? []));
       onAttributions?.(lines);
     },
     [onAttributions],
@@ -571,7 +572,7 @@ export function GlobeScene({
         />
         {/* Inside the world group, so the terminator turns and scales with the
             planet instead of being re-derived from the transform every frame. */}
-        {source === 'google' && <NightShell world={world} timeMs={getLiveMs} />}
+        {source !== 'esri' && <NightShell world={world} timeMs={getLiveMs} />}
       </group>
 
       <MemoryPins
@@ -598,7 +599,7 @@ export function GlobeScene({
       />
 
       {/* Remove the preview immediately on imagery fallback or source changes. */}
-      {source === 'google' && detail === 'ready' && (
+      {source !== 'esri' && detail === 'ready' && (
         <StreetViewPlate
           googleReady
           world={world}
@@ -621,7 +622,7 @@ export function GlobeScene({
           <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.82, 0.28, -1.18]} height={0.16 + (clock.lines.length - 2) * 0.036} />
         ) : null}
         {session && credits.length > 0 &&
-          <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1} />}
+          <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1 + (credits.length - 1) * 0.026} />}
         {session && showHelp &&
           <InfoPanel world={world} heading="Explore Atlas" lines={help} position={[0, -0.04, -0.97]} height={0.34} />}
         {session && showComfort &&

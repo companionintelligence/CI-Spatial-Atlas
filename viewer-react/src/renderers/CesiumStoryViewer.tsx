@@ -12,6 +12,7 @@ import { createTerrain, watchTerrainFailure } from './terrain.js';
 import { watchImageryHealth } from './imageryHealth.js';
 import { fitAllCamera } from './fitAllCamera.js';
 import { framePoints } from '../story/localStory.js';
+import { GOOGLE_ION_ASSET_ID, requestGoogleTiles } from './googleTiles.js';
 import { createStorySky } from './storySky.js';
 import { mountAltitudeDetail, registerBuildingSurface, registerPhotorealisticSurface } from './rooftop.js';
 import { createLayerScene, type LayerScene } from '../layers/cesium.js';
@@ -937,9 +938,9 @@ export function CesiumStoryViewer({
   // stream, so it should only bill and download when the user asks for it.
   useEffect(() => {
     if (!viewer || viewer.isDestroyed() || !buildings || sceneMode !== '3d') return;
-    if (!Cesium.GoogleMaps.defaultApiKey) {
-      console.warn('[atlas] buildings need VITE_GOOGLE_MAPS_API_KEY');
-      onBuildingsUnavailableRef.current?.('3D buildings need a Google Maps key.');
+    const ion = Boolean(Cesium.Ion.defaultAccessToken && Cesium.Ion.defaultAccessToken !== PLACEHOLDER_TOKEN);
+    if (!Cesium.GoogleMaps.defaultApiKey && !ion) {
+      onBuildingsUnavailableRef.current?.('3D buildings need Google Maps or Cesium ion access.');
       return;
     }
     let cancelled = false;
@@ -952,7 +953,7 @@ export function CesiumStoryViewer({
       if (switched || cancelled || viewer.isDestroyed()) return;
       switched = true;
       clearTimeout(handshake);
-      if (!Cesium.Ion.defaultAccessToken) {
+      if (!ion) {
         onBuildingsUnavailableRef.current?.(reason);
         return;
       }
@@ -986,14 +987,20 @@ export function CesiumStoryViewer({
       cacheBytes: (compact ? 128 : 384) * 1024 * 1024,
       maximumCacheOverflowBytes: (compact ? 64 : 128) * 1024 * 1024,
     };
-    void Cesium.createGooglePhotorealistic3DTileset(undefined, buildingOptions)
-      .then((ts) => {
+    void requestGoogleTiles(
+      Cesium.GoogleMaps.defaultApiKey
+        ? () => Cesium.createGooglePhotorealistic3DTileset(undefined, buildingOptions) : undefined,
+      ion ? () => Cesium.Cesium3DTileset.fromIonAssetId(GOOGLE_ION_ASSET_ID, buildingOptions) : undefined,
+      () => !switched && !cancelled && !viewer.isDestroyed(),
+    )
+      .then(({ tiles: ts, source }) => {
         if (switched || cancelled || viewer.isDestroyed()) { ts.destroy?.(); return; }
         clearTimeout(handshake);
         // The tileset object exists before it has visible ground. Keep the
         // regular globe in place until the first view is fully rendered; a
         // stalled or rejected tile otherwise leaves a black planet.
         detach = attachPhotorealisticTiles(viewer, ts, fallback);
+        if (source === 'ion') buildingSourceRef.current?.('Google Maps · 3D via Cesium ion');
       })
       .catch((error: unknown) => {
         if (cancelled || switched) return;

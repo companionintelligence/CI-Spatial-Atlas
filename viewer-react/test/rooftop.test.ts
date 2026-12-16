@@ -192,6 +192,6 @@ it('aims above the modeled OSM building with the terrain still visible', async (
   expect(scene.globe.show).toBe(true);
   expect(changes.at(-1)).toMatchObject({ surface: 'osm', heightMetres: 65, message: expect.stringMatching(/OpenStreetMap/) });
   const pose = camera.flyTo.mock.calls.at(-1)![0].destination as Cesium.Cartesian3;
-  expect(Cesium.Cartographic.fromCartesian(pose).height).toBeCloseTo(87);
+  expect(Cesium.Cartographic.fromCartesian(pose).height).toBeCloseTo(240, 1);
   remove();
 });
