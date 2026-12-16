@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { buildModuleUrl } from 'cesium';
-import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector2, type Camera, type Object3D } from 'three';
+import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector2, type Object3D } from 'three';
 import { TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
 import { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
 import { EARTH_RADIUS_M, playerHeight, playerToEarth } from './worldTransform.js';
@@ -243,7 +243,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
   // fails. Keep fallback available after that first success, but require a
   // short burst of failures so a stray bad tile does not switch sources.
   const health = useRef(createTileHealth());
-  const registered = useRef(new Set<Camera>());
+
   const lastMotion = useRef(0);
   const lastModel = useRef(0);
   const detail = useRef<DetailState>('loading');
@@ -254,7 +254,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     quietSince.current = 0;
     detail.current = 'loading';
     onDetail?.('loading');
-    registered.current.clear();
+
     const next = new TilesRendererImpl(google ? undefined : ESRI_URL);
     next.errorTarget = google ? errorTarget : 1.5;
     // The library's defaults retain ~430 MB and thousands of models, beyond
@@ -302,7 +302,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       next.removeEventListener('load-error', loadError);
       next.removeEventListener('load-model', loadModel);
       next.dispose();
-      registered.current.clear();
+
       setTiles(null);
       delete (window as unknown as { __atlasTiles?: unknown }).__atlasTiles;
     };
@@ -328,7 +328,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     const presenting = gl.xr.isPresenting;
     const eyes = presenting ? gl.xr.getCamera().cameras : null;
     const size = presenting ? gl.getDrawingBufferSize(_drawingSize) : state.size;
-    syncTileCameras(tiles, registered.current, camera, eyes, size);
+    syncTileCameras(tiles, camera, eyes, size);
     const now = performance.now();
     if (motion?.vection && motion.vection > 0.2) lastMotion.current = now;
     const moving = now - lastMotion.current < 350;
