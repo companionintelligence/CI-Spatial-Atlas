@@ -36,8 +36,8 @@ const render = (over: Record<string, unknown> = {}) =>
 
 /** Match the action by its accessible name, independent of its icon and the
  * desktop/mobile label spans inside the button. */
-const curateButton = (html: string): string =>
-  html.match(/<button\b[^>]*aria-label="Curate with Companion"[^>]*>/)?.[0] ?? '';
+const draftButton = (html: string): string =>
+  html.match(/<button\b[^>]*aria-label="Draft story"[^>]*>/)?.[0] ?? '';
 
 describe('offering the deck as journey stops', () => {
   it('is absent when there are no authored scenes at all', () => {
@@ -71,27 +71,41 @@ describe('offering the deck as journey stops', () => {
   });
 });
 
-describe('Curate and Play operate on the journey, not only on collected memories', () => {
+describe('Draft and Play operate on the journey, not only on collected memories', () => {
   it('are disabled with nothing collected and nothing checked in', () => {
     const html = render({ entries: [], scenes: SCENES, selectedSceneIds: new Set() });
-    const curateBtn = curateButton(html);
-    expect(curateBtn).not.toBe('');
-    expect(curateBtn).toContain('disabled');
+    const draftBtn = draftButton(html);
+    expect(draftBtn).not.toBe('');
+    expect(draftBtn).toContain('disabled');
   });
 
   it('are enabled when a scene is checked in, even with nothing collected', () => {
     // This is the actual gap being closed: a written scene, with no collected
     // memories at all, must be playable/curatable as its own one-stop journey.
     const html = render({ entries: [], scenes: SCENES, selectedSceneIds: new Set(['s1']) });
-    const curateBtn = curateButton(html);
-    expect(curateBtn).not.toBe('');
-    expect(curateBtn).not.toContain('disabled');
+    const draftBtn = draftButton(html);
+    expect(draftBtn).not.toBe('');
+    expect(draftBtn).not.toContain('disabled');
   });
 
   it('are enabled when memories are collected, even with no scene checked in', () => {
     const html = render({ entries: [MEMORY], scenes: SCENES, selectedSceneIds: new Set() });
-    const curateBtn = curateButton(html);
-    expect(curateBtn).not.toBe('');
-    expect(curateBtn).not.toContain('disabled');
+    const draftBtn = draftButton(html);
+    expect(draftBtn).not.toBe('');
+    expect(draftBtn).not.toContain('disabled');
+  });
+});
+
+describe('empty and read-only drafts', () => {
+  it('still offers Clear when raw draft IDs no longer resolve to memories', () => {
+    const html = render({ entries: [], scenes: [], canClear: true });
+    expect(html).toContain('aria-label="Clear"');
+    expect(html).not.toContain('aria-label="Draft story"');
+  });
+
+  it('explains local playback and download without claiming a demo connection exists', () => {
+    const html = render({ entries: [MEMORY], canSave: false });
+    expect(html).toContain('Connect a write-enabled Companion Memory');
+    expect(html).not.toContain('This history connection');
   });
 });

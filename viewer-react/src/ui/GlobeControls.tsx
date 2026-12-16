@@ -1,13 +1,14 @@
 import './GlobeControls.css';
 
 /** The same small navigation cluster stays in reach on desktop and phone.
- * Explore in the primary navigation frames all memories, so it is not repeated
- * here. The compass keeps the current target and scale when it points north. */
-export function GlobeControls({ onZoomIn, onZoomOut, onTilt, onNorth, disabled, tiltDisabled, tilted }: {
+ * The compass keeps the current target and scale when it points north.
+ * Embeds have no Explore rail, so they retain a fit action here. */
+export function GlobeControls({ onZoomIn, onZoomOut, onTilt, onNorth, onFit, disabled, tiltDisabled, tilted }: {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onTilt: () => void;
   onNorth: () => void;
+  onFit?: () => void;
   disabled?: boolean;
   tiltDisabled?: boolean;
   tilted?: boolean;
@@ -26,6 +27,7 @@ export function GlobeControls({ onZoomIn, onZoomOut, onTilt, onNorth, disabled, 
       </button>
       <button type="button" className="globe-control-zoom" aria-label="Zoom out" title="Zoom out" disabled={disabled} onClick={onZoomOut}>−</button>
       <button type="button" className="globe-control-zoom" aria-label="Zoom in" title="Zoom in" disabled={disabled} onClick={onZoomIn}>+</button>
+      {onFit && <button type="button" className="globe-control-fit" aria-label="Fit all places" title="Fit all places" disabled={disabled} onClick={onFit}>Fit all</button>}
     </div>
   );
 }

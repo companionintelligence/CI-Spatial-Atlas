@@ -1595,6 +1595,7 @@ export function AtlasApp() {
           onZoomOut={() => zoomGlobe(-1)}
           onTilt={tiltGlobe}
           onNorth={pointNorth}
+          onFit={chrome.rail ? undefined : frameAll}
           disabled={!viewer}
           tiltDisabled={sceneMode === '2d'}
           tilted={tilted}

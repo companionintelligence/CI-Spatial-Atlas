@@ -50,7 +50,7 @@ export function WelcomeCard({ onTour, onConnect }: { onTour: () => void; onConne
           <span className="atlas-welcome-long-label">Play demo journey</span>
           <span className="atlas-welcome-short-label">Tour</span>
         </button>
-        <button type="button" className="atlas-btn" onClick={() => { dismiss(); onConnect(); }}>
+        <button type="button" className="atlas-btn" onClick={onConnect}>
           <span className="atlas-welcome-long-label">Connect my memories</span>
           <span className="atlas-welcome-short-label">Connect</span>
         </button>

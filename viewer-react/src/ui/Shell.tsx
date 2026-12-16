@@ -74,7 +74,7 @@ export function Rail({
     ...(canPresent ? [{ key: 'present', label: 'Play guided journey', short: 'Journey', Icon: SlidesIcon, onClick: onPresent }] : []),
     ...(authoring ? [{ key: 'draw', label: drawing ? 'Stop drawing' : 'Draw on the globe', short: drawing ? 'Stop' : 'Draw', Icon: PencilIcon, onClick: onDraw, active: drawing }] : []),
     ...(authoring ? [{ key: 'scenes', label: 'Scenes', short: 'Scenes', Icon: CameraIcon, onClick: onScenes, active: scenesOpen, badge: sceneCount }] : []),
-    ...(interopEnabled ? [{ key: 'interop', label: 'Import and export files', short: 'Files', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
+    ...(interopEnabled ? [{ key: 'interop', label: 'Import & export', short: 'Files', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
     // Connecting is not authoring: the native shell offers it in every mode, demo included.
     ...(onMemory ? [{
       key: 'memory',

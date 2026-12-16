@@ -77,9 +77,8 @@ function isOutOfTheWay(attrs: Record<string, string>): boolean {
 }
 
 describe('file inputs in the Import & export panel', () => {
-  it('finds both pickers, so the checks below cannot pass on an empty list', () => {
-    // One for KML/GeoJSON/story files, one for photos and video.
-    expect(fileInputs(panel())).toHaveLength(2);
+  it('keeps the local story picker while unconfigured upload stays out of the panel', () => {
+    expect(fileInputs(panel())).toHaveLength(1);
   });
 
   it('leaves none of them as an unnamed tab stop', () => {
@@ -101,9 +100,8 @@ describe('file inputs in the Import & export panel', () => {
     // and not just text. That is all this pins: a button with tabindex="-1", or one that is always disabled,
     // would still pass. Keyboard operation was checked by hand when the inputs left the tab order (a Tab
     // walk, and Enter on each trigger opening the chooser), not by this test.
-    const html = panel();
-    expect(hasButton(html, 'Choose files')).toBe(true);
-    expect(hasButton(html, 'Choose a file')).toBe(true);
+    expect(hasButton(panel(), 'Choose files')).toBe(true);
+    expect(hasButton(section(), 'Choose a file')).toBe(true);
   });
 });
 

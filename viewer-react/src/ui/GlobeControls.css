@@ -45,6 +45,12 @@
 .atlas-app .atlas-globe-controls button:disabled:hover { background: transparent; color: var(--atlas-fg-hi); }
 .atlas-app .atlas-globe-controls button:focus-visible { outline: 2px solid var(--atlas-aqua-light); outline-offset: 1px; }
 .atlas-app .atlas-globe-controls svg { width: 20px; height: 20px; }
+.atlas-app .atlas-globe-controls .globe-control-fit {
+  grid-column: 1 / -1;
+  width: auto;
+  font-size: 12px;
+  font-weight: 700;
+}
 
 @media (max-width: 760px) {
   .atlas-app .atlas-globe-controls {

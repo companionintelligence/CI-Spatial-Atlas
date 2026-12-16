@@ -163,7 +163,8 @@ export function ScrapbookDrawer({
         </div>
       )}
 
-      {!nothingToSave && <div className="sb-actions">
+      {(!nothingToSave || canClear) && <div className="sb-actions">
+        {!nothingToSave && <>
         <button className="atlas-btn primary" disabled={journeyEmpty} onClick={onCurate} aria-label="Draft story" title="Add a draft title and narration on this device">
           <SparkIcon /><span className="sb-action-full">Draft story</span><span className="sb-action-short" aria-hidden="true">Draft</span>
         </button>
@@ -180,10 +181,11 @@ export function ScrapbookDrawer({
           <span className="sb-action-short" aria-hidden="true">{saveState.s === 'saving' ? 'Saving' : 'Save'}</span>
         </button>}
         <button className="atlas-btn" title="Download an Atlas story file" aria-label="Download story file" onClick={onDownload}><DownloadIcon /><span className="sb-action-full">Download story</span><span className="sb-action-short" aria-hidden="true">Export</span></button>
+        </>}
         {/* Gate Clear on the raw draft, not on resolvable entries: a draft whose
             ids this story can't resolve renders zero rows, and disabling Clear
             there left the only reset affordance dead exactly when it was needed. */}
-        <button className="atlas-btn ghost" disabled={!canClear} title="Clear" aria-label="Clear" onClick={onClear}><TrashIcon /><span className="sb-action-full">Clear</span><span className="sb-action-short" aria-hidden="true">Clear</span></button>
+        {canClear && <button className="atlas-btn ghost" title="Clear" aria-label="Clear" onClick={onClear}><TrashIcon /><span className="sb-action-full">Clear</span><span className="sb-action-short" aria-hidden="true">Clear</span></button>}
       </div>}
 
       {saveState.s === 'done' && (
@@ -191,7 +193,7 @@ export function ScrapbookDrawer({
       )}
       {saveState.s === 'error' && <p className="sb-status err" role="alert">{saveState.msg}</p>}
       {!canSave && !empty && saveState.s === 'idle' && (
-        <p className="sb-status dim">This history connection is for reading. You can play and download this journey; saving to Memory needs a write-enabled connection.</p>
+        <p className="sb-status dim">You can play and download this journey here. Connect a write-enabled Companion Memory to save it there.</p>
       )}
     </aside>
   );
