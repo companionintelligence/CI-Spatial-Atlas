@@ -143,13 +143,32 @@ async function surfaceAtDestination(
   const { scene } = viewer;
   let stop: (() => void) | undefined;
   const sample = new Promise<number | undefined>((resolve) => {
+    let checking: Cesium.Cesium3DTileset | undefined;
+    let nextCheck = 0;
+    let previous: number | undefined;
     stop = scene.postRender.addEventListener(() => {
       if (signal.aborted || viewer.isDestroyed()) return;
       const mesh = activeMesh(viewer);
-      if (!mesh?.tilesLoaded) return;
-      // A settled frame with a gap has no usable coverage. Avoid raycasting
-      // a missing surface on every frame until the network deadline.
-      resolve(safeHeight(() => mesh.getHeight(site, scene)));
+      if (!mesh) { checking = undefined; return; }
+      // tilesLoaded covers the entire viewport. At city scale a distant
+      // block can still be streaming long after the destination is visible.
+      // Give detail time to arrive, then check the selected surface at most
+      // twice per second. Never carry a sample across a provider change.
+      const now = performance.now();
+      if (mesh !== checking) {
+        checking = mesh;
+        previous = undefined;
+        nextCheck = now + 3_000;
+      }
+      if (!mesh.tilesLoaded && now < nextCheck) return;
+      const height = safeHeight(() => mesh.getHeight(site, scene));
+      if (mesh.tilesLoaded) { resolve(height); return; }
+      if (usable(previous) && usable(height) && Math.abs(previous - height) < 1) {
+        resolve(Math.max(previous, height));
+        return;
+      }
+      previous = height;
+      nextCheck = now + 500;
     });
     scene.requestRender();
   });
