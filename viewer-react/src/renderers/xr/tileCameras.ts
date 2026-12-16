@@ -1,6 +1,7 @@
 import type { Camera } from 'three';
 
 export interface TileCameraRegistry {
+  readonly cameras: readonly Camera[];
   setCamera(camera: Camera): boolean;
   deleteCamera(camera: Camera): boolean;
   setResolution(camera: Camera, width: number, height: number): boolean;
@@ -16,23 +17,20 @@ type EyeCamera = Camera & { viewport?: { z: number; w: number } };
  */
 export function syncTileCameras(
   tiles: TileCameraRegistry,
-  registered: Set<Camera>,
   flatCamera: Camera,
   xrEyes: readonly EyeCamera[] | null,
   size: { width: number; height: number },
 ): number {
   const cameras = xrEyes?.length ? xrEyes : [flatCamera];
-  for (const prior of registered) {
-    if (!cameras.includes(prior)) {
-      tiles.deleteCamera(prior);
-      registered.delete(prior);
-    }
+  // Use the renderer's own registry. An outgoing source can receive a final
+  // frame after effect cleanup, when a shared Set would incorrectly mark the
+  // incoming renderer's eyes as registered. deleteCamera splices this array.
+  for (let i = tiles.cameras.length - 1; i >= 0; --i) {
+    const prior = tiles.cameras[i]!;
+    if (!cameras.includes(prior)) tiles.deleteCamera(prior);
   }
   for (const camera of cameras) {
-    if (!registered.has(camera)) {
-      tiles.setCamera(camera);
-      registered.add(camera);
-    }
+    if (!tiles.cameras.includes(camera)) tiles.setCamera(camera);
     camera.updateMatrixWorld();
     const viewport = camera === flatCamera ? null : (camera as EyeCamera).viewport;
     const width = viewport?.z ?? size.width / cameras.length;
