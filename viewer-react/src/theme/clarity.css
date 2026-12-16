@@ -108,8 +108,26 @@
 }
 .atlas-app button, .atlas-app summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .atlas-app :focus-visible { outline: 2px solid var(--atlas-amber); outline-offset: 2px; }
-.atlas-app .atlas-globe .cesium-viewer-bottom { left: auto; right: calc(8px + var(--atlas-inset-right)); bottom: calc(var(--atlas-deck-bottom) - 25px); opacity: 1; }
-.atlas-globe .cesium-credit-logoContainer img { filter: none; }
+/* Cesium sets inline offsets on resize. Keep the attribution row inside the
+   26px below the timeline, including when the imagery credits arrive late. */
+.atlas-app .atlas-globe .cesium-viewer-bottom {
+  bottom: calc(var(--atlas-deck-bottom) - 26px) !important;
+  padding-inline: var(--atlas-inset-left) calc(5px + var(--atlas-inset-right));
+  opacity: 1;
+}
+.atlas-app .atlas-globe .cesium-widget-credits {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  line-height: 12px;
+}
+.atlas-globe .cesium-credit-logoContainer img {
+  max-height: clamp(16px, 5vw, 21px);
+  width: auto;
+  vertical-align: middle;
+  filter: none;
+}
+.atlas-globe .cesium-credit-expand-link { white-space: nowrap; }
 .atlas-mast {
   position: absolute; inset: var(--mast-y) calc(var(--edge) + var(--atlas-inset-right)) auto calc(var(--edge) + var(--atlas-inset-left));
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
