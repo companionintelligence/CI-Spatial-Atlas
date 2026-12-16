@@ -209,7 +209,11 @@ export async function approvedHistoryMemory(fetchImpl: typeof fetch = fetch): Pr
     throw new Error('No single approved Companion Memory is available. Connect again and select one Memory.');
   }
   const app = doc.apps[0] as { slug?: unknown; url?: unknown };
-  const url = app.slug === 'ci-memory' ? approvedMemoryApiUrl(app.url) : null;
+  // Portal has already filtered this addressed response by canonical ci-memory.
+  // Its returned slug is the installation's chosen exposure subdomain, which
+  // may be e.g. ci-memory-ci-marketplace rather than the canonical app name.
+  const url = typeof app.slug === 'string' && app.slug.length > 0
+    ? approvedMemoryApiUrl(app.url) : null;
   if (!url) throw new Error('Companion returned an invalid approved Memory address.');
   const current = readGrant();
   if (current && current.accessToken === grant.accessToken) writeGrant({ ...current, approvedMemoryUrl: url });
