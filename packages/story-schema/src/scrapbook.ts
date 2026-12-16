@@ -118,6 +118,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
   const scenes = sorted.map((e) => ({
     id: `sb-${e.id}`,
     title: e.title,
+    place: e.place,
     narrative: e.narrative,
     time: new Date(e.timeMs).toISOString(),
     ...(e.lat != null && e.lon != null

@@ -68,13 +68,13 @@ export function Rail({
     // not a toggle, so it never shows `active` — it used to, unconditionally,
     // which meant Globe stayed lit the whole session no matter what was
     // actually open, the first thing that made this rail read as unreliable.
-    { key: 'globe', label: 'Show all memories', short: 'Show all', Icon: GlobeIcon, onClick: onFrameAll },
+    { key: 'globe', label: 'Explore all memories', short: 'Explore', Icon: GlobeIcon, onClick: onFrameAll },
     { key: 'people', label: 'People', short: 'People', Icon: PeopleIcon, onClick: onPeople, active: peopleOpen },
     { key: 'collections', label: 'Scrapbook', short: 'Scrapbook', Icon: ImagesIcon, onClick: onCollections, active: collectionsOpen, badge: scrapbookCount },
-    ...(canPresent ? [{ key: 'present', label: 'Present the story', short: 'Present', Icon: SlidesIcon, onClick: onPresent }] : []),
+    ...(canPresent ? [{ key: 'present', label: 'Play guided journey', short: 'Journey', Icon: SlidesIcon, onClick: onPresent }] : []),
     ...(authoring ? [{ key: 'draw', label: drawing ? 'Stop drawing' : 'Draw on the globe', short: drawing ? 'Stop' : 'Draw', Icon: PencilIcon, onClick: onDraw, active: drawing }] : []),
     ...(authoring ? [{ key: 'scenes', label: 'Scenes', short: 'Scenes', Icon: CameraIcon, onClick: onScenes, active: scenesOpen, badge: sceneCount }] : []),
-    ...(interopEnabled ? [{ key: 'interop', label: 'Import & export', short: 'Import', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
+    ...(interopEnabled ? [{ key: 'interop', label: 'Import & export', short: 'Files', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
     // Connecting is not authoring: the native shell offers it in every mode, demo included.
     ...(onMemory ? [{
       key: 'memory',
@@ -87,10 +87,10 @@ export function Rail({
   ];
   return (
     <nav className="atlas-rail" aria-label="Primary">
-      <BrandMark className="atlas-mark" />
       {items.map(({ key, label, short, Icon, onClick, active, badge }) => (
-        <button key={key} className={`atlas-rail-btn${active ? ' active' : ''}`} data-label={short} title={label} aria-label={badge ? `${label} (${badge})` : label} aria-current={active ? 'page' : undefined} onClick={onClick}>
+        <button key={key} className={`atlas-rail-btn${active ? ' active' : ''}`} title={label} aria-label={badge ? `${label} (${badge})` : label} aria-pressed={active} onClick={onClick}>
           <Icon />
+          <span className="atlas-rail-label" aria-hidden="true">{short}</span>
           {badge ? <span className="rail-badge" aria-hidden="true">{badge}</span> : null}
         </button>
       ))}
@@ -172,7 +172,7 @@ export function TopBar({
 }) {
   return (
     <header className="atlas-top">
-      <div className="atlas-wordmark"><BrandMark className="atlas-top-mark" gradientId="atlas-bm-top" aria-hidden="true" /><div className="atlas-wordmark-text"><b>Companion&nbsp;Atlas</b><span>your memories in space &amp; time</span></div></div>
+      <div className="atlas-wordmark"><BrandMark className="atlas-top-mark" gradientId="atlas-bm-top" aria-hidden="true" /><div className="atlas-wordmark-text"><b>Companion&nbsp;Atlas</b><span>Your life on Earth</span></div></div>
       {live && <span className="atlas-live" title="Connected to Companion Memory"><i />Live memory</span>}
       {sample && (onConnect ? (
         <button
@@ -211,6 +211,7 @@ export function TopBar({
         onClick={onSearch}
       >
         <SearchIcon />
+        <span className="atlas-action-label" aria-hidden="true">Search</span>
       </button>
       {onTogglePlaces && (
         <button
@@ -222,6 +223,7 @@ export function TopBar({
           onClick={onTogglePlaces}
         >
           <FitIcon />
+          <span className="atlas-action-label" aria-hidden="true">Places</span>
         </button>
       )}
       {layers}

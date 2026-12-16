@@ -149,7 +149,7 @@ export function SharePanel({
       </header>
 
       <section className="share-section" aria-labelledby="share-link-label">
-        <label className="share-label" id="share-link-label" htmlFor="share-link-field">Link to this view</label>
+        <label className="share-label" id="share-link-label" htmlFor="share-link-field">Map position and time link</label>
         <div className="share-row">
           <input
             id="share-link-field"
@@ -165,7 +165,9 @@ export function SharePanel({
             <CopyIcon />Copy link
           </button>
         </div>
-        <p className="share-note">Opens at this camera and this moment. Your Companion Memory address and token are never included.</p>
+        <p className="share-note">{privateSource
+          ? 'Recipients see the demo map at this position and time. Private memories, your Memory address, and your token are not included.'
+          : 'Opens the sample map at this camera and moment.'}</p>
         {unsavedScenes > 0 && (
           <p className="share-refusal" role="note">
             A link carries a view, not a document. The {unsavedScenes} {unsavedScenes === 1 ? 'scene' : 'scenes'} you
@@ -176,8 +178,8 @@ export function SharePanel({
         )}
       </section>
 
-      <section className="share-section" aria-labelledby="share-embed-label">
-        <span className="share-label" id="share-embed-label">Embed on a page</span>
+      <details className="share-section share-embed">
+        <summary className="share-label" id="share-embed-label">Embed on a page</summary>
         {!embed.ok ? (
           <p className="share-refusal" role="note">{embed.message}</p>
         ) : (
@@ -243,7 +245,7 @@ export function SharePanel({
             </p>
           </>
         )}
-      </section>
+      </details>
 
       {/* One status line for both controls, named by the copy message itself.
           `role="status"` so the outcome is announced, not only seen. */}

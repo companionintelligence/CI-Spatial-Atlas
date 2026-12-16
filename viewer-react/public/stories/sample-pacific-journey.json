@@ -71,7 +71,7 @@
           "lat": 64.1466,
           "lon": -21.9426
         },
-        "pitch": -35,
+        "pitch": -60,
         "range": 4200
       },
       "mediaIds": [
@@ -92,7 +92,7 @@
           "lat": 5.6037,
           "lon": -0.187
         },
-        "pitch": -40,
+        "pitch": -60,
         "range": 2600
       },
       "mediaIds": [
@@ -113,7 +113,7 @@
           "lat": 1.3521,
           "lon": 103.8198
         },
-        "pitch": -45,
+        "pitch": -60,
         "range": 1800
       },
       "mediaIds": [

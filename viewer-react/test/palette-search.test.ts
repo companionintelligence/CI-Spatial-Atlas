@@ -115,6 +115,14 @@ afterEach(() => {
 });
 
 describe('merging memories and places', () => {
+  it('finds a memory by its displayed date or ISO date', async () => {
+    const { paletteItems } = await load();
+    const memories = [memory('a', 'Trip')];
+
+    expect(paletteItems(memories, [], 'Jun 17, 2019').map((item) => item.id)).toEqual(['m:a']);
+    expect(paletteItems(memories, [], '2019-06-17').map((item) => item.id)).toEqual(['m:a']);
+  });
+
   it('keeps every matching memory above every place', async () => {
     const { paletteItems } = await load();
 

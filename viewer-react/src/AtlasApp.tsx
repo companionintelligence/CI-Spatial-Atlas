@@ -6,7 +6,8 @@ import { useStory } from './story/useStory.js';
 import { framePoints, localStoryBase } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
-import { deriveModel, memoriesAround, nearestMemory, type AtlasMemory } from './model/atlasModel.js';
+import { fitAllCamera } from './renderers/fitAllCamera.js';
+import { activeMemoryAt, deriveModel, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
 import { Rail, TopBar } from './ui/Shell.js';
 import { MapLayers } from './ui/MapLayers.js';
 import { VisibilityToggles, type AuthoredCategory } from './ui/VisibilityToggles.js';
@@ -64,16 +65,6 @@ import { PeoplePanel, groupByPerson, type PersonGroup } from './ui/PeoplePanel.j
 import { saveStoryToMemory } from './memory/client.js';
 import { StoryLoadError } from './ui/StoryLoadError.js';
 import { useDeviceLocation } from './location/useDeviceLocation.js';
-
-/** The last memory whose time is at or before `ms` (the segment being played). */
-function lastPassed(memories: AtlasMemory[], ms: number): AtlasMemory | null {
-  const sorted = [...memories].sort((a, b) => a.timeMs - b.timeMs);
-  let r: AtlasMemory | null = sorted[0] ?? null;
-  for (const m of sorted) {
-    if (m.timeMs <= ms) r = m; else break;
-  }
-  return r;
-}
 
 /** How long a journey should take to play back, whatever its real span. */
 const PLAYBACK_SECONDS = 45;
@@ -183,6 +174,33 @@ export function AtlasApp() {
   );
 
   const [viewer, setViewer] = useState<Cesium.Viewer | null>(null);
+  const [tilted, setTilted] = useState(false);
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed()) return;
+    const sync = () => {
+      const { camera, scene } = viewer;
+      if (scene.mode === Cesium.SceneMode.SCENE2D) { setTilted(false); return; }
+      if (scene.mode === Cesium.SceneMode.SCENE3D) {
+        const center = new Cesium.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2);
+        const ray = camera.getPickRay(center);
+        const target = (ray && scene.globe.pick(ray, scene))
+          || camera.pickEllipsoid(center, scene.globe.ellipsoid);
+        if (target) {
+          // camera.pitch is relative to the camera's own tangent plane. At
+          // whole-globe height it can still read near -90 after lookAt tilted
+          // around a distant target. Measure the actual target-relative angle.
+          const fromTarget = Cesium.Cartesian3.subtract(camera.positionWC, target, new Cesium.Cartesian3());
+          setTilted(Cesium.Cartesian3.angleBetween(fromTarget, target) > Cesium.Math.toRadians(15));
+          return;
+        }
+      }
+      setTilted(camera.pitch > Cesium.Math.toRadians(-75));
+    };
+    sync();
+    const removeChanged = viewer.camera.changed.addEventListener(sync);
+    const removeMorph = viewer.scene.morphComplete.addEventListener(sync);
+    return () => { removeChanged(); removeMorph(); };
+  }, [viewer]);
   // "Show my location" and "Nearby memories": in memory only, foreground only.
   // See location/useDeviceLocation.ts.
   const device = useDeviceLocation({ viewer, memories: model?.memories });
@@ -259,6 +277,10 @@ export function AtlasApp() {
   // its own focus state — independent of `focusedId`/`focused`, which are memory-only.
   const [showPlaces, setShowPlaces] = useState(false);
   const [focusedPlace, setFocusedPlace] = useState<Place | null>(null);
+  const [searchedPlace, setSearchedPlace] = useState<GeoPlace | null>(null);
+  // The camera can show the whole journey or a freely explored area while the
+  // clock still has an active memory. Do not label those views as that memory.
+  const [viewContext, setViewContext] = useState<'memory' | 'overview' | 'free'>('overview');
   // The connect sheet, opened from the demo badge or the welcome card.
   const [connectOpen, setConnectOpen] = useState(false);
   // A clicked note's full text, docked in the same slot as `focusedPlace` —
@@ -309,7 +331,7 @@ export function AtlasApp() {
   const [shareCamera, setShareCamera] = useState<Camera | null>(null);
   const [presenting, setPresenting] = useState(false);
   // A presentation takes the stage: the drawers close, so the authoring panel is not left over the slides.
-  const startPresent = useCallback(() => { setOpenDrawer(null); setPresenting(true); }, []);
+  const startPresent = useCallback(() => { setSearchedPlace(null); setOpenDrawer(null); setPresenting(true); }, []);
   const [drawing, setDrawing] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ s: 'idle' });
   const lastSync = useRef(0);
@@ -330,12 +352,12 @@ export function AtlasApp() {
   // story can't resolve.
   const sb = useScrapbook(loadedStory?.id ?? null);
 
-  // The story's featured memory opens by default on a connected story. A demo has no
-  // featured memory on screen: its card appears when a visitor chooses one.
+  // Detail opens only for a memory the reader chooses. An implicit featured
+  // memory left a stale inspector over the map after Explore or a time scrub.
   const focused: AtlasMemory | null = useMemo(() => {
     if (!model) return null;
-    return model.memories.find((m) => m.id === focusedId) ?? (displaySample ? null : model.focused);
-  }, [model, focusedId, displaySample]);
+    return model.memories.find((m) => m.id === focusedId) ?? null;
+  }, [model, focusedId]);
 
   const related = useMemo(
     () => (model ? model.memories.filter((m) => m.id !== focused?.id) : []),
@@ -385,12 +407,12 @@ export function AtlasApp() {
   // memory than the inspector — two competing "current" labels on screen at
   // once. An explicit selection wins; with none, it follows playback.
   const currentPlace = useMemo(
-    () => (focusedId && focused ? focused : model ? nearestMemory(model.memories, currentMs) : null),
+    () => (focusedId && focused ? focused : model ? activeMemoryAt(model.memories, currentMs) : null),
     [model, currentMs, focusedId, focused],
   );
   // The scene follows the playhead even when its detail card is closed. Archive
   // weather is a modeled estimate; the inspector only shows it for that place.
-  const weather = useWeather(currentPlace);
+  const weather = useWeather(searchedPlace || viewContext !== 'memory' ? null : currentPlace);
 
   // Sync React state from the Cesium clock (throttled) so the Time Machine + the
   // "sky follows the moment" readout track playback.
@@ -445,9 +467,24 @@ export function AtlasApp() {
 
   const flyTo = useCallback((m: AtlasMemory) => {
     if (!viewer || m.lat == null || m.lon == null) return;
+    // Preserve a reader's close-up when choosing another nearby moment. From
+    // orbit, arrive at regional scale rather than the old 1,800 km altitude,
+    // which made every selected memory look like a continent-wide overview.
+    const currentHeight = viewer.camera.positionCartographic.height;
+    const maxHeight = usingLocalStory ? 12_000 : 120_000;
+    const height = Number.isFinite(currentHeight)
+      ? Cesium.Math.clamp(currentHeight, 3_000, maxHeight) : maxHeight;
+    const from = viewer.camera.positionCartographic;
+    const angular = Cesium.Cartesian3.angleBetween(
+      Cesium.Cartesian3.fromRadians(from.longitude, from.latitude),
+      Cesium.Cartesian3.fromDegrees(m.lon, m.lat),
+    );
+    const zoomChange = Number.isFinite(currentHeight) && currentHeight > 0
+      ? Math.abs(Math.log10(currentHeight / height)) : 0;
+    const duration = Cesium.Math.clamp(0.7 + angular / Math.PI * 1.3 + Math.min(3, zoomChange) * .28, .7, 2.4);
     void viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(m.lon, m.lat, usingLocalStory ? 12_000 : 1_800_000),
-      duration: reduceMotion ? 0 : 1.6,
+      destination: Cesium.Cartesian3.fromDegrees(m.lon, m.lat, height),
+      duration: reduceMotion ? 0 : duration,
     });
   }, [viewer, reduceMotion, usingLocalStory]);
 
@@ -471,7 +508,7 @@ export function AtlasApp() {
     void viewer.camera.flyTo({
       destination: b && isFramableBounds(b)
         ? Cesium.Rectangle.fromDegrees(b.west, b.south, b.east, b.north)
-        : Cesium.Cartesian3.fromDegrees(gp.lon, gp.lat, 1_800_000),
+        : Cesium.Cartesian3.fromDegrees(gp.lon, gp.lat, 120_000),
       duration: reduceMotion ? 0 : 1.6,
     });
   }, [viewer, reduceMotion]);
@@ -479,7 +516,7 @@ export function AtlasApp() {
   const flyToPlace = useCallback((p: Place) => {
     if (!viewer || p.latitude == null || p.longitude == null) return;
     void viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(p.longitude, p.latitude, 1_800_000),
+      destination: Cesium.Cartesian3.fromDegrees(p.longitude, p.latitude, 120_000),
       duration: reduceMotion ? 0 : 1.6,
     });
   }, [viewer, reduceMotion]);
@@ -494,6 +531,8 @@ export function AtlasApp() {
 
   const scrub = useCallback((ms: number) => {
     if (!Number.isFinite(ms)) return;
+    setSearchedPlace(null);
+    setViewContext('memory');
     setCurrentMs(ms);
     // Scrubbing moves the timeline, so the card follows the time. A memory picked earlier
     // stayed on screen after the clock had moved past it.
@@ -506,6 +545,8 @@ export function AtlasApp() {
   // from immediately re-flying the same memory.
   const select = useCallback((m: AtlasMemory) => {
     flownToRef.current = m.id;
+    setFocusedPlace(null);
+    setFocusedNote(null);
     // Scrubbing clears the card, so the memory is focused after the scrub. Set first,
     // the card was cleared straight away and picking a memory never opened it.
     scrub(m.timeMs);
@@ -518,8 +559,18 @@ export function AtlasApp() {
     setPlaying(false);
   }, [viewer]);
 
+  // A pointer drag or wheel gesture must take the camera immediately. Pausing
+  // the clock alone left Cesium's current flight running for up to 1.6 seconds,
+  // so the globe kept moving against the reader's hand.
+  const stopMotion = useCallback(() => {
+    pause();
+    if (viewer && !viewer.isDestroyed()) viewer.camera.cancelFlight();
+  }, [pause, viewer]);
+
   const play = useCallback(() => {
     if (viewer) viewer.clock.shouldAnimate = true;
+    setSearchedPlace(null);
+    setViewContext('memory');
     setPlaying(true);
   }, [viewer]);
 
@@ -561,16 +612,19 @@ export function AtlasApp() {
       .map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat));
     if (positions.length === 0) return;
     pause();
-    const sphere = Cesium.BoundingSphere.fromPoints(positions);
-    void viewer.camera.flyToBoundingSphere(sphere, {
-      duration: reduceMotion ? 0 : 1.6,
-      offset: new Cesium.HeadingPitchRange(0, -Math.PI / 3, Math.max(35_000, sphere.radius * 3)),
-    });
+    setSearchedPlace(null);
+    setViewContext('overview');
+    setFocusedId(null);
+    setFocusedPlace(null);
+    setFocusedNote(null);
+    setLightbox(null);
+    fitAllCamera(viewer, positions, reduceMotion);
   }, [viewer, story, reduceMotion, pause]);
 
   const zoomGlobe = useCallback((direction: 1 | -1) => {
     if (!viewer || viewer.isDestroyed()) return;
-    pause();
+    if (viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
+    stopMotion();
     const { scene, camera } = viewer;
     // Moving along the camera's forward vector on an angled globe shifts the
     // ground point under the centre of the screen. Move toward that point
@@ -593,7 +647,11 @@ export function AtlasApp() {
             Cesium.Cartesian3.subtract(target, nextPosition, new Cesium.Cartesian3()),
             new Cesium.Cartesian3(),
           );
-          camera.setView({ destination: nextPosition, orientation: { direction: nextDirection, up: camera.upWC } });
+          void camera.flyTo({
+            destination: nextPosition,
+            orientation: { direction: nextDirection, up: camera.upWC },
+            duration: reduceMotion ? 0 : .28,
+          });
           scene.requestRender();
           return;
         }
@@ -605,28 +663,31 @@ export function AtlasApp() {
     if (direction === 1) camera.zoomIn(distance);
     else camera.zoomOut(distance);
     scene.requestRender();
-  }, [viewer, pause]);
+  }, [viewer, reduceMotion, stopMotion]);
 
   const tiltGlobe = useCallback(() => {
     if (!viewer || viewer.isDestroyed() || sceneMode === '2d') return;
-    pause();
+    if (viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
+    stopMotion();
     const { camera, scene } = viewer;
-    const overhead = camera.pitch < Cesium.Math.toRadians(-70);
+    const overhead = !tilted;
     if (scene.mode === Cesium.SceneMode.SCENE3D) {
       const center = new Cesium.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2);
       const ray = camera.getPickRay(center);
-      const selected = currentPlace?.lat != null && currentPlace.lon != null
-        ? Cesium.Cartesian3.fromDegrees(currentPlace.lon, currentPlace.lat)
-        : null;
-      const target = selected || (ray && scene.globe.pick(ray, scene))
-        || camera.pickEllipsoid(center, scene.globe.ellipsoid);
+      const ground = camera.positionCartographic;
+      const fallback = Number.isFinite(ground.latitude) && Number.isFinite(ground.longitude)
+        ? Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude) : null;
+      const target = (ray && scene.globe.pick(ray, scene))
+        || camera.pickEllipsoid(center, scene.globe.ellipsoid) || fallback;
       if (target) {
         const range = Cesium.Cartesian3.distance(camera.positionWC, target);
         if (Number.isFinite(range) && range > 0) {
-          camera.lookAt(target, new Cesium.HeadingPitchRange(
-            camera.heading, Cesium.Math.toRadians(overhead ? -45 : -90), range,
-          ));
+          const pitch = overhead
+            ? Cesium.Math.toRadians(range > 4_000_000 ? -65 : range > 1_000_000 ? -55 : -45)
+            : -Math.PI / 2;
+          camera.lookAt(target, new Cesium.HeadingPitchRange(camera.heading, pitch, range));
           camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+          setTilted(overhead);
           scene.requestRender();
           return;
         }
@@ -640,8 +701,38 @@ export function AtlasApp() {
         roll: 0,
       },
     });
+    setTilted(overhead);
     scene.requestRender();
-  }, [viewer, sceneMode, currentPlace, pause]);
+  }, [viewer, sceneMode, stopMotion, tilted]);
+
+  const pointNorth = useCallback(() => {
+    if (!viewer || viewer.isDestroyed() || sceneMode === '2d') return;
+    if (viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
+    stopMotion();
+    const { camera, scene } = viewer;
+    const center = new Cesium.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2);
+    const ray = camera.getPickRay(center);
+    const target = (ray && scene.globe.pick(ray, scene))
+      || camera.pickEllipsoid(center, scene.globe.ellipsoid);
+    if (target) {
+      const range = Cesium.Cartesian3.distance(camera.positionWC, target);
+      if (Number.isFinite(range) && range > 0) {
+        const fromTarget = Cesium.Cartesian3.subtract(camera.positionWC, target, new Cesium.Cartesian3());
+        const pitch = scene.mode === Cesium.SceneMode.SCENE3D
+          ? -Math.PI / 2 + Cesium.Cartesian3.angleBetween(fromTarget, target)
+          : camera.pitch;
+        camera.lookAt(target, new Cesium.HeadingPitchRange(0, pitch, range));
+        camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+        scene.requestRender();
+        return;
+      }
+    }
+    camera.setView({
+      destination: Cesium.Cartesian3.clone(camera.position),
+      orientation: { heading: 0, pitch: camera.pitch, roll: 0 },
+    });
+    scene.requestRender();
+  }, [viewer, sceneMode, stopMotion]);
 
   const [frameImportVersion, requestFrameImported] = useState(0);
   const framedImportVersion = useRef(0);
@@ -652,7 +743,7 @@ export function AtlasApp() {
   }, [viewer, story, frameImportVersion, frameAll]);
 
   const togglePlay = useCallback(() => {
-    if (!viewer) { setPlaying((p) => !p); return; }
+    if (!viewer) { setSearchedPlace(null); setViewContext('memory'); setPlaying((p) => !p); return; }
     const clock = viewer.clock;
     // Pressing play at the end replays from the start.
     if (!clock.shouldAnimate && Cesium.JulianDate.greaterThanOrEquals(clock.currentTime, clock.stopTime)) {
@@ -661,6 +752,8 @@ export function AtlasApp() {
       setCurrentMs(Cesium.JulianDate.toDate(clock.startTime).getTime());
     }
     clock.shouldAnimate = !clock.shouldAnimate;
+    if (clock.shouldAnimate) { setSearchedPlace(null); setViewContext('memory'); }
+    if (!clock.shouldAnimate) viewer.camera.cancelFlight();
     setPlaying(clock.shouldAnimate);
   }, [viewer]);
 
@@ -676,11 +769,19 @@ export function AtlasApp() {
     if (next) inspect(next);
   }, [model, currentMs, inspect]);
 
+  const settleScrub = useCallback((ms: number) => {
+    if (!model) return;
+    const active = activeMemoryAt(model.memories, ms);
+    if (!active) return;
+    flownToRef.current = active.id;
+    flyTo(active);
+  }, [model, flyTo]);
+
   // The scrubber flies the camera *along the route*: while playing, as the clock
   // crosses each memory, fly to it and focus it (the inspector follows too).
   useEffect(() => {
     if (!viewer || !model || !playing || !introDone.current) return;
-    const passed = lastPassed(model.memories, currentMs);
+    const passed = activeMemoryAt(model.memories, currentMs);
     if (passed && passed.id !== flownToRef.current) {
       flownToRef.current = passed.id;
       setFocusedId(passed.id);
@@ -735,14 +836,14 @@ export function AtlasApp() {
       // carry on to the *next* memory, which is what an autoplaying shared
       // link should do.
       const atMs = Cesium.JulianDate.toDate(viewer.clock.currentTime).getTime();
-      flownToRef.current = lastPassed(model.memories, atMs)?.id ?? flownToRef.current;
+      flownToRef.current = activeMemoryAt(model.memories, atMs)?.id ?? flownToRef.current;
 
       // A time-only link still needs an opening shot, or the globe stays on
       // whatever the default view is while the clock sits on the right moment.
       // The first memory is the same answer the no-parameter path gives.
       if (!opened.camera) {
         const first = model.memories[0];
-        if (first) { setFocusedId(first.id); flyTo(first); }
+        if (first) { setViewContext('memory'); setFocusedId(first.id); flyTo(first); }
         return;
       }
 
@@ -752,6 +853,7 @@ export function AtlasApp() {
       // a render late even in the full app. The opening shot must not depend on
       // the drawing layer existing.
       if (pose) {
+        setViewContext('free');
         void viewer.camera.flyTo({
           destination: Cesium.Cartesian3.fromRadians(pose.longitude, pose.latitude, pose.height),
           orientation: { heading: pose.heading, pitch: pose.pitch, roll: pose.roll },
@@ -804,6 +906,9 @@ export function AtlasApp() {
     introDone.current = false;
     flownToRef.current = null;
     setFocusedId(null);
+    setFocusedPlace(null);
+    setFocusedNote(null);
+    setLightbox(null);
     setJourney(s);
     // Only one drawer can be open at once now, so "close whichever of these
     // sent us here" is just "close whatever is open".
@@ -816,6 +921,9 @@ export function AtlasApp() {
     introDone.current = false;
     flownToRef.current = null;
     setFocusedId(null);
+    setFocusedPlace(null);
+    setFocusedNote(null);
+    setLightbox(null);
     setJourney(null);
     play();
   }, [play]);
@@ -922,8 +1030,11 @@ export function AtlasApp() {
     // typed as — harmless to pass through unfiltered.
     hiddenCategories,
     onSelect: (sel) => {
-      if (sel?.kind === 'memory') setFocusedId(sel.id);
-      else if (sel?.kind === 'place') setFocusedPlace(places.find((p) => p.id === sel.id) ?? null);
+      if (sel?.kind === 'memory' || sel?.kind === 'place') setSearchedPlace(null);
+      if (sel?.kind === 'memory') setViewContext('memory');
+      else if (sel?.kind === 'place') setViewContext('free');
+      if (sel?.kind === 'memory') { setFocusedPlace(null); setFocusedId(sel.id); }
+      else if (sel?.kind === 'place') { setFocusedId(null); setFocusedPlace(places.find((p) => p.id === sel.id) ?? null); }
       // A note's on-globe label is cropped (see `cropNoteLabel`) — clicking it
       // is how the rest of the text is read. Any other selection (including
       // none) closes the card, the same way picking a different memory or
@@ -1067,6 +1178,30 @@ export function AtlasApp() {
     return () => removeEventListener('keydown', onKey);
   }, [chrome.commandPalette]);
 
+  // Map shortcuts match the controls a reader can see. Give every dialog,
+  // editor, drawer and focused button its own keys; Space should stop a flight
+  // only when the reader is exploring the globe, never while editing a story.
+  useEffect(() => {
+    if (!chrome.topBar || presenting || paletteOpen || connectOpen || memoryOpen ||
+        shareOpen || lightbox || openDrawer || layersOpen || visOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const target = e.target;
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, button, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
+      switch (e.key.toLowerCase()) {
+        case '/': e.preventDefault(); setPaletteOpen(true); break;
+        case 'o': e.preventDefault(); if (viewContext === 'overview') setViewContext('free'); setSceneMode((mode) => mode === '3d' ? '2d' : '3d'); break;
+        case 'n': if (sceneMode !== '2d') { e.preventDefault(); pointNorth(); } break;
+        case 'r': e.preventDefault(); frameAll(); break;
+        case ' ': e.preventDefault(); stopMotion(); break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [chrome.topBar, presenting, paletteOpen, connectOpen, memoryOpen,
+      shareOpen, lightbox, openDrawer, layersOpen, visOpen, sceneMode, viewContext,
+      pointNorth, frameAll, stopMotion]);
+
   // Opens the share panel rather than copying straight to the clipboard. The
   // old handler copied `location.href`, which does not contain the view its
   // label promised, and swallowed every clipboard failure — a button that
@@ -1084,7 +1219,12 @@ export function AtlasApp() {
     closeDrawer('interop');
     setShareOpen(true);
   }, [draw, closeDrawer]);
-  const closeShare = useCallback(() => setShareOpen(false), []);
+  const closeShare = useCallback(() => {
+    setShareOpen(false);
+    // Share replaces the Files drawer, so its original button is gone. Return
+    // keyboard focus to the stable Files rail entry when the sheet closes.
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('button[title="Import & export"]')?.focus());
+  }, []);
 
   // A "Saved" banner must not outlive the thing it described: editing the draft
   // (or clearing it) invalidates the confirmation.
@@ -1411,7 +1551,7 @@ export function AtlasApp() {
         onToggleNearby={device.toggleNearby}
         deviceNote={device.note}
         sceneMode={sceneMode}
-        onSceneMode={setSceneMode}
+        onSceneMode={(mode) => { if (viewContext === 'overview') setViewContext('free'); setSceneMode(mode); }}
         layers={(
           <MapLayers
             open={layersOpen}
@@ -1427,7 +1567,7 @@ export function AtlasApp() {
               setBuildingsError(null);
               setBuildings((v) => !v);
             }}
-            onToggle={() => setLayersOpen((o) => !o)}
+            onToggle={() => { setVisOpen(false); setLayersOpen((o) => !o); }}
             onClose={() => setLayersOpen(false)}
             layers={layerControl}
           />
@@ -1437,7 +1577,7 @@ export function AtlasApp() {
             open={visOpen}
             hidden={hiddenCategories}
             onToggleCategory={toggleVisibilityCategory}
-            onToggle={() => setVisOpen((o) => !o)}
+            onToggle={() => { setLayersOpen(false); setVisOpen((o) => !o); }}
             onClose={() => setVisOpen(false)}
           />
         )}
@@ -1453,8 +1593,8 @@ export function AtlasApp() {
           onSatelliteSource={setSatelliteSource}
           sunLighting={sunLighting}
           weather={weather}
-          weatherLocation={currentPlace}
-          mapFocus={currentPlace}
+          weatherLocation={searchedPlace ?? (viewContext === 'memory' ? currentPlace : null)}
+          mapFocus={searchedPlace ?? (viewContext === 'memory' ? currentPlace : null)}
           buildings={buildings}
           onBuildingsUnavailable={(reason) => {
             setBuildings(false);
@@ -1462,9 +1602,9 @@ export function AtlasApp() {
           }}
           onViewer={setViewer}
           onPick={draw.mode === 'idle' ? inspect : undefined}
-          onPickPlace={setFocusedPlace}
+          onPickPlace={(place) => { setSearchedPlace(null); setViewContext('free'); setFocusedId(null); setFocusedNote(null); setFocusedPlace(place); }}
           onHover={setHoveredId}
-          onInteract={pause}
+          onInteract={() => { stopMotion(); setSearchedPlace(null); setViewContext('free'); }}
           layers={layerControl.layers}
           claimedUrls={layerControl.claimedUrls}
           sceneMode={sceneMode}
@@ -1478,15 +1618,17 @@ export function AtlasApp() {
           onZoomIn={() => zoomGlobe(1)}
           onZoomOut={() => zoomGlobe(-1)}
           onTilt={tiltGlobe}
-          onRecenter={frameAll}
+          onNorth={pointNorth}
+          onFit={chrome.rail ? undefined : frameAll}
           disabled={!viewer}
           tiltDisabled={sceneMode === '2d'}
+          tilted={tilted}
         />
         {(
           <div className="atlas-overlay">
             <StatsRibbon stats={model.stats} />
-            <PlaceChip memory={currentPlace} />
-            {chrome.scrapbook && (
+            <PlaceChip memory={viewContext === 'memory' ? currentPlace : null} searchedPlace={searchedPlace} overview={viewContext === 'overview'} />
+            {chrome.scrapbook && viewContext === 'memory' && (
               <ScrapbookFrames memories={scrapbook} hoveredId={hoveredId} onSelect={inspect} viewer={viewer} />
             )}
             <Legend />
@@ -1536,12 +1678,15 @@ export function AtlasApp() {
       )}
       <TimeMachine
         model={model}
+        activeMemory={viewContext === 'memory' ? currentPlace : null}
+        searchedPlace={searchedPlace}
         currentMs={currentMs || model.timeline.startMs}
         playing={playing}
         sunLighting={sunLighting}
         onTogglePlay={togglePlay}
         onToggleSun={toggleSun}
         onScrub={scrub}
+        onScrubEnd={settleScrub}
         onStep={step}
       />
       {chrome.scrapbook && (
@@ -1589,7 +1734,17 @@ export function AtlasApp() {
         // pause() first, for the same reason `inspect` does: the playback
         // fly-through would otherwise yank the camera straight back off the
         // place the user just picked.
-        onSelectPlace={(gp) => { pause(); flyToGeoPlace(gp); closePalette(); }}
+        onSelectPlace={(gp) => {
+          pause();
+          setFocusedId(null);
+          setFocusedPlace(null);
+          setFocusedNote(null);
+          setLightbox(null);
+          setSearchedPlace(gp);
+          setViewContext('free');
+          flyToGeoPlace(gp);
+          closePalette();
+        }}
         // Bias short queries toward what is on screen — "springfield" meaning
         // the one nearby rather than the one in Illinois.
         near={focused?.lat != null && focused?.lon != null

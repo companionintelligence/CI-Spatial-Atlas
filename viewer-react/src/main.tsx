@@ -4,6 +4,7 @@ import { GoogleMaps, Ion } from 'cesium';
 import './theme/theme.css';
 import './theme/atlas.css';
 import { AtlasApp } from './AtlasApp.js';
+import './theme/clarity.css';
 import { maybeInstallXREmulator } from './renderers/xr/devEmulator.js';
 import { rendererForDevice } from './renderers/rendererForDevice.js';
 import { restoreNativeMemoryConnection } from './memory/auth.js';

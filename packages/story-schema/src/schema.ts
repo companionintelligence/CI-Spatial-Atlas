@@ -341,6 +341,8 @@ export const SceneView = z.object({
 export const Scene = z.object({
   id: z.string(),
   title: z.string().optional(),
+  /** Human place label survives a journey even when its source has no media. */
+  place: z.string().optional(),
   /** Markdown narration. `caption` (Earth-2) is accepted and folded in. */
   narrative: z.string().optional(),
   caption: z.string().optional(),

@@ -31,18 +31,23 @@ export function Legend() {
   );
 }
 
-export function PlaceChip({ memory }: { memory: AtlasMemory | null }) {
-  if (!memory) return null;
-  const coord = memory.lat != null && memory.lon != null
-    ? `${Math.abs(memory.lat).toFixed(4)}°${memory.lat >= 0 ? 'N' : 'S'} ${Math.abs(memory.lon).toFixed(4)}°${memory.lon >= 0 ? 'E' : 'W'}`
+export function PlaceChip({ memory, searchedPlace, overview = false }: {
+  memory: AtlasMemory | null;
+  searchedPlace?: { label: string; lat: number; lon: number } | null;
+  overview?: boolean;
+}) {
+  const place = searchedPlace ?? memory;
+  if (overview && !searchedPlace) return <div className="atlas-place-chip"><PinIcon />All places</div>;
+  if (!place) return null;
+  const coord = place.lat != null && place.lon != null
+    ? `${Math.abs(place.lat).toFixed(4)}°${place.lat >= 0 ? 'N' : 'S'} ${Math.abs(place.lon).toFixed(4)}°${place.lon >= 0 ? 'E' : 'W'}`
     : null;
   return (
-    <div className="atlas-place-chip">
+    <div className="atlas-place-chip" title={searchedPlace ? `${searchedPlace.label}${coord ? ` · ${coord}` : ''}` : coord ?? undefined}>
       {/* With no known place the coordinate carries the chip on its own. The
           title used to stand in here, which read as though the event's name
           were the name of a location. */}
-      <PinIcon />{memory.place ?? (coord ? 'Unnamed location' : memory.title)}
-      {coord && <>&nbsp;<span className="coord">{coord}</span></>}
+      <PinIcon />{searchedPlace?.label ?? memory?.place ?? (coord ? `Near ${coord}` : memory?.title)}
     </div>
   );
 }
