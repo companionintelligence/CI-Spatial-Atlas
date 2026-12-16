@@ -9,26 +9,41 @@ function setup() {
     container: { closest: () => ({ style }) },
   };
   const scene = {
+    canvas: { clientWidth: 1280, clientHeight: 720 },
     mode: Cesium.SceneMode.SCENE3D,
     postRender: new Cesium.Event(),
-    globe: { show: true },
+    globe: { show: true, pick: vi.fn(() => undefined) },
     primitives: { add: vi.fn(), remove: vi.fn() },
     requestRender: vi.fn(),
   };
-  const viewer = { scene, creditDisplay, isDestroyed: () => false } as unknown as Cesium.Viewer;
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(-73.98, 40.76, 680),
+    getPickRay: vi.fn(() => undefined),
+    pickEllipsoid: vi.fn((): Cesium.Cartesian3 | undefined => Cesium.Cartesian3.fromDegrees(-73.98, 40.76)),
+  };
+  const viewer = { scene, camera, creditDisplay, isDestroyed: () => false } as unknown as Cesium.Viewer;
   const mesh = {
+    show: true, preloadWhenHidden: false,
     tilesLoaded: false,
     tileFailed: new Cesium.Event(),
-    tileVisible: new Cesium.Event(),
+    tileLoad: new Cesium.Event(),
+    tileUnload: new Cesium.Event(),
     initialTilesLoaded: new Cesium.Event(),
+    getHeight: vi.fn(() => 85),
   };
-  const render = (visible: boolean, loaded: boolean) => {
-    if (visible) mesh.tileVisible.raiseEvent();
+  const tile = {
+    geometricError: 2, content: { trianglesLength: 100 },
+    boundingSphere: new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(-73.98, 40.76, 85), 120),
+  };
+  // Hidden preloading raises load and unload, never tileVisible.
+  const render = (resident: boolean, loaded: boolean) => {
+    if (resident) mesh.tileLoad.raiseEvent(tile);
+    else mesh.tileUnload.raiseEvent(tile);
     mesh.tilesLoaded = loaded;
     scene.postRender.raiseEvent();
   };
   const tileset = mesh as unknown as Cesium.Cesium3DTileset;
-  return { scene, viewer, tileset, render, creditDisplay, style };
+  return { scene, viewer, tileset, render, creditDisplay, style, tile, camera };
 }
 
 describe('Google 3D Tiles surface fallback', () => {
@@ -51,7 +66,8 @@ describe('Google 3D Tiles surface fallback', () => {
     render(true, true);
     expect(scene.globe.show).toBe(false);
     expect(scene.postRender.numberOfListeners).toBe(0);
-    expect(tileset.tileVisible.numberOfListeners).toBe(0);
+    expect(tileset.tileLoad.numberOfListeners).toBe(0);
+    expect(tileset.tileUnload.numberOfListeners).toBe(0);
     expect(creditDisplay.addStaticCredit).toHaveBeenCalledOnce();
     const credit = creditDisplay.addStaticCredit.mock.calls[0]![0];
     expect(credit).toMatchObject({ html: 'Google Maps', showOnScreen: true });
@@ -61,6 +77,58 @@ describe('Google 3D Tiles surface fallback', () => {
     expect(scene.globe.show).toBe(true);
     expect(scene.primitives.remove).toHaveBeenCalledWith(tileset);
     expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it('preloads invisibly and rejects a flat coarse parent even if it provides every height', () => {
+    vi.useFakeTimers();
+    const { scene, viewer, tile, tileset, render } = setup();
+    const detach = attachPhotorealisticTiles(viewer, tileset, vi.fn());
+    expect(tileset.show).toBe(false);
+    expect(tileset.preloadWhenHidden).toBe(true);
+    tile.geometricError = 1200;
+    tile.boundingSphere.radius = 500_000;
+    render(true, true);
+    vi.advanceTimersByTime(2000);
+    render(true, false);
+    expect(scene.globe.show).toBe(true);
+    expect(tileset.show).toBe(false);
+    tile.geometricError = 2;
+    tile.boundingSphere.radius = 120;
+    vi.advanceTimersByTime(501);
+    render(true, false);
+    expect(scene.globe.show).toBe(false);
+    expect(tileset.show).toBe(true);
+    expect(tileset.preloadWhenHidden).toBe(false);
+    detach();
+  });
+
+  it('does not promote a loaded neighboring tile or an empty tileset manifest', () => {
+    vi.useFakeTimers();
+    const { scene, viewer, tile, tileset, render } = setup();
+    const detach = attachPhotorealisticTiles(viewer, tileset, vi.fn());
+    const center = tile.boundingSphere.center;
+    tile.boundingSphere.center = Cesium.Cartesian3.fromDegrees(-73.75, 40.76, 85);
+    render(true, true);
+    expect(scene.globe.show).toBe(true);
+    tile.boundingSphere.center = center;
+    tile.content.trianglesLength = 0;
+    vi.advanceTimersByTime(501);
+    render(true, true);
+    expect(tileset.show).toBe(false);
+    expect(scene.globe.show).toBe(true);
+    detach();
+  });
+
+  it('allows orbital scale imagery and sky beyond the globe at the view edges', () => {
+    const { scene, viewer, tile, camera, tileset, render } = setup();
+    camera.positionWC = Cesium.Cartesian3.fromDegrees(-73.98, 40.76, 10_000_000);
+    camera.pickEllipsoid.mockReturnValueOnce(camera.pickEllipsoid()).mockReturnValue(undefined);
+    tile.geometricError = 70_000;
+    const detach = attachPhotorealisticTiles(viewer, tileset, vi.fn());
+    render(true, true);
+    expect(tileset.show).toBe(true);
+    expect(scene.globe.show).toBe(false);
+    detach();
   });
 
   it('activates a later visible frame when the one-shot event arrived before any mesh', () => {
@@ -85,9 +153,6 @@ describe('Google 3D Tiles surface fallback', () => {
   it('keeps a covered city during slow refinement but rejects partial or stale views', () => {
     vi.useFakeTimers();
     const { scene, viewer, tileset, render, creditDisplay } = setup();
-    const pickEllipsoid = vi.fn(() => Cesium.Cartesian3.fromDegrees(-73.98, 40.76));
-    Object.assign(viewer, { camera: { pickEllipsoid } });
-    Object.assign(scene, { canvas: { clientWidth: 1600, clientHeight: 900 } });
     const height = vi.fn(() => 85 as number | undefined).mockReturnValueOnce(91).mockReturnValueOnce(undefined);
     Object.assign(tileset, { getHeight: height });
     const unavailable = vi.fn();
@@ -184,7 +249,8 @@ describe('Google 3D Tiles surface fallback', () => {
     vi.advanceTimersByTime(1000);
     expect(scene.globe.show).toBe(true);
     expect(unavailable).toHaveBeenCalledOnce();
-    expect(tileset.tileVisible.numberOfListeners).toBe(0);
+    expect(tileset.tileLoad.numberOfListeners).toBe(0);
+    expect(tileset.tileUnload.numberOfListeners).toBe(0);
     expect(tileset.tileFailed.numberOfListeners).toBe(0);
     expect(scene.postRender.numberOfListeners).toBe(0);
   });

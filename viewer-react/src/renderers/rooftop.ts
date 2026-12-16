@@ -191,7 +191,13 @@ async function surfaceAtDestination(
       }
       // A coarse tile can be stable while the camera is still far from
       // the roof. Only use partial geometry after the near view has loaded.
-      if (!mesh.tilesLoaded && (stage === 'approach' || now - since < 1_500)) return;
+      if (!mesh.tilesLoaded && stage === 'approach') {
+        // Hold the wide shot until the new provider has actually taken
+        // over. A still-refining city can finish loading at block scale.
+        if (now - since >= 2_000) resolve(undefined);
+        return;
+      }
+      if (!mesh.tilesLoaded && now - since < 1_500) return;
       if (now < nextCheck) return;
       nextCheck = now + 500;
       let height: number | undefined;
@@ -217,7 +223,7 @@ async function surfaceAtDestination(
     if (!signal.aborted && !viewer.isDestroyed()) scene.requestRender();
   }, 500);
   try {
-    return await waitFor(sample, stage === 'approach' ? 2_500 : 12_000, signal);
+    return await waitFor(sample, stage === 'approach' ? 8_000 : 12_000, signal);
   } finally {
     clearInterval(probe);
     stop?.();

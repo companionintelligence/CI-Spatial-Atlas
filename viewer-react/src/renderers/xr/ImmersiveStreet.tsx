@@ -147,6 +147,11 @@ export function ImmersiveStreet({ lat, lon, session, leave, browser }: Props) {
       setDeadEnd(false);
     } else if (step && shot) {
       const heading = MathUtils.radToDeg(yaw - (north.current ?? 0)) + (step < 0 ? 180 : 0);
+      if (!shot.meta.links.length) {
+        setLoading(true);
+        go({ ...(shot.meta.position ?? { lat, lon }), findRoad: { heading, exclude: shot.meta.panoId } });
+        return;
+      }
       const link = nextStreet(shot.meta.links, heading);
       setDeadEnd(!link);
       if (link) { setLoading(true); go({ panoId: link.panoId }); }
@@ -155,9 +160,8 @@ export function ImmersiveStreet({ lat, lon, session, leave, browser }: Props) {
 
   const meta = shot?.meta;
   const status = loading ? 'Loading Street View…' : issue ? failures[issue] :
-    deadEnd ? 'No street in that direction' : 'Stick to step or turn';
+    !meta?.links.length ? 'B  Find a nearby street' : deadEnd ? 'Turn to face the street' : 'Stick to step or turn';
   return <group ref={root} name="atlas-street-room" userData={{ ready: !!shot, loading }}>
-
     <group ref={sphere}>
       {shot && <mesh name="atlas-street-panorama" scale={[-1, 1, 1]} frustumCulled={false}>
         <sphereGeometry args={[80, 96, 64, Math.PI / 2]} />

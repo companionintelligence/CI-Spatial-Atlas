@@ -69,7 +69,7 @@ export class CityDetail extends LoadRegionPlugin {
       }
     }
     tiles.errorTarget = moving ? 16 : baseError;
-    if (moving || this.limited || !tiles.visibleTiles.size) {
+    if (moving || !tiles.visibleTiles.size) {
       this.clearRegions();
       return;
     }
@@ -88,20 +88,24 @@ export class CityDetail extends LoadRegionPlugin {
       return;
     }
     const distance = eye.distanceTo(this.hit);
-    if (distance > 14_000) {
+    const inspecting = mesh && distance <= 350;
+    if (distance > 14_000 || (this.limited && !inspecting)) {
       this.clearRegions();
       return;
     }
 
-    // Spend detail near the memory. Keep a wider error tolerance on the
-    // periphery of a steep close-up, where many more levels overlap.
+    // A zero geometric error target asks for the finest available children
+    // only at a confirmed mesh hit. Under pressure narrow that region to a
+    // single roof and let both eyes use the regular tolerance elsewhere.
     const close = distance < 3200;
-    tiles.errorTarget = Math.min(baseError, close || this.compact ? 8 : 6);
+    const constrained = this.compact || this.limited;
+    tiles.errorTarget = Math.min(baseError, constrained || (close && !inspecting) ? 8 : 6);
     const sphere = this.focus.sphere;
     const width = this.compact ? 0.085 : close ? 0.16 : 0.22;
-    const radius = Math.min(1400, Math.max(14, distance * width));
-    // SphereRegion uses geometric error in metres, not screen pixels.
-    const error = Math.max(0.3, distance * (close && !this.compact ? 0.0015 : 0.0035));
+    const radius = inspecting
+      ? constrained ? 12 : Math.min(56, Math.max(28, distance * 0.26))
+      : Math.min(1400, Math.max(14, distance * width));
+    const error = inspecting ? 0 : Math.max(0.3, distance * (close && !this.compact ? 0.0015 : 0.0035));
     // Keep the selection stable through head jitter. Re-evaluate under
     // deliberate turns, zoom changes and every new arrival.
     if (this.hit.distanceToSquared(sphere.center) > (radius * 0.18) ** 2

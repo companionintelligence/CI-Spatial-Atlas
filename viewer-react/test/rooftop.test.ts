@@ -149,8 +149,8 @@ describe('flight to the selected surface', () => {
     const { viewer, scene, camera, changes, opts, attach } = setup();
     opts.buildings = true;
     flyToRooftop(viewer, point, opts);
-    await vi.advanceTimersByTimeAsync(3_200);
-    expect(camera.flyTo).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5_200);
+    expect(camera.flyTo).toHaveBeenCalledOnce();
     expect(changes.at(-1)?.phase).toBe('sampling');
     const mesh = attach(52);
     mesh.tilesLoaded = false;
@@ -163,7 +163,7 @@ describe('flight to the selected surface', () => {
     expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 52 });
     expect(changes.filter(s => s.phase === 'arrived')).toHaveLength(1);
     expect(scene.postRender.numberOfListeners).toBe(0);
-    expect(camera.flyTo).toHaveBeenCalledTimes(3);
+    expect(camera.flyTo).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
   });
 
