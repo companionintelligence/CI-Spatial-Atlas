@@ -1,16 +1,3 @@
-.memory-views-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  margin-block: -7px;
-  text-decoration: none;
-  color: var(--atlas-amber);
-  font-weight: 600;
-}
-.memory-views-link svg { width: 12px; height: 12px; }
-.memory-views-link:hover { text-decoration: underline; }
-
 /* Keep every state opaque, including the backdrop during orientation changes. */
 .atlas-street::backdrop,
 .atlas-street { background: #0b1019; }

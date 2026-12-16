@@ -124,6 +124,27 @@ describe('flight to the selected surface', () => {
     expect(camera.flyTo).toHaveBeenCalledTimes(2);
   });
 
+  it('can land on stable local geometry while other blocks are streaming', async () => {
+    vi.useFakeTimers();
+    const { viewer, scene, changes, opts, attach } = setup();
+    const mesh = attach(92);
+    mesh.tilesLoaded = false;
+    mesh.getHeight.mockReturnValueOnce(41);
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(3_050);
+    scene.postRender.raiseEvent();
+    scene.postRender.raiseEvent();
+    expect(mesh.getHeight).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(510);
+    scene.postRender.raiseEvent();
+    expect(changes.at(-1)?.phase).toBe('sampling');
+    await vi.advanceTimersByTimeAsync(510);
+    scene.postRender.raiseEvent();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 92 });
+    expect(scene.postRender.numberOfListeners).toBe(0);
+  });
+
   it.each(['missing', 'stalled', 'unsupported'])('falls back when mesh height is %s', async (problem) => {
     vi.useFakeTimers();
     const { viewer, scene, changes, opts, attach } = setup();
