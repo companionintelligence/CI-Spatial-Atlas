@@ -6,8 +6,9 @@ import type { AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { weatherScenePreset } from './historicalAtmosphere.js';
 import { BASEMAPS, DEFAULT_BASEMAP, gibsTimesForWindow, offlineImagery, resolveBasemap } from './basemaps.js';
+import { selectBasemapLayers, type MountedBasemapLayers } from './basemapSelection.js';
 import { createTerrain } from './terrain.js';
-import { createLayerScene, isAtlasManagedImagery, type LayerScene } from '../layers/cesium.js';
+import { createLayerScene, type LayerScene } from '../layers/cesium.js';
 import type { AtlasLayer } from '../layers/model.js';
 import { keepForGlobe, type CzmlLike } from './globeCzml.js';
 
@@ -211,10 +212,9 @@ export function attachPhotorealisticTiles(
  * On top of the CZML we lay the interactive *memory layer*: a pin per memory
  * (id `mem:<memoryId>` so a click maps back to the AtlasMemory), a glowing
  * journey arc through the time-ordered memories, and a traveler that glides
- * along it on the clock. Imagery degrades gracefully: with a valid ion token →
- * real World Imagery/Terrain; otherwise → the bundled offline Natural Earth II,
- * so the globe is never black. `baseLayer={false}` means no ion request fires
- * until we decide to below.
+ * along it on the clock. Imagery degrades from ion to keyless Esri and keeps
+ * bundled Natural Earth beneath either source. `baseLayer={false}` means no
+ * ion request fires until we decide to below.
  *
  * A second, optional layer renders named CI-Server Places (`place:<placeId>`
  * ids) — the room-to-planet geographic entities memories happen *in*, distinct
@@ -228,45 +228,51 @@ const EMPTY_IDS: readonly string[] = [];
 export type SceneModeName = '3d' | '2d' | 'columbus';
 
 const SCENE_MORPH_SECONDS = 1.2;
-const MOBILE_MAP_MIN_SPAN_METRES = 80_000;
+const MAP_MIN_SPAN_METRES = 80_000;
 const MOBILE_MAP_MAX_SPAN_METRES = 3_000_000;
+const DESKTOP_MAP_MAX_SPAN_METRES = 6_000_000;
 
-type MobileProjectionView = { lat: number; lon: number; spanMetres: number };
+export type ProjectionView = { lat: number; lon: number; spanMetres: number };
 
 /** Capture the area the reader was exploring before Cesium changes projection.
- * A whole-world camera is narrowed around the current place on phones; close
- * views keep their centre and scale so an imported route survives the switch. */
-function mobileProjectionView(
+ * A whole-world camera is narrowed around the current place; close views keep
+ * their centre and scale so a selected memory survives every projection. */
+export function captureProjectionView(
   viewer: Cesium.Viewer,
   focus: Pick<AtlasMemory, 'lat' | 'lon'> | null,
-): MobileProjectionView {
+  mobile: boolean,
+): ProjectionView {
   const { camera, scene } = viewer;
+  const maxSpan = mobile ? MOBILE_MAP_MAX_SPAN_METRES : DESKTOP_MAP_MAX_SPAN_METRES;
   const radius = scene.globe.ellipsoid.maximumRadius;
   const rectangle = scene.mode !== Cesium.SceneMode.MORPHING
     ? camera.computeViewRectangle(scene.globe.ellipsoid) : undefined;
   const rectangleSpan = rectangle ? (rectangle.north - rectangle.south) * radius : NaN;
   const height = camera.positionCartographic.height;
   const span = Number.isFinite(rectangleSpan) && rectangleSpan > 0
-    ? rectangleSpan : Number.isFinite(height) ? Math.abs(height) * 1.3 : MOBILE_MAP_MAX_SPAN_METRES;
+    ? rectangleSpan : Number.isFinite(height) ? Math.abs(height) * 1.3 : maxSpan;
   const focusValid = focus?.lat != null && focus.lon != null &&
     Number.isFinite(focus.lat) && Number.isFinite(focus.lon);
   const centre = rectangle ? Cesium.Rectangle.center(rectangle) : null;
-  const picked = !centre && scene.mode !== Cesium.SceneMode.MORPHING
+  // In Columbus view the visible rectangle is asymmetric around the camera's
+  // tilted target. Its midpoint can be hundreds of kilometres north of the
+  // actual screen centre, so prefer the ground point under the reticle.
+  const picked = scene.mode !== Cesium.SceneMode.MORPHING
     ? camera.pickEllipsoid(
       new Cesium.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2),
       scene.globe.ellipsoid,
     ) : undefined;
   const pickedCentre = picked ? Cesium.Cartographic.fromCartesian(picked) : null;
-  const useFocus = focusValid && (span > MOBILE_MAP_MAX_SPAN_METRES || (!centre && !pickedCentre));
-  const lat = useFocus ? focus!.lat! : Cesium.Math.toDegrees((centre ?? pickedCentre)?.latitude ?? 0);
-  const lon = useFocus ? focus!.lon! : Cesium.Math.toDegrees((centre ?? pickedCentre)?.longitude ?? 0);
+  const useFocus = focusValid && (span > maxSpan || (!pickedCentre && !centre));
+  const lat = useFocus ? focus!.lat! : Cesium.Math.toDegrees((pickedCentre ?? centre)?.latitude ?? 0);
+  const lon = useFocus ? focus!.lon! : Cesium.Math.toDegrees((pickedCentre ?? centre)?.longitude ?? 0);
   return {
     lat, lon,
-    spanMetres: Cesium.Math.clamp(span, MOBILE_MAP_MIN_SPAN_METRES, MOBILE_MAP_MAX_SPAN_METRES),
+    spanMetres: Cesium.Math.clamp(span, MAP_MIN_SPAN_METRES, maxSpan),
   };
 }
 
-function frameMobileProjection(viewer: Cesium.Viewer, mode: Cesium.SceneMode, view: MobileProjectionView): void {
+export function frameProjection(viewer: Cesium.Viewer, mode: Cesium.SceneMode, view: ProjectionView): void {
   const { camera, scene } = viewer;
   if (mode === Cesium.SceneMode.SCENE2D) {
     const radius = scene.globe.ellipsoid.maximumRadius;
@@ -280,6 +286,15 @@ function frameMobileProjection(viewer: Cesium.Viewer, mode: Cesium.SceneMode, vi
       Cesium.Math.negativePiToPi(longitude - halfLon), latitude - halfLat,
       Cesium.Math.negativePiToPi(longitude + halfLon), latitude + halfLat,
     ) });
+  } else if (mode === Cesium.SceneMode.COLUMBUS_VIEW) {
+    // A rectangular setView positions the Columbus *camera* over the place,
+    // then pitch rotates its centre of view far north of it. lookAt keeps the
+    // selected ground point at screen centre while still showing terrain.
+    camera.lookAt(
+      Cesium.Cartesian3.fromDegrees(view.lon, view.lat),
+      new Cesium.HeadingPitchRange(0, -Math.PI / 3, view.spanMetres * 1.05),
+    );
+    camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
   } else if (mode === Cesium.SceneMode.SCENE3D) {
     camera.setView({
       destination: Cesium.Cartesian3.fromDegrees(view.lon, view.lat, view.spanMetres * 0.9),
@@ -293,7 +308,7 @@ export function CesiumStoryViewer({
   story, memories, places = [], focusedId, basemap = DEFAULT_BASEMAP, sunLighting = false,
   weather = null, weatherLocation = null, mapFocus = null,
   buildings = false,
-  onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable,
+  onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable, onSatelliteSource,
   layers = [], claimedUrls, timeMs = null, extraItemIds = EMPTY_IDS,
   sceneMode = '3d', reduceMotion = false, hideJourneyRoute = false, showImages = false,
 }: {
@@ -313,6 +328,8 @@ export function CesiumStoryViewer({
   /** Google Photorealistic 3D Tiles — real buildings and terrain geometry. */
   buildings?: boolean;
   onViewer?: (v: Cesium.Viewer | null) => void;
+  /** Report which provider actually supplies the default Satellite basemap. */
+  onSatelliteSource?: (source: 'ion' | 'esri') => void;
   onPick?: (m: AtlasMemory) => void;
   onPickPlace?: (p: Place) => void;
   onHover?: (id: string | null) => void;
@@ -405,9 +422,12 @@ export function CesiumStoryViewer({
   const ref = useRef<CesiumComponentRef<Cesium.Viewer>>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [viewer, setViewerReady] = useState<Cesium.Viewer | null>(null);
+  const [ionFailed, setIonFailed] = useState(false);
+  const mountedImageryRef = useRef<MountedBasemapLayers>({ offline: null, ion: null, ionExpected: false });
 
   // Latest callbacks / focus without re-running the mount + picking effect.
   const onViewerRef = useRef(onViewer); onViewerRef.current = onViewer;
+  const onSatelliteSourceRef = useRef(onSatelliteSource); onSatelliteSourceRef.current = onSatelliteSource;
   const onPickRef = useRef(onPick); onPickRef.current = onPick;
   const onPickPlaceRef = useRef(onPickPlace); onPickPlaceRef.current = onPickPlace;
   const onHoverRef = useRef(onHover); onHoverRef.current = onHover;
@@ -452,27 +472,28 @@ export function CesiumStoryViewer({
       const alive = () => !disposed && !v.isDestroyed();
       const token = Cesium.Ion.defaultAccessToken;
       const hasIon = Boolean(token) && token !== PLACEHOLDER_TOKEN;
+      setIonFailed(false);
+      mountedImageryRef.current = { offline: null, ion: null, ionExpected: hasIon };
+      if (!hasIon) onSatelliteSourceRef.current?.('esri');
       const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
         Promise.race([p, new Promise<T>((_, r) => setTimeout(() => r(new Error(`${label} timed out`)), ms))]);
 
-      // Nothing here ever clears the whole stack. Either path can land while the
-      // basemap effect has already attached the chosen overlay on top, and a
-      // removeAll() would silently delete it — the globe then sits on two-level
-      // Natural Earth and goes black as soon as the camera drops below orbit.
-      // Insert underneath instead, so base and overlay coexist whatever order
-      // they land in. `replace` is the one layer being given up on (the ion
-      // layer whose tiles are erroring), removed by identity after the offline
-      // floor is in place so there is never a frame with no ground at all.
-      const loadOffline = async ({ replace }: { replace?: Cesium.ImageryLayer } = {}) => {
+      // Natural Earth is the actual bottom layer even when ion is configured.
+      // Ion sits above it only for the satellite choice; the picker can then
+      // hide ion for an offline selection without remounting or losing layers.
+      // Insert the floor at index 0 even if ion resolves first.
+      const loadOffline = async () => {
         try {
           const offline = await offlineImagery();
           if (!alive()) return;
-          v.imageryLayers.add(new Cesium.ImageryLayer(offline), 0);
-          if (replace) v.imageryLayers.remove(replace, true);
+          const layer = new Cesium.ImageryLayer(offline);
+          mountedImageryRef.current.offline = layer;
+          v.imageryLayers.add(layer, 0);
         } catch (e) {
           if (alive()) console.error('[cesium] offline imagery failed', e);
         }
       };
+      const offlineReady = loadOffline();
 
       void (async () => {
         if (hasIon) {
@@ -480,36 +501,33 @@ export function CesiumStoryViewer({
             const world = await withTimeout(Cesium.createWorldImageryAsync(), 8000, 'ion imagery');
             if (!alive()) return;
             const ionLayer = new Cesium.ImageryLayer(world);
-            v.imageryLayers.add(ionLayer, 0);
+            ionLayer.show = basemapRef.current === DEFAULT_BASEMAP;
+            mountedImageryRef.current.ion = ionLayer;
+            v.imageryLayers.add(ionLayer, mountedImageryRef.current.offline ? 1 : 0);
+            onSatelliteSourceRef.current?.('ion');
             let swapped = false;
-            const onImageryError = () => { if (swapped || !alive()) return; swapped = true; void loadOffline({ replace: ionLayer }); };
+            const onImageryError = () => {
+              if (swapped || !alive()) return;
+              swapped = true;
+              void offlineReady.then(() => {
+                if (!alive()) return;
+                v.imageryLayers.remove(ionLayer, true);
+                mountedImageryRef.current.ion = null;
+                mountedImageryRef.current.ionExpected = false;
+                onSatelliteSourceRef.current?.('esri');
+                setIonFailed(true);
+              });
+            };
             world.errorEvent.addEventListener(onImageryError);
             cleanupImageryError = () => world.errorEvent.removeEventListener(onImageryError);
           } catch {
-            await loadOffline();
+            await offlineReady;
+            if (alive()) {
+              mountedImageryRef.current.ionExpected = false;
+              onSatelliteSourceRef.current?.('esri');
+              setIonFailed(true);
+            }
           }
-        } else {
-          // No ion token. Two layers, deliberately:
-          //
-          //  base    Cesium's bundled NaturalEarthII raster. Local, always
-          //          resolves, so the globe has ground the instant it mounts.
-          //  overlay the keyless Esri basemap CI-Server's own map uses, which
-          //          carries the real detail once its tiles arrive.
-          //
-          // The overlay alone is not enough: until its first tiles land — and
-          // on any network that cannot reach ArcGIS at all — a single online
-          // layer leaves the globe drawing nothing but starfield, which reads
-          // as a broken app rather than a loading one. Keeping the offline
-          // raster underneath makes the online basemap a progressive
-          // enhancement instead of a hard dependency.
-          // Offline Natural Earth is the layer the globe mounts with: it is
-          // local, so it always resolves and there is never a black globe. The
-          // richer keyless Esri basemaps are layered on top by the basemap
-          // effect below, once the viewer is fully constructed — attaching a
-          // remote layer during mount makes every root tile wait on it, and a
-          // slow or throttled tile server then holds the whole globe in
-          // LOADING with nothing drawn and no error raised.
-          await loadOffline();
         }
       })();
 
@@ -666,6 +684,7 @@ export function CesiumStoryViewer({
       cleanupTerrainError?.();
       cleanupInteract?.();
       handler?.destroy();
+      mountedImageryRef.current = { offline: null, ion: null, ionExpected: false };
       setViewerReady(null);
       onViewerRef.current?.(null);
     };
@@ -738,7 +757,9 @@ export function CesiumStoryViewer({
   // Guarded on the *current* mode: `morphTo*` restarts the animation even when
   // the scene is already there, and this effect re-runs for reasons that have
   // nothing to do with the projection.
-  const requestedModeRef = useRef<Cesium.SceneMode | null>(null);
+  const requestedModeRef = useRef<{ viewer: Cesium.Viewer; mode: Cesium.SceneMode } | null>(null);
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
   const mapFocusRef = useRef(mapFocus);
   mapFocusRef.current = mapFocus;
   useEffect(() => {
@@ -759,68 +780,42 @@ export function CesiumStoryViewer({
     //
     // Re-issuing a morph the scene is already in is harmless; failing to issue
     // one is not.
-    if (requestedModeRef.current === want) return;
-    requestedModeRef.current = want;
+    // A replaced Viewer starts in 3D even if React still holds 2D/Columbus.
+    if (requestedModeRef.current?.viewer === viewer && requestedModeRef.current.mode === want) return;
+    requestedModeRef.current = { viewer, mode: want };
     if (scene.mode === want && want === Cesium.SceneMode.SCENE3D) return;
     const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
-    const mobileView = mobile && (want === Cesium.SceneMode.SCENE2D || want === Cesium.SceneMode.SCENE3D)
-      ? mobileProjectionView(viewer, mapFocusRef.current) : null;
+    const view = captureProjectionView(viewer, mapFocusRef.current, mobile);
     let removeMorphListener: (() => void) | undefined;
-    if (mobileView) {
-      removeMorphListener = scene.morphComplete.addEventListener((_transitioner, _previous, next: Cesium.SceneMode) => {
-        if (next !== want) return;
-        removeMorphListener?.();
-        if (!viewer.isDestroyed()) frameMobileProjection(viewer, next, mobileView);
-      });
-    }
-    const seconds = reduceMotion ? 0 : SCENE_MORPH_SECONDS;
+    removeMorphListener = scene.morphComplete.addEventListener((_transitioner, _previous, next: Cesium.SceneMode) => {
+      if (next !== want) return;
+      removeMorphListener?.();
+      if (!viewer.isDestroyed()) frameProjection(viewer, next, view);
+    });
+    const seconds = reduceMotionRef.current ? 0 : SCENE_MORPH_SECONDS;
     if (want === Cesium.SceneMode.SCENE2D) scene.morphTo2D(seconds);
     else if (want === Cesium.SceneMode.COLUMBUS_VIEW) scene.morphToColumbusView(seconds);
     else scene.morphTo3D(seconds);
     return () => removeMorphListener?.();
-  }, [viewer, sceneMode, reduceMotion]);
+  }, [viewer, sceneMode]);
 
-  // camera, clock and entity layers all survive a basemap change.
+  // Camera, clock and user layers survive a basemap change. Natural Earth is
+  // the mounted offline floor; ion is visible only for the satellite choice.
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
     const token = Cesium.Ion.defaultAccessToken;
     const hasIon = Boolean(token) && token !== PLACEHOLDER_TOKEN;
-    let cancelled = false;
-    // Always keep the mounted base at index 0 and swap only what sits above it,
-    // so the globe still has ground while a new basemap's tiles arrive.
-    // Only sweep away *our* basemap overlay. The user's layers sit in the same
-    // imagery collection, and the previous "remove everything above index 0"
-    // deleted all of them on the first basemap swap. The layer adapter tags
-    // what it owns for exactly this reason.
-    const clearOverlay = () => {
-      for (let i = viewer.imageryLayers.length - 1; i >= 1; i--) {
-        const layer = viewer.imageryLayers.get(i);
-        if (!isAtlasManagedImagery(layer)) viewer.imageryLayers.remove(layer, true);
-      }
-    };
-
     const entry = resolveBasemap(basemap);
-    // Two ways the answer is "no overlay at all": an entry with no `create` is
-    // the mounted base layer itself, and under ion the default choice already
-    // *is* what is mounted — ion World Imagery is satellite imagery, so laying
-    // Esri's on top of it would fetch a second set of tiles to draw the same
-    // ground. Every other choice applies whether or not ion is configured;
-    // this effect used to bail outright when it was, which quietly turned the
-    // whole picker into a no-op the moment the ion token was wired up.
-    if (!entry.create || (hasIon && entry.id === DEFAULT_BASEMAP)) { clearOverlay(); return; }
-
     try {
-      const provider = entry.create(entry.id === 'gibs' && gibsTimes
-        ? { clock: viewer.clock, times: gibsTimes }
-        : undefined);
-      if (cancelled || viewer.isDestroyed()) return;
-      clearOverlay();
-      viewer.imageryLayers.add(new Cesium.ImageryLayer(provider));
+      selectBasemapLayers(viewer.imageryLayers, entry, {
+        ...mountedImageryRef.current,
+        ionExpected: hasIon && !ionFailed,
+      }, viewer.clock, gibsTimes);
+      nudge(viewer);
     } catch (e) {
       console.error('[cesium] basemap swap failed', e);
     }
-    return () => { cancelled = true; };
-  }, [viewer, basemap, gibsTimes]);
+  }, [viewer, basemap, gibsTimes, ionFailed]);
 
   // ---- sun / day-night terminator ----
   // Off by default: sun-accurate lighting puts every memory on the night side
