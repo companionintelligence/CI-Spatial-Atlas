@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "at": "2026-12-16T08:33:14.690Z",
+  "at": "2026-12-16T08:46:14.134Z",
   "kit": "0.35.0",
   "shots": {
     "flat-map.mobile.png": {
@@ -15,22 +15,22 @@
     },
     "globe-story.mobile.png": {
       "ok": true,
-      "at": "2026-12-16T08:33:14.690Z",
-      "sha256": "4fad257bf63c422ae241029dc3e761d461f98d3a8815d133446f63c01a821d1b"
+      "at": "2026-12-16T08:46:14.134Z",
+      "sha256": "9b6a1053827fa6ad03a6d6ec4a979f6ecc7e6b09a53e654a7c5698b022716fbb"
     },
     "globe-story.png": {
       "ok": true,
-      "at": "2026-12-16T08:33:14.690Z",
-      "sha256": "92db383723ef12d43f2e680578870a2a2f42065303cfc581e182d0b064ba1b9c"
+      "at": "2026-12-16T08:46:14.134Z",
+      "sha256": "5c4f460b9d5ddff36bf53e03ae72ddbddeecd229e54e6d941e6cbac80c013873"
     },
     "gpx-import.mobile.png": {
       "ok": true,
-      "at": "2026-12-16T08:33:14.690Z",
-      "sha256": "43828aacb3c005519d7a58d27b2ca9cd21aff25fdb5e06d3a26d6baadf5ef6d7"
+      "at": "2026-12-16T08:46:14.134Z",
+      "sha256": "8a47814b4bf73c116a7704f556099091101b6c16392ab7f6052860ec46782532"
     },
     "gpx-import.png": {
       "ok": true,
-      "at": "2026-12-16T08:33:14.690Z",
+      "at": "2026-12-16T08:46:14.134Z",
       "sha256": "8bde5fca89f734df639e53d41d98c2c62c155bd8daf24763c7cf3c8856fc19be"
     },
     "historical-sky.mobile.png": {
