@@ -19,9 +19,11 @@ import {
   kmlToItems,
   loadStory,
   storyEntities,
+  STORY_SCHEMA_ID,
   KmzUnsupportedError,
   type Item,
   type Layer,
+  type Story,
 } from '@companion-atlas/story';
 import { detectFormat, type InteropFormat } from './detectFormat.js';
 
@@ -29,6 +31,8 @@ export interface ImportedFile {
   fileName: string;
   format: InteropFormat;
   items: Item[];
+  /** The validated document, for opening a single Story over the sample. */
+  story?: Story;
   /**
    * Data sources the file carried, for the layer stack.
    *
@@ -78,15 +82,15 @@ export function importText(fileName: string, text: string, headBytes?: Uint8Arra
         return { fileName, format, items: gpxToItems(text, { idPrefix }) };
 
       case 'geojson':
-        return { fileName, format, items: geoJsonToItems(JSON.parse(text), { idPrefix }) };
-
       case 'story': {
-        // A story document is a legitimate thing to drop — it is what this app
-        // exports. Normalise it through loadStory (which accepts the legacy
-        // Atlas and CI-Earth-2 shapes too) and take its entities, so dropping a
-        // story merges its content rather than replacing the whole view.
-        const story = loadStory(JSON.parse(text));
-        return { fileName, format, items: storyEntities(story), layers: story.layers ?? [] };
+        // Media can push the root schema beyond the sniff window. Check the
+        // parsed document before routing a .json file to the GeoJSON importer.
+        const parsed = JSON.parse(text);
+        if (format === 'geojson' && parsed?.schema !== STORY_SCHEMA_ID) {
+          return { fileName, format, items: geoJsonToItems(parsed, { idPrefix }) };
+        }
+        const story = loadStory(parsed);
+        return { fileName, format: 'story', story, items: storyEntities(story), layers: story.layers ?? [] };
       }
 
       case 'kmz':
@@ -138,10 +142,8 @@ export async function importFiles(files: readonly File[]): Promise<ImportResult>
     files: results,
     items: results.flatMap((r) => r.items),
     layers: results.flatMap((r) => r.layers ?? []),
-    // A story file can be all layers and no entities. That is a successful
-    // import, not an empty one, so it must not raise the "nothing locatable in
-    // it" notice — which would be the app calling its own working import broken.
-    hadEmpty: results.some((r) => !r.error && r.items.length === 0 && !r.layers?.length),
+    // A story can have layers or a camera tour without any projected items.
+    hadEmpty: results.some((r) => !r.error && r.items.length === 0 && !r.layers?.length && !r.story?.scenes.length),
   };
 }
 

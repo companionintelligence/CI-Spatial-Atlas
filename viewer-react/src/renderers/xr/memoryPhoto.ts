@@ -1,10 +1,12 @@
 import { mediaThumb, type AtlasMemory } from '../../model/atlasModel.js';
-import { safeMediaUrl } from '../../ui/safeUrl.js';
+import { isInlinePhoto, safeMediaUrl } from '../../ui/safeUrl.js';
 
 /** One eligible still, requested only for a visible, selected pin. Never
  * derive a third-party thumbnail URL from a private media URL or a location. */
 export function photoSource(memory: AtlasMemory, origin: string): string | null {
-  const src = safeMediaUrl(mediaThumb(memory));
+  const thumb = mediaThumb(memory);
+  if (thumb && isInlinePhoto(thumb)) return thumb;
+  const src = safeMediaUrl(thumb);
   if (!src) return null;
   try {
     const url = new URL(src, origin);

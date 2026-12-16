@@ -21,7 +21,7 @@ import {
   type Story,
 } from '@companion-atlas/story';
 import { parseMarkdown, plainText, type MdBlock } from './markdown.js';
-import { isLoadableMedia, safeMediaUrl } from './safeUrl.js';
+import { loadablePhoto, safeMediaUrl } from './safeUrl.js';
 import { solarLocal } from '../model/atlasModel.js';
 
 // ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ export function slideCamera(camera: Camera | undefined): SlideCamera | null {
  * schema has no per-scene image and adding one would fork the format. Falls back
  * to the story's cover.
  *
- * Everything is filtered through `isLoadableMedia`: a real archive is full of
+ * Everything is filtered through `loadablePhoto`: a real archive is full of
  * `ci-memory://demo/reykjavik.jpg`, an internal address the pipeline resolves
  * and an `<img>` cannot. Handing one to the DOM paints a broken-image glyph
  * across a full-screen slide; treating it as absent paints the tint, which
@@ -200,22 +200,25 @@ export function sceneBackground(story: Story, scene: Scene): string | undefined 
     // A video's poster is a still; its `url` is not something an <img> shows.
     const candidate = item.type === 'photo' ? item.media?.url : undefined;
     for (const u of [candidate, item.media?.posterUrl, item.media?.thumbnailUrl]) {
-      if (isLoadableMedia(u)) return safeMediaUrl(u)!;
+      const src = loadablePhoto(u);
+      if (src) return src;
     }
   }
 
   for (const m of story.media ?? []) {
     if (!ids.has(m.id)) continue;
     if (m.kind === 'video' || m.kind === 'audio') {
-      if (isLoadableMedia(m.thumbnailUri)) return safeMediaUrl(m.thumbnailUri)!;
+      const src = loadablePhoto(m.thumbnailUri);
+      if (src) return src;
       continue;
     }
     for (const u of [m.uri, m.thumbnailUri]) {
-      if (isLoadableMedia(u)) return safeMediaUrl(u)!;
+      const src = loadablePhoto(u);
+      if (src) return src;
     }
   }
 
-  return isLoadableMedia(story.cover) ? safeMediaUrl(story.cover)! : undefined;
+  return loadablePhoto(story.cover);
 }
 
 /**

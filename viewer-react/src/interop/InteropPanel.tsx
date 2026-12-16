@@ -105,7 +105,7 @@ export function InteropPanel({
     const added = files.slice(seenFileCount.current);
     seenFileCount.current = files.length;
     if (!files.length) { cancelCompactTimer(); setCompact(false); return; }
-    if (!open || !added.some((f) => !f.error && (f.items.length || f.layers?.length))) return;
+    if (!open || !added.some((f) => !f.error && (f.items.length || f.layers?.length || f.story?.scenes.length))) return;
     if (!window.matchMedia('(max-width: 760px)').matches) return;
     cancelCompactTimer();
     // Show the result long enough to read, then give the map back. The compact
@@ -242,7 +242,9 @@ export function InteropPanel({
                 <div className="io-item-main">
                   <span className="io-name" title={f.fileName}>{f.fileName}</span>
                   <span className="io-meta">
-                    {f.error ? f.error : `${f.items.length} ${f.items.length === 1 ? 'feature' : 'features'} · ${f.format.toUpperCase()}`}
+                    {f.error ?? (f.story?.scenes.length
+                      ? `${f.story.scenes.length} ${f.story.scenes.length === 1 ? 'scene' : 'scenes'} · STORY`
+                      : `${f.items.length} ${f.items.length === 1 ? 'feature' : 'features'} · ${f.format.toUpperCase()}`)}
                   </span>
                 </div>
                 <button

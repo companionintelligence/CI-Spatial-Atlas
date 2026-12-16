@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { buildScrapbookStory, curateJourney, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
 import { useStory } from './story/useStory.js';
-import { framePoints, localStoryBase } from './story/localStory.js';
+import { framePoints, importedOverlayIds } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera } from './renderers/fitAllCamera.js';
@@ -51,7 +51,7 @@ import type { DeckSlide } from './ui/sceneDeck.js';
 import { InteropPanel, DropOverlay } from './interop/InteropPanel.js';
 import { atlasApiFromEnv } from './upload/index.js';
 import type { ImportedFile } from './interop/importFile.js';
-import { useImported, withImported } from './interop/useImported.js';
+import { resolveImportedStory, useImported, withImported } from './interop/useImported.js';
 import { applyMemoryPlaces, type MemoryImport } from './memory/import.js';
 import { isFramableBounds, type GeoPlace } from './memory/geocode.js';
 import { useFileDrop } from './interop/useFileDrop.js';
@@ -149,17 +149,11 @@ export function AtlasApp() {
   // so an imported placemark is exportable, collectable, and visible in a
   // headset — the reason import lands in the model at all (see interop/).
   const imported = useImported();
-  const hasLocalFiles = imported.items.length > 0 || imported.layers.length > 0;
-  const usingLocalStory = isSample && !memImport && hasLocalFiles;
+  const { baseStory, standaloneStory, hasLocalFiles, usingLocalStory } = useMemo(
+    () => resolveImportedStory(memImport?.story ?? loadedStory, isSample && !memImport, imported),
+    [memImport, loadedStory, isSample, imported],
+  );
   const displaySample = isSample && !memImport && !hasLocalFiles;
-  const localBase = useMemo(
-    () => loadedStory && usingLocalStory ? localStoryBase(loadedStory) : loadedStory,
-    [loadedStory, usingLocalStory],
-  );
-  const baseStory = useMemo(
-    () => withImported(memImport?.story ?? localBase, imported.items),
-    [memImport, localBase, imported.items],
-  );
   const story = useMemo(
     () => usingLocalStory || !journey ? baseStory : withImported(journey, imported.items),
     [usingLocalStory, journey, baseStory, imported.items],
@@ -803,11 +797,21 @@ export function AtlasApp() {
 
   const [frameImportVersion, requestFrameImported] = useState(0);
   const framedImportVersion = useRef(0);
+  const previousLocal = useRef<{ local: boolean; standalone: Story | null }>({ local: false, standalone: null });
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed() || !story || frameImportVersion === framedImportVersion.current) return;
+    if (!viewer || viewer.isDestroyed() || !story) return;
+    const previous = previousLocal.current;
+    previousLocal.current = { local: usingLocalStory, standalone: standaloneStory };
+    if (previous.local && displaySample) {
+      // Removing the final file should also restore the sample camera and clock.
+      introDone.current = false;
+      return;
+    }
+    const openedStory = standaloneStory && standaloneStory !== previous.standalone;
+    if (!openedStory && frameImportVersion === framedImportVersion.current) return;
     framedImportVersion.current = frameImportVersion;
     frameAll();
-  }, [viewer, story, frameImportVersion, frameAll]);
+  }, [viewer, story, frameImportVersion, frameAll, usingLocalStory, standaloneStory, displaySample]);
 
   const togglePlay = useCallback(() => {
     if (!viewer || viewer.isDestroyed()) { setSearchedPlace(null); setViewContext('memory'); setPlaying((p) => !p); return; }
@@ -1365,9 +1369,10 @@ export function AtlasApp() {
     [imported],
   );
   const { dragging } = useFileDrop((files) => void takeFiles(files), chrome.interop);
-  // Imported items have no scene, so no memory pin represents them — the
-  // renderer needs to know not to filter their CZML away.
-  const importedIds = useMemo(() => imported.items.map((i) => i.id), [imported.items]);
+  const importedIds = useMemo(
+    () => importedOverlayIds(imported.items, standaloneStory),
+    [imported.items, standaloneStory],
+  );
 
 
   // `scenesOpen` lives in `openDrawer`, declared with its three siblings above.
@@ -1667,6 +1672,7 @@ export function AtlasApp() {
           weatherLocation={searchedPlace ?? (viewContext === 'memory' ? currentPlace : null)}
           mapFocus={searchedPlace ?? (viewContext === 'memory' ? currentPlace : null)}
           buildings={buildings}
+          onBuildingSource={setBuildingsError}
           onBuildingsUnavailable={(reason) => {
             setBuildings(false);
             setBuildingsError(reason);

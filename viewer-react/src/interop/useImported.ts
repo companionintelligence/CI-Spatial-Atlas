@@ -13,6 +13,7 @@
  */
 import { useCallback, useMemo, useState } from 'react';
 import type { Item, Layer, Story } from '@companion-atlas/story';
+import { localStoryBase } from '../story/localStory.js';
 import type { ImportedFile } from './importFile.js';
 
 export interface ImportedState {
@@ -51,7 +52,28 @@ export function useImported(): ImportedState {
   const items = useMemo(() => files.flatMap((f) => f.items), [files]);
   const layers = useMemo(() => files.flatMap((f) => f.layers ?? []), [files]);
 
-  return { items, layers, files, add, removeFile, clear };
+  return useMemo(() => ({ items, layers, files, add, removeFile, clear }),
+    [items, layers, files, add, removeFile, clear]);
+}
+
+/** Only the bundled sample can give way to a complete local document.
+ * Other sources and mixed batches keep the regular feature-overlay behaviour. */
+export function resolveImportedStory(
+  base: Story | null,
+  sample: boolean,
+  imported: Pick<ImportedState, 'files' | 'items' | 'layers'>,
+) {
+  const file = sample && imported.files.length === 1 ? imported.files[0] : undefined;
+  const document = file?.format === 'story' && !file.error ? file.story : undefined;
+  const hasLocalFiles = !!(imported.items.length || imported.layers.length || document?.scenes.length || document?.media?.length);
+  const usingLocalStory = sample && hasLocalFiles;
+  const standaloneStory = base && usingLocalStory && document ? document : null;
+  // The projection in imported.items already includes story.media. Merging it
+  // back into its own document would draw a second entity for each photo.
+  const baseStory = standaloneStory ?? withImported(
+    base && usingLocalStory ? localStoryBase(base) : base, imported.items,
+  );
+  return { baseStory, standaloneStory, hasLocalFiles, usingLocalStory };
 }
 
 /**
@@ -91,7 +113,9 @@ export function summarise(files: readonly ImportedFile[]): string {
   const failed = files.length - ok.length;
 
   const parts: string[] = [];
-  if (count) parts.push(`${count} ${count === 1 ? 'feature' : 'features'} from ${ok.length} ${ok.length === 1 ? 'file' : 'files'}`);
+  const scenes = files.length === 1 && ok[0]?.story?.scenes.length;
+  if (scenes) parts.push(`${scenes} ${scenes === 1 ? 'scene' : 'scenes'} from 1 file`);
+  else if (count) parts.push(`${count} ${count === 1 ? 'feature' : 'features'} from ${ok.length} ${ok.length === 1 ? 'file' : 'files'}`);
   else if (ok.length) parts.push(`${ok.length} ${ok.length === 1 ? 'file' : 'files'} with nothing locatable in ${ok.length === 1 ? 'it' : 'them'}`);
   if (failed) parts.push(`${failed} failed`);
   return parts.join(' · ') || 'Nothing imported';
