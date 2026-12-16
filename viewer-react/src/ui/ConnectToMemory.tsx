@@ -1,3 +1,4 @@
+import { clearLocalHandoff } from '../story/localHandoff.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { connectionUrlError, forgetMemoryConnection, signInToMemory } from '../memory/auth.js';
@@ -78,9 +79,11 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
         setBusy(false);
         return;
       }
+      clearLocalHandoff();
       window.location.reload();
       return;
     }
+    clearLocalHandoff();
     await forgetMemoryConnection();
     window.location.reload();
   };

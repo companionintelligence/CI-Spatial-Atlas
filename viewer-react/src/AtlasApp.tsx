@@ -1,3 +1,5 @@
+import { advanceStoryTime, storyPlaybackDuration, storyStops } from './model/storyClock.js';
+import { isScrapbook } from './story/travelDisplay.js';
 import { activeLeg, travelLegs } from './story/travel.js';
 import { applyTravelEdits, canTrace } from './story/travelDisplay.js';
 import { scrapbookPlan, showTravelPosition } from './renderers/journeyTravel.js';
@@ -12,7 +14,7 @@ import { framePoints, importedOverlayIds } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera } from './renderers/fitAllCamera.js';
-import { activeMemoryAt, deriveModel, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
+import { activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
 import { Rail, TopBar } from './ui/Shell.js';
 import { MapLayers } from './ui/MapLayers.js';
 import { VisibilityToggles, type AuthoredCategory } from './ui/VisibilityToggles.js';
@@ -20,7 +22,7 @@ import { NoteCard } from './ui/NoteCard.js';
 import { DEFAULT_BASEMAP } from './renderers/basemaps.js';
 import { useViewInAR } from './renderers/useViewInAR.js';
 import { probeXRSupport, type XRLike } from './renderers/rendererForDevice.js';
-import { clearLocalHandoff, writeLocalHandoff } from './story/localHandoff.js';
+import { clearLocalHandoff, localHandoffScope, readLocalHandoff, writeLocalHandoff } from './story/localHandoff.js';
 
 const buildEnv = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 const buildingsAvailable = Boolean(
@@ -177,6 +179,16 @@ export function AtlasApp() {
     return model;
   }, [story, journey]);
   const travel = useMemo(() => scrapbookPlan(story, model?.memories ?? [], !!journey), [model, story, journey]);
+  // Compress long diary gaps only in a scrapbook. Preserve the normal
+  // linear clock for archives, recorded tracks and authored timelines.
+  const beats = useMemo(() => {
+    if (!model || !travel || story?.timeline?.multiplier || story?.items?.some(i => i.type === 'track')) return;
+    const { startMs, stopMs } = model.timeline;
+    const times = storyStops([startMs, ...model.memories.map(m => m.timeMs)
+      .filter(ms => ms > startMs && ms < stopMs), stopMs]);
+    return times.length > 1 ? times : undefined;
+  }, [model, story, travel]);
+
   // The scrapbook collects against the *base* story. If that stayed
   // `loadedStory` after an import, every collected id would resolve against a
   // story no longer on screen and the draft would silently empty.
@@ -379,7 +391,8 @@ export function AtlasApp() {
   // Scope the draft to the story it collects from — memory ids only mean
   // something within one story, so a global draft counted memories the current
   // story can't resolve.
-  const sb = useScrapbook(baseStory?.id ?? null);
+  const sb = useScrapbook(baseStory && source === 'memory'
+    ? localHandoffScope(baseStory, source, memory) : baseStory?.id ?? null);
 
   // Detail opens only for a memory the reader chooses. An implicit featured
   // memory left a stale inspector over the map after Explore or a time scrub.
@@ -474,20 +487,29 @@ export function AtlasApp() {
     if (reduceMotion) clock.shouldAnimate = false;
     setCurrentMs(Cesium.JulianDate.toDate(clock.currentTime).getTime());
     setPlaying(clock.shouldAnimate);
+    let previousTick = performance.now();
     const onTick = () => {
+      const now = performance.now();
+      if (beats && clock.shouldAnimate && clock.canAnimate) {
+        // Don't race across stops after a suspended tab or a stalled tile load.
+        const elapsed = Math.max(0, Math.min(250, now - previousTick));
+        const ms = Cesium.JulianDate.toDate(clock.currentTime).getTime();
+        const next = advanceStoryTime(beats, ms, playbackRate * elapsed / storyPlaybackDuration(beats.length));
+        clock.currentTime = Cesium.JulianDate.fromDate(new Date(Math.round(next)));
+      }
+      previousTick = now;
       // Publish the final tick even when it lands inside the throttle window.
-      const boundary = clock.multiplier < 0
+      const boundary = playbackRate < 0
         ? Cesium.JulianDate.lessThanOrEquals(clock.currentTime, clock.startTime)
         : Cesium.JulianDate.greaterThanOrEquals(clock.currentTime, clock.stopTime);
       if (clock.shouldAnimate && boundary) {
         if (clock.clockRange === Cesium.ClockRange.LOOP_STOP) {
-          clock.currentTime = Cesium.JulianDate.clone(clock.multiplier < 0 ? clock.stopTime : clock.startTime);
+          clock.currentTime = Cesium.JulianDate.clone(playbackRate < 0 ? clock.stopTime : clock.startTime);
         } else {
           clock.shouldAnimate = false;
           reachedEnd.current = true;
         }
       }
-      const now = performance.now();
       if (!reachedEnd.current && now - lastSync.current < 100) return;
       lastSync.current = now;
       setCurrentMs(Cesium.JulianDate.toDate(clock.currentTime).getTime());
@@ -497,7 +519,7 @@ export function AtlasApp() {
     return () => {
       clock.onTick.removeEventListener(onTick);
     };
-  }, [viewer, reduceMotion]);
+  }, [viewer, reduceMotion, beats, playbackRate]);
 
   // Apply the *current story's* clock explicitly. Cesium's automatic
   // data-source clock tracking is off (the memory layer was stealing it, which
@@ -515,14 +537,14 @@ export function AtlasApp() {
     clock.stopTime = stop;
     // Only loop when the story asks to; otherwise play once and stop.
     clock.clockRange = story.timeline?.loop === true ? Cesium.ClockRange.LOOP_STOP : Cesium.ClockRange.CLAMPED;
-    // Any journey — 70 minutes or 10 years — plays in ~PLAYBACK_SECONDS.
-    clock.multiplier = (Math.abs(story.timeline?.multiplier ?? 0) || spanSec / PLAYBACK_SECONDS) * playbackRate;
+    // The scrapbook clock above owns time when stops have equal screen space.
+    clock.multiplier = beats ? 0 : (Math.abs(story.timeline?.multiplier ?? 0) || spanSec / PLAYBACK_SECONDS) * playbackRate;
     // Clamp the playhead into the new story's window.
     if (Cesium.JulianDate.lessThan(clock.currentTime, start) || Cesium.JulianDate.greaterThan(clock.currentTime, stop)) {
       clock.currentTime = Cesium.JulianDate.clone(start);
       setCurrentMs(startMs);
     }
-  }, [viewer, model, story, playbackRate]);
+  }, [viewer, model, story, playbackRate, beats]);
 
   // A tab can close during a long transfer. Resume at the chosen place,
   // never at an arbitrary point on the arc between memories.
@@ -873,11 +895,12 @@ export function AtlasApp() {
   }, [viewer, story, frameImportVersion, frameAll, usingLocalStory, standaloneStory, displaySample]);
 
   const togglePlay = useCallback(() => {
+    if (!model || model.timeline.stopMs <= model.timeline.startMs) return;
     if (!viewer || viewer.isDestroyed()) { setSearchedPlace(null); setViewContext('memory'); setPlaying((p) => !p); return; }
     const clock = viewer.clock;
     if (!clock.shouldAnimate) {
       cancelRooftop.current();
-      const reverse = clock.multiplier < 0;
+      const reverse = playbackRate < 0;
       const atEnd = reverse ? Cesium.JulianDate.lessThanOrEquals(clock.currentTime, clock.startTime)
         : Cesium.JulianDate.greaterThanOrEquals(clock.currentTime, clock.stopTime);
       if (atEnd) {
@@ -895,7 +918,7 @@ export function AtlasApp() {
     if (clock.shouldAnimate) { setSearchedPlace(null); setViewContext('memory'); }
     if (!clock.shouldAnimate) viewer.camera.cancelFlight();
     setPlaying(clock.shouldAnimate);
-  }, [viewer]);
+  }, [viewer, playbackRate, model]);
 
   // Prev/Next move to the memory bracketing the playhead: Next → first memory
   // strictly after now, Prev → last strictly before it (so neither skips one
@@ -923,7 +946,7 @@ export function AtlasApp() {
 
   const settleScrub = useCallback((ms: number) => {
     if (!model) return;
-    const active = activeMemoryAt(model.memories, ms);
+    const active = activeMemoryAt(model.memories, ms, playbackRate < 0);
     if (!active) return;
     setFocusedPlace(null);
     setFocusedNote(null);
@@ -936,7 +959,7 @@ export function AtlasApp() {
       if (showTravelPosition(viewer, travel, ms)) return;
     }
     flyTo(active);
-  }, [model, flyTo, viewer, travel, follow]);
+  }, [model, flyTo, viewer, travel, follow, playbackRate]);
 
   // The scrubber flies the camera *along the route*: while playing, as the clock
   // crosses each memory, fly to it and focus it (the inspector follows too).
@@ -951,6 +974,25 @@ export function AtlasApp() {
     }
   }, [currentMs, playing, viewer, model, flyTo, playbackRate, leg, follow]);
 
+  // Restore a selected local scrapbook when the XR viewer returns to its
+  // base URL. Leave the original collection in place for Exit journey.
+  const returnTime = useRef<number | null>(null);
+  useEffect(() => {
+    if (!loadedStory || new URLSearchParams(location.search).get('xrReturn') !== '1') return;
+    let live = true;
+    void readLocalHandoff(loadedStory, source, memory).then(saved => {
+      if (!live || !saved || !isScrapbook(saved)) return;
+      returnTime.current = opened.timeMs ?? Date.parse(saved.timeline?.start ?? '');
+      introDone.current = false;
+      journeyMapRef.current = new Map(saved.scenes.map(sc => [sc.id, sc.id.replace(/^sb-/, '')]));
+      setJourney(saved);
+      const url = new URL(location.href);
+      url.searchParams.delete('xrReturn');
+      window.history.replaceState(window.history.state, '', url);
+    }).catch(() => { if (live) setHandoffError('Could not reopen the local scrapbook.'); });
+    return () => { live = false; };
+  }, [loadedStory, source, opened.timeMs, memory]);
+
   // Explicit links take precedence. Resume only after this story is loaded,
   // including its current history scope. Never persist imported or embedded views.
   useEffect(() => {
@@ -961,9 +1003,18 @@ export function AtlasApp() {
     const explicit = !openedDone.current && (opened.camera || opened.timeMs != null);
     openedDone.current = true;
     if (journey) {
-      scrub(startMs);
-      if (follow && travel?.length) showTravelPosition(viewer, travel, startMs);
-      play();
+      const restored = returnTime.current;
+      returnTime.current = null;
+      const ms = restored != null && Number.isFinite(restored)
+        ? Math.max(startMs, Math.min(stopMs, restored)) : startMs;
+      scrub(ms);
+      if (restored != null || stopMs <= startMs || storyStops(model.memories.map(m => m.timeMs)).length <= 1) {
+        pause();
+        settleScrub(ms);
+      } else {
+        if (follow && travel?.length) showTravelPosition(viewer, travel, ms);
+        play();
+      }
       return;
     }
     pause();
@@ -1016,7 +1067,7 @@ export function AtlasApp() {
       if (destination) { setFocusedId(destination.id); flyTo(destination); }
       else frameAll();
     }
-  }, [viewer, model, journey, positionKey, displaySample, offlinePack, opened, scrub, pause, play, flyTo, frameAll, follow, travel]);
+  }, [viewer, model, journey, positionKey, displaySample, offlinePack, opened, scrub, pause, play, flyTo, frameAll, follow, travel, settleScrub]);
 
   useEffect(() => {
     if (!viewer || viewer.isDestroyed() || !model || !positionKey || presenting || !introDone.current ||
@@ -1332,14 +1383,15 @@ export function AtlasApp() {
   const downloadScrapbook = useCallback(() => {
     const s = draftStory(sb.draft.curated);
     if (!s) return;
-    const blob = new Blob([JSON.stringify(s, null, 2)], { type: 'application/json' });
+    const portable = withLocalScrapbookPhotos(s, new Map(journeySources.map(m => ['sb-' + m.id, m.media])));
+    const blob = new Blob([JSON.stringify(portable, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `${(s.title || 'journey').replace(/[^\w.-]+/g, '-').toLowerCase()}.story.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [draftStory]);
+  }, [draftStory, journeySources, sb.draft.curated]);
 
   // ⌘K / Ctrl-K toggles the command palette (never behind the lightbox, which
   // sits above it — an invisible focused palette would steal keystrokes).
@@ -1587,7 +1639,10 @@ export function AtlasApp() {
     setHandoffError(null);
     try {
       if (hasUnsavedLocalView && loadedStory && exportStory) {
-        await writeLocalHandoff(loadedStory, source, exportStory);
+        // The editor export also contains unchecked scenes. In a running
+        // journey, hand off only what the reader chose.
+        const selected = journey ? withLocalScrapbookPhotos(journey, journeyMedia.current) : exportStory;
+        await writeLocalHandoff(loadedStory, source, selected, memory);
       } else {
         clearLocalHandoff();
       }
@@ -1595,7 +1650,7 @@ export function AtlasApp() {
     } catch (e) {
       setHandoffError(e instanceof Error ? e.message : 'Could not move local data into VR.');
     }
-  }, [hasUnsavedLocalView, loadedStory, exportStory, source]);
+  }, [hasUnsavedLocalView, loadedStory, exportStory, source, journey, memory]);
 
   const viewInAR = directViewInAR
     ? () => { void handoffToXR(directViewInAR); }
@@ -1884,6 +1939,7 @@ export function AtlasApp() {
         )
       )}
       <TimeMachine
+        beats={beats}
         model={model}
         activeMemory={viewContext === 'memory' ? currentPlace : null}
         searchedPlace={searchedPlace}

@@ -206,6 +206,16 @@ function hasRealTime(node: MemoryEventNode): boolean {
   return node.timeSource !== 'ingest';
 }
 
+/** Memory supplies start/end dates even when it has no duration in minutes.
+ * Keep an explicit zero. A missing end or an import time cannot establish dwell. */
+function eventDurationMinutes(node: MemoryEventNode): number | undefined {
+  const minutes = node.durationMinutes;
+  if (minutes != null) return Number.isFinite(minutes) && minutes >= 0 ? minutes : undefined;
+  if (!hasRealTime(node) || !node.startTime || !node.endTime) return;
+  const elapsed = Date.parse(node.endTime) - Date.parse(node.startTime);
+  return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed / 60_000 : undefined;
+}
+
 /** Shared place/category fields both projections attach to their item. */
 function placeFields(node: MemoryEventNode) {
   return {
@@ -214,7 +224,7 @@ function placeFields(node: MemoryEventNode) {
     // is often the event's own title repeated back ("SUNSESHLA - October 9nd").
     placeName: node.location?.name ?? node.locationName ?? undefined,
     category: node.category ?? undefined,
-    durationMinutes: typeof node.durationMinutes === 'number' ? node.durationMinutes : undefined,
+    durationMinutes: eventDurationMinutes(node),
   };
 }
 
@@ -275,8 +285,7 @@ export function mediaItemsFromMemory(result: unknown, opts: MemoryMapOptions = {
       people: node.participantEntityIds?.length ? node.participantEntityIds : undefined,
       capturedAt: node.startTime ?? undefined,
       ...(!hasRealTime(node) ? { timeEstimated: true } : {}),
-      ...(typeof node.durationMinutes === 'number' && Number.isFinite(node.durationMinutes) && node.durationMinutes >= 0
-        ? { durationMinutes: node.durationMinutes } : {}),
+      durationMinutes: eventDurationMinutes(node),
       location,
       sourceMemoryId: node.id,
       exif:

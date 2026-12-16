@@ -12,6 +12,8 @@ interface StoredGrant {
   expiresAt: number;
   /** Informational only. Every request target is freshly resolved by Portal. */
   approvedMemoryUrl?: string;
+  /** Opaque browser-only scope. Rotate on approval, preserve on token renewal. */
+  draftScope?: string;
 }
 
 export interface HistoryDeviceCode {
@@ -42,9 +44,11 @@ function readGrant(): StoredGrant | null {
 function writeGrant(grant: StoredGrant): void {
   const store = storage();
   if (!store) throw new Error('This browser cannot keep the Companion approval in this tab. Enable session storage and try again.');
-  try { store.setItem(STORAGE_KEY, JSON.stringify(grant)); }
+  try { store.setItem(STORAGE_KEY, JSON.stringify({ ...grant, draftScope: grant.draftScope ?? crypto.randomUUID() })); }
   catch { throw new Error('This browser cannot keep the Companion approval in this tab. Enable session storage and try again.'); }
 }
+
+export function historyDraftScope(): string | undefined { return readGrant()?.draftScope; }
 
 export function hasHistoryGrant(): boolean { return readGrant() !== null; }
 
@@ -170,7 +174,7 @@ async function refreshGrant(fetchImpl: typeof fetch): Promise<StoredGrant> {
       } catch { throw new Error('Couldn’t renew Companion history approval. Check the connection and try again.'); }
       if (!res.ok) throw new Error('Companion history approval expired. Connect again.');
       const renewed = validResponseTokens(await res.json());
-      writeGrant({ ...renewed, approvedMemoryUrl: current.approvedMemoryUrl });
+      writeGrant({ ...renewed, approvedMemoryUrl: current.approvedMemoryUrl, draftScope: current.draftScope });
       return renewed;
     })().finally(() => { refreshing = null; });
   }

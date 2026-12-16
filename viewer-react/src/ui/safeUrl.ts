@@ -21,7 +21,7 @@ const LINK_SCHEMES = new Set(['http', 'https', 'mailto', 'tel']);
 /** Schemes *media* may use. Narrower than links on purpose: `data:` is refused
  *  even for images, because an SVG data URL is a document that can carry script
  *  the moment anything renders it as one (an `<object>`, a new tab, a CSS
- *  `url()`), and portable JPEG stills have a separate image-only path below. */
+ *  `url()`), and portable stills have a separate image-only path below. */
 const MEDIA_SCHEMES = new Set(['http', 'https']);
 
 /**
@@ -80,17 +80,22 @@ export function isLoadableMedia(raw: string | null | undefined): boolean {
 
 
 /** Portable photo stories can travel without uploads or expiring object URLs.
- * Accept only a bounded base64 JPEG (SOI plus marker). Never return an inline
- * URL for links, HTML, CSS icons, audio or video. */
+ * Match the declared type to JPEG's SOI and marker or PNG's signature and
+ * first IHDR chunk. Never allow inline links, CSS icons, audio or video. */
 const JPEG_PREFIX = 'data:image/jpeg;base64,';
+const PNG_PREFIX = 'data:image/png;base64,';
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 export function isInlinePhoto(raw?: string | null): boolean {
-  if (typeof raw !== 'string' || !raw.startsWith(JPEG_PREFIX + '/9j/')) return false;
-  const size = raw.length - JPEG_PREFIX.length;
-  if (size < 8 || size % 4 !== 0 || size > 4 * Math.ceil(MAX_PHOTO_BYTES / 3)) return false;
+  if (typeof raw !== 'string') return false;
+  const prefix = raw.startsWith(JPEG_PREFIX + '/9j/') ? JPEG_PREFIX
+    : raw.startsWith(PNG_PREFIX + 'iVBORw0KGgoAAAANSUhEUg') ? PNG_PREFIX : null;
+  if (!prefix) return false;
+  const size = raw.length - prefix.length;
+  const minimum = prefix === PNG_PREFIX ? 76 : 8; // PNG signature, IHDR, IDAT and IEND framing
+  if (size < minimum || size % 4 !== 0 || size > 4 * Math.ceil(MAX_PHOTO_BYTES / 3)) return false;
   const padding = raw.endsWith('==') ? 2 : raw.endsWith('=') ? 1 : 0;
   if (size / 4 * 3 - padding > MAX_PHOTO_BYTES) return false;
-  return !/[^a-zA-Z0-9+/]/.test(raw.slice(JPEG_PREFIX.length, raw.length - padding));
+  return !/[^a-zA-Z0-9+/]/.test(raw.slice(prefix.length, raw.length - padding));
 }
 
 export function loadablePhoto(raw?: string | null): string | undefined {

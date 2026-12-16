@@ -251,6 +251,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
   const lastMotion = useRef(0);
   const lastModel = useRef(0);
   const detail = useRef<DetailState>('loading');
+  const [generation, restart] = useState(0);
   const quietSince = useRef(0);
   useEffect(() => {
     health.current = createTileHealth();
@@ -313,7 +314,13 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
           maxDepth: Math.max(0, ...Array.from(next.visibleTiles, tile => tile.internal.depth)) }),
       };
     }
-    return () => {
+    // Browsers can terminate fetches before React unmounts the XR root.
+    // Dispose first so the tile queue treats them as cancellations instead
+    // of reporting a burst of failed loads while switching back to the map.
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
       next.removeEventListener('load-error', loadError);
       next.removeEventListener('load-model', loadModel);
       if (world.surface === surface) delete world.surface;
@@ -322,7 +329,19 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       setLayer(null);
       delete (window as unknown as { __atlasTiles?: unknown }).__atlasTiles;
     };
-  }, [source, google, errorTarget, onFailed, onDetail, lighting, supported, world]);
+    const resume = (event: PageTransitionEvent) => {
+      if (released && event.persisted) restart(n => n + 1);
+    };
+    world.releaseImagery = release;
+    window.addEventListener('pagehide', release);
+    window.addEventListener('pageshow', resume);
+    return () => {
+      window.removeEventListener('pagehide', release);
+      window.removeEventListener('pageshow', resume);
+      if (world.releaseImagery === release) delete world.releaseImagery;
+      release();
+    };
+  }, [source, google, errorTarget, onFailed, onDetail, lighting, supported, world, generation]);
 
   useFrame((state) => {
     if (world.inStreet) return;

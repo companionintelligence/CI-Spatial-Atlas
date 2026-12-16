@@ -1,0 +1,119 @@
+import type { Story } from '@companion-atlas/story';
+import { activeMemoryAt, type AtlasMemory } from '../../model/atlasModel.js';
+import { storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
+import { activeLeg, travelLegs, type TravelLeg } from '../../story/travel.js';
+import { chosenMode, isScrapbook, legMetrics, travelLabel } from '../../story/travelDisplay.js';
+import { haversineMetres } from '../../location/logic.js';
+import { EARTH_RADIUS_M } from './worldTransform.js';
+import { clampToSpan } from './skyTime.js';
+
+export interface JourneyPlayback {
+  times: number[];
+  duration: number;
+  legs: TravelLeg[];
+}
+
+export function locatedStops(memories: readonly AtlasMemory[]) {
+  return memories.filter(m => m.lat != null && m.lon != null && Number.isFinite(m.timeMs))
+    .sort((a, b) => a.timeMs - b.timeMs);
+}
+
+/** Personal history and scrapbooks share the web clock. Keep missing locations
+ * in the travel input so two nonadjacent observations never become a leg. */
+export function playbackFor(story: Story, memories: AtlasMemory[], fromMemory: boolean): JourneyPlayback | null {
+  if (!fromMemory && !isScrapbook(story)) return null;
+  const times = storyStops(locatedStops(memories).map(m => m.timeMs));
+  const tracked = story.items?.some(item => item.type === 'track' && item.path.length > 1);
+  return { times, duration: storyPlaybackDuration(times.length), legs: tracked ? [] : travelLegs(memories) };
+}
+
+/** A web handoff can be partway through a trip. Never advance to tomorrow's
+ * photo because it happens to be closer to the requested instant. */
+export function openingMoment(
+  memories: AtlasMemory[], timeline: { startMs: number; stopMs: number }, requested: number | null,
+) {
+  const stops = locatedStops(memories);
+  const ms = requested === null ? null : timeline.stopMs <= timeline.startMs
+    ? timeline.startMs : clampToSpan(requested, timeline.startMs, timeline.stopMs);
+  const stop = ms === null ? stops.at(-1) : activeMemoryAt(stops, ms);
+  return { id: stop?.id ?? null, timeMs: ms ?? stop?.timeMs ?? null };
+}
+
+export function playbackLabel(journey: JourneyPlayback | null, ms: number | null) {
+  const leg = journey && ms !== null ? activeLeg(journey.legs, ms) : null;
+  return leg && chosenMode(leg) !== 'skip' ? [travelLabel(leg), legMetrics(leg)] : [];
+}
+
+/** Both the flat arrows and B/Y use the selected id, including for two
+ * different memories taken at exactly the same time. */
+export function stepStop(stops: AtlasMemory[], id: string | null, direction: number, ms: number | null = null) {
+  if (!stops.length) return;
+  const index = stops.findIndex(stop => stop.id === id);
+  // A scrub can land in a gap wider than the pin visibility window.
+  // Step relative to that date even when there's no selected pin.
+  if (index < 0 && ms !== null) {
+    const next = stops.findIndex(stop => stop.timeMs > ms);
+    if (next < 0) return direction > 0 ? stops[0] : stops.at(-1);
+    return direction > 0 ? stops[next] : stops.at(next - 1);
+  }
+  const start = index < 0 && direction < 0 ? 0 : index;
+  return stops[(start + direction + stops.length) % stops.length];
+}
+
+export function centroid(memories: AtlasMemory[]): { lat: number; lon: number } {
+  // Average on the sphere, not in degrees: memories either side of the date
+  // line average to the middle of the Atlantic if you average longitudes.
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  let n = 0;
+  for (const m of memories) {
+    if (m.lat == null || m.lon == null) continue;
+    const lat = (m.lat * Math.PI) / 180;
+    const lon = (m.lon * Math.PI) / 180;
+    x += Math.cos(lat) * Math.cos(lon);
+    y += Math.cos(lat) * Math.sin(lon);
+    z += Math.sin(lat);
+    n++;
+  }
+  if (n === 0) return { lat: 20, lon: 0 };
+  return {
+    lat: (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI,
+    lon: (Math.atan2(y, x) * 180) / Math.PI,
+  };
+}
+
+/** Fit the actual observations, including both ends of a hidden link, without
+ * making up a path between them. Average unit vectors across the date line. */
+export function journeyFrame(stops: AtlasMemory[]) {
+  const centre = centroid(stops);
+  let extent = 0;
+  for (const stop of stops) {
+    extent = Math.max(extent, haversineMetres(centre, { lat: stop.lat!, lon: stop.lon! }));
+  }
+  const radius = Math.max(0.45, EARTH_RADIUS_M * 0.34 / Math.max(900, extent));
+  return { ...centre, radius };
+}
+
+interface Input {
+  handedness: XRHandedness;
+  gamepad?: { buttons: readonly { pressed: boolean; value: number }[] } | null;
+}
+
+/** xr-standard buttons. A left stick click plays only when there is a
+ * timeline to play. The right stick always opens comfort settings. */
+export function journeyButtons(inputs: Iterable<Input>, canPlay: boolean) {
+  let recenter = false, play = false, comfort = false, direction = 0;
+  for (const input of inputs) {
+    const buttons = input.gamepad?.buttons;
+    if (!buttons) continue;
+    const left = input.handedness === 'left';
+    if (buttons[4]?.pressed || buttons[4]?.value > 0.6) recenter = true;
+    if (buttons[5]?.pressed || buttons[5]?.value > 0.6) direction = left ? -1 : 1;
+    if (buttons[3]?.pressed || buttons[3]?.value > 0.6) {
+      if (left && canPlay) play = true;
+      else comfort = true;
+    }
+  }
+  return { recenter, play, comfort, direction };
+}

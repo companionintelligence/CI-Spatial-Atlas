@@ -12,7 +12,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStory } from '../../story/useStory.js';
 import { readLocalHandoff } from '../../story/localHandoff.js';
-import { deriveModel, nearestMemory } from '../../model/atlasModel.js';
+import { deriveModel } from '../../model/atlasModel.js';
+import { openingMoment } from './journeyPlayback.js';
 import { restoredView } from '../../embed/embedUrl.js';
 import { XRStoryScene, type XREntry } from '../XRStoryScene.js';
 import { storyPaths } from './pathData.js';
@@ -28,22 +29,21 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     if (!loadedStory || loading || error) return;
     let live = true;
     setLocalLoading(true);
-    void readLocalHandoff(loadedStory, source)
+    void readLocalHandoff(loadedStory, source, memory)
       .then((next) => { if (live) setLocalStory(next); })
       .catch((reason: unknown) => {
         if (live) setLocalError(reason instanceof Error ? reason.message : String(reason));
       })
       .finally(() => { if (live) setLocalLoading(false); });
     return () => { live = false; };
-  }, [loadedStory, source, loading, error]);
+  }, [loadedStory, source, loading, error, memory]);
   const story = localStory ?? loadedStory;
   const model = useMemo(() => (story ? deriveModel(story) : null), [story]);
   const opening = useMemo(() => {
     if (!model) return null;
     const time = restoredView(window.location.search).timeMs;
     if (time === null && isSample && !localStory) return null;
-    const located = model.memories.filter(m => m.lat != null && m.lon != null);
-    return nearestMemory(located, time ?? model.timeline.stopMs)?.id ?? null;
+    return openingMoment(model.memories, model.timeline, time);
   }, [model, isSample, localStory]);
 
   if (loading || (loadedStory && localLoading)) {
@@ -77,9 +77,12 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     <XRStoryScene
       story={story}
       memories={model.memories}
-      focusedId={opening}
+      focusedId={opening?.id ?? null}
+      openingMs={opening?.timeMs ?? null}
+      localHandoff={!!localStory}
+      fromMemory={source === 'memory' || story.id === 'companion-memory'}
       entry={entry}
-      dataLabel={localStory ? 'Local import' : isSample ? 'Demo data' : source === 'memory' ? 'Companion Memory' : 'Published story'}
+      dataLabel={localStory && story.provenance?.source === 'companion-atlas' ? 'Scrapbook' : localStory ? 'Local import' : isSample ? 'Demo data' : source === 'memory' ? 'Companion Memory' : 'Published story'}
     />
   );
 }

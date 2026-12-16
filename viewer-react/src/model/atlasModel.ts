@@ -141,6 +141,33 @@ export function mediaFull(m: AtlasMemory): string | undefined {
   return undefined;
 }
 
+/** Attach portable stills only to a local download or same-tab XR handoff.
+ * Keep the original story used by the Memory write path free of local bytes.
+ * The map is keyed by the generated scene id, so only selected stops travel. */
+export function withLocalScrapbookPhotos(
+  story: Story, photos: ReadonlyMap<string, AtlasMemory['media']>,
+): Story {
+  if (!photos.size || story.provenance?.source !== 'companion-atlas') return story;
+  const media = [...(story.media ?? [])];
+  const used = new Set([...media, ...(story.items ?? [])].map(m => m.id));
+  const scenes = story.scenes.map(scene => {
+    const location = scene.camera?.location;
+    if (!location || !scene.id.startsWith('sb-') || sceneHighlightIds(scene).length) return scene;
+    const photo = photos.get(scene.id);
+    if (!photo || photo.kind === 'video') return scene;
+    const uri = [photo.url, photo.thumbnailUrl].find(isInlinePhoto);
+    const id = 'sb-media-' + scene.id.slice(3);
+    if (!uri || used.has(id)) return scene;
+    used.add(id);
+    media.push({
+      id, kind: 'image', uri, location, caption: scene.title, locationName: scene.place,
+      capturedAt: !scene.timeEstimated && typeof scene.time === 'string' ? scene.time : undefined,
+    });
+    return { ...scene, mediaIds: [id] };
+  });
+  return media.length === (story.media?.length ?? 0) ? story : { ...story, scenes, media };
+}
+
 export function deriveModel(story: Story): AtlasModel {
   const entities = storyEntities(story);
   const bounds = timelineBounds(story);
@@ -180,7 +207,12 @@ export function deriveModel(story: Story): AtlasModel {
     const ms = timeSpecMs(sc.time);
     const loc = sc.camera?.location;
     const t = Number.isFinite(ms) ? ms : startMs;
-    const ids = sceneHighlightIds(sc);
+    // Early scrapbook exports gave media a predictable id but left the link
+    // off the scene. Never borrow another visit's photo by location.
+    const scrapbook = story.provenance?.source === 'companion-atlas' && sc.id.startsWith('sb-');
+    const ids = scrapbook && !sc.itemIds && !sc.items && !sc.mediaIds
+      ? ['sb-media-' + sc.id.slice(3)]
+      : sceneHighlightIds(sc);
     // Older projected scenes retain media ids and timestamps but omit the
     // source clock flag. A nearby photo alone cannot establish a time match.
     const media = ids.length === 1 ? source.get(ids[0]!) : undefined;
@@ -188,7 +220,7 @@ export function deriveModel(story: Story): AtlasModel {
     const refs = ids.map(id => byId.get(id));
     const extra = ids.length
       ? refs.find(v => v?.media) ?? refs.find(Boolean)
-      : loc && byLoc.get(locKey(loc.lat, loc.lon));
+      : !scrapbook && loc ? byLoc.get(locKey(loc.lat, loc.lon)) : undefined;
     return {
       id: sc.id,
       title: sc.title ?? `Memory ${i + 1}`,
@@ -337,11 +369,13 @@ export function deriveModel(story: Story): AtlasModel {
 export function activeMemoryAt(memories: readonly AtlasMemory[], ms: number, reverse = false): AtlasMemory | null {
   let first: AtlasMemory | null = null;
   let passed: AtlasMemory | null = null;
+  const direction = reverse ? -1 : 1;
   for (const memory of memories) {
-    const direction = reverse ? -1 : 1;
     if (!first || (memory.timeMs - first.timeMs) * direction < 0) first = memory;
+    // The outbound leg of a tied group leaves its last stop going forward
+    // and its first stop going backward, matching the stable travel sort.
     if ((memory.timeMs - ms) * direction <= 0 &&
-      (!passed || (memory.timeMs - passed.timeMs) * direction > 0)) passed = memory;
+      (!passed || (reverse ? memory.timeMs < passed.timeMs : memory.timeMs >= passed.timeMs))) passed = memory;
   }
   return passed ?? first;
 }

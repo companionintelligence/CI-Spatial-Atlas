@@ -76,6 +76,25 @@ describe('mediaItemsFromMemory', () => {
 });
 
 describe('memoryToStory (read path)', () => {
+  it('uses the end of a dated visit when a marker or photo has no duration', () => {
+    const visit = {
+      __typename: 'EventType', startTime: '2026-06-10T23:45:00-04:00', endTime: '2026-06-11T04:40:30Z',
+      locationCoordinates: { type: 'Point', coordinates: [-9.1366, 38.7077] },
+    };
+    const events = [
+      { durationMinutes: null }, { durationMinutes: 0 }, { durationMinutes: 15 },
+      { endTime: '2026-06-10T23:00:00-04:00' }, { endTime: 'not-a-date' }, { endTime: null },
+    ];
+    const edges = events.flatMap((fields, i) => [
+      { node: { ...visit, ...fields, id: 'place-' + i } },
+      { node: { ...visit, ...fields, id: 'photo-' + i, previewUrl: 'https://example.org/test.jpg' } },
+    ]);
+    const story = memoryToStory({ search: { edges } });
+    const expected = [55.5, 0, 15, undefined, undefined, undefined];
+    expect(story.media!.map(m => m.durationMinutes)).toEqual(expected);
+    expect(story.items!.map(m => m.durationMinutes)).toEqual(expected);
+  });
+
   it('builds a renderable Story from a search() result, absolutizing media and deriving the clock', () => {
     const story = memoryToStory(sampleResult, { origin: 'https://ci-server.localhost' });
     expect(story.schema).toBe('companion.atlas/story@1');

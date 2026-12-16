@@ -1,12 +1,55 @@
 import { describe, expect, it } from 'vitest';
 import { buildScrapbookStory, curateJourney, loadStory, memoryToStory, STORY_SCHEMA_ID } from '@companion-atlas/story';
-import { deriveModel } from '../src/model/atlasModel.js';
+import { activeMemoryAt, deriveModel } from '../src/model/atlasModel.js';
+import { activeLeg, travelLegs } from '../src/story/travel.js';
 
 const start = '2026-01-01T08:00:00Z';
 const stop = '2026-01-01T08:45:00Z';
 const base = { schema: STORY_SCHEMA_ID, id: 'test', title: 'Morning', timeline: { start, stop } };
 
 describe('travel inputs in the Atlas model', () => {
+  it('subtracts Memory event intervals before estimating travel through a scrapbook', () => {
+    const event = (id: string, lon: number, startTime: string, endTime?: string) => ({
+      node: {
+        __typename: 'EventType', id, startTime, endTime, durationMinutes: null,
+        locationCoordinates: { type: 'Point', coordinates: [lon, 27] },
+      },
+    });
+    const history = memoryToStory({ search: { edges: [
+      event('a', 70, start, '2026-01-01T08:40:00Z'), event('b', 70.04, stop),
+    ] } });
+    const memories = deriveModel(curateJourney(deriveModel(history).memories)).memories;
+    const [leg] = travelLegs(memories);
+    expect(leg).toMatchObject({ mode: 'motor', startMs: Date.parse(stop) - 5 * 60_000 });
+    expect(leg!.minimumKmh).toBeCloseTo(47.56, 2);
+  });
+
+  it('uses the actual departing stop among simultaneous memories in both directions', () => {
+    const entries = ['a', 'b', 'c', 'd'].map((id, i) => ({
+      id, title: id, timeMs: Date.parse(i < 2 ? start : stop), lat: 27, lon: 70 + 0.04 * i,
+    }));
+    const { memories } = deriveModel(buildScrapbookStory(entries));
+    const mid = (Date.parse(start) + Date.parse(stop)) / 2;
+    const leg = activeLeg(travelLegs(memories), mid)!;
+    expect(activeMemoryAt(memories, mid)).toBe(leg.from);
+    expect(activeMemoryAt(memories, mid, true)).toBe(leg.to);
+  });
+
+  it('restores media by visit, including old scrapbooks and stops with only text', () => {
+    const a = { id: 'a', title: 'Departure', lat: 27, lon: 70, timeMs: Date.parse(start),
+      media: { url: 'https://example.org/depart.jpg' }, people: ['friend'] };
+    const b = { id: 'b', title: 'Return', lat: 27, lon: 70, timeMs: Date.parse(stop) };
+    for (const secondPhoto of [undefined, 'https://example.org/return.jpg']) {
+      const story = buildScrapbookStory([a, { ...b, media: { url: secondPhoto } }]);
+      for (const legacy of [false, true]) {
+        if (legacy) for (const sc of story.scenes) delete sc.mediaIds;
+        const { memories } = deriveModel(loadStory(JSON.parse(JSON.stringify(story))));
+        expect(memories.map(m => m.media?.url)).toEqual([a.media.url, secondPhoto]);
+        expect(memories.map(m => m.people)).toEqual([['friend'], undefined]);
+      }
+    }
+  });
+
   it('distinguishes a fallback timeline position from an observation at the same instant', () => {
     const { memories } = deriveModel(loadStory({
       ...base, scenes: [{ id: 'untimed' }, { id: 'timed', time: start }],

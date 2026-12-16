@@ -8,7 +8,7 @@ function endpointOf(url: string): { endpoint: string; origin: string } {
   const trimmed = url.replace(/\/+$/, '');
   const endpoint = /\/graphql$/.test(trimmed) ? trimmed : `${trimmed}/graphql`;
   // Hosted CI-Memory exposes GraphQL under /api/graphql, but its signed media
-  // paths live at the site root (/companion/...). A direct API server uses
+  // gateway lives at the site root (/static/...). A direct API server uses
   // /graphql and also keeps media at its root. The dev /memory proxy is left
   // intact because it forwards both GraphQL and media to the API server.
   return { endpoint, origin: endpoint.replace(/\/(?:api\/)?graphql$/, '') };
@@ -126,6 +126,14 @@ export interface MemorySource extends MemoryScope {
   historyScope?: boolean;
 }
 
+// Match the gateway's /static/<bucket>/<uuid> route before resolving relative
+// paths. Only the prefix changes. Re-encoding the query can break the signature.
+const objectPath = /^\/[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\?([^#]*)/;
+function gatewayMediaPath(path: string): string {
+  const query = objectPath.exec(path)?.[1];
+  return query && /(?:^|&)X-Amz-Signature=[^&\s]+(?:&|$)/.test(query) ? '/static' + path : path;
+}
+
 /**
  * Fetch located Companion Memory from a CI-Server `search()` and return a
  * renderable `Story`. This is the app's connection to real memory — point the
@@ -169,6 +177,12 @@ export async function fetchMemoryStory(src: MemorySource): Promise<Story> {
   // timed keyset cursor can page reliably. Restore chronological order before
   // handing the result to the canonical Story mapper and the time machine.
   edges.reverse();
+  for (const edge of edges) {
+    const node = (edge as { node?: Record<string, unknown> })?.node;
+    if (node?.__typename !== 'EventType') continue;
+    if (typeof node.mediaUrl === 'string') node.mediaUrl = gatewayMediaPath(node.mediaUrl);
+    if (typeof node.previewUrl === 'string') node.previewUrl = gatewayMediaPath(node.previewUrl);
+  }
   // `origin` (without /graphql) prefixes the relative presigned media URLs.
   return memoryToStory({ search: { totalCount, edges } }, { origin, title: 'Companion Memory' });
 }

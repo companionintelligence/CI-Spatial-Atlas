@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { buildScrapbookStory, type ScrapbookEntry } from '@companion-atlas/story';
+import { deriveModel } from '../src/model/atlasModel.js';
+import { advanceStoryTime, storyFraction } from '../src/model/storyClock.js';
+import { estimatedPosition } from '../src/story/travelDisplay.js';
+import {
+  journeyButtons, journeyFrame, locatedStops, openingMoment, playbackFor, playbackLabel, stepStop,
+} from '../src/renderers/xr/journeyPlayback.js';
+import { journeyHeight, storyPaths } from '../src/renderers/xr/pathData.js';
+
+const MIN = 60_000;
+const stop = (id: string, lon: number, minute: number, more: Partial<ScrapbookEntry> = {}): ScrapbookEntry =>
+  ({ id, title: id, lat: 0, lon, timeMs: minute * MIN, ...more });
+const a = stop('a', 0, 0, { durationMinutes: 5 });
+const b = stop('b', 0.004, 11);
+const c = stop('c', 0.7, 71, { travelFromPrevious: { fromId: 'b', mode: 'train' } });
+const story = buildScrapbookStory([c, a, b]);
+const model = deriveModel(story);
+const journey = playbackFor(story, model.memories, false)!;
+
+describe('scrapbook and Memory playback in XR', () => {
+  it('keeps exact time at the web handoff, including the second half of a leg', () => {
+    const { memories, timeline } = model;
+    const t = 69 * MIN;
+    expect(openingMoment(memories, timeline, t)).toEqual({ id: 'sb-b', timeMs: t });
+    expect(openingMoment(memories, timeline, null)).toEqual({ id: 'sb-c', timeMs: 71 * MIN });
+    expect(openingMoment(memories, timeline, -1)).toEqual({ id: 'sb-a', timeMs: 0 });
+  });
+
+  it('gives a walk and a train the same playback duration without distorting the estimates', () => {
+    const t = advanceStoryTime(journey.times, 0, 0.5);
+    expect(t).toBe(11 * MIN);
+    expect(playbackLabel(journey, 2 * MIN)).toEqual([]); // still at the first place
+    expect(playbackLabel(journey, 8 * MIN)).toEqual(['Possible walk', '445 m · 6 min · ≥4.4 km/h']);
+    expect(playbackLabel(journey, t)[0]).toBe('Train · Selected');
+    expect(playbackLabel(journey, 71 * MIN)).toEqual([]);
+    expect(storyFraction(journey.times, 41 * MIN)).toBe(0.75);
+    expect(estimatedPosition(journey.legs[1], 41 * MIN)?.lon).toBeCloseTo(0.352);
+  });
+
+  it('keeps the estimate on its short arc when the city comes into view', () => {
+    const [arc] = storyPaths(story, model.memories, journey.legs);
+    expect(arc.points[0].height).toBe(0);
+    expect(arc.points.at(-1)?.height).toBeCloseTo(0);
+    expect(arc.points[6].height).toBeCloseTo(journeyHeight(journey.legs[0], 0.5));
+    expect(arc.points[6].height).toBeLessThan(20);
+  });
+
+  it('omits hidden links, missing positions and long gaps in a connected history', () => {
+    const entries = [a, { ...b, travelFromPrevious: { fromId: 'a', mode: 'skip' } as const },
+      stop('missing', 1, 20, { lat: undefined }), c, stop('d', 2, 1600)];
+    const connected = { ...buildScrapbookStory(entries), provenance: undefined };
+    const { memories } = deriveModel(connected);
+    const history = playbackFor(connected, memories, true)!;
+    expect(playbackFor(connected, memories, false)).toBeNull();
+    expect(playbackLabel(history, 8 * MIN)).toEqual([]);
+    expect(playbackLabel(history, 35 * MIN)).toEqual([]);
+    expect(playbackLabel(history, 100 * MIN)[0]).toBe('Time gap');
+    expect(storyPaths(connected, memories, history.legs)).toEqual([]);
+  });
+
+  it('steps by id through tied stops, wraps and skips stops without coordinates', () => {
+    const { memories } = deriveModel(buildScrapbookStory([a, stop('tie', 0.1, 0), stop('missing', 1, 5, { lat: undefined }), b]));
+    const stops = locatedStops(memories);
+    expect(stepStop(stops, null, 1)?.id).toBe('sb-a');
+    expect(stepStop(stops, 'sb-a', 1)?.id).toBe('sb-tie');
+    expect(stepStop(stops, 'sb-tie', 1)?.id).toBe('sb-b');
+    expect(stepStop(stops, 'sb-b', 1)?.id).toBe('sb-a');
+    expect(stepStop(stops, null, -1)?.id).toBe('sb-b');
+    expect(stepStop(stops, 'sb-a', -1)?.id).toBe('sb-b');
+  });
+
+  it('steps around a scrubbed gap instead of starting the story over', () => {
+    const stops = locatedStops(model.memories);
+    expect(stepStop(stops, null, 1, 30 * MIN)?.id).toBe('sb-c');
+    expect(stepStop(stops, null, -1, 30 * MIN)?.id).toBe('sb-b');
+  });
+
+  it('keeps the fitted island-hopping view at the date line and bounds the zoom', () => {
+    const { memories } = deriveModel(buildScrapbookStory([stop('a', 179.8, 0), stop('b', -179.8, 60)]));
+    const frame = journeyFrame(memories);
+    expect(Math.abs(frame.lon)).toBeCloseTo(180);
+    expect(frame.radius).toBeGreaterThan(50);
+    expect(frame.radius).toBeLessThan(120);
+    expect(Number.isFinite(journeyFrame([memories[0]]).radius)).toBe(true);
+  });
+});
+
+describe('Quest controller bindings', () => {
+  function pad(handedness: XRHandedness, index: number) {
+    const buttons = Array.from({ length: 6 }, (_, i) => ({ pressed: false, value: Number(i === index) }));
+    return { handedness, gamepad: { buttons } };
+  }
+  it('reserves right stick for comfort and left stick for playback only when available', () => {
+    expect(journeyButtons([pad('left', 3)], true)).toMatchObject({ play: true, comfort: false });
+    expect(journeyButtons([pad('right', 3)], true)).toMatchObject({ play: false, comfort: true });
+    expect(journeyButtons([pad('left', 3)], false)).toMatchObject({ play: false, comfort: true });
+  });
+  it('keeps B/Y for forward/backward and A/X for recentering', () => {
+    expect(journeyButtons([pad('left', 5)], true).direction).toBe(-1);
+    expect(journeyButtons([pad('right', 5)], true).direction).toBe(1);
+    expect(journeyButtons([{ handedness: 'none' }], true).direction).toBe(0);
+    for (const side of ['left', 'right'] as const) {
+      expect(journeyButtons([pad(side, 4)], true).recenter).toBe(true);
+    }
+  });
+});
