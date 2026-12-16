@@ -95,9 +95,10 @@ export function closeUpPose(
 ) {
   const target = Cesium.Cartographic.toCartesian(site);
   const local = Cesium.Transforms.eastNorthUpToFixedFrame(target);
-  const nearBuilding = mode === 'photorealistic' || mode === 'osm';
-  const setback = mode === 'approach' ? 180 : nearBuilding ? 38 : 62;
-  let rise = mode === 'approach' ? 680 : nearBuilding ? 22 : 145;
+  // Untextured models need enough distance to read the surrounding blocks.
+  const nearBuilding = mode === 'photorealistic';
+  const setback = mode === 'approach' ? 180 : mode === 'osm' ? 220 : nearBuilding ? 38 : 62;
+  let rise = mode === 'approach' ? 680 : mode === 'osm' ? 175 : nearBuilding ? 22 : 145;
   const eye = (fraction: number) => Cesium.Matrix4.multiplyByPoint(local, new Cesium.Cartesian3(
     -Math.sin(heading) * setback * fraction, -Math.cos(heading) * setback * fraction, rise * fraction,
   ), new Cesium.Cartesian3());

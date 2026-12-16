@@ -89,6 +89,7 @@
   padding: 2px 7px;
   text-align: center;
 }
+.xr-preview-footer small { font-size: 12px; font-weight: 400; }
 .xr-detail { font-size: 13px; }
 #atlas-xr-flat-controls, .xr-alert {
   position: absolute;

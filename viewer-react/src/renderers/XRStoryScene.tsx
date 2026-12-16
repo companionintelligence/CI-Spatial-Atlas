@@ -9,7 +9,8 @@ import { cue, setSoundEnabled, soundEnabled, unlockSound } from '../story/sound.
 import type { DetailState } from './xr/tileHealth.js';
 import { storyPaths } from './xr/pathData.js';
 import './xr/preview.css';
-import { googleApiKey, initialTileSource, tilePreference, type TileSource } from './xr/ImageryGlobe.js';
+import { initialTilePolicy } from './xr/ImageryGlobe.js';
+import { failedTileSource, type TileSource } from './xr/tilePolicy.js';
 
 /**
  * Immersive WebXR renderer (R3F).
@@ -72,8 +73,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
   const derived = useMemo(() => deriveModel(story), [story]);
   const model = memories ?? derived.memories;
   const [focused, setFocused] = useState<string | null>(focusedId ?? null);
-  const [source, setSource] = useState<TileSource>(initialTileSource);
-  const [googleFailed, setGoogleFailed] = useState(false);
+  const [tiles, setTiles] = useState(initialTilePolicy);
   const [credits, setCredits] = useState<string[]>([]);
   const [vrSupported, setVrSupported] = useState<boolean | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
@@ -129,14 +129,12 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
     [onPick],
   );
 
-  // Photorealistic tiles need the Map Tiles API enabled on the key, which is a
-  // separate switch from the other Maps products Atlas uses. Falling back keeps
-  // a misconfigured key from leaving the viewer staring at an empty sky.
-  const onSourceFailed = useCallback((failed: TileSource) => {
-    if (failed === 'google') {
-      setGoogleFailed(true);
-      setSource('esri');
-    }
+  const onSourceFailed = useCallback((failed: TileSource, allowIon?: boolean) => {
+    setTiles(policy => failedTileSource(policy, failed, allowIon));
+  }, []);
+  const onSourceChange = useCallback((source: TileSource) => {
+    setTiles(policy => !policy.hybrid || policy.source === source || (source !== 'esri' && source !== policy.near)
+      ? policy : { ...policy, source });
   }, []);
 
   const enter = useCallback(async (mode: XREntry) => {
@@ -181,10 +179,10 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             controls={controls}
             onClearFocus={clearFocus}
             onDetail={setDetail}
-            source={source}
+            source={tiles.source}
             onSourceFailed={onSourceFailed}
-            onSourceChange={setSource}
-            autoGoogle={tilePreference() === 'hybrid' && !!googleApiKey() && !googleFailed}
+            onSourceChange={onSourceChange}
+            autoGoogle={tiles.hybrid ? tiles.near : null}
             onAttributions={setCredits}
           />
         </XR>

@@ -1,30 +1,10 @@
-/**
- * Real imagery on the immersive globe, streamed as 3D Tiles.
- *
- * Two sources, both real, chosen by `?tiles=`:
- *
- *  - **Esri World Imagery** (`esri`) through `XYZTilesPlugin` in ellipsoid mode,
- *    which turns an ordinary slippy-tile pyramid into a WGS84 globe with proper
- *    LOD. Keyless, and the same source the Cesium renderer's "Satellite"
- *    basemap uses (`basemaps.ts`), so both renderers show the same Earth.
- *  - **Google Photorealistic 3D Tiles** (`google`) when a Maps Platform key is
- *    configured — actual 3D geometry, which is what makes leaning in over a
- *    memory feel like Earth VR rather than a textured ball.
- *
- * `auto` (the default) prefers Google when a key exists and falls back to Esri
- * if that tileset fails to load, because a globe that silently renders nothing
- * is indistinguishable from a broken app — and the Maps Tiles API is a separate
- * enablement from the other Maps products this key is used for.
- *
- * Attribution is not optional for either source. Both are third-party imagery
- * whose terms require the credit, and in a headset there is no DOM to put it
- * in, so the attributions are lifted out to the caller to render in-scene.
- */
+/** Stream satellite imagery at orbital scale and Google photorealistic
+ * tiles near a selected place. Both paths supply in-scene credits. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { buildModuleUrl } from 'cesium';
 import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector2, type Camera, type Object3D } from 'three';
-import { GoogleCloudAuthPlugin, TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
+import { TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
 import { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
 import { EARTH_RADIUS_M, playerHeight, playerToEarth } from './worldTransform.js';
 import { sunDirectionEarth } from './skyTime.js';
@@ -33,6 +13,8 @@ import type { WorldHandle } from './useGlobeLocomotion.js';
 import { syncTileCameras } from './tileCameras.js';
 import { createTileHealth, recordTileError, recordTileModel, sceneDetailState, type DetailState } from './tileHealth.js';
 import { watchTileAttributions } from './tileAttributions.js';
+import { tilePolicy, type TileSource } from './tilePolicy.js';
+import { tileAccessFailure, registerPhotorealAuth } from './tileAuth.js';
 
 /** WGS84 polar radius over equatorial radius — the ellipsoid's flattening. */
 const POLAR_RATIO = 6_356_752.314245 / 6_378_137;
@@ -40,14 +22,12 @@ const POLAR_RATIO = 6_356_752.314245 / 6_378_137;
 const ESRI_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const ESRI_CREDIT =
-  'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community';
+  'Satellite imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community';
 /** Esri's World Imagery cache tops out here; asking beyond it only 404s. */
 const ESRI_MAX_LEVEL = 18;
 /** Cesium ships these Natural Earth II tiles with Atlas already. Level 1 is a
  * 1024 × 512 whole-Earth image, available locally while network tiles stream. */
 const BASEMAP_LEVELS = [1, 2] as const;
-
-export type TileSource = 'esri' | 'google';
 
 export interface ImageryGlobeProps {
   source: TileSource;
@@ -62,7 +42,7 @@ export interface ImageryGlobeProps {
   errorTarget?: number;
   onAttributions?: (lines: string[]) => void;
   /** Called when the chosen source cannot load, so the caller can fall back. */
-  onFailed?: (source: TileSource) => void;
+  onFailed?: (source: TileSource, allowIon?: boolean) => void;
   onDetail?: (state: DetailState) => void;
   world: WorldHandle;
   sky: boolean;
@@ -254,10 +234,10 @@ function useAttributions(tiles: TilesRendererImpl | null, onAttributions: ((line
 const _drawingSize = new Vector2();
 
 export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onDetail, world, sky, timeMs, conditionsAt, cloudCover }: ImageryGlobeProps) {
-  const google = source === 'google';
+  const google = source !== 'esri';
   const lighting = useMemo(rasterLighting, []);
   const [tiles, setTiles] = useState<TilesRendererImpl | null>(null);
-  useAttributions(tiles, onAttributions, google ? ['Imagery © Google'] : [ESRI_CREDIT]);
+  useAttributions(tiles, onAttributions, google ? [source === 'ion-google' ? 'Google Maps · Cesium ion' : 'Google Maps'] : [ESRI_CREDIT]);
 
   // A coarse model can load successfully while every subsequent detail tile
   // fails. Keep fallback available after that first success, but require a
@@ -286,13 +266,16 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     next.downloadQueue.maxJobs = 4;
     next.parseQueue.maxJobs = 2;
     if (google) {
-      next.registerPlugin(new GoogleCloudAuthPlugin({ apiToken: googleApiKey() ?? '', autoRefreshToken: true, useRecommendedSettings: false }));
+      registerPhotorealAuth(next, source, source === 'ion-google' ? ionToken : mapsKey);
       next.registerPlugin(new TileCompressionPlugin({ disableMipmaps: false }));
     } else {
       next.registerPlugin(new XYZTilesPlugin({ levels: ESRI_MAX_LEVEL, shape: 'ellipsoid', useRecommendedSettings: false }));
     }
-    const loadError = (event: { tile: unknown | null }) => {
-      if (recordTileError(health.current, event.tile === null, performance.now())) onFailed?.(source);
+    const loadError = (event: { tile: unknown | null; error: Error }) => {
+      const reason = tileAccessFailure(event.error);
+      if (recordTileError(health.current, reason === 'quota' || event.tile === null, performance.now())) {
+        onFailed?.(source, reason === 'denied');
+      }
     };
     const loadModel = ({ scene }: { scene: Object3D }) => {
       if (!google) scene.traverse(node => {
@@ -357,6 +340,9 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     const stateNow = sceneDetailState(tiles.visibleTiles.size, tiles.loadProgress, moving,
       health.current.fallbackRequested && health.current.recentErrors > 0,
       now - Math.max(lastModel.current, lastMotion.current));
+    if (google && stateNow === 'limited' && !tiles.visibleTiles.size && recordTileError(health.current, true, now)) {
+      onFailed?.(source);
+    }
     if (stateNow !== 'ready') quietSince.current = 0;
     else if (!quietSince.current) quietSince.current = now;
     if (stateNow !== detail.current && (!quietSince.current || now - quietSince.current > 300)) {
@@ -375,20 +361,11 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
   );
 }
 
-/** The Maps Platform key, if one is configured. Never logged, never rendered. */
-export function googleApiKey(): string | undefined {
-  const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
-  return env.VITE_GOOGLE_MAPS_API_KEY || undefined;
-}
+const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
+const mapsKey = env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '';
+const ionToken = env.VITE_CESIUM_ION_TOKEN?.trim() ?? '';
 
-/** Resolve `?tiles=` against what is actually configured. */
-export function initialTileSource(): TileSource {
-  const preference = tilePreference();
-  return preference !== 'esri' && preference !== 'hybrid' && googleApiKey() ? 'google' : 'esri';
-}
-
-/** `hybrid` saves tile memory by using Esri at orbit scale. */
-export function tilePreference(): 'auto' | 'hybrid' | TileSource {
+export function initialTilePolicy() {
   const wanted = new URLSearchParams(window.location.search).get('tiles');
-  return wanted === 'esri' || wanted === 'google' || wanted === 'hybrid' ? wanted : 'auto';
+  return tilePolicy(wanted, !!mapsKey, !!ionToken);
 }

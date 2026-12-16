@@ -17,8 +17,10 @@ import { useViewInAR } from './renderers/useViewInAR.js';
 import { probeXRSupport, type XRLike } from './renderers/rendererForDevice.js';
 import { clearLocalHandoff, writeLocalHandoff } from './story/localHandoff.js';
 
-const googleMapsAvailable = Boolean(
-  (import.meta as unknown as { env: Record<string, string | undefined> }).env.VITE_GOOGLE_MAPS_API_KEY,
+const buildEnv = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
+const buildingsAvailable = Boolean(
+  buildEnv.VITE_GOOGLE_MAPS_API_KEY ||
+  (buildEnv.VITE_CESIUM_ION_TOKEN && buildEnv.VITE_CESIUM_ION_TOKEN !== 'your_cesium_ion_token_here'),
 );
 // Same derivation `InteropPanel` uses for its own upload section, module-scope
 // for the same reason: `import.meta.env` is frozen at build time, so reading it
@@ -1110,6 +1112,7 @@ export function AtlasApp() {
   const draw = useAuthoring(viewer, {
     story: loadedStory,
     enabled: drawing,
+    allowGeocoding: !buildings,
     // Drawn shapes now survive a reload. Same bucket rule as the layer stack —
     // per connected memory, so two accounts on one browser never inherit each
     // other's annotations.
@@ -1621,7 +1624,7 @@ export function AtlasApp() {
             sunLighting={sunLighting}
             buildings={buildings}
             sceneMode={sceneMode}
-            buildingsAvailable={Boolean(googleMapsAvailable)}
+            buildingsAvailable={buildingsAvailable}
             buildingsError={buildingsError}
             onBasemap={map => { setMapWarning(null); setBasemap(map); }}
             weatherEffects={weatherEffects}
