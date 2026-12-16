@@ -26,6 +26,8 @@ import { clearAlphaFor, skyboxVisible, type XRMode } from './sessionMode.js';
 import { NightShell, SkyLight, useSkyGrab } from './SkyGrab.js';
 import { MEMORY_WINDOW_MS, memoriesInWindow } from './skyTime.js';
 import { resetHistoricalTime, timeCountLabel, timeForMemory } from './timeSelection.js';
+import { ImmersiveStreet } from './ImmersiveStreet.js';
+import { hasStreetTiles } from './streetTiles.js';
 import { StreetViewPlate } from './StreetViewPlate.js';
 import { StoryPaths } from './StoryPaths.js';
 import { pathCentre, pathViewRadius, storyPaths } from './pathData.js';
@@ -213,6 +215,29 @@ export function GlobeScene({
   const stops = useMemo(() => memories.filter(m => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs), [memories]);
   const focusedStop = useMemo(() => stops.find(m => m.id === focusedId), [stops, focusedId]);
   const opening = useRef(focusedStop);
+
+  const [street, setStreet] = useState<{ session: XRSession; memory: AtlasMemory } | null>(null);
+  const activeStreet = session && street?.session === session && focusedStop?.id === street.memory.id &&
+    focusedStop.lat === street.memory.lat && focusedStop.lon === street.memory.lon ? street : null;
+  const enterStreet = useCallback((memory: AtlasMemory) => {
+    if (!session || memory.lat == null || memory.lon == null) return;
+    cancelFlight(world);
+    cue('open');
+    setStreet({ session, memory });
+  }, [session, world]);
+  const closeStreet = useCallback(() => {
+    cue('return');
+    setStreet(null);
+  }, []);
+  useEffect(() => {
+    if (!activeStreet && street) setStreet(null);
+    world.inStreet = !!activeStreet;
+    if (!activeStreet) return;
+    return () => {
+      world.inStreet = false;
+      world.recenterEpoch = (world.recenterEpoch ?? 0) + 1;
+    };
+  }, [activeStreet, street, world]);
 
   // ————— time, the second axis —————
   //
@@ -413,6 +438,10 @@ export function GlobeScene({
       recenter(world.head, _arrivalQuaternion, focusedStop);
       arrivedInSession.current = current;
     }
+    if (activeStreet) {
+      routeHeld.current = 0;
+      return;
+    }
     if (pressed) reset();
     // B and Y step through the archive even when its current time window
     // contains just one stop. A recorded path keeps its route shortcut.
@@ -472,7 +501,7 @@ export function GlobeScene({
   // earn their cost once a route or place is near enough to inspect. Hysteresis
   // avoids source churn as a hand zooms around the threshold.
   useFrame(() => {
-    if (!autoGoogle || !onSourceChange) return;
+    if (activeStreet || !autoGoogle || !onSourceChange) return;
     const radius = renderedRadius(world.transform);
     const next = nextAutoTileSource(source, radius, autoGoogle);
     if (next !== source) onSourceChange(next);
@@ -538,6 +567,14 @@ export function GlobeScene({
     windowDays: Math.round(MEMORY_WINDOW_MS / 86_400_000),
   }), [clock.heading, timeFiltered]);
 
+  // Keep the globe transform but unmount its tiles, overlays and input targets.
+  // A street selection must not share the room with another map provider.
+  if (activeStreet) return (
+    <ImmersiveStreet lat={activeStreet.memory.lat!} lon={activeStreet.memory.lon!}
+      session={activeStreet.session} leave={closeStreet}
+      browser={onOpenStreet ? () => onOpenStreet(activeStreet.memory) : undefined} />
+  );
+  const immersive = mode === 'immersive-vr' && !!session && hasStreetTiles;
   return (
     <>
       {/* Space, not the page behind the canvas. Without an explicit clear
@@ -600,11 +637,12 @@ export function GlobeScene({
         onToggleHelp={toggleHelp}
       />
 
-      {/* Remove the preview immediately on imagery fallback or source changes. */}
-      {source !== 'esri' && detail === 'ready' && (!onOpenStreet || session) && (
+      {/* The full sphere replaces the map so it can also open from orbit. */}
+      {(immersive || (source !== 'esri' && detail === 'ready' && (!onOpenStreet || session))) && (
         <StreetViewPlate
           googleReady
-          onOpenStreet={onOpenStreet}
+          immersive={immersive}
+          onOpenStreet={immersive ? enterStreet : onOpenStreet}
           world={world}
           memories={memories}
           focusedId={focusedId}

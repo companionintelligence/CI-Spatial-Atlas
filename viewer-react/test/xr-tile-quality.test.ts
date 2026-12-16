@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TilesRenderer, WGS84_ELLIPSOID } from '3d-tiles-renderer/three';
 import { CompressedTexture, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial,
   PerspectiveCamera, Quaternion, Texture, Vector3 } from 'three';
-import { CityDetail, filterTileMap } from '../src/renderers/xr/tileQuality.js';
+import { CityDetail, filterTileMap, photoTileBudget } from '../src/renderers/xr/tileQuality.js';
 
 function city() {
   const renderer = new TilesRenderer();
@@ -36,8 +36,8 @@ describe('XR city quality', () => {
     expect(detail.focus.errorTarget).toBeCloseTo(45.5);
     update(1000);
     expect(renderer.errorTarget).toBe(8);
-    expect(detail.focus.sphere.radius).toBeCloseTo(220);
-    expect(detail.focus.errorTarget).toBeCloseTo(3.5);
+    expect(detail.focus.sphere.radius).toBeCloseTo(160);
+    expect(detail.focus.errorTarget).toBeCloseTo(1.5);
     expect(renderer.lruCache.maxBytesSize).toBe(bytes);
     expect(renderer.downloadQueue.maxJobs).toBe(jobs);
     expect(renderer.cameras.length).toBe(0);
@@ -94,6 +94,32 @@ describe('XR city quality', () => {
     update(1000, 1800, true);
     update(1000, 2300);
     expect(detail.hasRegion(detail.focus)).toBe(true);
+  });
+
+  it('tries one smaller region after pressure clears and does not oscillate at rest', () => {
+    const {renderer, detail, update} = city();
+    const full = vi.spyOn(renderer.lruCache, 'isFull').mockReturnValue(true);
+    update(1000, 0);
+    update(1000, 1200);
+    full.mockReturnValue(false);
+    update(1000, 4900);
+    expect(detail.hasRegion(detail.focus)).toBe(true);
+    expect(detail.focus.sphere.radius).toBeCloseTo(85);
+    full.mockReturnValue(true);
+    update(1000, 5000);
+    update(1000, 6200);
+    full.mockReturnValue(false);
+    update(1000, 16000);
+    expect(detail.hasRegion(detail.focus)).toBe(false);
+  });
+
+  it('bounds memory and sampling on unknown, low and high-memory devices', () => {
+    const small = { maxBytes: 160 * 1024 ** 2, maxTiles: 320, maxAnisotropy: 4 };
+    expect(photoTileBudget()).toEqual(small);
+    expect(photoTileBudget(4)).toEqual(small);
+    expect(photoTileBudget(NaN)).toEqual(small);
+    expect(photoTileBudget(8)).toEqual({ maxBytes: 224 * 1024 ** 2, maxTiles: 512, maxAnisotropy: 8 });
+    expect(photoTileBudget(128)).toEqual(photoTileBudget(8));
   });
 
   it('honors texture limits, does not re-upload a shared material or rewrite compressed maps', () => {

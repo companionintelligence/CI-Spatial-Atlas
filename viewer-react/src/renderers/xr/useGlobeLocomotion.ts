@@ -17,6 +17,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Matrix4, Object3D, PerspectiveCamera, Quaternion, Ray, Vector2, Vector3 } from 'three';
 import { planJourney, sampleJourney, surfacePivot } from './journeyFlight.js';
 import { cue } from '../../story/sound.js';
+import { zoomAtSurface, type RooftopSurface } from './rooftop.js';
 import {
   applyGrab,
   applyOrbitGrab,
@@ -28,7 +29,6 @@ import {
   EARTH_RADIUS_M,
   grabFrame,
   rotateAbout,
-  setScaleAbout,
   toMatrix,
   type GrabPose,
   type WorldLimits,
@@ -57,8 +57,11 @@ export interface WorldFlight {
 
 /** Shared, mutable handle on the globe — read every frame, never re-rendered. */
 export interface WorldHandle {
+  inStreet?: boolean;
   transform: WorldTransform;
   limits: WorldLimits;
+  /** Only present while a photorealistic tileset is mounted. */
+  surface?: RooftopSurface;
   /** Player-space head position, refreshed each frame for anything that needs it. */
   head: Vector3;
   /** How many hands are currently holding the world (0, 1 or 2). */
@@ -365,6 +368,7 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
     // re-assert it and before the sky grab (-90) reads it, so a hand that has
     // moved off a panel stops being claimed on the very next frame.
     world.uiHands.clear();
+    if (world.inStreet) return;
 
     const xr = state.gl.xr;
     const session = xr.getSession?.() ?? undefined;
@@ -447,11 +451,12 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
         if (o) _gaze.set(0, 0, -1).applyQuaternion(_quat.set(o.x, o.y, o.z, o.w));
         else state.camera.getWorldDirection(_gaze);
         gazeSurfacePivot(world.transform, world.head, _gaze, _zoomPivot);
+        world.surface?.pick(world.transform, world.head, _gaze, _zoomPivot, performance.now());
         const travel = Math.sign(axis) * (Math.abs(axis) - 0.18) / 0.82;
         // Fine positioning near centre, fast travel at full deflection. A
         // dropped frame must never translate into an enormous jump.
         const rate = travel * (0.65 + 1.75 * Math.abs(travel));
-        setScaleAbout(world.transform, world.transform.scale * Math.exp(-rate * Math.min(delta, 0.05)), _zoomPivot);
+        zoomAtSurface(world.transform, world.head, _zoomPivot, -rate * Math.min(delta, 0.05), !!world.surface);
         clampWorld(world.transform, world.head, world.limits, _zoomPivot);
       }
     }
@@ -503,6 +508,7 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
 
     clampWorld(world.transform, world.head, world.limits);
 
+    world.surface?.keepAbove(world.transform, world.head, performance.now(), delta);
     const g = group.current;
     if (g) {
       g.position.copy(world.transform.position);
@@ -556,7 +562,7 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
     const step = w.remaining * (1 - Math.exp(-Math.min(dt, 0.05) * 16));
     w.remaining -= step;
     if (Math.abs(w.remaining) < 0.0001) w.remaining = 0;
-    setScaleAbout(world.transform, world.transform.scale * Math.exp(step), w.pivot);
+    zoomAtSurface(world.transform, world.head, w.pivot, step, !!world.surface);
     clampWorld(world.transform, world.head, world.limits, w.pivot);
   }, -102);
 
@@ -571,6 +577,7 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
       _ray.origin.setFromMatrixPosition(camera.matrixWorld);
       _ray.direction.set(_ndc.x, _ndc.y, 0.5).unproject(camera).sub(_ray.origin).normalize();
       surfacePivot(world.transform, _ray.origin, _ray.direction, target);
+      world.surface?.pick(world.transform, _ray.origin, _ray.direction, target, performance.now());
       return target.distanceTo(_ray.origin);
     };
 
@@ -596,7 +603,7 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
         touch.set(e.offsetX, e.offsetY);
         const next = a.distanceTo(b);
         if (distance > 12 && next > 12) {
-          setScaleAbout(world.transform, world.transform.scale * next / distance, _pos);
+          zoomAtSurface(world.transform, world.head, _pos, Math.log(next / distance), !!world.surface);
           clampWorld(world.transform, world.head, world.limits, _pos);
         }
         world.dragged = 10;

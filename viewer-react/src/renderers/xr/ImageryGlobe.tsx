@@ -10,7 +10,8 @@ import { EARTH_RADIUS_M, playerHeight, playerToEarth } from './worldTransform.js
 import { sunDirectionEarth } from './skyTime.js';
 import { WeatherSky, weatherUniforms } from './WeatherSky.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
-import { CityDetail, filterTileMap } from './tileQuality.js';
+import { CityDetail, filterTileMap, photoTileBudget } from './tileQuality.js';
+import { RooftopSurface } from './rooftop.js';
 import { syncTileCameras } from './tileCameras.js';
 import { createTileHealth, recordTileError, recordTileModel, sceneDetailState, type DetailState } from './tileHealth.js';
 import { watchTileAttributions } from './tileAttributions.js';
@@ -258,13 +259,17 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     next.errorTarget = google ? errorTarget : 1.5;
     // The library's defaults retain ~430 MB and thousands of models, beyond
     // a standalone browser's useful GPU budget. Evict unused content sooner.
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    const budget = photoTileBudget(google ? memory : undefined);
     next.lruCache.minBytesSize = 96 * 1024 * 1024;
-    next.lruCache.maxBytesSize = 160 * 1024 * 1024;
+    next.lruCache.maxBytesSize = budget.maxBytes;
     next.lruCache.minSize = 192;
-    next.lruCache.maxSize = 320;
+    next.lruCache.maxSize = budget.maxTiles;
     next.downloadQueue.maxJobs = 4;
     next.parseQueue.maxJobs = 2;
-    const quality = google ? new CityDetail() : null;
+    const surface = google ? new RooftopSurface(next.group) : undefined;
+    const quality = surface ? new CityDetail(surface) : null;
+    world.surface = surface;
     if (google && quality) {
       next.registerPlugin(quality);
       registerPhotorealAuth(next, source, source === 'ion-google' ? ionToken : mapsKey);
@@ -281,8 +286,8 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     const loadModel = ({ scene }: { scene: Object3D }) => {
       scene.traverse(node => {
         if (!(node instanceof Mesh)) return;
-        if (Array.isArray(node.material)) node.material.forEach(material => filterTileMap(material, supported));
-        else filterTileMap(node.material, supported);
+        if (Array.isArray(node.material)) node.material.forEach(material => filterTileMap(material, supported, budget.maxAnisotropy));
+        else filterTileMap(node.material, supported, budget.maxAnisotropy);
         if (google || !(node.material instanceof MeshBasicMaterial)) return;
         node.material.onBeforeCompile = lighting.tile;
         node.material.customProgramCacheKey = () => 'atlas-raster-tile';
@@ -305,12 +310,13 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     return () => {
       next.removeEventListener('load-error', loadError);
       next.removeEventListener('load-model', loadModel);
+      if (world.surface === surface) delete world.surface;
       next.dispose();
 
       setLayer(null);
       delete (window as unknown as { __atlasTiles?: unknown }).__atlasTiles;
     };
-  }, [source, google, errorTarget, onFailed, onDetail, lighting, supported]);
+  }, [source, google, errorTarget, onFailed, onDetail, lighting, supported, world]);
 
   useFrame((state) => {
     const { uAtlasSun, uAtlasCloud, uAtlasPlace } = lighting.uniforms;

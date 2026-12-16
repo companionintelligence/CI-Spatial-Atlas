@@ -121,7 +121,7 @@ export function useSkyGrab(world: WorldHandle, opts: SkyGrabOptions): void {
       onHands?.(0);
     };
 
-    if (!session || !frame || !space) {
+    if (world.inStreet || !session || !frame || !space) {
       release();
       return;
     }
