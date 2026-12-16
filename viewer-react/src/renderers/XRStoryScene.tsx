@@ -4,7 +4,9 @@ import { XR, createXRStore, useXRSessionModeSupported } from '@react-three/xr';
 import type { Story } from '@companion-atlas/story';
 import { deriveModel, type AtlasMemory } from '../model/atlasModel.js';
 import { GlobeScene, type JourneyControls } from './xr/GlobeScene.js';
-import { GlobeIcon, NextIcon, PrevIcon } from '../ui/icons.js';
+import { StreetViewDialog } from '../ui/StreetViewDialog.js';
+import { streetViewAvailable, streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
+import { GlobeIcon, CameraIcon, NextIcon, PrevIcon } from '../ui/icons.js';
 import { cue, setSoundEnabled, soundEnabled, unlockSound } from '../story/sound.js';
 import type { DetailState } from './xr/tileHealth.js';
 import { storyPaths } from './xr/pathData.js';
@@ -76,6 +78,8 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
   const [tiles, setTiles] = useState(initialTilePolicy);
   const [credits, setCredits] = useState<string[]>([]);
   const [vrSupported, setVrSupported] = useState<boolean | null>(null);
+  const [street, setStreet] = useState<{ memory: AtlasMemory; panorama: string; resume?: XREntry } | null>(null);
+  const leaving = useRef(false);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [showFlatTools, setShowFlatTools] = useState(false);
   const [sounds, setSounds] = useState(soundEnabled);
@@ -137,6 +141,23 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
       ? policy : { ...policy, source });
   }, []);
 
+  // A cross-origin panorama is a browser surface. Only leave the immersive
+  // session when the user has selected the explicit exit action on the wrist.
+  const openStreet = useCallback(async (memory: AtlasMemory) => {
+    const panorama = streetViewPanoramaUrl(memory.lat, memory.lon);
+    if (leaving.current || !panorama || !streetViewEmbedAvailable()) return;
+    leaving.current = true;
+    const { session, mode } = xrStore.getState();
+    try {
+      if (session) await session.end();
+      setStreet({ memory, panorama, resume: session ? (mode === 'immersive-ar' ? 'ar' : 'vr') : undefined });
+    } catch {
+      setEntryError('Could not leave the session. Exit XR to open Street View.');
+    } finally {
+      leaving.current = false;
+    }
+  }, []);
+
   const enter = useCallback(async (mode: XREntry) => {
     unlockSound();
     setEntryError(null);
@@ -178,6 +199,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             onFocus={focus}
             controls={controls}
             onClearFocus={clearFocus}
+            onOpenStreet={!streetViewAvailable() && streetViewEmbedAvailable() ? openStreet : undefined}
             onDetail={setDetail}
             source={tiles.source}
             onSourceFailed={onSourceFailed}
@@ -187,6 +209,12 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
           />
         </XR>
       </Canvas>
+
+      {street && <StreetViewDialog memory={street.memory} panorama={street.panorama}
+        dismiss={() => setStreet(null)} resume={street.resume && {
+          label: street.resume === 'ar' ? 'Return to AR' : 'Return to VR',
+          enter: () => { setStreet(null); if (street.resume) void enter(street.resume); },
+        }} />}
 
       <header className="xr-preview-header">
         <a href={back.toString()} title="Back to the map"><GlobeIcon /> Atlas</a>
@@ -229,6 +257,9 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             </button>
             <button type="button" aria-label="Next memory" onClick={() => step(1)}><NextIcon /></button>
           </>}
+          {current && streetViewEmbedAvailable() && streetViewPanoramaUrl(current.lat, current.lon) &&
+            <button type="button" aria-label="Street View" title="Street View" aria-haspopup="dialog"
+              onClick={() => void openStreet(current)}><CameraIcon /></button>}
         </nav>
         <small>{credits.join(' · ')}</small>
       </footer>

@@ -26,18 +26,18 @@ describe('XR city quality', () => {
     const bytes = renderer.lruCache.maxBytesSize;
     const jobs = renderer.downloadQueue.maxJobs;
     update(8000);
-    expect(renderer.loadAncestors).toBe(false);
-    expect(renderer.loadSiblings).toBe(false);
+    expect(renderer.loadAncestors).toBe(true);
+    expect(renderer.loadSiblings).toBe(true);
     expect(renderer.errorTarget).toBe(6);
     expect(detail.hasRegion(detail.focus)).toBe(true);
-    expect(detail.focus.sphere.radius).toBe(1900);
-    expect(detail.focus.errorTarget).toBeCloseTo(24);
+    expect(detail.focus.sphere.radius).toBe(1400);
+    expect(detail.focus.errorTarget).toBeCloseTo(28);
     update(13000);
-    expect(detail.focus.errorTarget).toBeCloseTo(39);
+    expect(detail.focus.errorTarget).toBeCloseTo(45.5);
     update(1000);
-    expect(renderer.errorTarget).toBe(5);
-    expect(detail.focus.sphere.radius).toBeCloseTo(300);
-    expect(detail.focus.errorTarget).toBeCloseTo(3);
+    expect(renderer.errorTarget).toBe(8);
+    expect(detail.focus.sphere.radius).toBeCloseTo(220);
+    expect(detail.focus.errorTarget).toBeCloseTo(3.5);
     expect(renderer.lruCache.maxBytesSize).toBe(bytes);
     expect(renderer.downloadQueue.maxJobs).toBe(jobs);
     expect(renderer.cameras.length).toBe(0);
@@ -61,6 +61,8 @@ describe('XR city quality', () => {
     update(900);
     expect(detail.hasRegion(detail.focus)).toBe(false);
     expect(renderer.errorTarget).toBe(8);
+    expect(renderer.loadAncestors).toBe(true);
+    expect(renderer.loadSiblings).toBe(true);
   });
 
   it('keeps a stable region through small movements and tracks rotated Earth', () => {

@@ -21,7 +21,7 @@
 #
 # Optional build-time secrets, read by viewer-react when it builds. Unset, the
 # viewer falls back without them: VITE_CESIUM_ION_TOKEN (World Imagery and
-# Terrain) and VITE_GOOGLE_MAPS_API_KEY (3D buildings and Street View).
+# Terrain and Google 3D) and the restricted Maps Embed key for Street View.
 #
 # Runs on workflow_dispatch while the push-to-main trigger is gated off (see
 # `on:` below). A restored push trigger would run the dry run only: deploying
@@ -98,8 +98,10 @@ jobs:
         run: npm run build
         env:
           VITE_CESIUM_ION_TOKEN: ${{ inputs.deploy && secrets.VITE_CESIUM_ION_TOKEN || '' }}
-          VITE_GOOGLE_MAPS_API_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_API_KEY || '' }}
-          VITE_GOOGLE_MAPS_EMBED_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_EMBED_KEY || '' }}
+          # The existing key works for Embed. Keep direct billed services
+          # opt-in so neither renderer opens a denied Maps session before ion.
+          VITE_GOOGLE_MAPS_API_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_DIRECT_KEY || '' }}
+          VITE_GOOGLE_MAPS_EMBED_KEY: ${{ inputs.deploy && (secrets.VITE_GOOGLE_MAPS_EMBED_KEY || secrets.VITE_GOOGLE_MAPS_API_KEY) || '' }}
           VITE_OIDC_ISSUER: https://hub.ci.computer/api/auth
           VITE_OIDC_CLIENT_ID: companion-atlas
           VITE_OIDC_REDIRECT_URI: https://atlas.ci.computer/

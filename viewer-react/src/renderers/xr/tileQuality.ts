@@ -30,13 +30,8 @@ export class CityDetail extends LoadRegionPlugin {
     tiles: TilesRenderer, camera: Camera, eye: Vector3, earthRotation: Quaternion,
     now: number, moving: boolean, baseError: number,
   ) {
-    // Keep ancestor coverage through the first visible frame. Once a surface
-    // exists the renderer can keep a displayed parent until its visible
-    // children are ready, without also downloading offscreen siblings.
-    if (tiles.loadAncestors && tiles.visibleTiles.size > 0) {
-      tiles.loadAncestors = false;
-      tiles.loadSiblings = false;
-    }
+    // Preserve parent and sibling coverage as the view tilts. A single frame
+    // without a visible parent can expose sky between concentric detail levels.
     // A full cache during a flight is normal. Sustained pressure at rest
     // disables the extra region until navigation resumes, avoiding oscillation.
     if (tiles.lruCache.isFull()) {
@@ -47,7 +42,7 @@ export class CityDetail extends LoadRegionPlugin {
       if (moving) this.limited = false;
     }
     tiles.errorTarget = moving ? 16 : baseError;
-    if (moving || this.limited || tiles.loadAncestors) {
+    if (moving || this.limited || !tiles.visibleTiles.size) {
       this.clearRegions();
       return;
     }
@@ -65,11 +60,13 @@ export class CityDetail extends LoadRegionPlugin {
       return;
     }
 
-    tiles.errorTarget = Math.min(baseError, distance < 3200 ? 5 : 6);
+    // Spend detail near the memory. Keep a wider error tolerance on the
+    // periphery of a steep close-up, where many more levels overlap.
+    tiles.errorTarget = Math.min(baseError, distance < 3200 ? 8 : 6);
     const sphere = this.focus.sphere;
-    const radius = Math.min(1900, Math.max(26, distance * 0.30));
+    const radius = Math.min(1400, Math.max(22, distance * 0.22));
     // SphereRegion uses geometric error in metres, not screen pixels.
-    const error = Math.max(0.65, distance * 0.003);
+    const error = Math.max(0.75, distance * 0.0035);
     // Keep the selection stable through head jitter. Re-evaluate under
     // deliberate turns, zoom changes and every new arrival.
     if (this.hit.distanceToSquared(sphere.center) > (radius * 0.18) ** 2
