@@ -89,9 +89,12 @@ describe('gaze-anchored zoom', () => {
     transform.scale = 0.45 / EARTH_RADIUS_M;
     const head = new Vector3(0, 1.5, 0);
     const pivot = gazeSurfacePivot(transform, head, new Vector3(0, 0, -1), new Vector3());
-    expect(pivot.z).toBeCloseTo(-0.7, 5);
+    // The identity rotation points the north pole at us. A sphere would
+    // hold the pivot 21 km above the imagery instead of on the ground.
+    const pole = -1.15 + 0.45 * 6_356_752.314245 / EARTH_RADIUS_M;
+    expect(pivot.z).toBeCloseTo(pole, 9);
     const away = gazeSurfacePivot(transform, head, new Vector3(1, 0, 0), new Vector3());
-    expect(away.z).toBeCloseTo(-0.7, 5);
+    expect(away.z).toBeCloseTo(pole, 9);
   });
 });
 

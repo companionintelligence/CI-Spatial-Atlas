@@ -39,4 +39,8 @@ describe('weatherScenePreset', () => {
     expect(snow?.precipitation.kind).toBe('snow');
     expect(snow?.precipitation.intensity).toBeGreaterThan(0);
   });
+
+  it.each([80, 81, 82])('models showers (code %i) as rain, not snowfall', (code) => {
+    expect(weatherScenePreset(weather(code))?.precipitation.kind).toBe('rain');
+  });
 });

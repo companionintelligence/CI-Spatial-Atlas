@@ -31,6 +31,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { cue } from '../../story/sound.js';
 import type { ThreeEvent } from '@react-three/fiber';
 import { Group, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import type { MeshBasicMaterial } from 'three';
@@ -166,7 +167,15 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
     return () => dictation.current?.cancel();
   }, []);
 
-  const view = useMemo(() => buildMenu(memories, state, time, helpOpen), [memories, state, time, helpOpen]);
+  const view = useMemo(() => {
+    const result = buildMenu(memories, state, time, helpOpen);
+    // The places and page controls are the primary actions. Keep filters
+    // together below the list, with static time information last.
+    const rank = ({ action }: typeof result.rows[number]) =>
+      action.kind === 'select' ? 0 : action.kind === 'page' ? 1 : action.kind === 'none' ? 3 : 2;
+    result.rows.sort((a, b) => rank(a) - rank(b));
+    return result;
+  }, [memories, state, time, helpOpen]);
 
   const listen = useCallback(() => {
     if (dictation.current) {
@@ -189,6 +198,7 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
         onTravel(action.memory);
         return;
       }
+      if (action.kind !== 'none' && action.kind !== 'voice') cue('select');
       if (action.kind === 'voice') {
         listen();
         return;
@@ -233,6 +243,7 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
         view.rows.map((r) => r.label),
         PANEL_PX,
         PANEL_PX,
+        view.rows.map(row => row.action.kind),
       );
       setCard(made);
     });
@@ -426,7 +437,7 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
     const bar = highlight.current;
     const bounds = row >= 0 ? card.rows?.[row] : undefined;
     if (bar) {
-      bar.visible = !!bounds;
+      bar.visible = !!bounds && view.rows[row]?.action.kind !== 'none';
       if (bounds) {
         const h = (bounds.bottom - bounds.top) * height;
         bar.scale.set(PANEL_WIDTH * 0.97, h, 1);
@@ -480,7 +491,7 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
       <mesh ref={highlight} renderOrder={31} frustumCulled={false} visible={false}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial
-          color="#72ddd4"
+          color="#ffca7b"
           transparent
           opacity={HIGHLIGHT_OPACITY}
           depthTest={false}

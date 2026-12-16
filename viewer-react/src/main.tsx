@@ -63,4 +63,13 @@ void maybeInstallXREmulator()
         <XRAtlasApp entry={choice === 'xr-ar' ? 'ar' : 'vr'} />
       </StrictMode>,
     );
+  })
+  .catch(() => {
+    reactRoot.render(
+      <div className="atlas-boot" role="alert"><div className="msg">
+        <strong>Atlas couldn’t start.</strong>
+        <span>Check your connection and try loading the globe again.</span>
+        <button className="atlas-btn primary" onClick={() => location.reload()}>Reload Atlas</button>
+      </div></div>,
+    );
   });

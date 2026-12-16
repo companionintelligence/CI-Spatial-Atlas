@@ -13,7 +13,7 @@ import { createTerrain, guardRootTileStalls } from '../src/renderers/terrain.js'
  * that *have* geometry — so with the roots gone the globe draws no surface at
  * all and renders black, however good the imagery underneath is. That is the
  * black globe people kept blaming on imagery. The full derivation is on
- * `watchTerrainFailure` in CesiumStoryViewer.tsx.
+ * `watchTerrainFailure` in terrain.ts.
  *
  * These tests drive the listener directly with `TileProviderError`s of the
  * shape Cesium's own `GlobeSurfaceTile.requestTileGeometry` reports. Nothing

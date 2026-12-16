@@ -432,10 +432,9 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
   return [
     {
       id: 'natural',
-      label: 'Natural Earth',
-      hint: 'Offline · always available',
-      // No licence/attribution: it is Cesium's bundled asset, already credited
-      // by Cesium itself, and no request leaves the machine to draw it.
+      label: 'Offline globe',
+      hint: 'NASA Blue Marble · Natural Earth backup',
+      attribution: 'Blue Marble, July 2004 · Reto Stöckli / NASA Earth Observatory',
     },
     {
       id: 'imagery',
@@ -544,14 +543,8 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
 export const BASEMAPS: Basemap[] = buildBasemaps();
 
 /**
- * Default to satellite imagery, not the bundled offline raster.
- *
- * NaturalEarthII ships only two zoom levels, so it renders a recognisable Earth
- * from orbit and nothing at all once the camera drops to the few-hundred-km
- * altitude a memory pin is actually viewed from — the globe simply goes black,
- * which is the "looks broken" state this viewer shipped with. Esri's cache goes
- * to level 18, so there is real ground under a pin at every altitude. The
- * offline raster stays mounted underneath as the no-network floor.
+ * Esri supplies detail down to level 18. Keep the bundled orbital imagery
+ * underneath while high-resolution tiles arrive.
  */
 export const DEFAULT_BASEMAP = 'imagery';
 
@@ -583,7 +576,7 @@ export const OFFLINE_BASEMAP = 'natural';
 export function resolveBasemap(id: string | undefined, list: Basemap[] = BASEMAPS): Basemap {
   const offline: Basemap = list.find((b) => !b.create) ?? {
     id: OFFLINE_BASEMAP,
-    label: 'Natural Earth',
+    label: 'Offline globe',
     hint: 'Offline · always available',
   };
   if (!id) return list.find((b) => b.id === DEFAULT_BASEMAP) ?? offline;
@@ -595,9 +588,30 @@ export function resolveBasemap(id: string | undefined, list: Basemap[] = BASEMAP
   );
 }
 
-/** Cesium's bundled raster, always mounted under online imagery and visible
- * when Natural Earth is selected or online imagery is unavailable. */
-export async function offlineImagery(): Promise<Cesium.ImageryProvider> {
+/**
+ * The 4096 × 2048 July 2004 composite comes from NASA's own image service:
+ * https://assets.science.nasa.gov/dynamicimage/assets/science/esd/eo/images/bmng/bmng-topography-bathymetry/july/world.topo.bathy.200407.3x5400x2700.jpg?w=4096
+ * Keep it same-origin. The date describes the static floor, not a forecast
+ * or a historical satellite observation at the story's playhead.
+ */
+export async function offlineImagery(maxTextureSize: number): Promise<Cesium.ImageryProvider> {
+  if (maxTextureSize >= 4096) {
+    const source = new URL('./blue-marble-july-2004.jpg', import.meta.url).href;
+    const page = 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/#july';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        Cesium.SingleTileImageryProvider.fromUrl(source, {
+          credit: new Cesium.Credit(`<a href="${page}">Blue Marble · Reto Stöckli / NASA Earth Observatory</a>`),
+        }),
+        new Promise<never>((_, reject) => { timer = setTimeout(reject, 1800); }),
+      ]);
+    } catch {
+      // On a cache miss or a slow connection use the small, tiled fallback.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   return Cesium.TileMapServiceImageryProvider.fromUrl(
     Cesium.buildModuleUrl('Assets/Textures/NaturalEarthII'),
   );

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type SVGProps } from 'react';
 import { BASEMAPS, DEFAULT_BASEMAP } from '../renderers/basemaps.js';
-import { BuildingIcon, LayersIcon, PlusIcon, SearchIcon, SunIcon } from './icons.js';
+import { CloudIcon, BuildingIcon, LayersIcon, PlusIcon, SearchIcon, SunIcon } from './icons.js';
 import {
   describeAvailability,
   FORMAT_META,
@@ -34,7 +34,7 @@ import '../layers/layers.css';
 export function MapLayers({
   open, basemap, satelliteSource = 'esri', sunLighting, buildings, buildingsAvailable, buildingsError,
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
-  layers, catalog = LAYER_CATALOG,
+  layers, display, weatherEffects, onWeather, catalog = LAYER_CATALOG,
 }: {
   open: boolean;
   basemap: string;
@@ -52,6 +52,9 @@ export function MapLayers({
   onClose: () => void;
   /** The layer stack. Omit to render the original basemap-only popover. */
   layers?: LayerControl;
+  display?: ReactNode;
+  weatherEffects?: boolean;
+  onWeather?: () => void;
   /** Override the built-in catalog (tests, or a deployment with its own set). */
   catalog?: CatalogEntry[];
 }) {
@@ -60,7 +63,7 @@ export function MapLayers({
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); popRef.current?.querySelector('button')?.focus(); } };
     const onDown = (e: PointerEvent) => {
       if (!popRef.current?.contains(e.target as Node)) onClose();
     };
@@ -91,10 +94,11 @@ export function MapLayers({
 
       {open && (
         <div className={`atlas-layers-pop${layers ? ' has-manager' : ''}`} role="dialog" aria-label="Map layers">
-          <div className="atlas-menu-head"><strong>Map appearance</strong><button type="button" aria-label="Close map menu" onClick={onClose}>×</button></div>
+          <div className="atlas-menu-head"><strong>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={onClose}>×</button></div>
           {layers && (
             <div className="laym-tabs" role="tablist" aria-label="Layer panels">
               <Tab id="basemap" current={tab} onSelect={setTab}>Basemap</Tab>
+              {display && <Tab id="display" current={tab} onSelect={setTab}>Display</Tab>}
               <Tab id="layers" current={tab} onSelect={setTab} count={layers.count}>Layers</Tab>
               <Tab id="catalog" current={tab} onSelect={setTab}>Catalog</Tab>
             </div>
@@ -113,8 +117,15 @@ export function MapLayers({
                 onToggleSun={onToggleSun}
                 onToggleBuildings={onToggleBuildings}
               />
+              {onWeather && <button type="button" className={`lay-row${weatherEffects ? ' active' : ''}`}
+                aria-pressed={weatherEffects} onClick={onWeather}>
+                <CloudIcon/><span className="lay-label">Weather</span>
+                <span className="lay-hint">{weatherEffects ? 'At the selected place and hour' : 'Hide weather effects'}</span>
+              </button>}
             </div>
           )}
+
+          {tab === 'display' && display && <div role="tabpanel" aria-label="Display">{display}</div>}
 
           {layers && tab === 'layers' && (
             <div role="tabpanel" aria-label="Layers">
@@ -133,7 +144,7 @@ export function MapLayers({
   );
 }
 
-type PanelTab = 'basemap' | 'layers' | 'catalog';
+type PanelTab = 'display' | 'basemap' | 'layers' | 'catalog';
 
 function Tab({ id, current, onSelect, count, children }: {
   id: PanelTab;
@@ -208,7 +219,7 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
           {buildingsError
             ? buildingsError
             : !buildingsAvailable
-            ? 'Needs a Google Maps key'
+            ? 'Unavailable in this viewer'
             : buildings
               ? 'Google Photorealistic 3D Tiles'
               : 'Real building geometry'}
@@ -231,7 +242,7 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
           {buildings
             ? 'Hidden while 3D buildings are on'
             : sunLighting
-              ? 'Real terminator — night side is dark'
+              ? 'Follow the story clock'
               : 'Evenly lit globe'}
         </span>
       </button>

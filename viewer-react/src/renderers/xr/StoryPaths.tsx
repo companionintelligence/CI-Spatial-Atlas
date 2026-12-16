@@ -22,9 +22,9 @@ const _matrix = new Matrix4();
 
 export function StoryPaths({ story, memories, world }: { story: Story; memories: AtlasMemory[]; world: WorldHandle }) {
   const mesh = useRef<InstancedMesh>(null);
+  const recorded = useMemo(() => storyPaths(story), [story]);
   const segments = useMemo<Segment[]>(() => {
     const result: Segment[] = [];
-    const recorded = storyPaths(story);
     for (const path of recorded.length ? recorded : journeyLinks(memories)) {
       const color = new Color(path.color);
       const earth = path.points.map((p) => geodeticToEarth(p.lat, p.lon, (p.height ?? 0) + 30, new Vector3()));
@@ -36,7 +36,7 @@ export function StoryPaths({ story, memories, world }: { story: Story; memories:
       }
     }
     return result;
-  }, [story, memories]);
+  }, [recorded, memories]);
 
   useLayoutEffect(() => {
     const node = mesh.current;
@@ -50,6 +50,10 @@ export function StoryPaths({ story, memories, world }: { story: Story; memories:
     const node = mesh.current;
     if (!node) return;
     const transform = world.transform;
+    // Approximate arcs are drawn high above the surface. They belong on
+    // the overview, while only real tracks should appear in a city.
+    node.visible = recorded.length > 0 || transform.scale < 1 / 800_000;
+    if (!node.visible) return;
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i]!;
       earthToPlayer(transform, segment.start, _a);

@@ -14,7 +14,9 @@
  */
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Matrix4, Object3D, PerspectiveCamera, Quaternion, Ray, Sphere, Vector2, Vector3 } from 'three';
+import { Matrix4, Object3D, PerspectiveCamera, Quaternion, Ray, Vector2, Vector3 } from 'three';
+import { planJourney, sampleJourney, surfacePivot } from './journeyFlight.js';
+import { cue } from '../../story/sound.js';
 import {
   applyGrab,
   applyOrbitGrab,
@@ -48,11 +50,9 @@ import {
 
 /** An eased move to a new framing — what "take me to this memory" runs. */
 export interface WorldFlight {
-  from: WorldTransform;
-  to: WorldTransform;
+  legs: ReturnType<typeof planJourney>;
   /** `performance.now()` when it started. */
   start: number;
-  seconds: number;
 }
 
 /** Shared, mutable handle on the globe — read every frame, never re-rendered. */
@@ -118,12 +118,10 @@ export function cancelFlight(world: WorldHandle): boolean {
 function advanceFlight(world: WorldHandle, now: number): void {
   const flight = world.flight;
   if (!flight) return;
-  const raw = Math.min(1, (now - flight.start) / (flight.seconds * 1000));
-  const k = raw * raw * (3 - 2 * raw); // smoothstep: no jolt at either end
-  world.transform.position.lerpVectors(flight.from.position, flight.to.position, k);
-  world.transform.quaternion.slerpQuaternions(flight.from.quaternion, flight.to.quaternion, k);
-  world.transform.scale = flight.from.scale * (flight.to.scale / flight.from.scale) ** k;
-  if (raw >= 1) world.flight = null;
+  if (sampleJourney(flight.legs, (now - flight.start) / 1000, world.transform)) {
+    world.flight = null;
+    cue('arrive');
+  }
 }
 
 const _mat = new Matrix4();
@@ -148,7 +146,6 @@ const _pos = new Vector3();
 const _pos2 = new Vector3();
 const _quat = new Quaternion();
 const _ray = new Ray();
-const _sphere = new Sphere();
 const _ndc = new Vector2();
 const _right = new Vector3();
 const _up = new Vector3();
@@ -164,14 +161,7 @@ const TURN_AXIS = new Vector3(0, 1, 0);
 
 /** The visible surface under gaze, or the nearest surface when looking away. */
 export function gazeSurfacePivot(t: WorldTransform, head: Vector3, gaze: Vector3, target: Vector3): Vector3 {
-  _sphere.center.copy(t.position);
-  _sphere.radius = EARTH_RADIUS_M * t.scale;
-  _ray.origin.copy(head);
-  _ray.direction.copy(gaze).normalize();
-  if (_ray.intersectSphere(_sphere, target)) return target;
-  target.copy(head).sub(_sphere.center);
-  if (target.lengthSq() < 1e-8) target.copy(gaze).negate();
-  return target.normalize().multiplyScalar(_sphere.radius).add(_sphere.center);
+  return surfacePivot(t, head, gaze, target);
 }
 
 /**
@@ -329,12 +319,12 @@ function readHead(frame: XRFrame | undefined, space: XRReferenceSpace | undefine
 }
 
 /** Start an eased move to a new framing (see `advanceFlight`). */
-export function flyTo(world: WorldHandle, to: WorldTransform, seconds = 1.4): void {
+export function flyTo(world: WorldHandle, to: WorldTransform, seconds = 1.4, aim?: Vector3): void {
+  cue('fly');
+  const from = copyWorldTransform(world.transform, createWorldTransform());
   world.flight = {
-    from: copyWorldTransform(world.transform, createWorldTransform()),
-    to,
+    legs: planJourney(from, to, world.head, seconds, aim),
     start: performance.now(),
-    seconds,
   };
 }
 
@@ -368,6 +358,7 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
     seeded: false,
   });
   const { onHandsChanged } = opts;
+  const zoomHeld = useRef(false);
 
   useFrame((state, delta, frame) => {
     // One frame, one claim. Cleared here at priority -100, before the panels
@@ -387,6 +378,7 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
       grab.current.hands = 0;
       previous.current.seeded = false;
       snap.current = createSnapTurnState();
+      zoomHeld.current = false;
     }
     readHead(frame, space, state.camera, world.head);
     const comfort = world.comfort ?? DEFAULT_COMFORT;
@@ -400,6 +392,7 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
       // two redefines the frame completely, and carrying the old start matrix
       // across snaps the planet across the room.
       if (grab.current.hands !== held.length) {
+        if (held.length === 2) cue('zoom');
         grab.current.hands = held.length;
         grab.current.grabStart.copy(_grabNow);
         toMatrix(world.transform, grab.current.worldStart);
@@ -414,7 +407,8 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
       // player; once they are down near the surface a grab should pull them
       // across it instead.
       _worldCentre.setFromMatrixPosition(grab.current.worldStart);
-      const renderedRadius = grab.current.worldStart.elements[0] * EARTH_RADIUS_M;
+      // An individual element includes the rotation and can even be negative.
+      const renderedRadius = grab.current.worldStart.getMaxScaleOnAxis() * EARTH_RADIUS_M;
       const headDistance = world.head.distanceTo(_worldCentre);
       const holdingTheGlobe = headDistance > renderedRadius * ORBIT_MIN_HEAD_DISTANCE;
       if (held.length === 1 && holdingTheGlobe) {
@@ -445,6 +439,8 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
     // street scale; scaling about the room origin made it race out of view.
     if (session && held.length === 0) {
       const axis = readZoomAxis(session);
+      if (axis !== 0 && !zoomHeld.current) cue('zoom');
+      zoomHeld.current = axis !== 0;
       if (axis !== 0) {
         const view = frame && space ? frame.getViewerPose(space) : null;
         const o = view?.transform.orientation;
@@ -452,7 +448,10 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
         else state.camera.getWorldDirection(_gaze);
         gazeSurfacePivot(world.transform, world.head, _gaze, _zoomPivot);
         const travel = Math.sign(axis) * (Math.abs(axis) - 0.18) / 0.82;
-        setScaleAbout(world.transform, world.transform.scale * Math.exp(-travel * 2.8 * delta), _zoomPivot);
+        // Fine positioning near centre, fast travel at full deflection. A
+        // dropped frame must never translate into an enormous jump.
+        const rate = travel * (0.65 + 1.75 * Math.abs(travel));
+        setScaleAbout(world.transform, world.transform.scale * Math.exp(-rate * Math.min(delta, 0.05)), _zoomPivot);
         clampWorld(world.transform, world.head, world.limits, _zoomPivot);
       }
     }
@@ -549,27 +548,37 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
 export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
   const { gl, camera, size } = useThree();
   const drag = useRef<{ id: number; x: number; y: number; distance: number } | null>(null);
+  const wheel = useRef({ pivot: new Vector3(), remaining: 0 });
+  useFrame((_, dt) => {
+    const w = wheel.current;
+    if (!enabled || world.flight) w.remaining = 0;
+    if (!w.remaining) return;
+    const step = w.remaining * (1 - Math.exp(-Math.min(dt, 0.05) * 16));
+    w.remaining -= step;
+    if (Math.abs(w.remaining) < 0.0001) w.remaining = 0;
+    setScaleAbout(world.transform, world.transform.scale * Math.exp(step), w.pivot);
+    clampWorld(world.transform, world.head, world.limits, w.pivot);
+  }, -102);
 
   useEffect(() => {
     if (!enabled) return;
     const el = gl.domElement;
+    const touches = new Map<number, Vector2>();
 
     /** Where the pointer ray meets the globe, and how far away that is. */
     const pick = (x: number, y: number, target: Vector3): number => {
       _ndc.set((x / size.width) * 2 - 1, -(y / size.height) * 2 + 1);
       _ray.origin.setFromMatrixPosition(camera.matrixWorld);
       _ray.direction.set(_ndc.x, _ndc.y, 0.5).unproject(camera).sub(_ray.origin).normalize();
-      _sphere.center.copy(world.transform.position);
-      _sphere.radius = EARTH_RADIUS_M * world.transform.scale;
-      if (_ray.intersectSphere(_sphere, target)) return target.distanceTo(_ray.origin);
-      // Off the limb: fall back to the point on the ray closest to the centre,
-      // so dragging past the edge still does something predictable.
-      _ray.closestPointToPoint(_sphere.center, target);
+      surfacePivot(world.transform, _ray.origin, _ray.direction, target);
       return target.distanceTo(_ray.origin);
     };
 
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
+      wheel.current.remaining = 0;
+      touches.set(e.pointerId, new Vector2(e.offsetX, e.offsetY));
+      if (touches.size === 2) cue('zoom');
       cancelFlight(world);
       world.dragged = 0;
       const distance = pick(e.offsetX, e.offsetY, _pos);
@@ -578,6 +587,23 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
     };
 
     const onMove = (e: PointerEvent) => {
+      const touch = touches.get(e.pointerId);
+      if (!touch) return;
+      if (touches.size === 2) {
+        const [a, b] = [...touches.values()];
+        const distance = a.distanceTo(b);
+        pick((a.x + b.x) / 2, (a.y + b.y) / 2, _pos);
+        touch.set(e.offsetX, e.offsetY);
+        const next = a.distanceTo(b);
+        if (distance > 12 && next > 12) {
+          setScaleAbout(world.transform, world.transform.scale * next / distance, _pos);
+          clampWorld(world.transform, world.head, world.limits, _pos);
+        }
+        world.dragged = 10;
+        drag.current = null;
+        return;
+      }
+      touch.set(e.offsetX, e.offsetY);
       const d = drag.current;
       if (!d || d.id !== e.pointerId) return;
       const dx = e.offsetX - d.x;
@@ -592,7 +618,7 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
       const fov = ((camera as PerspectiveCamera).fov ?? 60) * (Math.PI / 180);
       const perPixel = (2 * Math.tan(fov / 2) * d.distance) / size.height;
       camera.matrixWorld.extractBasis(_right, _up, _axis);
-      _drag.copy(_right).multiplyScalar(-dx * perPixel).addScaledVector(_up, dy * perPixel);
+      _drag.copy(_right).multiplyScalar(dx * perPixel).addScaledVector(_up, -dy * perPixel);
 
       pick(e.offsetX, e.offsetY, _pos);
       const arm = _pos2.copy(_pos).sub(world.transform.position);
@@ -605,8 +631,8 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
     };
 
     const onUp = (e: PointerEvent) => {
-      if (drag.current?.id !== e.pointerId) return;
-      drag.current = null;
+      touches.delete(e.pointerId);
+      if (drag.current?.id === e.pointerId) drag.current = null;
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
     };
 
@@ -616,17 +642,18 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (!wheel.current.remaining && e.deltaY !== 0) cue('zoom');
       cancelFlight(world);
-      pick(e.offsetX, e.offsetY, _pos);
-      const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0016));
-      setScaleAbout(world.transform, world.transform.scale * factor, _pos);
-      clampWorld(world.transform, world.head, world.limits, _pos);
+      pick(e.offsetX, e.offsetY, wheel.current.pivot);
+      const delta = e.deltaY * (e.deltaMode === 1 ? 0.045 : e.deltaMode === 2 ? 0.65 : 0.0016);
+      wheel.current.remaining = Math.max(-0.85, Math.min(0.85, wheel.current.remaining - delta));
     };
 
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onUp);
+    el.addEventListener('lostpointercapture', onUp);
     el.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKey);
     return () => {
@@ -635,6 +662,7 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('lostpointercapture', onUp);
       el.removeEventListener('wheel', onWheel);
     };
   }, [enabled, gl, camera, size.width, size.height, world]);

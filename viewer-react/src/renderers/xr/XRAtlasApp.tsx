@@ -12,7 +12,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStory } from '../../story/useStory.js';
 import { readLocalHandoff } from '../../story/localHandoff.js';
-import { deriveModel } from '../../model/atlasModel.js';
+import { deriveModel, nearestMemory } from '../../model/atlasModel.js';
+import { restoredView } from '../../embed/embedUrl.js';
 import { XRStoryScene, type XREntry } from '../XRStoryScene.js';
 import { storyPaths } from './pathData.js';
 import { StoryLoadError } from '../../ui/StoryLoadError.js';
@@ -37,6 +38,13 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
   }, [loadedStory, source, loading, error]);
   const story = localStory ?? loadedStory;
   const model = useMemo(() => (story ? deriveModel(story) : null), [story]);
+  const opening = useMemo(() => {
+    if (!model) return null;
+    const time = restoredView(window.location.search).timeMs;
+    if (time === null && isSample && !localStory) return null;
+    const located = model.memories.filter(m => m.lat != null && m.lon != null);
+    return nearestMemory(located, time ?? model.timeline.stopMs)?.id ?? null;
+  }, [model, isSample, localStory]);
 
   if (loading || (loadedStory && localLoading)) {
     return (
@@ -69,6 +77,7 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     <XRStoryScene
       story={story}
       memories={model.memories}
+      focusedId={opening}
       entry={entry}
       dataLabel={localStory ? 'Local import' : isSample ? 'Demo data' : source === 'memory' ? 'Companion Memory' : 'Published story'}
     />

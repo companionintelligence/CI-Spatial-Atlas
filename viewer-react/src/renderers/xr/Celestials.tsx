@@ -1,8 +1,9 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { AdditiveBlending, CanvasTexture, Group, Vector3 } from 'three';
+import { AdditiveBlending, CanvasTexture, Color, Group, MeshBasicMaterial, SRGBColorSpace, Vector3 } from 'three';
 import { moonDirectionEarth, moonIllumination, sunDirectionEarth } from './skyTime.js';
 import { skyRadius } from './skyShell.js';
+import { playerHeight, playerToEarth } from './worldTransform.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
 /**
@@ -30,6 +31,9 @@ const MOON_ANGULAR_SIZE = 0.05;
 
 const _sun = new Vector3();
 const _moon = new Vector3();
+const _observer = new Vector3();
+const pale = new Color('#fffbea');
+const gold = new Color('#ffae62');
 
 /** A soft radial disc, drawn once and reused for both bodies. */
 function discTexture(inner: string, outer: string, stops: [number, number, number]): CanvasTexture {
@@ -44,19 +48,22 @@ function discTexture(inner: string, outer: string, stops: [number, number, numbe
   g.addColorStop(stops[2], 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
-  return new CanvasTexture(canvas);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
 }
 
 export function Celestials({ world, timeMs, visible = true }: {
   world: WorldHandle;
   /** The instant the sky is showing — the same clock the sun lighting uses. */
-  timeMs: number;
+  timeMs: () => number;
   /** False in AR, where the real sky is behind the passthrough. */
   visible?: boolean;
 }) {
   const group = useRef<Group>(null);
   const sunSprite = useRef<Group>(null);
   const moonSprite = useRef<Group>(null);
+  const light = useRef<MeshBasicMaterial>(null);
 
   // The stops are where the sun stops looking like a bright star. At 0.16 the
   // solid core was about 0.7 degrees inside a 4.3 degree quad — almost all of
@@ -72,6 +79,10 @@ export function Celestials({ world, timeMs, visible = true }: {
     () => discTexture('rgba(232,238,246,1)', 'rgba(150,170,196,0.35)', [0.42, 0.62, 1]),
     [],
   );
+  useEffect(() => () => {
+    sunMap.dispose();
+    moonMap.dispose();
+  }, [sunMap, moonMap]);
 
   useFrame((state) => {
     const g = group.current;
@@ -83,7 +94,8 @@ export function Celestials({ world, timeMs, visible = true }: {
 
     // Shared with the starfield: both were separately clipped away by hanging
     // the sky at a distance the live far plane does not reach. See skyShell.ts.
-    const radius = skyRadius(state.camera);
+    const radius = skyRadius(state.camera) * 1.7;
+    const ms = timeMs();
 
     // Same treatment as the starfield: rotation only. Position and scale would
     // drag the sky along with the planet.
@@ -93,7 +105,13 @@ export function Celestials({ world, timeMs, visible = true }: {
     // not be added again here, and `lookAt` — which takes world coordinates —
     // aims at the group's origin, i.e. the viewer.
     if (sunSprite.current) {
-      sunDirectionEarth(timeMs, _sun);
+      sunDirectionEarth(ms, _sun);
+      if (light.current) {
+        const up = playerToEarth(world.transform, world.head, _observer).normalize();
+        const local = 1 - Math.min(1, Math.max(0, playerHeight(world.transform, world.head)) / 130_000);
+        const lowSun = 1 - Math.min(1, Math.abs(_sun.dot(up)) / 0.32);
+        light.current.color.lerpColors(pale, gold, lowSun * local);
+      }
       sunSprite.current.position.copy(_sun).multiplyScalar(radius);
       sunSprite.current.lookAt(g.position);
       // The geometry is a unit quad, so scale is angular size: a disc of
@@ -102,13 +120,13 @@ export function Celestials({ world, timeMs, visible = true }: {
       sunSprite.current.scale.setScalar(radius * SUN_ANGULAR_SIZE);
     }
     if (moonSprite.current) {
-      moonDirectionEarth(timeMs, _moon);
+      moonDirectionEarth(ms, _moon);
       moonSprite.current.position.copy(_moon).multiplyScalar(radius);
       moonSprite.current.lookAt(g.position);
       // Fade the disc with how much of it is lit, so a new moon shrinks away
       // rather than hanging there as a full grey coin. Never quite zero:
       // earthshine leaves the dark limb faintly visible in reality too.
-      const lit = 0.3 + 0.7 * moonIllumination(timeMs);
+      const lit = 0.3 + 0.7 * moonIllumination(ms);
       moonSprite.current.scale.setScalar(radius * MOON_ANGULAR_SIZE * lit);
     }
   });
@@ -120,14 +138,14 @@ export function Celestials({ world, timeMs, visible = true }: {
       <group ref={sunSprite}>
         <mesh>
           <planeGeometry args={[1, 1]} />
-          {/* Additive and depth-free, in the same pre-globe queue as the stars:
-              a transparent-pass sprite with depth testing off paints over the
-              planet instead of sitting behind it. */}
+          {/* Transparent sprites draw after the opaque globe. Test depth so
+              a setting sun slips behind the planet and stays there. */}
           <meshBasicMaterial
+            ref={light}
             map={sunMap}
             transparent
             blending={AdditiveBlending}
-            depthTest={false}
+            depthTest
             depthWrite={false}
             toneMapped={false}
           />
@@ -141,7 +159,7 @@ export function Celestials({ world, timeMs, visible = true }: {
             map={moonMap}
             transparent
             blending={AdditiveBlending}
-            depthTest={false}
+            depthTest
             depthWrite={false}
             toneMapped={false}
           />

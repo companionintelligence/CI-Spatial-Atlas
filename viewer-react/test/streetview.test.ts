@@ -108,11 +108,54 @@ describe('metadata gating', () => {
     const { fetchStreetView } = await load();
 
     expect(await fetchStreetView(Number.NaN, -117.7504)).toBeNull();
+    expect(await fetchStreetView(91, 0)).toBeNull();
+    expect(await fetchStreetView(0, -181)).toBeNull();
     expect(calls).toHaveLength(0);
+  });
+
+  it('allows a retry after a temporary service failure', async () => {
+    stubGoogle(null);
+    const { fetchStreetView } = await load();
+    expect(await fetchStreetView(34, -118)).toBeNull();
+    stubGoogle('OK');
+    expect((await fetchStreetView(34, -118))?.url).toContain(IMAGE);
+  });
+});
+
+describe('interactive panorama links', () => {
+  it('only includes the public Maps action and a rounded location', async () => {
+    const { calls } = stubGoogle('OK');
+    const { streetViewPanoramaUrl } = await load();
+    const destination = new URL(streetViewPanoramaUrl(34.056812345, -117.750439999)!);
+    expect(destination.origin + destination.pathname).toBe('https://www.google.com/maps/@');
+    expect(Object.fromEntries(destination.searchParams)).toEqual({
+      api: '1', map_action: 'pano', viewpoint: '34.05681,-117.75044',
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('supports zero coordinates and rejects incomplete or invalid locations', async () => {
+    const { streetViewPanoramaUrl } = await load();
+    expect(streetViewPanoramaUrl(0, 0)).toContain('map_action=pano');
+    expect(streetViewPanoramaUrl(0, undefined)).toBeNull();
+    expect(streetViewPanoramaUrl(91, 0)).toBeNull();
+    expect(streetViewPanoramaUrl(0, Infinity)).toBeNull();
+    expect(streetViewPanoramaUrl(NaN, 0)).toBeNull();
   });
 });
 
 describe('cache key', () => {
+  it('shares coverage while sizing each preview independently and suppressing blank placeholders', async () => {
+    const { calls } = stubGoogle('OK');
+    const { fetchStreetView } = await load();
+    const inspector = await fetchStreetView(34, -118);
+    const immersive = await fetchStreetView(34, -118, { width: 900, height: 400 });
+    expect(calls).toHaveLength(1);
+    expect(inspector?.url).toContain('size=640x320');
+    expect(immersive?.url).toContain('size=640x400');
+    expect(immersive?.url).toContain('return_error_code=true');
+  });
+
   it('buckets coordinates within a cell into one lookup', async () => {
     const { calls } = stubGoogle('OK', { date: '2018-04' });
     const { fetchStreetView } = await load();

@@ -1,8 +1,8 @@
 {
   "schema": "companion.atlas/story@1",
   "id": "story-pacific-journey",
-  "title": "Pacific Crossing, Spring 2026",
-  "description": "A sample Companion Atlas story: three geotagged memories sequenced into a 4D timeline. View with /?imagery=local&story=/stories/sample-pacific-journey.json",
+  "title": "Three coasts",
+  "description": "A day told from three shores, from the North Atlantic to Marina Bay. The photographs illustrate the places in this sample story.",
   "author": "earth-operator",
   "createdAt": "2026-03-14T08:00:00Z",
   "updatedAt": "2026-03-14T09:30:00Z",
@@ -20,12 +20,12 @@
     {
       "id": "media-reykjavik",
       "kind": "image",
-      "uri": "ci-memory://demo/reykjavik.jpg",
-      "caption": "North Atlantic checkpoint at dawn.",
+      "uri": "/stories/reykjavik.jpg",
+      "caption": "First light catches the painted roofs below Hallgrímskirkja. Across the bay, snow still covers the mountains.",
       "capturedAt": "2026-03-14T08:00:00Z",
       "location": {
-        "lat": 64.1466,
-        "lon": -21.9426,
+        "lat": 64.1417,
+        "lon": -21.9266,
         "height": 0
       },
       "locationName": "Reykjavík, Iceland",
@@ -33,13 +33,13 @@
     },
     {
       "id": "media-accra",
-      "kind": "video",
-      "uri": "ci-memory://demo/accra.mp4",
-      "caption": "Equatorial corridor flythrough.",
+      "kind": "image",
+      "uri": "/stories/accra.jpg",
+      "caption": "At the edge of Jamestown, long wooden boats line the shore. Each hull has its own painted pattern.",
       "capturedAt": "2026-03-14T08:35:00Z",
       "location": {
-        "lat": 5.6037,
-        "lon": -0.187,
+        "lat": 5.5334,
+        "lon": -0.2114,
         "height": 0
       },
       "locationName": "Accra, Ghana",
@@ -47,13 +47,13 @@
     },
     {
       "id": "media-singapore",
-      "kind": "image-set",
-      "uri": "ci-memory://demo/singapore/",
-      "caption": "Strait relay \u2014 42 photos.",
+      "kind": "image",
+      "uri": "/stories/singapore.jpg",
+      "caption": "The city doubles in the water. From the far side of Marina Bay, the last light lingers between the towers.",
       "capturedAt": "2026-03-14T09:10:00Z",
       "location": {
-        "lat": 1.3521,
-        "lon": 103.8198,
+        "lat": 1.2842,
+        "lon": 103.8602,
         "height": 0
       },
       "locationName": "Singapore",
@@ -63,13 +63,13 @@
   "scenes": [
     {
       "id": "scene-reykjavik",
-      "title": "North Atlantic Checkpoint",
-      "narrative": "The journey opens over Reykjavik at first light.",
+      "title": "First light in Reykjavík",
+      "narrative": "First light catches the painted roofs below Hallgrímskirkja. Across the bay, snow still covers the mountains.",
       "time": "2026-03-14T08:00:00Z",
       "camera": {
         "location": {
-          "lat": 64.1466,
-          "lon": -21.9426
+          "lat": 64.1417,
+          "lon": -21.9266
         },
         "pitch": -60,
         "range": 4200
@@ -84,13 +84,13 @@
     },
     {
       "id": "scene-accra",
-      "title": "Equatorial Corridor",
-      "narrative": "The route crosses the equator along the coast of Accra.",
+      "title": "Accra’s fishing harbour",
+      "narrative": "At the edge of Jamestown, long wooden boats line the shore. Each hull has its own painted pattern.",
       "time": "2026-03-14T08:35:00Z",
       "camera": {
         "location": {
-          "lat": 5.6037,
-          "lon": -0.187
+          "lat": 5.5334,
+          "lon": -0.2114
         },
         "pitch": -60,
         "range": 2600
@@ -105,13 +105,13 @@
     },
     {
       "id": "scene-singapore",
-      "title": "Strait Relay",
-      "narrative": "The story closes over the Singapore strait.",
+      "title": "Reflections at Marina Bay",
+      "narrative": "The city doubles in the water. From the far side of Marina Bay, the last light lingers between the towers.",
       "time": "2026-03-14T09:10:00Z",
       "camera": {
         "location": {
-          "lat": 1.3521,
-          "lon": 103.8198
+          "lat": 1.2842,
+          "lon": 103.8602
         },
         "pitch": -60,
         "range": 1800

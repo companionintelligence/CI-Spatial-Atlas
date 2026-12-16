@@ -61,18 +61,13 @@ export function PlaceChip({ memory, searchedPlace, overview = false }: {
  * Cesium and hide when the globe rotates them out of view, so what you see is
  * the data's geography rather than a fixed decorative arrangement.
  */
-/** Card footprint used for overlap rejection; matches `.atlas-scrap` in the
- *  theme (130px wide) plus its caption, with a little breathing room. */
-const CARD_W = 138;
-const CARD_H = 132;
-
 export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
   memories: AtlasMemory[];
   hoveredId?: string | null;
   onSelect: (m: AtlasMemory) => void;
   viewer?: Cesium.Viewer | null;
 }) {
-  const [placed, setPlaced] = useState<{ m: AtlasMemory; x: number; y: number }[]>([]);
+  const [placed, setPlaced] = useState<{ m: AtlasMemory; x: number; y: number; below: boolean }[]>([]);
   // `memories` is a fresh array on every render, so it must not be an effect
   // dependency: the effect would tear down and re-add its postRender listener
   // each frame, and the setState below would retrigger the render that caused
@@ -87,41 +82,50 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
     const project = () => {
       if (viewer.isDestroyed()) return;
       const located = memoriesRef.current.filter((m) => m.lat != null && m.lon != null);
-      const next: { m: AtlasMemory; x: number; y: number }[] = [];
+      const next: { m: AtlasMemory; x: number; y: number; below: boolean }[] = [];
       const camera = scene.camera.positionWC;
+      const width = scene.canvas.clientWidth;
+      const height = scene.canvas.clientHeight;
+      const compact = width <= 760 || height <= 590;
+      const cardW = compact ? 74 : 106;
+      const cardH = compact ? 74 : 102;
       for (const m of located) {
         const carto = Cesium.Cartesian3.fromDegrees(m.lon!, m.lat!);
         // Cull the far side of the globe — without this, cards for places
         // behind the Earth still project to valid screen coords and float over
         // the front face. Horizon test: the outward surface normal at the point
         // must face the camera, i.e. the camera sits in that point's hemisphere.
-        const normal = Cesium.Cartesian3.normalize(carto, new Cesium.Cartesian3());
+        const normal = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(carto, new Cesium.Cartesian3());
         const toCamera = Cesium.Cartesian3.subtract(camera, carto, new Cesium.Cartesian3());
-        if (Cesium.Cartesian3.dot(normal, toCamera) <= 0) continue;
+        if (scene.mode === Cesium.SceneMode.SCENE3D && normal && Cesium.Cartesian3.dot(normal, toCamera) <= 0) continue;
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, carto);
-        if (!win) continue;
+        if (!win || win.x < 0 || win.x > width || win.y < 0 || win.y > height) continue;
 
-        // Drop a card that would land on one already placed. Memories cluster
-        // geographically — a person's are mostly in a handful of cities — so
-        // projecting the few nearest the playhead put all of them inside the
-        // same city block: every card overlapped every other, the stack read as
-        // one jumbled card, and only the topmost could be clicked. Keeping the
-        // first (earliest) at each spot means every card left on screen is
-        // legible and hits its own memory. The pins underneath still show the
-        // full distribution.
-        const clashes = next.some(
-          (p) => Math.abs(p.x - win.x) < CARD_W && Math.abs(p.y - win.y) < CARD_H,
-        );
-        if (clashes) continue;
+        // Compare final label rectangles. High-latitude labels flip below
+        // the pin, so a pin-to-pin test misses overlaps on short screens.
+        let below = win.y < (compact ? 238 : 214);
+        const centreY = (y: number, flip: boolean) => y + (flip ? 1 : -1) * (cardH / 2 + 14);
 
-        next.push({ m, x: win.x, y: win.y });
+        const centreX = (x: number) => Math.max(cardW/2 + 6, Math.min(x, width - cardW/2 - 6));
+        const fits = (flip: boolean) => {
+          const cy = centreY(win.y, flip);
+          return cy - cardH / 2 >= (compact ? 66 : 79) && cy + cardH / 2 <= height - (compact ? 176 : 120) &&
+            !next.some(p => Math.abs(centreX(p.x) - centreX(win.x)) < cardW + 6 &&
+              Math.abs(centreY(p.y, p.below) - cy) < cardH + 6);
+        };
+        if (!fits(below)) {
+          if (below || !fits(true)) continue;
+          below = true;
+        }
+        next.push({ m, x: win.x, y: win.y, below });
+        if (next.length >= (compact ? 3 : 6)) break;
       }
       // Only commit when something actually moved. Setting state unconditionally
       // every frame re-renders the overlay continuously even with a still camera.
       setPlaced((prev) => {
         if (prev.length === next.length && prev.every((p, i) => {
           const n = next[i]!;
-          return p.m.id === n.m.id && Math.abs(p.x - n.x) < 0.5 && Math.abs(p.y - n.y) < 0.5;
+          return p.m.id === n.m.id && p.below === n.below && Math.abs(p.x - n.x) < 0.5 && Math.abs(p.y - n.y) < 0.5;
         })) return prev;
         return next;
       });
@@ -135,41 +139,23 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
   if (!viewer) return null;
   return (
     <>
-      {placed.map(({ m, x, y }) => {
+      {placed.map(({ m, x, y, below }, i) => {
         const thumb = mediaThumb(m);
         return (
           <button
             key={m.id}
-            className={`atlas-scrap${m.id === hoveredId ? ' hover' : ''}`}
+            className={`geo-print${below ? ' is-below' : ''}${m.id === hoveredId ? ' hover' : ''}`}
             onClick={() => onSelect(m)}
-            style={{
-              // Anchor the card's bottom point at the projected ground position.
-              left: x,
-              top: y,
-              transform: 'translate(-50%, -100%)',
-              zIndex: m.id === hoveredId ? 5 : 3,
-              padding: 0, cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit',
-            }}
-            aria-label={`${m.title}, ${m.whenDate} ${m.whenTime}`}
+            style={{ left: x, top: y }}
+            aria-label={`${m.place || m.title}, ${m.whenDate} ${m.whenTime}`}
           >
-            {/* Only draw a picture frame when there is a picture. Most located
-                memories in a real archive are calendar entries, rides and
-                orders with no media, and filling the frame with `m.gradient` —
-                an invented colour wash — made every card look like a photo the
-                app could not load. Without media the card is typographic. */}
-            {thumb ? (
-              <>
-                <img className="ph" src={thumb} alt="" loading="lazy" />
-                <div className="cap"><b>{m.title}</b><span>{m.whenDate} · {m.whenTime}</span></div>
-              </>
-            ) : (
-              <div className="cap cap-only">
-                {m.category && <span className="cat">{m.category}</span>}
-                <b>{m.title}</b>
-                <span>{m.whenDate} · {m.whenTime}</span>
-                {m.place && <span className="where">{m.place.split(',')[0]}</span>}
-              </div>
-            )}
+            <span className="print-paper" style={{
+              left: `clamp(calc(var(--paper-w) / 2 + 6px - ${x}px), 0px, calc(100vw - ${x}px - var(--paper-w) / 2 - 6px))`,
+              rotate: `${[-5, 4, -3][i % 3]}deg`,
+            }}>
+              {thumb && <img src={thumb} alt="" />}
+              <span>{m.place?.split(',')[0] || m.title}</span>
+            </span>
           </button>
         );
       })}

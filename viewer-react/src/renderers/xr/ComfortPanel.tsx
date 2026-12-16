@@ -69,11 +69,11 @@ const rowCentre = (i: number) => PAD + HEADER + i * ROW_H + ROW_H / 2;
 
 const SCALE = 2;
 const FONT = "'Manrope', system-ui, -apple-system, sans-serif";
-const INK = '#e8f2f4';
-const MUTED = '#a3babf';
-const ON = '#58ebbf';
+const INK = '#fff5df';
+const MUTED = '#d4d7df';
+const ON = '#fff1c9';
 const OFF = 'rgba(232, 242, 244, 0.22)';
-const BACKING = 'rgba(4, 22, 32, 0.9)';
+const BACKING = 'rgba(15, 22, 33, 0.95)';
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
@@ -96,7 +96,7 @@ function drawPanel(settings: ComfortSettings): CanvasTexture {
   ctx.fillStyle = BACKING;
   roundRect(ctx, 0, 0, WIDTH, HEIGHT, 14);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(197, 232, 220, 0.24)';
+  ctx.strokeStyle = 'rgba(255, 236, 202, 0.24)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
@@ -128,7 +128,7 @@ function drawPanel(settings: ComfortSettings): CanvasTexture {
     ctx.fillStyle = on ? ON : OFF;
     roundRect(ctx, x, y, pillW, pillH, pillH / 2);
     ctx.fill();
-    ctx.fillStyle = on ? '#04202c' : '#e8f2f4';
+    ctx.fillStyle = on ? '#101721' : '#fff5df';
     ctx.beginPath();
     ctx.arc(on ? x + pillW - pillH / 2 : x + pillH / 2, y + pillH / 2, pillH / 2 - 3.5, 0, Math.PI * 2);
     ctx.fill();
@@ -250,7 +250,7 @@ export function ComfortPanel({ world, settings, onToggle, position, height = 0.2
           which is too late to be aim. */}
       <mesh ref={highlight} renderOrder={27} visible={false}>
         <planeGeometry args={[width * 0.97, rowHeight]} />
-        <meshBasicMaterial color="#72ddd4" transparent opacity={0.2} depthTest={false} depthWrite={false} />
+        <meshBasicMaterial color="#ffca7b" transparent opacity={0.2} depthTest={false} depthWrite={false} />
       </mesh>
       {ROWS.map((row, i) => (
         // Invisible, but present: a mesh with `visible={false}` is skipped by

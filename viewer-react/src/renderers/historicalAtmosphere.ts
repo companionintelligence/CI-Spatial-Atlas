@@ -43,7 +43,7 @@ export function weatherScenePreset(weather: MemoryWeather | null): HistoricalAtm
     : clamp(weather.cloudCoverPct / 100, 0, 1);
   const snowfall = Math.max(0, weather.snowfallCm ?? 0);
   const rain = Math.max(0, weather.precipitationMm ?? 0);
-  const snowCode = weather.code >= 71 && weather.code <= 86;
+  const snowCode = (weather.code >= 71 && weather.code <= 77) || weather.code === 85 || weather.code === 86;
   const rainCode = (weather.code >= 51 && weather.code <= 67) || (weather.code >= 80 && weather.code <= 82) || weather.code >= 95;
   const kind = snowfall > 0 || snowCode ? 'snow' : rain > 0 || rainCode ? 'rain' : 'none';
   // The archive's precipitation and snowfall are preceding-hour totals, not

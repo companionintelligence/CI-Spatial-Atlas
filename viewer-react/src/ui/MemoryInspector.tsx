@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { PinIcon, ClockIcon, CameraIcon, SunIcon, MoonIcon, PlaneIcon, SaveIcon } from './icons.js';
+import { useEffect, useId, useState } from 'react';
+import { PinIcon, ClockIcon, CameraIcon, SunIcon, MoonIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
 import { mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
-import type { StreetViewShot } from '../memory/streetview.js';
-import type { StreetViewStatus } from '../story/useStreetView.js';
+import { streetViewAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
+import { useStreetView } from '../story/useStreetView.js';
+import './MemoryInspector.css';
 
 const fmtDate = (ms: number) =>
   new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -32,15 +33,11 @@ const TOD_LABEL: Record<AtlasMemory['tod'], string> = { dawn: 'Dawn', day: 'Dayl
 /**
  * The moment badge: time of day, wall clock, and available weather context.
  * Archive values are modeled estimates, not observations at this exact place.
- * One component for all three heads — photo hero, Street View hero, and
- * the plain head a memory with no imagery gets. It was three hand-copied blocks,
- * and the copy that leads the *photo* hero never got the weather span, so the
- * chip vanished on exactly the memories that have something to look at.
  */
 function MomentBadge({ memory, weather }: { memory: AtlasMemory; weather?: MemoryWeather | null }) {
   return (
     <div className="now">
-      {memory.tod === 'night' ? <MoonIcon /> : <SunIcon />}{TOD_LABEL[memory.tod]} · {memory.whenTime}
+      {memory.tod === 'night' ? <MoonIcon /> : <SunIcon />}{TOD_LABEL[memory.tod]} · {memory.whenTime} solar
       {/* No weather is the common case — the archive has gaps and lags real time
           by days — so it drops out silently rather than leaving an empty chip. */}
       {weather && <span className="wx">
@@ -51,17 +48,67 @@ function MomentBadge({ memory, weather }: { memory: AtlasMemory; weather?: Memor
   );
 }
 
-export function MemoryInspector({ memory, related, place, weather, streetView, streetViewStatus = 'idle', onFly, onExpand, collected, onCollect }: {
+interface AerialAction {
+  onRooftop?: (m: AtlasMemory) => void;
+  rooftopBusy?: boolean;
+}
+
+function PlaceViews({ memory, panorama, onRooftop, rooftopBusy }: AerialAction & {
+  memory: AtlasMemory;
+  panorama: string;
+}) {
+  const description = useId();
+  const [preview, setPreview] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { shot, status } = useStreetView(preview ? memory : null);
+  return (
+    <div className="memory-views">
+      <div className="atlas-insp-actions">
+        {onRooftop && (
+          <button type="button" className="atlas-btn" disabled={rooftopBusy} aria-busy={rooftopBusy}
+            title="Fly closer for an aerial view" onClick={() => onRooftop(memory)}>
+            <BuildingIcon aria-hidden="true" />{rooftopBusy ? 'Flying…' : 'Fly closer'}
+          </button>
+        )}
+        <a className="atlas-btn" href={panorama} target="_blank" rel="noopener noreferrer"
+          referrerPolicy="no-referrer" aria-describedby={description} title="Open this location in Google Maps in a new tab">
+          Street View
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"
+            strokeLinecap="round" strokeLinejoin="round"><path d="M3 13 13 3M4 3h9v9" /></svg>
+        </a>
+      </div>
+      <div className="memory-views-credit">
+        <span id={description}>Google Maps · Current coverage</span>
+        {streetViewAvailable() && (
+          <button type="button" aria-expanded={preview} aria-label={preview ? 'Hide Street View preview' : 'Preview Google Street View here'}
+            onClick={() => { setFailed(false); setPreview(!preview); }}>
+            {preview ? 'Hide' : 'Preview'}
+          </button>
+        )}
+      </div>
+      {preview && (
+        <div className="memory-views-preview" role="status">
+          {failed || status === 'none' ? 'Street View preview unavailable.' : shot ? (
+            <figure>
+              <img src={shot.url} referrerPolicy="strict-origin" onError={() => setFailed(true)}
+                alt={`Street View near ${memory.place ?? 'this location'}`} />
+              <figcaption>Google Street View{shot.captured && ` · ${shot.captured}`}</figcaption>
+            </figure>
+          ) : 'Checking Street View coverage…'}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MemoryInspector({ memory, related, place, weather, onRooftop, rooftopBusy, onDismiss, onFly, onExpand, collected, onCollect }: AerialAction & {
   memory: AtlasMemory | null;
   related: AtlasMemory[];
   /** Everything else that happened at this memory's place, for the visit history. */
   place?: AtlasPlaceSummary | null;
   /** Weather metadata or a modeled archive estimate for this place and hour. */
   weather?: MemoryWeather | null;
-  /** Street View of the venue — the real preview when the memory has no photo. */
-  streetView?: StreetViewShot | null;
-  /** Whether the lookup found imagery, found none, or hasn't run — see below. */
-  streetViewStatus?: StreetViewStatus;
+  onDismiss?: () => void;
   onFly: (m: AtlasMemory) => void;
   onExpand: () => void;
   /** Whether this memory is already in the scrapbook draft. */
@@ -74,12 +121,13 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
   const [mobileExpanded, setMobileExpanded] = useState(false);
   useEffect(() => { setMobileExpanded(false); }, [memory?.id]);
   if (!memory) return null;
-  const coord = memory.lat != null && memory.lon != null
+  const panorama = streetViewPanoramaUrl(memory.lat, memory.lon);
+  const coord = panorama && memory.lat != null && memory.lon != null
     ? `${Math.abs(memory.lat).toFixed(2)}°${memory.lat >= 0 ? 'N' : 'S'} ${Math.abs(memory.lon).toFixed(2)}°${memory.lon >= 0 ? 'E' : 'W'}`
     : '—';
   const hero = mediaThumb(memory);
   const videoUrl = mediaVideo(memory);
-  const tags = memory.tags?.length ? memory.tags : ['this journey', memory.tod, 'located'];
+  const tags = memory.tags?.length ? memory.tags : [];
   const mediaLabel = memory.media?.kind === 'video' ? 'Video' : memory.media ? 'Photo'
     : memory.sourceKind === 'import' && memory.itemType === 'marker' ? 'Imported waypoint'
     : memory.sourceKind === 'ci-memory' ? 'Companion Memory'
@@ -89,6 +137,7 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
     : null;
   return (
     <aside className={`atlas-inspector${mobileExpanded ? ' mobile-expanded' : ' mobile-peek'}`} aria-label="Memory detail">
+      {onDismiss && <button className="dismiss-memory" type="button" aria-label="Close memory" onClick={onDismiss}>×</button>}
       <button
         type="button"
         className="atlas-insp-peek"
@@ -113,42 +162,11 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
         <button className="atlas-insp-hero" onClick={onExpand} aria-label={videoUrl ? 'Play full video' : 'Open full image'}>
           {hero ? <img className="hero-media" src={hero} alt="" /> : <span className="hero-media hero-video-placeholder">Play video</span>}
           <div className="tint" />
-          <MomentBadge memory={memory} weather={weather} />
           <span className={`expand-hint${videoUrl ? ' is-video' : ''}`}>{videoUrl ? '▶' : '⤢'}</span>
         </button>
-      ) : streetView ? (
-        /* No photo of the moment, but we can still show the place itself. This
-           is the "real preview" a located memory was missing; it is Google's
-           imagery of the venue, not the user's, so it is labelled as such
-           rather than passed off as their own picture. */
-        <div className="atlas-insp-hero atlas-insp-street">
-          <img className="hero-media" src={streetView.url} alt="" loading="lazy" />
-          <div className="tint" />
-          <MomentBadge memory={memory} weather={weather} />
-          <span className="sv-credit">Street View{streetView.captured ? ` · ${streetView.captured}` : ''}</span>
-        </div>
-      ) : (
-        /* No photo and no panorama. The absence is stated rather than left as a
-           gap: a memory with nothing to look at used to render an unexplained
-           strip of chrome, which reads as something that failed to load. Most
-           places genuinely have no Street View — indoors, private land, rural
-           roads — and saying so is more honest than an empty frame. The line is
-           held back until the lookup has actually finished, so it never claims
-           there is no imagery while the request is still out. */
-        <div className="atlas-insp-plainhead">
-          <MomentBadge memory={memory} weather={weather} />
-          {streetViewStatus === 'none' && (
-            <p className="sv-absent">
-              <CameraIcon />
-              <span>
-                No Street View of this place
-                <small>Google has no panorama here — it’s indoors, private, or off the road.</small>
-              </span>
-            </p>
-          )}
-        </div>
-      )}
+      ) : null}
       <div className="atlas-insp-body">
+        <div className="atlas-insp-plainhead"><MomentBadge memory={memory} weather={weather} /></div>
         <div className="atlas-insp-title">{memory.title}</div>
         {memory.narrative && <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: 'var(--atlas-fg-dim)' }}>{memory.narrative}</p>}
         <div className="atlas-insp-actions">
@@ -164,15 +182,19 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
             </button>
           )}
         </div>
+        {panorama && (
+          <PlaceViews key={JSON.stringify([memory.id, memory.lat, memory.lon])} memory={memory} panorama={panorama}
+            onRooftop={onRooftop && (m => { setMobileExpanded(false); onRooftop(m); })} rooftopBusy={rooftopBusy} />
+        )}
         <div className="atlas-meta-row"><PinIcon />{memory.place ?? 'Unknown place'} <span className="m">{coord}</span></div>
         <div className="atlas-meta-row"><ClockIcon />{memory.whenDate} <span className="m">{memory.whenTime}</span></div>
         {memory.durationMinutes != null && memory.durationMinutes > 0 && (
           <div className="atlas-meta-row"><ClockIcon />Lasted <span className="m">{formatDuration(memory.durationMinutes)}</span></div>
         )}
         <div className="atlas-meta-row"><CameraIcon />{mediaLabel}{memory.category ? <span className="m">{memory.category}</span> : null}</div>
-        <div className="atlas-tags">
+        {tags.length > 0 && <div className="atlas-tags">
           {tags.map((t) => <span className="atlas-tag" key={t}>{t}</span>)}
-        </div>
+        </div>}
         {place && place.visits > 1 && (
           <>
             <div className="atlas-divider" />
@@ -210,7 +232,7 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
                     {t
                       ? <img className="ph" src={t} alt="" loading="lazy" />
                       : <span className="ph ph-text">{m.title}</span>}
-                    <small>{m.whenTime}</small>
+                    <small>{m.whenDate === memory.whenDate ? m.whenTime : m.whenDate}</small>
                   </button>
                 );
               })}

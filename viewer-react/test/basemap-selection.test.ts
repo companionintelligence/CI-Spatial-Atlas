@@ -23,6 +23,7 @@ describe('basemap changes with an ion token', () => {
     selectBasemapLayers(collection, resolveBasemap('streets'), mounted);
     expect(ion.show).toBe(false);
     expect(collection.length).toBe(4);
+    expect(collection.get(3)).toBe(user);
 
     selectBasemapLayers(collection, resolveBasemap('natural'), mounted);
     expect(ion.show).toBe(false);

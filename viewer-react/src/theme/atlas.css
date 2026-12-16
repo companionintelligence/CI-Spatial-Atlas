@@ -4,18 +4,11 @@
    (see docs/REDESIGN.md); the globe (Cesium) lives inside .atlas-stage.
    ———————————————————————————————————————————————————————————————— */
 :root {
-  /* Chrome tokens alias the canonical CI-Common teal ramp (atlas-tokens.css) so the
-     shell tracks CI-Common rather than drifting from a private hex copy. Only
-     the atlas-specific accents (dusk/coral/violet/mint), the glass fill, and the
-     fg tints — which have no canonical equivalent — stay literal. */
-  --atlas-bg: var(--teal-950);   --atlas-bg-2: #06202c;
-  --atlas-card: var(--teal-900); --atlas-glass: rgba(9, 32, 43, .66);
-  --atlas-line: #163a44;         --atlas-line-2: var(--teal-accent);
-  --atlas-fg: #d7e6e6;           --atlas-fg-dim: #93aaaa;   --atlas-fg-hi: #f3f9f9;
-  --atlas-teal: var(--teal-200); --atlas-teal-600: var(--teal-600); --atlas-aqua: var(--aqua);
-  --atlas-aqua-light: var(--aqua-light); --atlas-mint: #58ebbf; --atlas-teal-mid: var(--teal-mid);
+  /* Shared overlay roles. The editorial shell supplies the rest of the palette. */
+  --atlas-bg: var(--teal-950);
+  --atlas-teal-600: #ad7c42;
+  --atlas-mint: #95dbbe;
   --atlas-dusk: #ffb27a;         --atlas-coral: #ff8d6e;    --atlas-violet: #b79cff;
-  --atlas-ink: #04121a; /* on-teal ink (dark text over the teal/mint fills) */
   --atlas-radius: 0.625rem;
   --atlas-mono: 'SFMono-Regular', 'JetBrains Mono', ui-monospace, monospace;
   --atlas-shadow: 0 18px 50px rgba(0,0,0,.55), 0 2px 0 rgba(114,221,212,.04) inset;
@@ -174,7 +167,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 /* stage (holds the Cesium globe + overlays) */
 .atlas-stage { grid-area: stage; position: relative; overflow: hidden; }
 .atlas-globe { position: absolute; inset: 0; z-index: var(--z-globe); }
-.atlas-globe-controls { display: none; }
+
 /* Cesium must fill its container. `.atlas-globe > div` is Resium's own wrapper:
    without an explicit height on it the `height:100%` chain below resolves
    against an auto-height parent and collapses to the widget's initial content
@@ -948,8 +941,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   /* The memory card takes a third of the screen, not nearly half of it. */
   .atlas-app .atlas-inspector { max-height: 28vh; }
   /* Teaching copy is for the desktop layout. */
-  .atlas-app .sb-empty, .atlas-app .sb-scenes-note, .atlas-app .sb-status.dim,
-  .atlas-app .sc-empty, .atlas-app .io-hint, .atlas-app .io-note { display: none; }
+  .atlas-app .sb-scenes-note, .atlas-app .sb-status.dim { display: none; }
   .atlas-app .sb-title { min-height: 36px; padding: 6px 10px; }
   /* Visibility: three symbols. */
   .atlas-app .sb-vis button { min-height: 36px; padding: 4px 6px; display: flex; align-items: center; justify-content: center; }
@@ -1122,31 +1114,6 @@ body { background: var(--atlas-bg); overflow: hidden; }
    while a memory is selected or a file has just been imported. */
 .atlas-insp-peek { display: none; }
 @media (max-width: 760px) {
-  .atlas-globe-controls {
-    position: absolute; z-index: var(--z-panel); top: 72px; right: 10px;
-    display: flex; flex-direction: column; gap: 6px;
-  }
-  .atlas-globe-controls button {
-    width: 44px; min-height: 44px; padding: 0 4px;
-    display: grid; place-items: center; border-radius: 12px;
-    border: 1px solid var(--atlas-line-2); background: rgba(5,22,30,.84);
-    color: var(--atlas-fg-hi); font: 700 13px/1 Manrope, sans-serif;
-    box-shadow: var(--atlas-shadow); backdrop-filter: blur(10px);
-    cursor: pointer; touch-action: manipulation;
-  }
-  .atlas-globe-controls button:nth-child(-n+2) { font-size: 24px; }
-  .atlas-globe-controls button:disabled { opacity: .45; cursor: default; }
-  .atlas-globe-controls button:focus-visible, .atlas-insp-peek:focus-visible {
-    outline: 2px solid var(--atlas-aqua-light); outline-offset: 2px;
-  }
-  .atlas-app .atlas-inspector.mobile-peek {
-    height: 58px; max-height: 58px; bottom: calc(56px + 68px + 12px + env(safe-area-inset-bottom, 0px));
-  }
-  .atlas-app .atlas-inspector.mobile-peek > :not(.atlas-insp-peek) { display: none; }
-  .atlas-app .atlas-inspector.mobile-expanded {
-    max-height: min(46dvh, 410px);
-    bottom: calc(56px + 68px + 12px + env(safe-area-inset-bottom, 0px));
-  }
   .atlas-insp-peek {
     display: flex; align-items: center; width: 100%; min-height: 56px; flex: none;
     gap: 8px; padding: 9px 12px; border: 0; background: rgba(9, 32, 43, .85);

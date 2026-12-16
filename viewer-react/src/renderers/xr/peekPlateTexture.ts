@@ -18,10 +18,10 @@ import type { LabelCard } from './labelCard.js';
 // The same palette and face as `labelCard`, kept local so the two immersive
 // surfaces can be restyled independently of each other.
 const FONT = "'Manrope', system-ui, -apple-system, sans-serif";
-const INK = '#e8f2f4';
-const MUTED = '#a3babf';
-const BACKING = 'rgba(4, 22, 32, 0.9)';
-const EDGE = 'rgba(197, 232, 220, 0.26)';
+const INK = '#fff5df';
+const MUTED = '#d4d7df';
+const BACKING = 'rgba(15, 22, 33, 0.95)';
+const EDGE = 'rgba(255, 236, 202, 0.26)';
 
 /** Design width in texture pixels; the Static API tops out at 640 anyway. */
 const WIDTH = 640;

@@ -12,11 +12,13 @@
  *   - the time dimension quantising to the day, so a clock tick does not
  *     rebuild the provider and throw the tile cache away.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
 import {
   ATLAS_LAYER_TAG,
+  applyDataSourceAlpha,
   createImageryProvider,
+  createLayerScene,
   isAtlasManagedImagery,
   resolveColour,
   resolvedDimensions,
@@ -37,6 +39,52 @@ const layer = (over: Partial<AtlasLayer> = {}): AtlasLayer => ({
 });
 
 describe('imagery providers', () => {
+  it('preserves custom terrain across a late base handshake and recovers on a failed root', async () => {
+    const viewer = {
+      scene: { requestRender: vi.fn() },
+      imageryLayers: new Cesium.ImageryLayerCollection(),
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      isDestroyed: () => false,
+    } as unknown as Cesium.Viewer;
+    const custom = new Cesium.EllipsoidTerrainProvider();
+    const base = new Cesium.EllipsoidTerrainProvider();
+    const handshake = vi.spyOn(Cesium.CesiumTerrainProvider, 'fromUrl')
+      .mockResolvedValue(custom as unknown as Cesium.CesiumTerrainProvider);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const scene = createLayerScene(viewer);
+    try {
+      const terrain = layer({ format: 'quantized-mesh', url: 'https://example.test/terrain' });
+      scene.sync([terrain]);
+      await Promise.resolve();
+      scene.setBaseTerrain(base);
+      expect(viewer.terrainProvider).toBe(custom);
+      const tile = { level: 0, x: 0, y: 0, retry: false };
+      custom.errorEvent.raiseEvent(tile);
+      expect(tile.retry).toBe(true);
+      custom.errorEvent.raiseEvent({ ...tile, retry: false });
+      expect(viewer.terrainProvider).toBe(base);
+      scene.sync([terrain]);
+      expect(handshake).toHaveBeenCalledOnce();
+      scene.sync([]);
+      expect(custom.errorEvent.numberOfListeners).toBe(0);
+      expect(viewer.terrainProvider).toBe(base);
+    } finally {
+      scene.destroy();
+      handshake.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  it('restores original vector opacity after dimming a loaded layer', () => {
+    const ds = new Cesium.CustomDataSource();
+    const pin = ds.entities.add({ point: { color: Cesium.Color.RED.withAlpha(0.6) } });
+    const alpha = () => pin.point!.color!.getValue(Cesium.JulianDate.now()).alpha;
+    applyDataSourceAlpha(ds, 0.5);
+    expect(alpha()).toBeCloseTo(0.3);
+    applyDataSourceAlpha(ds, 1);
+    expect(alpha()).toBeCloseTo(0.6);
+  });
+
   it('builds an XYZ template on the Web Mercator pyramid', () => {
     // Cesium's own default is geographic, which addresses entirely different
     // tiles — well-formed requests, a blank globe, nothing logged.

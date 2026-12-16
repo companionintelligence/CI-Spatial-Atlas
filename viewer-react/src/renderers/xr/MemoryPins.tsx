@@ -29,16 +29,17 @@ import type { ThreeEvent } from '@react-three/fiber';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { earthToPlayer, geodeticToEarth, type WorldTransform } from './worldTransform.js';
 import { drawLabelCard, labelFontReady, type LabelCard } from './labelCard.js';
+import { paintPhoto, photoSource } from './memoryPhoto.js';
 import { advancePinTrigger, pinOnRay, type PinTriggerState, type RayPin } from './pinRayPick.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
-const TEAL = new Color('#72ddd4');
-const MINT = new Color('#58ebbf');
+const AMBER = new Color('#ffca7b');
+const IVORY = new Color('#fff1c9');
 
 /** Pin radius as a fraction of its distance from the head (≈1° across). */
-const PIN_ANGLE = 0.009;
+const PIN_ANGLE = 0.011;
 /** Card height as a fraction of its distance — about 5° tall, comfortably read. */
-const CARD_ANGLE = 0.09;
+const CARD_ANGLE = 0.108;
 
 const _p = new Vector3();
 const _n = new Vector3();
@@ -151,7 +152,7 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
   useLayoutEffect(() => {
     const mesh = dots.current;
     if (!mesh) return;
-    points.forEach((p, i) => mesh.setColorAt(i, p.memory.id === focusedId ? MINT : TEAL));
+    points.forEach((p, i) => mesh.setColorAt(i, p.memory.id === focusedId ? IVORY : AMBER));
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [points, focusedId]);
 
@@ -281,30 +282,38 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
  */
 function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoint; focused: boolean }) {
   const mesh = useRef<Mesh>(null);
-  const [card, setCard] = useState<LabelCard | null>(null);
-  const { title, whenDate, whenTime, place } = point.memory;
+  const [label, setLabel] = useState<{ memory: AtlasMemory; focused: boolean; card: LabelCard } | null>(null);
+  const memory = point.memory;
+  const card = label?.memory === memory && label.focused === focused ? label.card : null;
 
   useEffect(() => {
-    let live = true;
-    let made: LabelCard | null = null;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const { title, whenDate, whenTime, place } = memory;
+    const made: LabelCard[] = [];
     const when = [whenDate, whenTime].filter(Boolean).join(' · ');
     // Manrope may not have reached the font set yet; drawing before it has
     // bakes the platform fallback into the texture for good.
     void labelFontReady().then(() => {
-      if (!live) return;
-      made = drawLabelCard({
-        title,
-        when,
-        place: place && place !== title ? place : undefined,
-        accent: focused ? '#58ebbf' : '#72ddd4',
-      });
-      setCard(made);
+      if (signal.aborted) return;
+      const display = (photo?: ImageBitmap) => {
+        const card = drawLabelCard({
+          title, when, photo,
+          place: place && place !== title ? place : undefined,
+          accent: focused ? '#fff1c9' : '#ffca7b',
+        });
+        made.push(card);
+        setLabel({ memory, focused, card });
+      };
+      display();
+      const src = focused && photoSource(memory, window.location.origin);
+      if (src) void paintPhoto(src, signal, display);
     });
     return () => {
-      live = false;
-      made?.texture.dispose();
+      controller.abort();
+      for (const card of made) card.texture.dispose();
     };
-  }, [title, whenDate, whenTime, place, focused]);
+  }, [memory, focused]);
 
   useFrame((state, _delta, frame) => {
     const node = mesh.current;
@@ -319,12 +328,15 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
     if (o) _cameraQuat.set(o.x, o.y, o.z, o.w);
     else state.camera.getWorldQuaternion(_cameraQuat);
     node.quaternion.copy(_cameraQuat);
-    const height = distance * CARD_ANGLE;
+    const immersive = state.gl.xr.isPresenting;
+    const height = card.hasPhoto
+      ? distance * (immersive ? 0.52 : 0.39) / card.aspect
+      : distance * CARD_ANGLE * (focused && immersive ? 1.36 : 1);
     node.scale.set(height * card.aspect, height, 1);
     // Sit the card above the pin along the *screen's* up axis, so it never
     // overlaps the marker whichever way the viewer's head is tilted.
     _n.set(0, 1, 0).applyQuaternion(_cameraQuat);
-    node.position.copy(_p).addScaledVector(_n, height * 0.75);
+    node.position.copy(_p).addScaledVector(_n, height * 0.5 + distance * 0.035);
     // On a narrow flat preview the pin can sit at the globe's edge while the
     // card extends off-screen. Keep a selected card inside the visible area;
     // immersive labels keep their true world-space position.
@@ -341,7 +353,7 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
 
   if (!card) return null;
   return (
-    <mesh ref={mesh} renderOrder={21} frustumCulled={false}>
+    <mesh name={card.hasPhoto ? 'memory-photo' : 'memory-label'} ref={mesh} renderOrder={21} frustumCulled={false}>
       <planeGeometry args={[1, 1]} />
       <meshBasicMaterial map={card.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>

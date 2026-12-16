@@ -115,4 +115,19 @@ describe('fit all located story points', () => {
     }];
     expect(options.offset.range).toBe(35_000);
   });
+
+  it.each([[1440, 900, 0.72], [390, 844, 0.84]])(
+    'frames the Earth disc with room for playback at %i × %i', (width, height, fraction) => {
+      const { viewer, flyTo } = cameraIn(Cesium.SceneMode.SCENE3D, width, height);
+      const frustum = new Cesium.PerspectiveFrustum({ fov: Math.PI / 3, aspectRatio: width / height });
+      viewer.camera.frustum = frustum;
+      fitAllCamera(viewer, places, true);
+      const eye = flyTo.mock.lastCall?.[0].destination;
+      const angle = Math.asin(Cesium.Ellipsoid.WGS84.maximumRadius / Cesium.Cartesian3.magnitude(eye));
+      const diameter = height * Math.tan(angle) / Math.tan(frustum.fovy / 2);
+      expect(diameter).toBeCloseTo(Math.min(width, height) * fraction, 1);
+      // All sample markers must be on the camera-facing side of the limb.
+      for (const p of places) expect(Cesium.Cartesian3.dot(p, eye)).toBeGreaterThan(Cesium.Cartesian3.magnitudeSquared(p));
+    },
+  );
 });

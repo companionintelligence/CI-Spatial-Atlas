@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchStreetView, streetViewAvailable, type StreetViewShot } from '../memory/streetview.js';
+import { fetchStreetView, streetViewAvailable, streetViewPanoramaUrl, type StreetViewShot } from '../memory/streetview.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 
 /**
@@ -31,34 +31,29 @@ export interface StreetViewOptions {
   height?: number;
 }
 
-/** Street View of a memory's place, and whether there is any to be had. */
+/** Pass a memory only while the person is actively requesting a preview. */
 export function useStreetView(memory: AtlasMemory | null, opts: StreetViewOptions = {}): StreetViewPeek {
-  const [peek, setPeek] = useState<StreetViewPeek>({ shot: null, status: 'idle' });
+  const [peek, setPeek] = useState<(StreetViewPeek & { request: string }) | null>(null);
   const { width, height } = opts;
   const id = memory?.id;
   const lat = memory?.lat;
   const lon = memory?.lon;
+  const request = streetViewAvailable() && streetViewPanoramaUrl(lat, lon)
+    ? JSON.stringify([id, lat, lon, width, height]) : null;
 
   useEffect(() => {
-    if (lat == null || lon == null || !streetViewAvailable()) {
-      setPeek({ shot: null, status: 'idle' });
-      return;
-    }
-    setPeek({ shot: null, status: 'checking' });
+    if (!request || lat == null || lon == null) { setPeek(null); return; }
     let cancelled = false;
-    // Deliberately no AbortSignal, though `fetchStreetView` accepts one. It
-    // caches per ~11 m cell and shares a single request between callers, and an
-    // abort arrives inside that shared request as "no panorama" — which is then
-    // cached. Scrubbing quickly through memories would permanently blank Street
-    // View for every place passed over, for every caller, for the whole session.
-    // One extra free metadata call is much the cheaper mistake.
+    // Other consumers may still need this shared lookup.
     void fetchStreetView(lat, lon, { width, height }).then((shot) => {
-      if (!cancelled) setPeek({ shot, status: shot ? 'found' : 'none' });
+      if (!cancelled) setPeek({ request, shot, status: shot ? 'found' : 'none' });
     });
     return () => {
       cancelled = true;
     };
-  }, [id, lat, lon, width, height]);
+  }, [request, lat, lon, width, height]);
 
-  return peek;
+  // A render for the next memory must never show the previous place.
+  if (!request) return { shot: null, status: 'idle' };
+  return peek?.request === request ? peek : { shot: null, status: 'checking' };
 }

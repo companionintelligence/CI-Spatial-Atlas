@@ -3,7 +3,7 @@
  * same 4D unit CI-Server Memory produces (docs/REDESIGN.md); here we shape it
  * into the stats / scrapbook / inspector / time-machine / globe the UI renders.
  */
-import { storyEntities, timelineBounds, sceneNarrative, type Story } from '@companion-atlas/story';
+import { storyEntities, timelineBounds, sceneNarrative, sceneHighlightIds, type Story } from '@companion-atlas/story';
 
 export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
 
@@ -102,26 +102,26 @@ function timeSpecMs(t: TimeLike): number {
 }
 
 const locKey = (lat: number, lon: number) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
-const isHttp = (u?: string) => !!u && /^https?:\/\//i.test(u);
+const isMedia = (u?: string) => !!u && (/^https?:\/\//i.test(u) || /^\/stories\/[a-z0-9_-]+\.jpg$/i.test(u));
 
 /** Best *thumbnail* URL for a memory (small surfaces: scrapbook/gallery/related),
  *  or undefined to fall back to the tint. */
 export function mediaThumb(m: AtlasMemory): string | undefined {
-  if (isHttp(m.media?.thumbnailUrl)) return m.media!.thumbnailUrl;
-  if (isHttp(m.media?.url) && m.media?.kind !== 'video') return m.media!.url;
+  if (isMedia(m.media?.thumbnailUrl)) return m.media!.thumbnailUrl;
+  if (isMedia(m.media?.url) && m.media?.kind !== 'video') return m.media!.url;
   return undefined;
 }
 
 /** A playable video must use the media source, never its still thumbnail. */
 export function mediaVideo(m: AtlasMemory): string | undefined {
-  return m.media?.kind === 'video' && isHttp(m.media.url) ? m.media.url : undefined;
+  return m.media?.kind === 'video' && isMedia(m.media.url) ? m.media.url : undefined;
 }
 
 /** Best *full-resolution* image URL for a memory (the lightbox), preferring the
  *  source over the thumbnail. Undefined → fall back to the tint. */
 export function mediaFull(m: AtlasMemory): string | undefined {
-  if (isHttp(m.media?.url) && m.media?.kind !== 'video') return m.media!.url;
-  if (isHttp(m.media?.thumbnailUrl)) return m.media!.thumbnailUrl;
+  if (isMedia(m.media?.url) && m.media?.kind !== 'video') return m.media!.url;
+  if (isMedia(m.media?.thumbnailUrl)) return m.media!.thumbnailUrl;
   return undefined;
 }
 
@@ -131,38 +131,32 @@ export function deriveModel(story: Story): AtlasModel {
   const startMs = Date.parse(bounds.start);
   const stopMs = Date.parse(bounds.stop);
 
-  // Index media + tags by location so scene-memories can pick up the real photo
-  // and entity tags that sit at the same coordinate (the CI-Server shape: a
-  // memory scene + its media entity share a place).
-  const byLoc = new Map<string, { media?: AtlasMedia; tags?: string[]; place?: string; people?: string[]; weather?: unknown }>();
+  // A place can host many visits. Match media and historical conditions by
+  // identity first. Only infer a scene's source from unambiguous coordinates.
+  type Visit = { media?: AtlasMedia; tags?: string[]; place?: string; people?: string[]; weather?: unknown };
+  const byId = new Map<string, Visit>();
+  const byLoc = new Map<string, Visit | null>();
+  const source = new Map(story.media?.map(m => [m.id, m]));
   for (const e of entities) {
-    const pos = 'position' in e ? e.position : undefined;
-    if (!pos) continue;
-    const cur = byLoc.get(locKey(pos.lat, pos.lon)) ?? {};
+    const mi = source.get(e.id);
+    const visit: Visit = {
+      place: mi?.locationName, people: mi?.people, tags: e.tags,
+      weather: e.source?.weather ?? mi?.exif?.weather,
+    };
     if ((e.type === 'photo' || e.type === 'video') && e.media) {
-      cur.media = {
+      visit.media = {
         url: e.media.url,
         thumbnailUrl: e.media.thumbnailUrl ?? e.media.posterUrl,
         kind: e.type === 'video' ? 'video' : 'image',
       };
     }
-    if (e.tags?.length) cur.tags = e.tags;
-    if (e.source?.weather != null) cur.weather = e.source.weather;
-    byLoc.set(locKey(pos.lat, pos.lon), cur);
+    byId.set(e.id, visit);
+    const pos = 'position' in e ? e.position : undefined;
+    if (pos) {
+      const key = locKey(pos.lat, pos.lon);
+      byLoc.set(key, byLoc.has(key) ? null : visit);
+    }
   }
-  // Real place labels + participants ride on the source media (a memory event's
-  // `locationName` / `participantEntityIds`).
-  for (const mi of story.media ?? []) {
-    if (!mi.location) continue;
-    const k = locKey(mi.location.lat, mi.location.lon);
-    const cur = byLoc.get(k) ?? {};
-    if (mi.locationName) cur.place = mi.locationName;
-    if (mi.people?.length) cur.people = mi.people;
-    if (mi.exif?.weather != null) cur.weather = mi.exif.weather;
-    byLoc.set(k, cur);
-  }
-  const extraFor = (lat?: number, lon?: number) =>
-    lat != null && lon != null ? byLoc.get(locKey(lat, lon)) : undefined;
 
   // Scenes are the narrative "memories" (sorted chronologically = journey order).
   const scenes = [...story.scenes].sort((a, b) => timeSpecMs(a.time) - timeSpecMs(b.time));
@@ -170,7 +164,11 @@ export function deriveModel(story: Story): AtlasModel {
     const ms = timeSpecMs(sc.time);
     const loc = sc.camera?.location;
     const t = Number.isFinite(ms) ? ms : startMs;
-    const extra = extraFor(loc?.lat, loc?.lon);
+    const ids = sceneHighlightIds(sc);
+    const refs = ids.map(id => byId.get(id));
+    const extra = ids.length
+      ? refs.find(v => v?.media) ?? refs.find(Boolean)
+      : loc && byLoc.get(locKey(loc.lat, loc.lon));
     return {
       id: sc.id,
       title: sc.title ?? `Memory ${i + 1}`,
@@ -200,7 +198,7 @@ export function deriveModel(story: Story): AtlasModel {
       const pos = 'position' in e ? e.position : undefined;
       const ms = timeSpecMs(e.time);
       if (pos && Number.isFinite(ms)) {
-        const extra = extraFor(pos.lat, pos.lon);
+        const extra = byId.get(e.id);
         const ex = e as { placeId?: string; placeName?: string; category?: string; durationMinutes?: number };
         located.push({
           id: e.id, title: e.title, description: e.description,
@@ -234,7 +232,7 @@ export function deriveModel(story: Story): AtlasModel {
       gradient: GRADIENTS[i % GRADIENTS.length]!,
       media: x.media,
       tags: x.tags,
-      people: extraFor(x.lat, x.lon)?.people,
+      people: byId.get(x.id)?.people,
       placeId: x.placeId,
       category: x.category,
       sourceKind: x.sourceKind,
@@ -307,12 +305,14 @@ export function deriveModel(story: Story): AtlasModel {
 /** The moment whose story segment is active at `ms`. On a route, the next
  * place must not become current halfway through the flight just because it is
  * now closer in time. Also works for unsorted archive queries. */
-export function activeMemoryAt(memories: readonly AtlasMemory[], ms: number): AtlasMemory | null {
+export function activeMemoryAt(memories: readonly AtlasMemory[], ms: number, reverse = false): AtlasMemory | null {
   let first: AtlasMemory | null = null;
   let passed: AtlasMemory | null = null;
   for (const memory of memories) {
-    if (!first || memory.timeMs < first.timeMs) first = memory;
-    if (memory.timeMs <= ms && (!passed || memory.timeMs > passed.timeMs)) passed = memory;
+    const direction = reverse ? -1 : 1;
+    if (!first || (memory.timeMs - first.timeMs) * direction < 0) first = memory;
+    if ((memory.timeMs - ms) * direction <= 0 &&
+      (!passed || (memory.timeMs - passed.timeMs) * direction > 0)) passed = memory;
   }
   return passed ?? first;
 }

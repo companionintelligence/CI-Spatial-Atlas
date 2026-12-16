@@ -1,254 +1,309 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
 import { solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
+import { canLocate } from '../story/resume.js';
+import { groupStops, nearestStop, rulerLabels, seekAt, stepTime, timeStops } from './timeScale.js';
+import './TimeMachine.css';
 
-const DAY = 86_400_000;
-
-export function TimeMachine({
-  model, activeMemory, searchedPlace, currentMs, playing, sunLighting, onTogglePlay, onToggleSun, onScrub, onScrubEnd, onStep,
-}: {
+interface Props {
   model: AtlasModel;
-  /** The same active place used by the map chip, weather and camera flight. */
   activeMemory: AtlasMemory | null;
-  /** A searched map destination temporarily replaces the memory's solar longitude. */
   searchedPlace?: { label: string; lon: number } | null;
   currentMs: number;
   playing: boolean;
-  /** Whether the globe is lit by the real sun for the moment being viewed. */
   sunLighting: boolean;
+  playbackRate?: number;
+  onPlaybackRate?: (rate: number) => void;
   onTogglePlay: () => void;
   onToggleSun: () => void;
   onScrub: (ms: number) => void;
-  /** Move the globe once the reader has chosen a moment, not on every drag frame. */
   onScrubEnd: (ms: number) => void;
   onStep: (dir: -1 | 1) => void;
+  onInspect?: (memory: AtlasMemory) => void;
+}
+
+const position = (fraction: number) => `${100 * fraction}%`;
+const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16);
+
+function DateJump({ id, start, stop, ms, stops, onChoose, onClose }: {
+  id: string;
+  start: number;
+  stop: number;
+  ms: number;
+  stops: AtlasMemory[];
+  onChoose: (ms: number, memory?: AtlasMemory) => void;
+  onClose: () => void;
 }) {
-  const canvas = useRef<HTMLCanvasElement | null>(null);
-  const { startMs, stopMs, ticks } = model.timeline;
-  const rawSpan = stopMs - startMs;
-  const span = Number.isFinite(rawSpan) ? Math.max(1, rawSpan) : 1;
-  const frac = Math.min(1, Math.max(0, (currentMs - startMs) / span));
-
-  // Memory-density histogram, bucketed by calendar month and normalised to the
-  // busiest month.
-  //
-  // The previous version summed a gaussian per memory and then clamped with
-  // `Math.min(1, v * 0.9 + 0.06)`. With a real archive (290 memories over 8
-  // years) that saturates: almost every column reaches 1.0, so the track drew
-  // solid blocks of full-height bars — a barcode that said "there is data" and
-  // nothing about when life was busy. Normalising against the peak is what
-  // makes the shape mean something, and month buckets match how a person
-  // actually remembers a year.
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-
-    const draw = () => {
-      const r = c.getBoundingClientRect();
-      if (r.width === 0) return;
-      const dpr = devicePixelRatio || 1;
-      c.width = r.width * dpr;
-      c.height = r.height * dpr;
-      const x = c.getContext('2d');
-      if (!x) return;
-      x.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const W = r.width, H = r.height;
-      x.clearRect(0, 0, W, H);
-
-      // One bucket per month across the span, capped so a very long archive
-      // still gets bars wide enough to see.
-      const months = Math.max(1, Math.round(span / 2.628e9));
-      const buckets = Math.min(months, Math.max(12, Math.floor(W / 4)));
-      const counts = new Array(buckets).fill(0);
-      for (const m of model.memories) {
-        const t = (m.timeMs - startMs) / span;
-        if (t < 0 || t > 1) continue;
-        counts[Math.min(buckets - 1, Math.floor(t * buckets))] += 1;
-      }
-      const peak = Math.max(...counts, 1);
-
-      const bw = W / buckets;
-      for (let i = 0; i < buckets; i++) {
-        if (counts[i] === 0) continue;
-        // sqrt keeps a single-memory month visible next to a 30-memory one
-        // without letting the peak flatten everything else.
-        const v = Math.sqrt(counts[i] / peak);
-        const bh = Math.max(2, v * (H - 6));
-        const g = x.createLinearGradient(0, H, 0, H - bh);
-        g.addColorStop(0, 'rgba(64,155,155,.16)');
-        g.addColorStop(1, 'rgba(114,221,212,.62)');
-        x.fillStyle = g;
-        x.fillRect(i * bw, H - bh, Math.max(1, bw - 1), bh);
-      }
-    };
-
-    draw();
-    // Observe the TRACK, not the canvas. Observing the canvas while this
-    // callback resizes it is a feedback loop, and the canvas grows without
-    // bound (see the note on .tm-histogram in the theme).
-    const parent = c.parentElement;
-    const ro = new ResizeObserver(draw);
-    if (parent) ro.observe(parent);
-    return () => ro.disconnect();
-  }, [model, startMs, span]);
-
-  /**
-   * Dragging the track, not just clicking it.
-   *
-   * A click-only scrubber is usable with a mouse and close to useless with a
-   * thumb: on a phone the track is the whole control, and tapping a single
-   * point of a seven-year archive to within a month asks for pixel accuracy
-   * nobody has. Pointer events cover mouse, pen and touch in one path, and the
-   * capture is what keeps the drag alive once the finger leaves the 40px-tall
-   * strip — which, on a phone, is almost immediately.
-   */
-  const dragging = useRef(false);
-  const lastScrubbed = useRef<number | null>(null);
-
-  const scrubTo = (clientX: number, el: HTMLElement) => {
-    const r = el.getBoundingClientRect();
-    const ratio = r.width > 0 ? (clientX - r.left) / r.width : 0;
-    const ms = startMs + span * Math.min(1, Math.max(0, ratio));
-    lastScrubbed.current = ms;
-    onScrub(ms);
-  };
-
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    // Taking hold of the scrubber stops playback, the way it does in every
-    // video player. Without it the clock keeps running under the finger — and
-    // at this multiplier (a whole archive in ~60 s) it runs *fast*, so the
-    // playhead fights the drag and lands somewhere neither party chose.
-    if (playing) onTogglePlay();
-    dragging.current = true;
-    // Scrub first, capture second. The other order loses a *tap* entirely:
-    // `setPointerCapture` throws for a pointer the element cannot capture, and
-    // with the scrub behind it the throw takes the one thing the gesture was
-    // for. Dragging still worked, which is what made it hard to see — the
-    // move handler picked up from the flag that had already been set.
-    scrubTo(e.clientX, e.currentTarget);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // No capture: the drag still tracks while the finger is over the track,
-      // which is strictly worse than capturing but far better than nothing.
-    }
-  };
-
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging.current) return;
-    scrubTo(e.clientX, e.currentTarget);
-  };
-
-  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging.current) return;
-    dragging.current = false;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Already gone — the browser releases capture on its own at pointerup.
-    }
-    if (lastScrubbed.current != null) onScrubEnd(lastScrubbed.current);
-    lastScrubbed.current = null;
-  };
-
-  const onPointerCancel = () => {
-    dragging.current = false;
-    lastScrubbed.current = null;
-  };
-
-  // Keyboard scrubbing (WCAG 2.1.1): Arrows step, Page keys jump, Home/End snap.
-  const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const small = Math.max(DAY, span / 100);
-    const big = Math.max(DAY * 7, span / 10);
-    let ms: number | null = null;
-    switch (e.key) {
-      case 'ArrowLeft': case 'ArrowDown': ms = currentMs - small; break;
-      case 'ArrowRight': case 'ArrowUp': ms = currentMs + small; break;
-      case 'PageDown': ms = currentMs - big; break;
-      case 'PageUp': ms = currentMs + big; break;
-      case 'Home': ms = startMs; break;
-      case 'End': ms = stopMs; break;
-      default: return;
-    }
-    e.preventDefault();
-    if (playing) onTogglePlay();
-    const chosen = Math.min(stopMs, Math.max(startMs, ms));
-    onScrub(chosen);
-    onScrubEnd(chosen);
-  };
-
-  const near = activeMemory;
-  const hasPlace = searchedPlace?.lon != null || near?.lon != null;
-  const when = solarLocal(currentMs, searchedPlace?.lon ?? near?.lon);
-  const finite = Number.isFinite(currentMs);
-  const dateStr = finite ? when.whenDate : '—';
-  const timeStr = finite ? when.whenTime : '';
-  // Real place names are full postal addresses ("Adler Theater for the Arts,
-  // 1305 Allenford Ave, Los Angeles, CA, US, 90049"). Keep the leading name for
-  // the readout — the inspector shows the full string.
-  const shortPlace = searchedPlace?.label
-    ? searchedPlace.label.slice(0, 38)
-    : near?.place ? near.place.split(',')[0]!.trim().slice(0, 38) : '';
-  const place = shortPlace ? ` · ${shortPlace}` : '';
+  // Use UTC throughout the picker. Applying the current longitude here would
+  // shift the target when the time change crosses a different place.
+  const [value, setValue] = useState(() => stamp(ms));
+  const destination = Date.parse(value + 'Z');
+  const valid = Number.isFinite(destination) && value >= stamp(start) && value <= stamp(stop);
+  const closest = nearestStop(stops, valid ? destination : ms);
+  const offset = Math.max(0, Math.min(closest - 1, stops.length - 3));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
 
   return (
-    <div className="atlas-timemachine" role="group" aria-label="Time machine">
-      <div className="tm-controls">
-        <button className="tm-btn" title="Previous memory" aria-label="Previous memory" onClick={() => onStep(-1)}><PrevIcon /></button>
-        <button className="tm-play" title={playing ? 'Pause' : 'Play through time'} aria-label={playing ? 'Pause' : 'Play'} onClick={onTogglePlay}>
-          {playing ? <PauseIcon /> : <PlayIcon />}
-        </button>
-        <button className="tm-btn" title="Next memory" aria-label="Next memory" onClick={() => onStep(1)}><NextIcon /></button>
-        {/* The sun lives in the time bar, not in the layers menu.
-            Cesium already swings the terminator with `clock.currentTime`, so
-            scrubbing has always moved the sun — but with the lighting off by
-            default and its switch two clicks deep in a popover, nothing on
-            screen ever showed it. The readout would say "10:06 PM · night"
-            over a globe in full daylight: two claims about the same moment,
-            contradicting each other. Putting the switch here, wearing the
-            glyph that already tracks the moment, is the connection. */}
-        <button
-          className={`tm-btn tm-sun${sunLighting ? ' active' : ''}`}
-          title={sunLighting ? 'Turn off day/night lighting' : 'Light the globe for this moment'}
-          aria-label="Day and night lighting"
-          aria-pressed={sunLighting}
-          onClick={onToggleSun}
-        >
-          {when.tod === 'night' ? <MoonIcon /> : <SunIcon />}
+    <div className="time-jump" id={id} role="dialog" aria-label="Jump to date and time">
+      <div className="time-jump-heading">
+        <h2 tabIndex={-1} ref={heading}>Jump to date and time</h2>
+        <button type="button" onClick={onClose} aria-label="Close date picker">
+          <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
-      <div
-        className="tm-track"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerCancel}
-        onKeyDown={onKey}
-        role="slider"
-        aria-label="Scrub time"
-        aria-valuemin={startMs}
-        aria-valuemax={stopMs}
-        aria-valuenow={finite ? currentMs : startMs}
-        aria-valuetext={finite ? `${dateStr}, ${timeStr} ${hasPlace ? 'approximate solar time' : 'UTC'}${hasPlace ? ` · ${when.tod}` : ''}${place}` : undefined}
-        tabIndex={0}
-      >
-        <canvas ref={canvas} className="tm-histogram" aria-hidden="true" />
-        <div className="tm-playhead" style={{ left: `${frac * 100}%` }} />
-        {/* `hot` marks the tick the playhead is currently nearest, so the
-            highlight follows playback instead of sitting on a fixed index. */}
-        <div className="tm-axis">{ticks.map((t, i) => {
-          const nearest = ticks.reduce(
-            (best, cand, idx) => (Math.abs(cand.ms - currentMs) < Math.abs(ticks[best].ms - currentMs) ? idx : best),
-            0,
-          );
-          return <span key={i} className={i === nearest ? 'hot' : ''}>{t.label}</span>;
-        })}</div>
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (valid) onChoose(Math.max(start, destination));
+      }}>
+        <label htmlFor={id + '-time'}>Story clock · UTC</label>
+        <input type="datetime-local" required id={id + '-time'} value={value}
+          min={stamp(start)} max={stamp(stop)} onChange={event => setValue(event.target.value)} />
+        <button type="submit">Go</button>
+      </form>
+      {stops.length > 0 && (
+        <div className="time-jump-stops">
+          <h3>Nearby memories</h3>
+          {stops.slice(offset, offset + 3).map(memory => {
+            const when = solarLocal(memory.timeMs);
+            return (
+              <button key={memory.id} type="button" onClick={() => onChoose(memory.timeMs, memory)}>
+                <span>{[memory.place?.split(',')[0], memory.title].filter(Boolean).join(' · ')}</span>
+                <time dateTime={new Date(memory.timeMs).toISOString()}>{when.whenDate} · {when.whenTime} UTC</time>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TimeMachine({
+  model, activeMemory, searchedPlace, currentMs, playing, sunLighting,
+  playbackRate = 1, onPlaybackRate, onTogglePlay, onToggleSun, onScrub, onScrubEnd, onStep, onInspect,
+}: Props) {
+  const { startMs: start, stopMs: stop } = model.timeline;
+  const span = stop - start;
+  const canPlay = Number.isFinite(span) && span > 0;
+  const ms = Number.isFinite(currentMs) ? Math.max(start, Math.min(stop, currentMs)) : start;
+  const progress = canPlay ? (ms - start) / span : 0;
+  const ruler = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const pickerId = useId();
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [width, setWidth] = useState(620);
+  const [hover, setHover] = useState<{ ms: number; index: number } | null>(null);
+  const drag = useRef<{ pointer: number; origin: number; last: number } | null>(null);
+  const stops = useMemo(() => timeStops(model.memories.filter(canLocate), start, stop), [model.memories, start, stop]);
+  const marks = useMemo(() => rulerLabels(stops, start, stop, width), [stops, start, stop, width]);
+  const dots = useMemo(() => groupStops(stops, start, stop, width), [stops, start, stop, width]);
+
+  useEffect(() => {
+    const el = ruler.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([area]) => {
+      if (area.contentRect.width > 0) setWidth(Math.round(area.contentRect.width));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [canPlay]);
+
+  useEffect(() => {
+    setHover(null);
+    setJumpOpen(false);
+    drag.current = null;
+  }, [model]);
+
+  useEffect(() => {
+    if (!jumpOpen) return;
+    const dismiss = (e: Event) => {
+      if (!(e.target instanceof Element) || !e.target.closest('.time-date, .time-jump')) setJumpOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [jumpOpen]);
+
+  if (!Number.isFinite(ms)) return null;
+  const lon = searchedPlace?.lon ?? activeMemory?.lon;
+  const when = solarLocal(ms, lon);
+  const place = searchedPlace?.label || activeMemory?.place;
+  const zone = lon != null ? 'solar' : 'UTC';
+  const valueText = [when.whenDate, when.whenTime, lon != null ? 'approximate solar time' : 'UTC', place].filter(Boolean).join(' ');
+  const reverse = playbackRate < 0;
+  const replay = !playing && (reverse ? ms <= start : ms >= stop);
+  // Two photographs can share either endpoint. The physical order of these
+  // ties must agree with adjacentMemory, which preserves source order.
+  const first = stops[0];
+  const last = stops.at(-1);
+  const selected = activeMemory && activeMemory.timeMs === ms && canLocate(activeMemory) ? activeMemory : null;
+  const prev = first && (first.timeMs < ms || (selected && first.timeMs === ms && first.id !== selected.id));
+  const next = last && (last.timeMs > ms || (selected && last.timeMs === ms && last.id !== selected.id));
+  const closePicker = () => {
+    setJumpOpen(false);
+    opener.current?.focus({ preventScroll: true });
+  };
+  const jump = (instant: number, memory?: AtlasMemory) => {
+    closePicker();
+    if (playing) onTogglePlay();
+    if (memory && onInspect) onInspect(memory);
+    else { onScrub(instant); onScrubEnd(instant); }
+  };
+
+  function point(e: React.PointerEvent<HTMLDivElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const radius = e.shiftKey ? 0 : e.pointerType === 'mouse' ? 8 : 14;
+    return seekAt(stops, start, stop, e.clientX - box.left, box.width, radius);
+  }
+
+  function begin(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0 || drag.current) return;
+    if (playing) onTogglePlay();
+    setJumpOpen(false);
+    const target = point(e);
+    drag.current = { pointer: e.pointerId, origin: ms, last: target.ms };
+    setHover(target);
+    onScrub(target.ms);
+    // A tap must still work in browsers that don't grant capture.
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* no capture */ }
+  }
+
+  function move(e: React.PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current;
+    if (gesture && gesture.pointer !== e.pointerId) return;
+    const target = point(e);
+    setHover(target);
+    if (!gesture || target.ms === gesture.last) return;
+    gesture.last = target.ms;
+    onScrub(target.ms);
+  }
+
+  function end(e: React.PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current;
+    if (!gesture || gesture.pointer !== e.pointerId) return;
+    drag.current = null;
+    setHover(null);
+    if (e.type === 'pointercancel') {
+      onScrub(gesture.origin);
+      return;
+    }
+    const target = e.type === 'pointerup' ? point(e).ms : gesture.last;
+    if (gesture.last !== target) onScrub(target);
+    onScrubEnd(target);
+  }
+
+  const keySeek = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === ' ') { e.preventDefault(); onTogglePlay(); return; }
+    const target = stepTime(e.key, ms, start, stop);
+    if (target == null) return;
+    e.preventDefault();
+    setHover(null);
+    if (playing) onTogglePlay();
+    onScrub(target);
+    onScrubEnd(target);
+  };
+
+  const preview = hover && solarLocal(hover.ms);
+  const marker = hover && stops[hover.index];
+
+  return (
+    <div className="atlas-timemachine time-deck" role="group" aria-label="Time machine"
+      onKeyDown={event => {
+        if (jumpOpen && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closePicker();
+        }
+      }}
+    >
+      <button type="button" className="time-date" ref={opener} title={'Jump to date · ' + valueText}
+        aria-label={'Jump to date · ' + valueText} aria-expanded={jumpOpen}
+        aria-controls={jumpOpen ? pickerId : undefined} aria-haspopup="dialog"
+        disabled={!canPlay && !stops.length}
+        onClick={() => { if (playing) onTogglePlay(); setJumpOpen(!jumpOpen); }}>
+        <svg className="time-calendar" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor"
+          fill="none" strokeWidth="1.65" strokeLinecap="round">
+          <rect x="3.5" y="5" width="17" height="16" rx="3" />
+          <path d="M8 3v4M16 3v4M4 10h16M8 14h2M14 14h2M8 17h2" />
+        </svg>
+        <span className="time-stamp">
+          <strong>{when.whenDate}</strong>
+          <span>{when.whenTime} {zone}</span>
+        </span>
+        <svg className="time-chevron" aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor"
+          fill="none" strokeWidth="1.5" strokeLinecap="round"><path d="m4 10 4-4 4 4" /></svg>
+      </button>
+      {jumpOpen && (
+        <DateJump id={pickerId} ms={ms} start={start} stop={stop} stops={stops} onChoose={jump} onClose={closePicker} />
+      )}
+      <div className="time-transport">
+        <button type="button" title="Previous memory" aria-label="Previous memory" disabled={!prev} onClick={() => onStep(-1)}>
+          <PrevIcon aria-hidden="true" /><span>Previous</span>
+        </button>
+        <button type="button" className="time-play" disabled={!canPlay} onClick={onTogglePlay}
+          title={playing ? 'Pause' : reverse ? 'Play back through earlier memories' : 'Play forward through memories'}
+          aria-description={reverse ? 'Moves backward in time' : 'Moves forward in time'}
+          aria-label={playing ? 'Pause' : replay ? 'Replay' : 'Play'}>
+          {playing ? <PauseIcon aria-hidden="true" /> : <PlayIcon aria-hidden="true" style={{ transform: reverse ? 'scaleX(-1)' : undefined }} />}
+          <span>{playing ? 'Pause' : replay ? 'Replay' : 'Play'}</span>
+        </button>
+        <button type="button" title="Next memory" aria-label="Next memory" disabled={!next} onClick={() => onStep(1)}>
+          <NextIcon aria-hidden="true" /><span>Next</span>
+        </button>
       </div>
-      <div className="tm-readout">
-        <div className="date">{dateStr}</div>
-        <div className="sub" title={hasPlace ? `Approximate local solar time from longitude${searchedPlace ? ` for ${searchedPlace.label}` : ''}; timeline ticks use UTC` : 'Timeline and current time use UTC until a place is selected'}>{hasPlace && (when.tod === 'night' ? <MoonIcon /> : <SunIcon />)}{timeStr} {hasPlace ? 'solar' : 'UTC'}<span className="tm-place">{place}</span></div>
-      </div>
+      {canPlay ? (
+        <div className="time-ruler" ref={ruler} role="slider" tabIndex={0}
+          aria-label="Scrub time" aria-valuemin={start} aria-valuemax={stop}
+          aria-valuenow={ms} aria-valuetext={valueText}
+          onPointerDown={begin} onPointerMove={move} onPointerUp={end}
+          onPointerCancel={end} onLostPointerCapture={end}
+          onPointerLeave={e => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) { end(e); setHover(null); }
+          }}
+          onKeyDown={keySeek}>
+          <div className="time-line" aria-hidden="true">
+            <div className="time-fill" style={{ width: position(progress) }} />
+            {dots.map(dot => (
+              <span key={dot.fraction} className="time-stop" style={{
+                left: position(dot.fraction),
+                height: Math.min(22, 8 + 3 * Math.log2(dot.count)),
+              }}/>
+            ))}
+            <span className="time-cursor" style={{ left: position(progress) }} />
+          </div>
+          {marks.map(mark => (
+            <span key={mark.fraction} aria-hidden="true" className="time-tick" style={{ left: position(mark.fraction),
+              transform: mark.fraction === 0 ? 'none' : mark.fraction === 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+            }}>{mark.label}</span>
+          ))}
+          {hover && preview && (
+            <div className="time-preview" aria-hidden="true" style={{ left: position((hover.ms - start) / span) }}>
+              {marker && <strong>{marker.place || marker.title}</strong>}
+              <span>{preview.whenDate} · {preview.whenTime} UTC</span>
+            </div>
+          )}
+        </div>
+      ) : <div className="time-still">Single moment</div>}
+      {onPlaybackRate && (
+        <label className="time-rate" title="Playback speed and direction">
+          <span aria-hidden="true">{reverse ? '←' : '→'} {Math.abs(playbackRate)}×</span>
+          <select value={playbackRate} aria-label="Playback speed and direction" disabled={!canPlay}
+            onChange={event => onPlaybackRate(Number(event.target.value))}>
+            {[-4, -2, -1, -0.5, 0.5, 1, 2, 4].map(rate =>
+              <option key={rate} value={rate}>{rate < 0 ? 'Backward' : 'Forward'} · {Math.abs(rate)}×</option>)}
+          </select>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        </label>
+      )}
+      <button type="button" className="time-sun" title={sunLighting ? 'Turn off day/night lighting' : 'Light the globe for this moment'}
+        aria-label="Day and night lighting" aria-pressed={sunLighting} onClick={onToggleSun}>
+        {when.tod === 'night' && lon != null ? <MoonIcon aria-hidden="true" /> : <SunIcon aria-hidden="true" />}
+      </button>
     </div>
   );
 }

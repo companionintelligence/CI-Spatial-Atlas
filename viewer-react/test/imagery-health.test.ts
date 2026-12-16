@@ -1,0 +1,66 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as Cesium from 'cesium';
+import { watchImageryHealth } from '../src/renderers/imageryHealth.js';
+import { weatherWeight } from '../src/renderers/localWeather.js';
+import { renderStarPeaks } from '../src/renderers/storySky.js';
+import { offlineImagery } from '../src/renderers/basemaps.js';
+
+describe('imagery arrival', () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('skips the 4K texture on small GPUs and falls back if the packaged photo stalls', async () => {
+    vi.useFakeTimers();
+    const nasa = vi.spyOn(Cesium.SingleTileImageryProvider, 'fromUrl').mockReturnValue(new Promise(() => {}));
+    const bundled = {} as Cesium.TileMapServiceImageryProvider;
+    const floor = vi.spyOn(Cesium.TileMapServiceImageryProvider, 'fromUrl').mockResolvedValue(bundled);
+    await expect(offlineImagery(2048)).resolves.toBe(bundled);
+    expect(nasa).not.toHaveBeenCalled();
+    const stalled = offlineImagery(8192);
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(stalled).resolves.toBe(bundled);
+    expect(nasa).toHaveBeenCalledOnce();
+    expect(floor).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for actual work and falls back once if the provider hangs', () => {
+    vi.useFakeTimers();
+    const provider = new Cesium.UrlTemplateImageryProvider({ url: 'https://example.test/{z}/{x}/{y}' });
+    provider.requestImage = vi.fn().mockReturnValueOnce(undefined).mockReturnValue(new Promise(() => {}));
+    const unavailable = vi.fn();
+    watchImageryHealth(provider, unavailable, 100);
+    expect(provider.requestImage(0, 0, 0)).toBeUndefined();
+    vi.advanceTimersByTime(200);
+    expect(unavailable).not.toHaveBeenCalled();
+    provider.requestImage(0, 0, 0);
+    provider.requestImage(1, 0, 0);
+    vi.advanceTimersByTime(200);
+    expect(unavailable).toHaveBeenCalledOnce();
+    expect(provider.errorEvent.numberOfListeners).toBe(0);
+  });
+
+  it('ignores a late denial after a user switches basemaps', async () => {
+    const provider = new Cesium.UrlTemplateImageryProvider({ url: 'https://example.test/{z}/{x}/{y}' });
+    const unavailable = vi.fn();
+    const dispose = watchImageryHealth(provider, unavailable);
+    provider.errorEvent.raiseEvent({ error: { statusCode: 403 } });
+    dispose();
+    await Promise.resolve();
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it('keeps one place’s historical weather out of the globe overview', () => {
+    expect(weatherWeight(2_000)).toBe(1);
+    expect(weatherWeight(60_000)).toBeLessThan(1);
+    expect(weatherWeight(60_000)).toBeGreaterThan(0);
+    expect(weatherWeight(1_800_000)).toBe(0);
+  });
+
+  it('retains Tycho star positions and suppresses low-intensity compression noise', () => {
+    const data = new Uint8ClampedArray(5 * 5 * 4).fill(11);
+    data[12 * 4 + 1] = 170;
+    data[13 * 4 + 1] = 105;
+    renderStarPeaks(data, 5);
+    expect(data[12 * 4 + 1]).toBeGreaterThan(160);
+    expect(data[13 * 4 + 1]).toBe(data[0 * 4 + 1]);
+  });
+});

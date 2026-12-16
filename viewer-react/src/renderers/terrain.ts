@@ -287,3 +287,27 @@ export async function createTerrain(
 
   return ellipsoid();
 }
+
+/** A level-zero terrain tile has no parent to upsample. Two failed requests
+ * for the same root leave that hemisphere with no geometry to paint, even
+ * if all the imagery succeeded. Changing providers rebuilds the quadtree.
+ * Ignore stale failures and leave recoverable high-detail misses alone. */
+export function watchTerrainFailure(
+  viewer: Cesium.Viewer,
+  provider: Cesium.TerrainProvider,
+  fallback: () => Cesium.TerrainProvider = () => new Cesium.EllipsoidTerrainProvider(),
+): () => void {
+  const retried = new Set<string>();
+  return provider.errorEvent.addEventListener((error: Cesium.TileProviderError) => {
+    if (error.level !== 0 || viewer.isDestroyed() || viewer.terrainProvider !== provider) return;
+    const key = `${error.x}/${error.y}`;
+    if (!retried.has(key)) {
+      retried.add(key);
+      error.retry = true;
+      return;
+    }
+    console.warn('[cesium] terrain root tile failed twice, restoring the fallback surface');
+    viewer.terrainProvider = fallback();
+    viewer.scene.requestRender();
+  });
+}

@@ -1,0 +1,76 @@
+import type { Camera } from '@companion-atlas/story';
+import type { AtlasMemory } from '../model/atlasModel.js';
+import { decodeView, encodeView } from '../embed/embedUrl.js';
+
+export interface ResumePoint {
+  camera: Camera;
+  timeMs: number;
+  mode: '3d' | '2d' | 'columbus';
+  context: 'overview' | 'memory' | 'free';
+  focus: string | null;
+  rate: number;
+}
+export const canLocate = (m: AtlasMemory) => m.lat != null && m.lon != null &&
+  Number.isFinite(m.timeMs) && Math.abs(m.lat) <= 90 && Math.abs(m.lon) <= 180;
+
+export function latestLocated(memories: AtlasMemory[]) {
+  return memories.reduce<AtlasMemory | null>((best, m) =>
+    canLocate(m) && (!best || best.timeMs <= m.timeMs) ? m : best, null);
+}
+
+// Use a non-identifying lookup key instead of storing a server address or a
+// story URL (which might itself contain credentials). Never use it for auth.
+function fingerprint(value: string) {
+  let a = 0x811c9dc5, b = 5381;
+  for (const ch of value) {
+    a = Math.imul(a ^ ch.charCodeAt(0), 16777619);
+    b = Math.imul(b, 33) ^ ch.charCodeAt(0);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+export function resumeKey(source: string, storyId: string) {
+  return 'atlas.position.v1.' + fingerprint(JSON.stringify([source, storyId]));
+}
+function signature(m: AtlasMemory) {
+  return fingerprint(JSON.stringify([m.id, m.timeMs, m.lat, m.lon]));
+}
+
+export function rememberView(key: string, point: ResumePoint, anchor: AtlasMemory) {
+  try {
+    const pose = encodeView(point.camera);
+    if (!pose || !canLocate(anchor)) return;
+    localStorage.setItem(key, JSON.stringify({
+      pose, anchor: signature(anchor), at: point.timeMs, mode: point.mode,
+      context: point.context, detail: point.focus === anchor.id, rate: point.rate,
+    }));
+  } catch { /* A storage-denied browser can still explore the story. */ }
+}
+
+export function readView(key: string, memories: AtlasMemory[], start: number, stop: number): ResumePoint | null {
+  try {
+    const data = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!data || !Number.isFinite(data.at) || data.at < start || data.at > stop) return null;
+    const camera = decodeView(data.pose);
+    if (!camera || camera.height == null || camera.height <= 0 || camera.height > 200_000_000) return null;
+    // A new login, changed history scope or replaced file can have the same
+    // story ID. Only resume after the anchor has been loaded again.
+    const match = memories.find(m => canLocate(m) && signature(m) === data.anchor);
+    if (!match) return null;
+    return {
+      camera, timeMs: data.at, focus: data.detail ? match.id : null,
+      context: data.context === 'memory' || data.context === 'overview' ? data.context : 'free',
+      mode: data.mode === '2d' || data.mode === 'columbus' ? data.mode : '3d',
+      rate: [-4,-2,-1,-.5,.5,1,2,4].includes(data.rate) ? data.rate : 1,
+    };
+  } catch { return null; }
+}
+
+// An explicit selection disambiguates memories sharing a timestamp. Between
+// events, go to the neighbour on the requested side of the playhead.
+export function adjacentMemory(memories: AtlasMemory[], ms: number, id: string | null, dir: -1 | 1) {
+  const ordered = memories.filter(canLocate).sort((a,b) => a.timeMs - b.timeMs);
+  const index = ordered.findIndex(m => m.id === id && m.timeMs === ms);
+  if (index >= 0) return ordered[index + dir] ?? ordered[index];
+  return dir === 1 ? ordered.find(m => m.timeMs > ms) ?? ordered.at(-1)
+    : ordered.reverse().find(m => m.timeMs < ms) ?? ordered.at(-1);
+}

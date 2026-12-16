@@ -14,10 +14,17 @@ const model = deriveModel(story);
 describe('the active story moment', () => {
   it('keeps the last reached memory active until the next event, even when the next is closer', () => {
     const between = Date.parse('2026-03-14T08:26:00Z');
-    expect(activeMemoryAt(model.memories, between)?.title).toBe('North Atlantic Checkpoint');
-    expect(activeMemoryAt([...model.memories].reverse(), between)?.title).toBe('North Atlantic Checkpoint');
-    expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T08:35:00Z'))?.title).toBe('Equatorial Corridor');
-    expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T07:00:00Z'))?.title).toBe('North Atlantic Checkpoint');
+    expect(activeMemoryAt(model.memories, between)?.title).toBe('First light in Reykjavík');
+    expect(activeMemoryAt([...model.memories].reverse(), between)?.title).toBe('First light in Reykjavík');
+    expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T08:35:00Z'))?.title).toBe('Accra’s fishing harbour');
+    expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T07:00:00Z'))?.title).toBe('First light in Reykjavík');
+  });
+
+  it('holds the last visited stop while travelling backwards', () => {
+    const between = Date.parse('2026-03-14T08:57:00Z');
+    expect(activeMemoryAt(model.memories, between, true)?.id).toBe('scene-singapore');
+    expect(activeMemoryAt(model.memories, model.memories[1]!.timeMs, true)?.id).toBe('scene-accra');
+    expect(activeMemoryAt(model.memories, model.timeline.startMs, true)?.id).toBe('scene-reykjavik');
   });
 
   it('labels a stable UTC axis and a place-specific solar readout', () => {
@@ -60,4 +67,21 @@ describe('the active story moment', () => {
     expect(timeline).toContain(solarLocal(atMs, searchedPlace.lon).whenTime);
     expect(timeline).not.toContain('Reykjavík');
   });
+});
+
+describe('return visits', () => {
+  const repeated = structuredClone(story);
+  const [first, second] = repeated.media!;
+  second!.location = first!.location;
+  second!.people = ['friend'];
+  repeated.scenes[1]!.camera!.location = repeated.scenes[0]!.camera!.location;
+  for (const authored of [true, false]) {
+    it(`uses the photo from the right visit for ${authored ? 'scenes' : 'a history feed'}`, () => {
+      const visits = deriveModel({ ...repeated, scenes: authored ? repeated.scenes : [] }).memories;
+      expect(visits[0]?.media?.url).toBe(first!.uri);
+      expect(visits[0]?.people).toBeUndefined();
+      expect(visits[1]?.media?.url).toBe(second!.uri);
+      expect(visits[1]?.people).toEqual(['friend']);
+    });
+  }
 });

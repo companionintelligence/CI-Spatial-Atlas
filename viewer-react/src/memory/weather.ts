@@ -81,7 +81,7 @@ const inFlight = new Map<string, Promise<DayHours | null>>();
  * person's 50 visits to one venue would otherwise be 50 identical requests.
  */
 function keyFor(lat: number, lon: number, day: string): string {
-  return `${lat.toFixed(2)},${lon.toFixed(2)},${day}`;
+  return `${lat.toFixed(4)},${lon.toFixed(4)},${day}`;
 }
 
 /** The UTC calendar date of an instant, as the archive's `YYYY-MM-DD`. */
@@ -149,7 +149,8 @@ export async function fetchMemoryWeather(
       local.shortwaveRadiationWm2 !== undefined) return local;
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
       !Number.isFinite(lon) || lon < -180 || lon > 180 ||
-      !Number.isFinite(timeMs) || timeMs < Date.UTC(1940, 0, 1) || signal?.aborted) return local;
+      !Number.isFinite(timeMs) || timeMs < Date.UTC(1940, 0, 1) ||
+      timeMs > Date.now() || signal?.aborted) return local;
 
   const key = keyFor(lat, lon, utcDay(timeMs));
 
@@ -213,7 +214,7 @@ async function loadDayHours(key: string, url: string): Promise<DayHours | null> 
     try {
       // Do not abort a shared place-day request when one inspector focus leaves:
       // another focus can already be awaiting the same in-flight request.
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
       if (!res.ok) return null;
       const json = (await res.json()) as {
         hourly?: {
@@ -252,6 +253,9 @@ async function loadDayHours(key: string, url: string): Promise<DayHours | null> 
   const result = await req;
   // A network failure or a recent date that has not entered the archive yet
   // can recover on retry; do not cache null for the entire session.
-  if (result) cache.set(key, result);
+  if (result) {
+    if (cache.size >= 256) cache.delete(cache.keys().next().value!);
+    cache.set(key, result);
+  }
   return result;
 }

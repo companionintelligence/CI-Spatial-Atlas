@@ -25,7 +25,7 @@
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Color, DirectionalLight, FrontSide, Mesh, Ray, ShaderMaterial, Sphere, Vector3 } from 'three';
+import { Color, DirectionalLight, FrontSide, Mesh, Quaternion, Ray, ShaderMaterial, Sphere, Vector3 } from 'three';
 import { EARTH_RADIUS_M } from './worldTransform.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 import {
@@ -50,6 +50,7 @@ const _pole = new Vector3();
 const _sun = new Vector3();
 const _sunLocal = new Vector3();
 const _ray = new Ray();
+const _rayOrientation = new Quaternion();
 const _sphere = new Sphere();
 
 /** ECEF north, which the world quaternion carries into player space. */
@@ -163,12 +164,16 @@ export function useSkyGrab(world: WorldHandle, opts: SkyGrabOptions): void {
         _dir.copy(_hand).sub(_head);
         if (_dir.lengthSq() < 1e-8) continue;
         _dir.normalize();
-        // Against the sky, not against the planet: the line of sight through
-        // the hand has to miss the globe. This is the same test the eye makes,
-        // which is why it needs no controller orientation — it works with a
-        // tracked hand, a controller held any which way, and an emulator that
-        // can only move a position.
+        // The controller can aim at a pin while the hand itself sits well
+        // outside the silhouette. Reserve the trigger for the pointed object.
         if (!engaged) {
+          const pointer = frame.getPose(source.targetRaySpace, space);
+          if (pointer) {
+            const { position: p, orientation: q } = pointer.transform;
+            _ray.origin.set(p.x, p.y, p.z);
+            _ray.direction.set(0, 0, -1).applyQuaternion(_rayOrientation.set(q.x, q.y, q.z, q.w));
+            if (_ray.intersectsSphere(_sphere)) continue;
+          }
           _ray.origin.copy(_head);
           _ray.direction.copy(_dir);
           if (_ray.intersectsSphere(_sphere)) continue;
@@ -231,7 +236,9 @@ export function SkyLight({ world, timeMs, intensityMultiplier = 1 }: { world: Wo
   useFrame(() => {
     sunDirectionEarth(timeMs(), _sun);
     _dir.copy(_sun).applyQuaternion(world.transform.quaternion);
-    if (light.current) light.current.position.copy(world.head).addScaledVector(_dir, 8);
+    // DirectionalLight targets the origin. Adding head height changes the
+    // sun's elevation in a seated session.
+    if (light.current) light.current.position.copy(_dir).multiplyScalar(8);
   });
 
   return <directionalLight ref={light} intensity={2.4 * intensityMultiplier} />;
@@ -270,8 +277,9 @@ export function NightShell({ world, timeMs }: { world: WorldHandle; timeMs: () =
             float d = dot(normalize(vDir), normalize(uSun));
             // Civil twilight runs about 6° past the geometric terminator; the
             // soft band is what stops this reading as a painted-on line.
-            float night = smoothstep(0.12, -0.12, d);
-            gl_FragColor = vec4(uColor, night * 0.82);
+            float night = 1.0 - smoothstep(-0.12, 0.12, d);
+            float dusk = 1.0 - smoothstep(0.0, 0.16, abs(d));
+            gl_FragColor = vec4(mix(uColor, vec3(0.65,0.35,0.17), dusk * 0.43), night * 0.70);
           }
         `,
         transparent: true,
