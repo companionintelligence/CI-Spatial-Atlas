@@ -30,11 +30,10 @@ import { isAvailableAt, sortLayers, type AtlasLayer, type LayerOptions } from '.
 /**
  * Marks the imagery layers this module owns.
  *
- * `CesiumStoryViewer`'s basemap effect clears "everything above index 0" when
- * the basemap changes. Without a marker it would take our layers with it, and
- * they would silently disappear the first time someone switched basemap. The
- * fix on that side is one predicate — see `isAtlasManagedImagery` — and the tag
- * is a plain property so it survives without subclassing Cesium's type.
+ * `CesiumStoryViewer` removes its old basemap overlay when the choice changes.
+ * Without a marker it would take our layers with it, and they would silently
+ * disappear the first time someone switched basemap. The tag is a plain
+ * property so it survives without subclassing Cesium's type.
  */
 export const ATLAS_LAYER_TAG = '__atlasLayerId';
 

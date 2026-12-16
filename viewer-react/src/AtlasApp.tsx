@@ -187,6 +187,7 @@ export function AtlasApp() {
   // See location/useDeviceLocation.ts.
   const device = useDeviceLocation({ viewer, memories: model?.memories });
   const [basemap, setBasemap] = useState<string>(DEFAULT_BASEMAP);
+  const [satelliteSource, setSatelliteSource] = useState<'ion' | 'esri'>('esri');
   // Projection. Starts on the globe because that is what Atlas is for; a story
   // that is really a map is one click from being read as one.
   const [sceneMode, setSceneMode] = useState<SceneModeName>('3d');
@@ -1415,6 +1416,7 @@ export function AtlasApp() {
           <MapLayers
             open={layersOpen}
             basemap={basemap}
+            satelliteSource={satelliteSource}
             sunLighting={sunLighting}
             buildings={buildings}
             buildingsAvailable={Boolean(googleMapsAvailable)}
@@ -1448,6 +1450,7 @@ export function AtlasApp() {
           places={showPlaces ? places : []}
           focusedId={focused?.id ?? null}
           basemap={basemap}
+          onSatelliteSource={setSatelliteSource}
           sunLighting={sunLighting}
           weather={weather}
           weatherLocation={currentPlace}

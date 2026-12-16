@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type SVGProps } from 'react';
-import { BASEMAPS } from '../renderers/basemaps.js';
+import { BASEMAPS, DEFAULT_BASEMAP } from '../renderers/basemaps.js';
 import { BuildingIcon, LayersIcon, PlusIcon, SearchIcon, SunIcon } from './icons.js';
 import {
   describeAvailability,
@@ -32,12 +32,14 @@ import '../layers/layers.css';
  * to invent one.
  */
 export function MapLayers({
-  open, basemap, sunLighting, buildings, buildingsAvailable, buildingsError,
+  open, basemap, satelliteSource = 'esri', sunLighting, buildings, buildingsAvailable, buildingsError,
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
   layers, catalog = LAYER_CATALOG,
 }: {
   open: boolean;
   basemap: string;
+  /** The imagery provider actually supplying the default Satellite map. */
+  satelliteSource?: 'ion' | 'esri';
   sunLighting: boolean;
   buildings: boolean;
   /** False when no Google key is configured — the control explains itself. */
@@ -100,6 +102,7 @@ export function MapLayers({
             <div role={layers ? 'tabpanel' : undefined} aria-label="Basemap">
               <BasemapPanel
                 basemap={basemap}
+                satelliteSource={satelliteSource}
                 sunLighting={sunLighting}
                 buildings={buildings}
                 buildingsAvailable={buildingsAvailable}
@@ -151,10 +154,10 @@ function Tab({ id, current, onSelect, count, children }: {
   );
 }
 
-/** The original popover contents, unchanged apart from being lifted into their
- *  own component so the tabs can switch between panels. */
-function BasemapPanel({ basemap, sunLighting, buildings, buildingsAvailable, buildingsError, onBasemap, onToggleSun, onToggleBuildings }: {
+/** Basemap controls and the current satellite provider. */
+function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildingsAvailable, buildingsError, onBasemap, onToggleSun, onToggleBuildings }: {
   basemap: string;
+  satelliteSource: 'ion' | 'esri';
   sunLighting: boolean;
   buildings: boolean;
   buildingsAvailable: boolean;
@@ -176,7 +179,7 @@ function BasemapPanel({ basemap, sunLighting, buildings, buildingsAvailable, bui
           >
             <span className={`lay-swatch lay-${b.id}`} aria-hidden="true" />
             <span className="lay-label">{b.label}</span>
-            <span className="lay-hint">{b.hint}</span>
+            <span className="lay-hint">{b.id === DEFAULT_BASEMAP && satelliteSource === 'ion' ? 'Cesium ion World Imagery' : b.hint}</span>
           </button>
         ))}
       </div>

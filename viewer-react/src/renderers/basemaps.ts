@@ -595,10 +595,8 @@ export function resolveBasemap(id: string | undefined, list: Basemap[] = BASEMAP
   );
 }
 
-/**
- * Cesium's bundled offline raster. Only reached when the network is unavailable
- * — it is the "something rather than nothing" case, not a basemap choice.
- */
+/** Cesium's bundled raster, always mounted under online imagery and visible
+ * when Natural Earth is selected or online imagery is unavailable. */
 export async function offlineImagery(): Promise<Cesium.ImageryProvider> {
   return Cesium.TileMapServiceImageryProvider.fromUrl(
     Cesium.buildModuleUrl('Assets/Textures/NaturalEarthII'),
