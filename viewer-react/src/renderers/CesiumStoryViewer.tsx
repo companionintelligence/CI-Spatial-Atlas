@@ -51,50 +51,97 @@ function applySunLighting(globe: Cesium.Globe, on: boolean, stock: { out: number
   globe.lightingFadeInDistance = on ? LIT_FADE_IN : stock.in;
 }
 
+/** Provider names vary with the visible tiles. Keep the full attribution
+ * clear of playback, including when the credit line wraps on a phone. */
+function watchCreditHeight(container: HTMLElement) {
+  if (typeof ResizeObserver === 'undefined') return;
+  const app = container.closest<HTMLElement>('.atlas-app');
+  if (!app) return;
+  const observer = new ResizeObserver(([entry]) => {
+    if (!entry) return;
+    const height = Math.max(26, Math.ceil(entry.contentRect.height));
+    app.style.setProperty('--atlas-credit-height', `${height}px`);
+  });
+  observer.observe(container);
+  return () => {
+    observer.disconnect();
+    app.style.removeProperty('--atlas-credit-height');
+  };
+}
+
+/** Never pass Google's URL or response body through to the UI or console. */
+function buildingFailure(status?: number): string {
+  if (status === 401 || status === 403) return 'Google denied 3D tiles. Check Map Tiles API access and billing.';
+  if (status === 429) return 'Google’s 3D tile limit was reached. Try again later.';
+  return 'Could not load 3D buildings. Check your connection and retry.';
+}
+
 /** Keep the working globe visible until Google's initial view has loaded. */
 export function attachPhotorealisticTiles(
   viewer: Cesium.Viewer,
   tileset: Cesium.Cesium3DTileset,
-  onUnavailable: () => void,
+  onUnavailable: (reason: string) => void,
   timeoutMs = 20_000,
 ): () => void {
+  const { scene, creditDisplay } = viewer;
+  const brand = new Cesium.Credit('Google Maps', true);
   let active = true;
   let ready = false;
   let hasVisibleTile = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const onReady = () => {
-    if (!active || !hasVisibleTile || viewer.isDestroyed()) return;
-    ready = true;
-    if (timer) clearTimeout(timer);
-    viewer.scene.globe.show = false;
-    nudge(viewer);
-  };
+  const stopHeight = watchCreditHeight(creditDisplay.container);
+  // initialTilesLoaded only fires once and can precede the first visible
+  // model. Check both conditions together after traversal, never from inside
+  // tileVisible. A previously visible tile may no longer be in this frame.
   const stopVisible = tileset.tileVisible.addEventListener(() => { hasVisibleTile = true; });
-  const stopReady = tileset.initialTilesLoaded.addEventListener(onReady);
+  const stopFrame = scene.postRender.addEventListener(() => {
+    if (!active || ready || viewer.isDestroyed()) return;
+    const visible = hasVisibleTile;
+    hasVisibleTile = false;
+    if (!visible || !tileset.tilesLoaded || scene.mode !== Cesium.SceneMode.SCENE3D) return;
+    ready = true;
+    clearTimeout(timer);
+    stopVisible();
+    stopFrame();
+    creditDisplay.addStaticCredit(brand);
+    scene.globe.show = false;
+    nudge(viewer);
+  });
+  // Cesium otherwise logs failed child URLs including the query key. A
+  // missing detail tile is local. A provider denial affects the whole globe.
+  const stopFailure = tileset.tileFailed.addEventListener(({ message }: { message?: string }) => {
+    const status = /status code:\s*(401|403|429)\b/i.exec(message ?? '')?.[1];
+    if (status) queueMicrotask(() => fail(buildingFailure(Number(status))));
+  });
   const unregister = registerPhotorealisticSurface(viewer, tileset);
   const detach = () => {
     if (!active) return;
     active = false;
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
     stopVisible();
-    stopReady();
+    stopFrame();
+    stopFailure();
+    stopHeight?.();
     unregister();
     if (viewer.isDestroyed()) return;
-    viewer.scene.primitives.remove(tileset);
-    viewer.scene.globe.show = true;
+    if (ready) creditDisplay.removeStaticCredit(brand);
+    scene.primitives.remove(tileset);
+    scene.globe.show = true;
     nudge(viewer);
   };
+  const fail = (message: string) => {
+    if (!active) return;
+    detach();
+    onUnavailable(message);
+  };
   try {
-    viewer.scene.primitives.add(tileset);
+    scene.primitives.add(tileset);
+    nudge(viewer);
   } catch (e) {
     detach();
     throw e;
   }
-  if (!ready) timer = setTimeout(() => {
-    if (!active) return;
-    detach();
-    onUnavailable();
-  }, timeoutMs);
+  if (!ready) timer = setTimeout(() => fail('3D buildings timed out. The base map is still active.'), timeoutMs);
   return detach;
 }
 
@@ -804,21 +851,25 @@ export function CesiumStoryViewer({
     const { scene } = viewer;
     const slow = setTimeout(() => onGlobeStatusRef.current?.('slow'), 4_000);
     const stop = scene.postRender.addEventListener(() => {
-      if (!floorReady || !scene.globe.tilesLoaded || scene.mode === Cesium.SceneMode.MORPHING) return;
+      if (scene.mode === Cesium.SceneMode.MORPHING) return;
+      // Hidden imagery stops refining when the Google surface takes over.
+      // Its pending requests must not leave "Still loading imagery" on top
+      // of the working 3D view.
+      if (scene.globe.show && (!floorReady || !scene.globe.tilesLoaded)) return;
       const m = mountedImageryRef.current;
-      if (basemap === DEFAULT_BASEMAP && m.ionExpected && !m.ion) return;
       if (scene.globe.show) {
+        if (basemap === DEFAULT_BASEMAP && m.ionExpected && !m.ion) return;
         const center = new Cesium.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2);
         const ray = viewer.camera.getPickRay(center);
         if (!ray || !scene.globe.pick(ray, scene)) return;
       }
       clearTimeout(slow);
       stop();
-      const floorOnly = viewer.imageryLayers.length === 1 && m.offline;
+      const floorOnly = scene.globe.show && viewer.imageryLayers.length === 1 && m.offline;
       onGlobeStatusRef.current?.(floorOnly && basemap !== 'natural' ? 'offline' : 'ready');
     });
     return () => { clearTimeout(slow); stop(); };
-  }, [viewer, basemap, floorReady, ionReady, ionFailed]);
+  }, [viewer, basemap, floorReady, ionReady, ionFailed, buildings, sceneMode]);
 
   // ---- sun / day-night terminator ----
   useEffect(() => {
@@ -869,6 +920,8 @@ export function CesiumStoryViewer({
     void Cesium.createGooglePhotorealistic3DTileset(undefined, {
       enableCollision: true,
       enablePick: true,
+      // Cesium updates the list of providers from the visible glTF assets.
+      showCreditsOnScreen: true,
       preloadFlightDestinations: true,
       // Bound the default 1.5 GB photo cache, especially on mobile GPUs.
       cacheBytes: (compact ? 128 : 384) * 1024 * 1024,
@@ -880,17 +933,16 @@ export function CesiumStoryViewer({
         // The tileset object exists before it has visible ground. Keep the
         // regular globe in place until the first view is fully rendered; a
         // stalled or rejected tile otherwise leaves a black planet.
-        detach = attachPhotorealisticTiles(viewer, ts, () => {
-          console.warn('[atlas] photorealistic tiles did not load in time');
-          onBuildingsUnavailableRef.current?.('3D buildings timed out. Check the Google Maps key or network and retry.');
+        detach = attachPhotorealisticTiles(viewer, ts, (reason) => {
+          onBuildingsUnavailableRef.current?.(reason);
         });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         clearTimeout(handshake);
         if (cancelled) return;
         // The upstream request URL can contain an API key.
-        console.warn('[atlas] photorealistic tiles failed');
-        onBuildingsUnavailableRef.current?.('3D buildings failed to load. Check the Google Maps key or network and retry.');
+        const status = (error as { statusCode?: number } | null)?.statusCode;
+        onBuildingsUnavailableRef.current?.(buildingFailure(status));
       });
     return () => {
       cancelled = true;

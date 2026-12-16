@@ -3,15 +3,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MapLayers } from '../src/ui/MapLayers.js';
 
-function basemapPanel(source: 'ion' | 'esri'): string {
+function basemapPanel(source: 'ion' | 'esri', sceneMode?: '3d' | '2d' | 'columbus'): string {
   const noop = () => {};
   return renderToStaticMarkup(createElement(MapLayers, {
     open: true,
     basemap: 'imagery',
     satelliteSource: source,
     sunLighting: false,
-    buildings: false,
-    buildingsAvailable: false,
+    sceneMode,
+    buildings: !!sceneMode,
+    buildingsAvailable: !!sceneMode,
     onBasemap: noop,
     onToggleSun: noop,
     onToggleBuildings: noop,
@@ -29,5 +30,18 @@ describe('Satellite source label', () => {
 
   it('names Esri for the keyless or failed ion fallback', () => {
     expect(basemapPanel('esri')).toContain('Esri World Imagery');
+  });
+
+  it.each(['2d', 'columbus'] as const)('pauses buildings and tells the reader why in %s', mode => {
+    const html = basemapPanel('ion', mode);
+    expect(html).toContain('Switch to 3D to see buildings');
+    expect(html).toMatch(/class="lay-row" aria-pressed="false" disabled=""/);
+    expect(html).not.toContain('Hidden while 3D buildings are on');
+  });
+
+  it('shows the active Google layer again once back on the 3D globe', () => {
+    const html = basemapPanel('ion', '3d');
+    expect(html).toContain('Google Photorealistic 3D Tiles');
+    expect(html).toContain('Hidden while 3D buildings are on');
   });
 });

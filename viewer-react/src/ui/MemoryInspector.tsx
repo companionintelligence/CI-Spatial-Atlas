@@ -1,10 +1,12 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PinIcon, ClockIcon, CameraIcon, SunIcon, MoonIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
 import { mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
-import { streetViewAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
+import { streetViewAvailable, streetViewMessage, streetViewPanoramaUrl } from '../memory/streetview.js';
 import { useStreetView } from '../story/useStreetView.js';
 import './MemoryInspector.css';
+import './StreetView.css';
 
 const fmtDate = (ms: number) =>
   new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -53,14 +55,96 @@ interface AerialAction {
   rooftopBusy?: boolean;
 }
 
+function ExternalArrow() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"
+      strokeLinecap="round" strokeLinejoin="round"><path d="M3 13 13 3M4 3h9v9" /></svg>
+  );
+}
+
+function StreetViewImage({ memory, retry }: { memory: AtlasMemory; retry: () => void }) {
+  const { shot, status } = useStreetView(memory, { width: 640, height: 400 });
+  const [phase, setPhase] = useState<'loading' | 'loaded' | 'failed' | 'timeout'>('loading');
+  useEffect(() => {
+    if (!shot || phase !== 'loading') return;
+    const timer = window.setTimeout(() => setPhase('timeout'), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [shot, phase]);
+
+  const error = status === 'checking' ? null : status === 'idle' ? 'unavailable'
+    : status !== 'found' ? status : phase === 'failed' ? 'unavailable' : phase === 'timeout' ? 'timeout' : null;
+  return (
+    <figure className="street-frame">
+      {shot && !error && (
+        <img src={shot.url} referrerPolicy="strict-origin" onError={() => setPhase('failed')}
+          onLoad={() => setPhase('loaded')} hidden={phase !== 'loaded'}
+          alt={`Street View near ${memory.place || memory.title}`} />
+      )}
+      <figcaption role="status" aria-atomic="true">
+        {error ? streetViewMessage[error] : phase === 'loaded'
+          ? <><span translate="no">Google Maps</span> · {shot?.captured ? `Captured ${shot.captured}` : 'Capture date unavailable'}</>
+          : status === 'checking' ? 'Checking nearby streets…' : 'Loading Street View…'}
+      </figcaption>
+      {(error === 'timeout' || error === 'unavailable') && <button type="button" onClick={retry}>Try again</button>}
+    </figure>
+  );
+}
+
+/** Street View cannot share the screen with a non-Google basemap. Use an
+ * opaque native modal and an opaque backdrop, including during loading. */
+function StreetViewDialog({ memory, panorama, dismiss }: {
+  memory: AtlasMemory; panorama: string; dismiss: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const title = useId();
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return createPortal(
+    <dialog ref={dialog} className="atlas-street" aria-labelledby={title}
+      onKeyDown={event => event.stopPropagation()}
+      onCancel={event => { event.preventDefault(); dismiss(); }}>
+      <header>
+        <div>
+          <span>Street View</span>
+          <h2 id={title}>{memory.place || memory.title}</h2>
+        </div>
+        <button type="button" aria-label="Close Street View" onClick={dismiss}>
+          <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7"
+            strokeLinecap="round"><path d="m5 5 10 10M5 15 15 5" /></svg>
+        </button>
+      </header>
+      <StreetViewImage key={attempt} memory={memory} retry={() => {
+        dialog.current?.querySelector('button')?.focus();
+        setAttempt(value => value + 1);
+      }} />
+      <footer>
+        <span>Your memory · {memory.whenDate}</span>
+        <a href={panorama} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+          Explore in Google Maps <ExternalArrow />
+        </a>
+      </footer>
+    </dialog>, document.body,
+  );
+}
+
 function PlaceViews({ memory, panorama, onRooftop, rooftopBusy }: AerialAction & {
   memory: AtlasMemory;
   panorama: string;
 }) {
   const description = useId();
   const [preview, setPreview] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const { shot, status } = useStreetView(preview ? memory : null);
+  const configured = streetViewAvailable();
+  const maps = (
+    <a className={configured ? 'memory-views-link' : 'atlas-btn'} href={panorama} target="_blank"
+      rel="noopener noreferrer" referrerPolicy="no-referrer" aria-describedby={description}
+      title="Open this location in Google Maps in a new tab">
+      {configured ? 'Explore 360°' : 'Street View'} <ExternalArrow />
+    </a>
+  );
   return (
     <div className="memory-views">
       <div className="atlas-insp-actions">
@@ -70,33 +154,18 @@ function PlaceViews({ memory, panorama, onRooftop, rooftopBusy }: AerialAction &
             <BuildingIcon aria-hidden="true" />{rooftopBusy ? 'Flying…' : 'Fly closer'}
           </button>
         )}
-        <a className="atlas-btn" href={panorama} target="_blank" rel="noopener noreferrer"
-          referrerPolicy="no-referrer" aria-describedby={description} title="Open this location in Google Maps in a new tab">
-          Street View
-          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"
-            strokeLinecap="round" strokeLinejoin="round"><path d="M3 13 13 3M4 3h9v9" /></svg>
-        </a>
+        {configured ? (
+          <button type="button" className="atlas-btn" aria-haspopup="dialog" aria-describedby={description}
+            onClick={event => { event.currentTarget.focus(); setPreview(true); }}>
+            <CameraIcon aria-hidden="true" />Street View
+          </button>
+        ) : maps}
       </div>
       <div className="memory-views-credit">
         <span id={description}>Google Maps · Current coverage</span>
-        {streetViewAvailable() && (
-          <button type="button" aria-expanded={preview} aria-label={preview ? 'Hide Street View preview' : 'Preview Google Street View here'}
-            onClick={() => { setFailed(false); setPreview(!preview); }}>
-            {preview ? 'Hide' : 'Preview'}
-          </button>
-        )}
+        {configured && maps}
       </div>
-      {preview && (
-        <div className="memory-views-preview" role="status">
-          {failed || status === 'none' ? 'Street View preview unavailable.' : shot ? (
-            <figure>
-              <img src={shot.url} referrerPolicy="strict-origin" onError={() => setFailed(true)}
-                alt={`Street View near ${memory.place ?? 'this location'}`} />
-              <figcaption>Google Street View{shot.captured && ` · ${shot.captured}`}</figcaption>
-            </figure>
-          ) : 'Checking Street View coverage…'}
-        </div>
-      )}
+      {preview && <StreetViewDialog memory={memory} panorama={panorama} dismiss={() => setPreview(false)} />}
     </div>
   );
 }

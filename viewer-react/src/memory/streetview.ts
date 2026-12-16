@@ -1,19 +1,4 @@
-/**
- * Street View imagery for a memory's place.
- *
- * This is the "real preview" a located memory was missing. A personal archive's
- * events are overwhelmingly calendar entries with no photo of their own, so the
- * inspector had nothing to show and used to paint an invented gradient. Street
- * View gives the actual venue — the theatre you went to fifty times, as it
- * looks from the street.
- *
- * Metadata is checked before requesting a picture. The Static API bills per
- * image and returns a grey "no imagery here" placeholder rather than an error
- * when a location has no panorama, so asking first is both cheaper and the only
- * way to avoid showing that placeholder as though it were the place. Metadata
- * requests are free and documented as such.
- */
-
+/** Probe metadata before requesting a billed Street View Static image. */
 const META = 'https://maps.googleapis.com/maps/api/streetview/metadata';
 const IMAGE = 'https://maps.googleapis.com/maps/api/streetview';
 
@@ -35,9 +20,24 @@ export function streetViewPanoramaUrl(lat?: number, lon?: number): string | null
   return url.href;
 }
 
+export type StreetViewProblem = 'none' | 'billing' | 'denied' | 'quota' | 'timeout' | 'unavailable';
+export type StreetViewResult =
+  | { status: 'found'; shot: StreetViewShot }
+  | { status: StreetViewProblem | 'idle'; shot: null };
+
+export const streetViewMessage: Record<StreetViewProblem, string> = {
+  none: 'There’s no Street View coverage near this memory.',
+  billing: 'Google Maps billing is unavailable for Atlas.',
+  denied: 'Google Maps denied this preview. Check the Atlas API settings.',
+  quota: 'Atlas has reached its Street View request limit.',
+  timeout: 'Street View took too long to respond.',
+  unavailable: 'Couldn’t load Street View. Check your connection and try again.',
+};
+
 interface Panorama { location: string; captured?: string }
-const cache = new Map<string, Panorama | null>();
-const inFlight = new Map<string, Promise<Panorama | null>>();
+type Coverage = Panorama | StreetViewProblem;
+const cache = new Map<string, Panorama | 'none'>();
+const inFlight = new Map<string, Promise<Coverage>>();
 
 const apiKey = (): string | undefined => {
   const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -50,28 +50,41 @@ export const streetViewAvailable = (): boolean => Boolean(apiKey());
 /** One lookup per ~11m cell; memories at one venue share a panorama. */
 const keyFor = (lat: number, lon: number) => `${lat.toFixed(4)},${lon.toFixed(4)}`;
 
-async function lookup(lat: number, lon: number, key: string, signal?: AbortSignal): Promise<Panorama | null> {
+/** Never pass Google's diagnostic text (which can include project details) to
+ * the UI. In particular, a denied request is not evidence of missing imagery. */
+function problem(status: unknown, message: unknown, http: number): StreetViewProblem {
+  if (typeof message === 'string' && /billing|payment method/i.test(message)) return 'billing';
+  if (http === 429 || status === 'OVER_QUERY_LIMIT' || status === 'OVER_DAILY_LIMIT') return 'quota';
+  if (http === 401 || http === 403 || status === 'REQUEST_DENIED') return 'denied';
+  if (http === 408 || http === 504) return 'timeout';
+  return 'unavailable';
+}
+
+async function lookup(lat: number, lon: number, key: string, signal?: AbortSignal): Promise<Coverage> {
   const id = keyFor(lat, lon);
-  if (cache.has(id)) return cache.get(id) ?? null;
+  const cached = cache.get(id);
+  if (cached) return cached;
   const pending = inFlight.get(id);
   if (pending) return pending;
 
-  const req = (async (): Promise<Panorama | null> => {
+  const req = (async (): Promise<Coverage> => {
+    const timeout = signal ?? AbortSignal.timeout?.(8000);
     try {
       const location = `${lat},${lon}`;
       const res = await fetch(`${META}?${new URLSearchParams({ location, key })}`, {
-        signal: signal ?? AbortSignal.timeout?.(8000), referrerPolicy: 'strict-origin',
+        signal: timeout, referrerPolicy: 'strict-origin', credentials: 'omit',
       });
-      if (!res.ok) return null;
-      const meta = (await res.json()) as { status?: string; date?: string };
-      // Cache confirmed coverage gaps. A timeout or service failure can recover.
-      if (meta.status !== 'OK' && meta.status !== 'ZERO_RESULTS') return null;
+      // Google usually reports billing errors inside an HTTP 200 response.
+      const meta = await res.json().catch(() => null);
+      if (!res.ok || (meta?.status !== 'OK' && meta?.status !== 'ZERO_RESULTS')) {
+        return problem(meta?.status, meta?.error_message ?? meta?.error?.message, res.status);
+      }
       const panorama = meta.status === 'OK'
-        ? { location, captured: typeof meta.date === 'string' ? meta.date : undefined } : null;
+        ? { location, captured: typeof meta.date === 'string' ? meta.date : undefined } : 'none';
       cache.set(id, panorama);
       return panorama;
     } catch {
-      return null;
+      return timeout?.aborted ? 'timeout' : 'unavailable';
     }
   })();
 
@@ -79,20 +92,28 @@ async function lookup(lat: number, lon: number, key: string, signal?: AbortSigna
   try { return await req; } finally { inFlight.delete(id); }
 }
 
-export async function fetchStreetView(
+export async function streetViewResult(
   lat: number,
   lon: number,
   opts: { width?: number; height?: number; signal?: AbortSignal } = {},
-): Promise<StreetViewShot | null> {
+): Promise<StreetViewResult> {
   const key = apiKey();
-  if (!key || !streetViewPanoramaUrl(lat, lon)) return null;
+  if (!key || !streetViewPanoramaUrl(lat, lon)) return { status: 'idle', shot: null };
   const panorama = await lookup(lat, lon, key, opts.signal);
-  if (!panorama) return null;
+  if (typeof panorama === 'string') return { status: panorama, shot: null };
   // The inspector and VR plate share metadata but request different aspect ratios.
   const size = (n: number) => Number.isFinite(n) ? Math.min(640, Math.max(1, Math.round(n))) : 640;
   const params = new URLSearchParams({
     size: `${size(opts.width ?? 640)}x${size(opts.height ?? 320)}`,
     location: panorama.location, fov: '80', pitch: '0', return_error_code: 'true', key,
   });
-  return { url: `${IMAGE}?${params}`, captured: panorama.captured };
+  return { status: 'found', shot: { url: `${IMAGE}?${params}`, captured: panorama.captured } };
+}
+
+export async function fetchStreetView(
+  lat: number,
+  lon: number,
+  opts?: Parameters<typeof streetViewResult>[2],
+): Promise<StreetViewShot | null> {
+  return (await streetViewResult(lat, lon, opts)).shot;
 }

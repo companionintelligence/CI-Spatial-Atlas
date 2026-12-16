@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type SVGProps } from 'react';
 import { BASEMAPS, DEFAULT_BASEMAP } from '../renderers/basemaps.js';
+import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import { CloudIcon, BuildingIcon, LayersIcon, PlusIcon, SearchIcon, SunIcon } from './icons.js';
 import {
   describeAvailability,
@@ -32,7 +33,7 @@ import '../layers/layers.css';
  * to invent one.
  */
 export function MapLayers({
-  open, basemap, satelliteSource = 'esri', sunLighting, buildings, buildingsAvailable, buildingsError,
+  open, basemap, satelliteSource = 'esri', sunLighting, buildings, buildingsAvailable, buildingsError, sceneMode = '3d',
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
   layers, display, weatherEffects, onWeather, catalog = LAYER_CATALOG,
 }: {
@@ -45,6 +46,7 @@ export function MapLayers({
   /** False when no Google key is configured — the control explains itself. */
   buildingsAvailable: boolean;
   buildingsError?: string | null;
+  sceneMode?: SceneModeName;
   onBasemap: (id: string) => void;
   onToggleSun: () => void;
   onToggleBuildings: () => void;
@@ -110,7 +112,8 @@ export function MapLayers({
                 basemap={basemap}
                 satelliteSource={satelliteSource}
                 sunLighting={sunLighting}
-                buildings={buildings}
+                buildings={buildings && sceneMode === '3d'}
+                globe={sceneMode === '3d'}
                 buildingsAvailable={buildingsAvailable}
                 buildingsError={buildingsError}
                 onBasemap={onBasemap}
@@ -168,13 +171,14 @@ function Tab({ id, current, onSelect, count, children }: {
 }
 
 /** Basemap controls and the current satellite provider. */
-function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildingsAvailable, buildingsError, onBasemap, onToggleSun, onToggleBuildings }: {
+function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildingsAvailable, buildingsError, globe, onBasemap, onToggleSun, onToggleBuildings }: {
   basemap: string;
   satelliteSource: 'ion' | 'esri';
   sunLighting: boolean;
   buildings: boolean;
   buildingsAvailable: boolean;
   buildingsError?: string | null;
+  globe: boolean;
   onBasemap: (id: string) => void;
   onToggleSun: () => void;
   onToggleBuildings: () => void;
@@ -210,19 +214,15 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
       <button
         className={`lay-row${buildings ? ' active' : ''}`}
         aria-pressed={buildings}
-        disabled={!buildingsAvailable}
+        disabled={!buildingsAvailable || !globe}
         onClick={onToggleBuildings}
       >
         <BuildingIcon />
         <span className="lay-label">3D buildings</span>
         <span className="lay-hint">
-          {buildingsError
-            ? buildingsError
-            : !buildingsAvailable
-            ? 'Unavailable in this viewer'
-            : buildings
-              ? 'Google Photorealistic 3D Tiles'
-              : 'Real building geometry'}
+          {!globe ? 'Switch to 3D to see buildings'
+            : buildingsError ?? (!buildingsAvailable ? 'Unavailable in this viewer'
+              : buildings ? 'Google Photorealistic 3D Tiles' : 'Google Maps · Photorealistic 3D Tiles')}
         </span>
       </button>
 

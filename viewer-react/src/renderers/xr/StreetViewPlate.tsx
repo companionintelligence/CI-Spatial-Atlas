@@ -1,222 +1,108 @@
-/**
- * A Street View plate held in the off hand — the immersive answer to "was I
- * really here?".
- *
- * This archive is 290 memories that are overwhelmingly calendar events, trips
- * and orders, with essentially no photographs. Flying to one drops you onto
- * photorealistic tiles at low altitude, which is exactly the altitude that mesh
- * is worst at, so the moment of arrival is a melted building and a text card.
- * Street View is the only asset that can make the place look like the place.
- *
- * It is a *peek*, not an entry. The Static API returns flat JPEGs; true
- * panoramic entry needs either the tile endpoint (a licensing question) or a
- * cubemap stitched from four to six billed calls. A plate you glance down at
- * needs neither, and reads better anyway — you are still standing on the globe,
- * holding a photograph of the street.
- *
- * The imagery is fetched by `memory/streetview.ts`, unchanged and shared with
- * the desktop inspector: metadata is checked before any picture is billed, one
- * lookup covers an ~11 m cell, and concurrent callers share a single request. In
- * a session that matters twice over, because the plate re-targets as the viewer
- * looks around.
- */
+/** An explicit Street View control attached to the off hand on Google maps. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Group, Matrix4, Quaternion, Vector3 } from 'three';
+import { Group, Matrix4, Mesh, Quaternion, Raycaster, Vector3 } from 'three';
 import type { AtlasMemory } from '../../model/atlasModel.js';
-import { streetViewAvailable } from '../../memory/streetview.js';
+import { streetViewAvailable, streetViewMessage, streetViewPanoramaUrl } from '../../memory/streetview.js';
 import { useStreetView } from '../../story/useStreetView.js';
+import { cue } from '../../story/sound.js';
 import { labelFontReady, type LabelCard } from './labelCard.js';
 import { curvedPlateGeometry } from './curvedPlate.js';
 import { drawPeekPlate } from './peekPlateTexture.js';
-import { choosePeek, peekCredit, peekHand, PEEK_MIN_GAZE, type PeekCandidate } from './streetViewPeek.js';
-import { earthToPlayer, geodeticToEarth, type WorldTransform } from './worldTransform.js';
+import { peekCredit, peekHand } from './streetViewPeek.js';
+import { advancePinTrigger, type PinTriggerState } from './pinRayPick.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
-/** Scene-graph name, so the plate is findable from outside React. */
 export const PLATE_NAME = 'atlas-street-view-plate';
-/** Plate chord width in player metres — a large phone, held at arm's length. */
 const PLATE_WIDTH = 0.28;
-/**
- * Where it floats relative to the off hand's grip, in grip space.
- *
- * Below the hand, not above it, because `WristMenu` already occupies the space
- * above: its panel now pins its own bottom edge to grip+0.02 and grows upwards
- * from there (`wristPanel.ts`), so everything from the hand up is spoken for.
- * Hanging the plate underneath turns the forearm into a stack — the list of
- * everywhere you have been, and beneath it a picture of the place you are
- * looking at right now.
- */
-const HAND_OFFSET = new Vector3(0, -0.09, 0.02);
-/**
- * Where it sits with no session — a flat browser window has no hands, and the
- * plate is the one part of this renderer that has to be checkable there too.
- * On the right, because the wrist menu parks itself on the left; in a window
- * they are two panels flanking the globe rather than two hands.
- */
+const HAND_OFFSET = new Vector3(0, -0.115, 0.02);
 const PARKED = new Vector3(0.46, 1.24, -0.92);
-/** The picture's pixel size. Larger than the desktop hero: it is held closer. */
-const SHOT_WIDTH = 640;
-const SHOT_HEIGHT = 400;
-
 const UP = new Vector3(0, 1, 0);
-const _p = new Vector3();
-const _n = new Vector3();
-const _toHead = new Vector3();
-const _forward = new Vector3();
-const _bearing = new Vector3();
 const _handPos = new Vector3();
 const _handQuat = new Quaternion();
-const _viewQuat = new Quaternion();
 const _offset = new Vector3();
 const _look = new Matrix4();
-
-interface PeekPoint {
-  memory: AtlasMemory;
-  earth: Vector3;
-}
-
-/** Player-space position of a memory, or -1 when it is round the far side. */
-function locate(t: WorldTransform, head: Vector3, point: PeekPoint, target: Vector3): number {
-  earthToPlayer(t, point.earth, target);
-  _n.copy(point.earth).normalize().applyQuaternion(t.quaternion);
-  _toHead.copy(head).sub(target);
-  if (_toHead.dot(_n) <= 0) return -1;
-  return _toHead.length();
-}
+const _ray = new Raycaster();
 
 export interface StreetViewPlateProps {
   world: WorldHandle;
   memories: AtlasMemory[];
   focusedId: string | null;
-  /** Which hand holds it. The other stays free to point and to grab. */
+  googleReady: boolean;
   hand?: XRHandedness;
 }
 
-export function StreetViewPlate({ world, memories, focusedId, hand = 'left' }: StreetViewPlateProps) {
-  // No key, no plate. An empty panel saying the imagery is not configured is a
-  // developer's problem shown to a person wearing a headset.
-  const configured = useMemo(() => streetViewAvailable(), []);
+export function StreetViewPlate({ world, memories, focusedId, googleReady, hand = 'left' }: StreetViewPlateProps) {
+  if (!googleReady || !focusedId || !streetViewAvailable()) return null;
+  const memory = memories.find(m => m.id === focusedId);
+  if (!memory || !streetViewPanoramaUrl(memory.lat, memory.lon)) return null;
+  // Never transfer a request to the next stop or to a fallback globe.
+  return <StreetControl key={JSON.stringify([memory.id, memory.lat, memory.lon])}
+    memory={memory} world={world} hand={hand} />;
+}
 
-  const points = useMemo<PeekPoint[]>(
-    () =>
-      memories
-        .filter((m) => m.lat != null && m.lon != null)
-        .map((m) => ({ memory: m, earth: geodeticToEarth(m.lat!, m.lon!, 0, new Vector3()) })),
-    [memories],
-  );
-
-  const [peekId, setPeekId] = useState<string | null>(null);
-  const chosen = useRef<string | null>(null);
-  const nextScan = useRef(0);
-  const candidates = useRef<PeekCandidate[]>([]);
-  const handedness = useRef<XRHandedness[]>([]);
-
-  const peekMemory = useMemo(
-    () => (peekId ? (points.find((p) => p.memory.id === peekId)?.memory ?? null) : null),
-    [points, peekId],
-  );
-
-  const { shot, status } = useStreetView(peekMemory, { width: SHOT_WIDTH, height: SHOT_HEIGHT });
-
+function StreetControl({ memory, world, hand }: {
+  memory: AtlasMemory; world: WorldHandle; hand: XRHandedness;
+}) {
+  const [open, setOpen] = useState(false);
+  const { shot, status } = useStreetView(open ? memory : null, { width: 640, height: 400 });
   const [card, setCard] = useState<LabelCard | null>(null);
   const group = useRef<Group>(null);
+  const target = useRef<Mesh>(null);
+  const handedness = useRef<XRHandedness[]>([]);
+  const triggers = useRef(new WeakMap<XRInputSource, PinTriggerState>());
+  function toggle() {
+    cue(open ? 'return' : 'open');
+    setOpen(value => !value);
+  }
 
-  // Compose the plate's face. `checking` deliberately clears it rather than
-  // holding the last one: the previous texture is disposed the moment this
-  // effect re-runs, and a plate still pointing at it renders a memory that is
-  // no longer the one being looked at.
-  const shotUrl = shot?.url ?? null;
+  // Selecting a pin only reveals the control. No coordinates leave the app
+  // for Street View until the wearer deliberately selects that control.
   useEffect(() => {
-    if (!peekMemory || status === 'checking' || status === 'idle') {
-      setCard(null);
-      return;
-    }
     let live = true;
-    let made: LabelCard | null = null;
-    const compose = (image: HTMLImageElement | null) => {
+    let timer: number | undefined;
+    let image: HTMLImageElement | undefined;
+    const compose = (photo: HTMLImageElement | null, absence?: string) => {
       if (!live) return;
-      made = drawPeekPlate({
-        image,
-        title: peekMemory.title,
-        place: peekMemory.place && peekMemory.place !== peekMemory.title ? peekMemory.place : undefined,
-        when: [peekMemory.whenDate, peekMemory.whenTime].filter(Boolean).join(' · '),
-        credit: shot ? peekCredit(shot.captured) : null,
-        absence: 'No Street View here — indoors, private, or off the road',
-      });
-      setCard(made);
+      window.clearTimeout(timer);
+      setCard(drawPeekPlate({
+        image: photo, title: memory.title, when: memory.whenDate,
+        credit: photo ? peekCredit(shot?.captured) : null,
+        absence, action: open ? 'Select to close' : 'Select to preview',
+      }));
     };
 
-    // Manrope has to be in the font set before anything is drawn, or the caption
-    // bakes the platform fallback in permanently (see `labelFontReady`).
     void labelFontReady().then(() => {
       if (!live) return;
-      if (!shotUrl) {
-        compose(null);
+      if (!shot) {
+        compose(null, !open ? 'Open Street View' : status === 'checking' || status === 'idle'
+          ? 'Checking nearby streets…' : streetViewMessage[status]);
         return;
       }
-      const image = new Image();
-      // Required: the composite is uploaded as a texture, and a tainted canvas
-      // throws on upload rather than on draw.
+      image = new Image();
       image.crossOrigin = 'anonymous';
-      image.onload = () => compose(image);
-      image.onerror = () => compose(null);
-      image.src = shotUrl;
+      image.referrerPolicy = 'strict-origin';
+      image.onload = () => compose(image!);
+      image.onerror = () => compose(null, streetViewMessage.unavailable);
+      timer = window.setTimeout(() => {
+        if (image) image.onload = image.onerror = null;
+        compose(null, streetViewMessage.timeout);
+      }, 12_000);
+      image.src = shot.url;
     });
-
     return () => {
       live = false;
-      made?.texture.dispose();
+      window.clearTimeout(timer);
+      if (image) image.onload = image.onerror = null;
     };
-  }, [peekMemory, status, shot, shotUrl]);
+  }, [memory.title, memory.whenDate, open, status, shot]);
 
-  const geometry = useMemo(() => {
-    if (!card) return null;
-    return curvedPlateGeometry({ width: PLATE_WIDTH, height: PLATE_WIDTH / card.aspect });
-  }, [card]);
+  useEffect(() => () => card?.texture.dispose(), [card]);
+  const geometry = useMemo(() => card
+    ? curvedPlateGeometry({ width: PLATE_WIDTH, height: PLATE_WIDTH / card.aspect }) : null, [card]);
   useEffect(() => () => geometry?.dispose(), [geometry]);
 
   useFrame((state, _delta, frame) => {
-    // Hooks cannot be skipped by the early return below, so the cheapest place
-    // to stop is here: with no key there is nothing to peek at, and the scan
-    // would otherwise walk every memory four times a second for nothing.
-    if (!configured) return;
-    // A scrapbook picture belongs to a selected memory. Automatically
-    // opening it for the first gaze candidate crowded the globe on arrival.
-    if (!focusedId) {
-      if (chosen.current !== null) {
-        chosen.current = null;
-        setPeekId(null);
-      }
-      if (group.current) group.current.visible = false;
-      return;
-    }
-
-    // Re-target a few times a second. The scan is the same horizon-and-gaze test
-    // the pin labels run, and at 4 Hz over a few hundred memories it costs
-    // nothing; doing it per frame would still cost nothing and gain nothing,
-    // because the plate deliberately resists changing its mind (see `margin`).
-    if (state.clock.elapsedTime > nextScan.current) {
-      nextScan.current = state.clock.elapsedTime + 0.25;
-      const space = state.gl.xr.getReferenceSpace?.();
-      const view = frame && space ? frame.getViewerPose(space) : null;
-      const o = view?.transform.orientation;
-      if (o) _forward.set(0, 0, -1).applyQuaternion(_viewQuat.set(o.x, o.y, o.z, o.w));
-      else state.camera.getWorldDirection(_forward);
-      const found = candidates.current;
-      found.length = 0;
-      for (const point of points) {
-        if (locate(world.transform, world.head, point, _p) < 0) continue;
-        const towards = _bearing.copy(_p).sub(world.head).normalize().dot(_forward);
-        if (towards > PEEK_MIN_GAZE) found.push({ id: point.memory.id, towards });
-      }
-      const next = choosePeek({ focusedId, current: chosen.current, candidates: found });
-      if (next !== chosen.current) {
-        chosen.current = next;
-        setPeekId(next);
-      }
-    }
-
     const node = group.current;
     if (!node) return;
     node.visible = true;
@@ -259,30 +145,40 @@ export function StreetViewPlate({ world, memories, focusedId, hand = 'left' }: S
     // hand to read it.
     _look.lookAt(world.head, node.position, UP);
     node.quaternion.setFromRotationMatrix(_look);
-  });
 
-  if (!configured || !card || !geometry) return null;
+    // Give the wrist menu and comfort panel priority. Claim a plate press
+    // before sky scrubbing and pin picking, and require release on the plate.
+    const mesh = target.current;
+    if (!session || !space || !frame || !mesh) return;
+    mesh.updateWorldMatrix(true, false);
+    for (const input of session.inputSources) {
+      const ray = frame.getPose(input.targetRaySpace, space);
+      const prior = triggers.current.get(input);
+      const button = input.gamepad?.buttons[0];
+      const down = !!button && (button.pressed || button.value > 0.6);
+      const blocked = world.uiHands.has(input.handedness);
+      let hit = false;
+      if (ray && !blocked) {
+        const { position, orientation } = ray.transform;
+        _ray.ray.origin.set(position.x, position.y, position.z);
+        _ray.ray.direction.set(0, 0, -1).applyQuaternion(_handQuat.set(
+          orientation.x, orientation.y, orientation.z, orientation.w));
+        hit = _ray.intersectObject(mesh, false).length > 0;
+      }
+      if (hit || prior?.armedId) world.uiHands.add(input.handedness);
+      // A trigger already down when the control appeared is not a selection.
+      const result = advancePinTrigger(prior ?? { held: down, armedId: null }, down, hit ? memory.id : null, blocked);
+      triggers.current.set(input, result.state);
+      if (result.selectedId) toggle();
+    }
+  }, -94);
 
+  if (!card || !geometry) return null;
   return (
-    // Named, and carrying what it is showing: there is no DOM inside a session,
-    // so `scene.getObjectByName` is the only way a test — or the emulator
-    // console — can ask whether the right place is on the plate.
-    <group
-      ref={group}
-      name={PLATE_NAME}
-      userData={{ memoryId: peekMemory?.id ?? null, credit: shot ? peekCredit(shot.captured) : null, status }}
-    >
-      <mesh geometry={geometry} renderOrder={30} frustumCulled={false}>
-        {/* Depth testing off, like every other player-space surface here: the
-            plate is held in front of the viewer and must never be swallowed by
-            the planet it is describing. */}
-        <meshBasicMaterial
-          map={card.texture}
-          transparent
-          depthTest={false}
-          depthWrite={false}
-          toneMapped={false}
-        />
+    <group ref={group} name={PLATE_NAME} userData={{ memoryId: memory.id, status, open }}>
+      <mesh ref={target} geometry={geometry} renderOrder={30} frustumCulled={false}
+        onClick={event => { event.stopPropagation(); if (world.dragged <= 6) toggle(); }}>
+        <meshBasicMaterial map={card.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   );

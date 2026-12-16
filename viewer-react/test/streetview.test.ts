@@ -7,9 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * API bills per image and answers a location with no panorama with a grey
  * placeholder rather than an error, so "check metadata first" is both the cost
  * control and the only way to tell a real street from a stand-in. The cache and
- * the in-flight map are the same argument at a different scale: a personal
- * archive is dozens of memories at one venue, and the immersive peek plate
- * re-targets as the viewer looks around.
+ * the in-flight map keep explicit preview requests for repeated visits from
+ * doing the same work twice.
  *
  * The module holds its cache in module scope, so each test imports a fresh copy
  * (`vi.resetModules`) rather than reaching in to clear it.
@@ -119,6 +118,48 @@ describe('metadata gating', () => {
     expect(await fetchStreetView(34, -118)).toBeNull();
     stubGoogle('OK');
     expect((await fetchStreetView(34, -118))?.url).toContain(IMAGE);
+  });
+});
+
+describe('preview status', () => {
+  it.each([
+    ['ZERO_RESULTS', 200, 'none'],
+    ['REQUEST_DENIED', 200, 'denied'],
+    ['OVER_QUERY_LIMIT', 200, 'quota'],
+    ['UNKNOWN_ERROR', 200, 'unavailable'],
+    [undefined, 403, 'denied'],
+    [undefined, 429, 'quota'],
+    [undefined, 504, 'timeout'],
+  ])('distinguishes %s / HTTP %s from other outcomes', async (status, http, expected) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status }, { status: http })));
+    const { streetViewResult } = await load();
+    expect(await streetViewResult(0, 0)).toEqual({ status: expected, shot: null });
+  });
+
+  it('identifies billing denial without relaying provider diagnostics or caching the failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      status: 'REQUEST_DENIED', error_message: 'Please enable billing at this project-specific URL',
+    })));
+    const { streetViewResult } = await load();
+    expect(await streetViewResult(35, 136)).toEqual({ status: 'billing', shot: null });
+    stubGoogle('OK');
+    expect((await streetViewResult(35, 136)).status).toBe('found');
+  });
+
+  it('never sends coordinates for an invalid location', async () => {
+    const { calls } = stubGoogle('OK');
+    const { streetViewResult } = await load();
+    expect((await streetViewResult(-91, 0)).status).toBe('idle');
+    expect(calls).toEqual([]);
+  });
+
+  it('limits the referrer to the Atlas origin and omits credentials', async () => {
+    stubGoogle('OK');
+    const { streetViewResult } = await load();
+    await streetViewResult(0, 0);
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]).toMatchObject({
+      credentials: 'omit', referrerPolicy: 'strict-origin',
+    });
   });
 });
 

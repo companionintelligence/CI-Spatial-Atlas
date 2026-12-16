@@ -103,15 +103,53 @@ describe('flight to the selected surface', () => {
     expect(centerSurface(viewer)).toEqual(Cesium.Cartographic.toCartesian(location));
   });
 
+  it('waits for a pending root and arriving detail even if Fly closer was pressed immediately', async () => {
+    vi.useFakeTimers();
+    const { viewer, scene, camera, changes, opts, attach } = setup();
+    opts.buildings = true;
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(3_200);
+    expect(camera.flyTo).toHaveBeenCalledOnce();
+    expect(changes.at(-1)?.phase).toBe('sampling');
+    const mesh = attach(52);
+    mesh.tilesLoaded = false;
+    scene.postRender.raiseEvent();
+    await vi.advanceTimersByTimeAsync(3_400);
+    expect(mesh.getHeight).not.toHaveBeenCalled();
+    mesh.tilesLoaded = true;
+    scene.postRender.raiseEvent();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 52 });
+    expect(scene.postRender.numberOfListeners).toBe(0);
+    expect(camera.flyTo).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['missing', 'stalled', 'unsupported'])('falls back when mesh height is %s', async (problem) => {
     vi.useFakeTimers();
-    const { viewer, changes, opts, attach } = setup();
+    const { viewer, scene, changes, opts, attach } = setup();
     const mesh = attach();
     if (problem === 'stalled') mesh.tilesLoaded = false;
     if (problem === 'unsupported') mesh.getHeight.mockImplementation(() => { throw new Error(); });
     flyToRooftop(viewer, point, opts);
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(8_100);
     expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'aerial' });
+    expect(scene.postRender.numberOfListeners).toBe(0);
+  });
+
+  it('does not move the camera after a cancelled wait for the Google root', async () => {
+    vi.useFakeTimers();
+    const { viewer, scene, camera, changes, opts, attach } = setup();
+    opts.buildings = true;
+    const cancel = flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(1);
+    cancel();
+    const mesh = attach(61);
+    scene.postRender.raiseEvent();
+    await vi.advanceTimersByTimeAsync(12_500);
+    expect(camera.flyTo).toHaveBeenCalledOnce();
+    expect(mesh.getHeight).not.toHaveBeenCalled();
+    expect(changes.at(-1)?.phase).toBe('cancelled');
+    expect(scene.postRender.numberOfListeners).toBe(0);
   });
 
   it('cancels a pending height lookup when the user takes the globe', async () => {
