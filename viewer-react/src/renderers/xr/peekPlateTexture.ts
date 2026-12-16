@@ -31,7 +31,7 @@ const TITLE_SIZE = 30;
 const META_SIZE = 22;
 const CREDIT_SIZE = 17;
 /** Stand-in height when there is no picture, so the plate keeps a plate's shape. */
-const ABSENT_HEIGHT = 210;
+const ABSENT_HEIGHT = 108;
 
 export interface PeekPlateContent {
   /** Fully loaded and CORS-clean, or null when there is no imagery to show. */
@@ -43,6 +43,7 @@ export interface PeekPlateContent {
   credit?: string | null;
   /** Why there is no picture, in the viewer's language. */
   absence?: string;
+  action?: string;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -66,7 +67,7 @@ function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
 /**
  * Draw the plate. The caller owns the returned texture and must `dispose()` it.
  */
-export function drawPeekPlate({ image, title, place, when, credit, absence }: PeekPlateContent): LabelCard {
+export function drawPeekPlate({ image, title, place, when, credit, absence, action }: PeekPlateContent): LabelCard {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
 
@@ -76,7 +77,7 @@ export function drawPeekPlate({ image, title, place, when, credit, absence }: Pe
   const imageHeight = image && image.naturalWidth > 0
     ? Math.round((WIDTH * image.naturalHeight) / image.naturalWidth)
     : ABSENT_HEIGHT;
-  const captionHeight = PAD * 2 + TITLE_SIZE + (place || when ? META_SIZE + 10 : 0);
+  const captionHeight = PAD * 2 + TITLE_SIZE + (place || when ? META_SIZE + 10 : 0) + (action || credit ? 36 : 0);
   const height = imageHeight + captionHeight;
 
   canvas.width = WIDTH;
@@ -87,45 +88,17 @@ export function drawPeekPlate({ image, title, place, when, credit, absence }: Pe
   roundRect(ctx, 0, 0, WIDTH, height, RADIUS);
   ctx.fill();
 
-  // Clip so the picture takes the plate's rounded top corners rather than
-  // squaring them off.
-  ctx.save();
-  roundRect(ctx, 0, 0, WIDTH, imageHeight + RADIUS, RADIUS);
-  ctx.clip();
   if (image) {
+    // No gradients, clips or labels on the image, including the attribution
+    // in its lower corners. Our caption and action sit entirely below it.
     ctx.drawImage(image, 0, 0, WIDTH, imageHeight);
-    // Darken the foot of the picture so the credit stays readable over a bright
-    // sky or a white wall.
-    const shade = ctx.createLinearGradient(0, imageHeight - 90, 0, imageHeight);
-    shade.addColorStop(0, 'rgba(2, 12, 18, 0)');
-    shade.addColorStop(1, 'rgba(2, 12, 18, 0.72)');
-    ctx.fillStyle = shade;
-    ctx.fillRect(0, imageHeight - 90, WIDTH, 90);
   } else {
-    ctx.fillStyle = 'rgba(10, 34, 46, 0.9)';
-    ctx.fillRect(0, 0, WIDTH, imageHeight);
     ctx.fillStyle = MUTED;
     ctx.font = `500 ${META_SIZE}px ${FONT}`;
     ctx.textAlign = 'center';
-    const message = absence ?? 'No Street View of this place';
-    ctx.fillText(fit(ctx, message, WIDTH - PAD * 2), WIDTH / 2, imageHeight / 2 + META_SIZE / 3);
+    ctx.fillText(fit(ctx, absence ?? 'No Street View of this place', WIDTH - PAD * 2),
+      WIDTH / 2, imageHeight / 2 + META_SIZE / 3);
     ctx.textAlign = 'left';
-  }
-  ctx.restore();
-
-  if (image && credit) {
-    ctx.font = `600 ${CREDIT_SIZE}px ${FONT}`;
-    const label = credit;
-    const w = ctx.measureText(label).width + 18;
-    const h = CREDIT_SIZE + 14;
-    ctx.fillStyle = 'rgba(2, 10, 14, 0.66)';
-    roundRect(ctx, WIDTH - PAD - w, imageHeight - PAD - h, w, h, 7);
-    ctx.fill();
-    ctx.strokeStyle = EDGE;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = MUTED;
-    ctx.fillText(label, WIDTH - PAD - w + 9, imageHeight - PAD - 10);
   }
 
   let y = imageHeight + PAD + TITLE_SIZE - 6;
@@ -141,10 +114,24 @@ export function drawPeekPlate({ image, title, place, when, credit, absence }: Pe
     ctx.fillText(fit(ctx, meta, WIDTH - PAD * 2), PAD, y);
   }
 
-  ctx.strokeStyle = EDGE;
-  ctx.lineWidth = 2;
-  roundRect(ctx, 1, 1, WIDTH - 2, height - 2, RADIUS);
-  ctx.stroke();
+  if (action || credit) {
+    y += 36;
+    ctx.font = `600 ${CREDIT_SIZE}px ${FONT}`;
+    ctx.fillStyle = MUTED;
+    if (credit) ctx.fillText(credit, PAD, y);
+    if (action) {
+      ctx.fillStyle = '#ffca7b';
+      ctx.textAlign = 'right';
+      ctx.fillText(action, WIDTH - PAD, y);
+    }
+  }
+
+  if (!image) {
+    ctx.strokeStyle = EDGE;
+    ctx.lineWidth = 2;
+    roundRect(ctx, 1, 1, WIDTH - 2, height - 2, RADIUS);
+    ctx.stroke();
+  }
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;

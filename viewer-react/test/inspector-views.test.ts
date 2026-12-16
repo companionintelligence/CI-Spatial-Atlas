@@ -25,6 +25,14 @@ describe('exploring the place around a memory', () => {
     expect(html).not.toContain('<img');
   });
 
+  it('uses a separate modal on request and leaves the panorama shortcut available', () => {
+    const html = render(visit);
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('Explore 360°');
+    expect(html).toContain('referrerPolicy="no-referrer"');
+    expect(html).not.toContain('<dialog');
+  });
+
   it('keeps the original photo opener alongside both views', () => {
     const html = render({ ...visit, media: { kind: 'image', url: 'https://example.test/photo.jpg' } });
     expect(html).toContain('Open full image');

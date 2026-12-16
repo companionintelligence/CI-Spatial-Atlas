@@ -1615,6 +1615,7 @@ export function AtlasApp() {
             satelliteSource={satelliteSource}
             sunLighting={sunLighting}
             buildings={buildings}
+            sceneMode={sceneMode}
             buildingsAvailable={Boolean(googleMapsAvailable)}
             buildingsError={buildingsError}
             onBasemap={map => { setMapWarning(null); setBasemap(map); }}

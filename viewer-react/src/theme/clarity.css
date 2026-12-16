@@ -97,7 +97,7 @@
   --edge: clamp(26px, 3vw, 62px);
   --mast-y: calc(var(--atlas-inset-top) + 22px);
   --content-y: calc(var(--mast-y) + 64px);
-  --atlas-deck-bottom: calc(26px + max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)));
+  --atlas-deck-bottom: calc(var(--atlas-credit-height, 26px) + max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)));
   --deck-clear: calc(var(--atlas-deck-bottom) + var(--atlas-deck-height) + 14px);
   --available: calc(100dvh - var(--content-y) - var(--deck-clear));
   padding: 0;
@@ -108,10 +108,10 @@
 }
 .atlas-app button, .atlas-app summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .atlas-app :focus-visible { outline: 2px solid var(--atlas-amber); outline-offset: 2px; }
-/* Cesium sets inline offsets on resize. Keep the attribution row inside the
-   26px below the timeline, including when the imagery credits arrive late. */
+/* Cesium sets inline offsets on resize. Reserve additional space below the
+   timeline when the active 3D imagery credits wrap onto multiple lines. */
 .atlas-app .atlas-globe .cesium-viewer-bottom {
-  bottom: calc(var(--atlas-deck-bottom) - 26px) !important;
+  bottom: calc(var(--atlas-deck-bottom) - var(--atlas-credit-height, 26px)) !important;
   padding-inline: var(--atlas-inset-left) calc(5px + var(--atlas-inset-right));
   opacity: 1;
 }

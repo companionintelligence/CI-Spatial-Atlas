@@ -597,18 +597,16 @@ export function GlobeScene({
         onToggleHelp={toggleHelp}
       />
 
-      {/* Arrival, which the tiles cannot give on their own. At the altitude a
-          memory sits at, photorealistic mesh is at its worst — and most of these
-          memories have no photograph of their own — so the only asset that can
-          make the place look like the place is Street View. It hangs under the
-          wrist menu on the same off hand: the list of where you have been, and
-          beneath it what the one you are looking at actually looks like. */}
-      <StreetViewPlate
-        world={world}
-        memories={memories}
-        focusedId={focusedId}
-        hand={DOMINANT_HAND === 'left' ? 'right' : 'left'}
-      />
+      {/* Remove the preview immediately on imagery fallback or source changes. */}
+      {source === 'google' && detail === 'ready' && (
+        <StreetViewPlate
+          googleReady
+          world={world}
+          memories={memories}
+          focusedId={focusedId}
+          hand={DOMINANT_HAND === 'left' ? 'right' : 'left'}
+        />
+      )}
 
       {/* Just under the globe and inside a 60° field of view: the imagery
           credit has to be readable in the headset, where there is no DOM to

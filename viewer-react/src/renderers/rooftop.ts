@@ -127,6 +127,31 @@ function waitFor<T>(work: Promise<T>, timeout: number, signal: AbortSignal): Pro
 
 const flights = new WeakMap<Cesium.Viewer, () => void>();
 
+/** The root can still be connecting when Fly closer is pressed. Sample the
+ * destination on a settled frame, exclusively from the active 3D tileset. */
+async function surfaceAtDestination(
+  viewer: Cesium.Viewer, site: Cesium.Cartographic, signal: AbortSignal,
+): Promise<number | undefined> {
+  const { scene } = viewer;
+  let stop: (() => void) | undefined;
+  const sample = new Promise<number | undefined>((resolve) => {
+    stop = scene.postRender.addEventListener(() => {
+      if (signal.aborted || viewer.isDestroyed()) return;
+      const mesh = activeMesh(viewer);
+      if (!mesh?.tilesLoaded) return;
+      // A settled frame with a gap has no usable coverage. Avoid raycasting
+      // a missing surface on every frame until the network deadline.
+      resolve(safeHeight(() => mesh.getHeight(site, scene)));
+    });
+    scene.requestRender();
+  });
+  try {
+    return await waitFor(sample, activeMesh(viewer) ? 8_000 : 12_000, signal);
+  } finally {
+    stop?.();
+  }
+}
+
 /** Use only an already enabled Google tileset. A sampled position may be a
  * tree or pavement. Without a mesh hit stay high over the terrain or raster,
  * and clearly distinguish that view from the photorealistic surface. */
@@ -190,26 +215,16 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
 
     // Approach first to fetch the tiles at the selected site. Query only
     // the installed mesh after its visible detail has had time to settle.
-    if (buildings && surfaces.has(viewer)) {
+    if (buildings) {
       const distance = Cesium.Cartesian3.distance(camera.positionWC, Cesium.Cartographic.toCartesian(site));
-      if (distance > 1_200 && activeMesh(viewer)) {
+      if (distance > 1_200) {
         await fly(closeUpPose(site, heading, 'approach'), distance > 100_000 ? 1.9 : 1.1);
         if (!current()) return cancel();
       }
-      const loaded = new Promise<void>((resolve) => {
-        const stop = scene.postRender.addEventListener(() => {
-          if (current() && activeMesh(viewer)?.tilesLoaded) resolve();
-        });
-        signal.addEventListener('abort', stop, { once: true });
-        scene.requestRender();
-      });
-      await waitFor(loaded, 2_400, signal);
+      onStatus?.({ phase: 'sampling', surface, message: 'Loading the 3D surface…' });
+      const height = await surfaceAtDestination(viewer, site, signal);
       if (!current()) return cancel();
-      const tileset = activeMesh(viewer);
-      if (tileset?.tilesLoaded) {
-        const height = safeHeight(() => tileset.getHeight(site, scene));
-        if (usable(height)) { surface = 'photorealistic'; site.height = height; }
-      }
+      if (usable(height) && activeMesh(viewer)) { surface = 'photorealistic'; site.height = height; }
     }
     if (!current()) return cancel();
     const photo = surface === 'photorealistic';
