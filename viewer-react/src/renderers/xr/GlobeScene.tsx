@@ -24,6 +24,7 @@ import { InfoPanel, Starfield } from './SceneFurniture.js';
 import { clearAlphaFor, skyboxVisible, type XRMode } from './sessionMode.js';
 import { NightShell, SkyLight, useSkyGrab } from './SkyGrab.js';
 import { MEMORY_WINDOW_MS, memoriesInWindow } from './skyTime.js';
+import { resetHistoricalTime, timeCountLabel, timeForMemory } from './timeSelection.js';
 import { StreetViewPlate } from './StreetViewPlate.js';
 import { StoryPaths } from './StoryPaths.js';
 import { pathCentre, pathViewRadius, storyPaths } from './pathData.js';
@@ -237,6 +238,20 @@ export function GlobeScene({
     setActiveMs(ms);
   }, []);
 
+  const selectMemoryTime = useCallback((memory: AtlasMemory) => {
+    const next = timeForMemory(memory.timeMs, span);
+    liveMs.current = next.instantMs;
+    setActiveMs(next.instantMs);
+    setTimeFiltered(next.filtered);
+  }, [span]);
+
+  const resetTime = useCallback(() => {
+    const next = resetHistoricalTime(span);
+    liveMs.current = next.instantMs;
+    setActiveMs(next.instantMs);
+    setTimeFiltered(next.filtered);
+  }, [span]);
+
   // Flush on release, so letting go always lands the readout and the pin window
   // on the instant the hand actually stopped at, not up to 200 ms short of it.
   const takeHands = useCallback((hands: number) => {
@@ -257,8 +272,11 @@ export function GlobeScene({
     [memories, activeMs, timeFiltered],
   );
 
-  const weatherMemory = useMemo(() => nearestMemory(memories, activeMs), [memories, activeMs]);
-  const weather = useWeather(weatherMemory);
+  const activeMemory = useMemo(() => {
+    const focused = memories.find((memory) => memory.id === focusedId);
+    return timeFiltered && focused?.timeMs === activeMs ? focused : nearestMemory(memories, activeMs);
+  }, [memories, focusedId, activeMs, timeFiltered]);
+  const weather = useWeather(activeMemory);
   const weatherPreset = useMemo(() => weatherScenePreset(weather), [weather]);
 
   // Arrive looking at the person's own memories. Once, when they first land: a
@@ -302,6 +320,8 @@ export function GlobeScene({
   const routeHeld = useRef(false);
   const comfortHeld = useRef(false);
   const [showComfort, setShowComfort] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const toggleHelp = useCallback(() => setShowHelp((value) => !value), []);
   const viewOrientation = useRef(new Quaternion());
   useFrame((state, _delta, frame) => {
     const current = state.gl.xr.getSession?.() ?? null;
@@ -414,6 +434,7 @@ export function GlobeScene({
   const focus = useCallback(
     (memory: AtlasMemory) => {
       onFocus(memory);
+      selectMemoryTime(memory);
       if (memory.lat == null || memory.lon == null) return;
       // Turn the planet to bring this memory round to face the viewer, leaving
       // where the globe sits and how big it is exactly as they were. A click
@@ -430,7 +451,7 @@ export function GlobeScene({
       });
       flyTo(world, to);
     },
-    [onFocus, world],
+    [onFocus, selectMemoryTime, world],
   );
 
   /**
@@ -448,6 +469,7 @@ export function GlobeScene({
   const travel = useCallback(
     (memory: AtlasMemory) => {
       onFocus(memory);
+      selectMemoryTime(memory);
       if (memory.lat == null || memory.lon == null) return;
       const to: WorldTransform = createWorldTransform();
       framingForMemory(to, {
@@ -459,7 +481,7 @@ export function GlobeScene({
       });
       flyTo(world, to);
     },
-    [onFocus, r3f, world],
+    [onFocus, r3f, selectMemoryTime, world],
   );
 
   const [credits, setCredits] = useState<string[]>([]);
@@ -474,49 +496,46 @@ export function GlobeScene({
     [onAttributions],
   );
 
-  const panel = useMemo(
+  const status = useMemo(
     () => [
       ...(dataLabel ? [dataLabel] : []),
-      ...(paths.length ? [`${paths.length} imported ${paths.length === 1 ? 'route or outline' : 'routes and outlines'} on Earth`] : []),
       ...(!imageryReady ? ['Loading detailed Earth imagery…'] : []),
-      ...(session
-        ? [
-            // The memory list only comes up when it is looked at now
-            // (`wristPanel.ts`), which is the whole point — but it also means
-            // nothing on screen says it exists until you happen to glance down.
-            `Look at your ${DOMINANT_HAND === 'left' ? 'right' : 'left'} hand for every memory`,
-            'Squeeze a grip to grab the world and drag it',
-            'Grab with both hands, pull apart to zoom',
-            'Thumbstick up or down zooms where you look',
-            'Press A or X to recenter the globe',
-            ...(paths.length ? ['Press B or Y to fly to your route'] : []),
-            'Click the stick for comfort settings',
-            'Reach into the sky and pull the trigger to drag the sun',
-            ...(comfort.snapTurn ? ['Thumbstick left or right to turn 30°'] : []),
-          ]
-        : ['Drag to turn the globe · scroll to zoom', 'Press Enter VR to reach out and grab it']),
-      ...credits,
+      `Look at your ${DOMINANT_HAND === 'left' ? 'right' : 'left'} hand for memories and help`,
     ],
-    [session, credits, comfort.snapTurn, dataLabel, imageryReady, paths.length],
+    [dataLabel, imageryReady],
   );
+
+  const help = useMemo(() => [
+    'Grip Earth to turn or drag it',
+    'Both grips or stick up/down: zoom',
+    'Trigger a pin or wrist row: choose a memory',
+    'A or X: recenter · B or Y: view route',
+    'Stick click: comfort settings',
+    'Trigger in the sky: move through days',
+    'Two hands in the sky: move through years',
+  ], []);
 
   // The date and time, in the scene, because there is nowhere else to put it.
   // Read as local solar time at the memories being looked at — the same reading
   // the flat app's Time Machine gives — so the clock agrees with the terminator
   // rather than with the browser's timezone.
   const clock = useMemo(() => {
-    const near = nearestMemory(windowed.length ? windowed : memories, activeMs);
-    const when = solarLocal(activeMs, near?.lon);
+    const when = solarLocal(activeMs, activeMemory?.lon);
     const days = Math.round(MEMORY_WINDOW_MS / 86_400_000);
     return {
       heading: when.whenDate,
       lines: [
         `${when.whenTime} · ${when.tod}`,
-        `${windowed.length} ${windowed.length === 1 ? 'memory' : 'memories'} within ±${days} days`,
-        'One turn of the sky = a day · both hands = a year',
+        timeCountLabel(timeFiltered, windowed.length, memories.length, days),
       ],
     };
-  }, [activeMs, windowed, memories]);
+  }, [activeMs, activeMemory, windowed, memories, timeFiltered]);
+
+  const menuTime = useMemo(() => ({
+    date: clock.heading,
+    filtered: timeFiltered,
+    windowDays: Math.round(MEMORY_WINDOW_MS / 86_400_000),
+  }), [clock.heading, timeFiltered]);
 
   return (
     <>
@@ -563,7 +582,17 @@ export function GlobeScene({
 
       {/* The reachability half of the experience. Pins show what is in front of
           you; this is how you get to the other 284. */}
-      <WristMenu world={world} memories={memories} onTravel={travel} dominant={DOMINANT_HAND} flatVisible={false} />
+      <WristMenu
+        world={world}
+        memories={memories}
+        onTravel={travel}
+        dominant={DOMINANT_HAND}
+        flatVisible={false}
+        time={menuTime}
+        helpOpen={showHelp}
+        onResetTime={resetTime}
+        onToggleHelp={toggleHelp}
+      />
 
       {/* Arrival, which the tiles cannot give on their own. At the altitude a
           memory sits at, photorealistic mesh is at its worst — and most of these
@@ -582,12 +611,18 @@ export function GlobeScene({
           credit has to be readable in the headset, where there is no DOM to
           put it in, without the wearer having to look at the floor. */}
       <group ref={hud} position={[0, 1.6, 0]}>
+        {/* Keep the persistent cards outside the planet's silhouette. The
+            centre stays available for routes, pins and the place itself. */}
         {session &&
-          <InfoPanel world={world} heading="Companion Atlas" lines={panel} position={[0, -0.58, -1.2]} height={0.12} />}
-        {/* The clock stays above the globe in the same arrival frame. */}
+          <InfoPanel world={world} heading="Companion Atlas" lines={status} position={[-0.85, -0.16, -1.2]} height={0.15} />}
+        {/* The clock stays beside the globe in the same arrival frame. */}
         {clock && session ? (
-          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0, 0.44, -1.15]} height={0.12} />
+          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.8, 0.38, -1.15]} height={0.17} />
         ) : null}
+        {session && credits.length > 0 &&
+          <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1} />}
+        {session && showHelp &&
+          <InfoPanel world={world} heading="Explore Atlas" lines={help} position={[0, -0.04, -0.97]} height={0.34} />}
         {session && showComfort &&
           <ComfortPanel
             world={world}

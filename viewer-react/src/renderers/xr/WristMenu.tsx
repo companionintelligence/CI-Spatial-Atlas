@@ -43,6 +43,7 @@ import {
   viewAnchor,
   type MenuAction,
   type MenuState,
+  type MenuTime,
 } from './memoryIndex.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 import { dictate, voiceSearchAvailable, type Dictation } from './voiceSearch.js';
@@ -135,9 +136,13 @@ export interface WristMenuProps {
   dominant?: XRHandedness;
   /** Flat preview opens the list on demand; headset users glance at the wrist. */
   flatVisible?: boolean;
+  time?: MenuTime;
+  helpOpen?: boolean;
+  onResetTime?: () => void;
+  onToggleHelp?: () => void;
 }
 
-export function WristMenu({ world, memories, onTravel, dominant = 'right', flatVisible = true }: WristMenuProps) {
+export function WristMenu({ world, memories, onTravel, dominant = 'right', flatVisible = true, time, helpOpen = false, onResetTime, onToggleHelp }: WristMenuProps) {
   const root = useRef<Group>(null);
   const panel = useRef<Mesh>(null);
   const highlight = useRef<Mesh>(null);
@@ -161,7 +166,7 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
     return () => dictation.current?.cancel();
   }, []);
 
-  const view = useMemo(() => buildMenu(memories, state), [memories, state]);
+  const view = useMemo(() => buildMenu(memories, state, time, helpOpen), [memories, state, time, helpOpen]);
 
   const listen = useCallback(() => {
     if (dictation.current) {
@@ -188,6 +193,14 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
         listen();
         return;
       }
+      if (action.kind === 'resetTime') {
+        onResetTime?.();
+        return;
+      }
+      if (action.kind === 'help') {
+        onToggleHelp?.();
+        return;
+      }
       setState((s) => {
         const next = applyAction(s, action);
         // "Nearest" has to mean nearest to what you are looking at *now*, so the
@@ -199,7 +212,7 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
           : next;
       });
     },
-    [listen, onTravel, world],
+    [listen, onTravel, onResetTime, onToggleHelp, world],
   );
 
   const fire = useCallback(

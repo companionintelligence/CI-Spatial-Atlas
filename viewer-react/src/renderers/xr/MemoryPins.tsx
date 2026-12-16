@@ -29,6 +29,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { earthToPlayer, geodeticToEarth, type WorldTransform } from './worldTransform.js';
 import { drawLabelCard, labelFontReady, type LabelCard } from './labelCard.js';
+import { advancePinTrigger, pinOnRay, type PinTriggerState, type RayPin } from './pinRayPick.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
 const TEAL = new Color('#72ddd4');
@@ -48,10 +49,15 @@ const _scale = new Vector3();
 const _forward = new Vector3();
 const _cameraQuat = new Quaternion();
 const _screen = new Vector3();
+const _rayOrigin = new Vector3();
+const _rayDirection = new Vector3();
+const _rayQuaternion = new Quaternion();
 
 interface PinPoint {
   memory: AtlasMemory;
   earth: Vector3;
+  position: Vector3;
+  visible: boolean;
 }
 
 /** Place a pin in player space; returns its distance from the head, or -1 if it
@@ -121,9 +127,14 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
     () =>
       memories
         .filter((m) => m.lat != null && m.lon != null)
-        .map((m) => ({ memory: m, earth: geodeticToEarth(m.lat!, m.lon!, 0, new Vector3()) })),
+        .map((m) => ({ memory: m, earth: geodeticToEarth(m.lat!, m.lon!, 0, new Vector3()), position: new Vector3(), visible: false })),
     [memories],
   );
+  const rayPins = useMemo<RayPin<AtlasMemory>[]>(
+    () => points.map((point) => ({ value: point.memory, position: point.position, visible: false })),
+    [points],
+  );
+  const triggerStates = useRef(new WeakMap<XRInputSource, PinTriggerState>());
 
   const dots = useRef<InstancedMesh>(null);
   const [labelled, setLabelled] = useState<string[]>([]);
@@ -164,6 +175,9 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
     for (let i = 0; i < points.length; i++) {
       const point = points[i]!;
       const distance = locate(t, head, point, _p);
+      point.position.copy(_p);
+      point.visible = distance >= 0;
+      rayPins[i]!.visible = point.visible;
       if (distance < 0) {
         _m.makeScale(0, 0, 0);
       } else {
@@ -188,6 +202,35 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
       nextRank.current = state.clock.elapsedTime + 0.25;
       const next = declutter(scores.current, visible.current, maxLabels, focusedId);
       if (next.length !== labelled.length || next.some((id, i) => labelled[i] !== id)) setLabelled(next);
+    }
+
+    // R3F's onClick below is a mouse event. In an immersive session nothing
+    // connects the controller ray to that event, so select the visible pin from
+    // the XR target ray. Commit on release: a held trigger would otherwise
+    // cancel the new fly-to on the following locomotion frame.
+    const session = state.gl.xr.getSession?.();
+    const space = state.gl.xr.getReferenceSpace?.();
+    if (onPick && session && frame && space) {
+      for (const source of session.inputSources) {
+        const button = source.gamepad?.buttons?.[0];
+        if (!button) continue;
+        const down = button.pressed || button.value > 0.6;
+        const prior = triggerStates.current.get(source) ?? { held: false, armedId: null };
+        if (down === prior.held) continue;
+
+        const pose = frame.getPose(source.targetRaySpace, space);
+        let aimed: AtlasMemory | null = null;
+        if (pose && !world.uiHands.has(source.handedness)) {
+          const p = pose.transform.position;
+          const q = pose.transform.orientation;
+          _rayOrigin.set(p.x, p.y, p.z);
+          _rayDirection.set(0, 0, -1).applyQuaternion(_rayQuaternion.set(q.x, q.y, q.z, q.w));
+          aimed = pinOnRay(rayPins, _rayOrigin, _rayDirection);
+        }
+        const result = advancePinTrigger(prior, down, aimed?.id ?? null, world.uiHands.has(source.handedness));
+        triggerStates.current.set(source, result.state);
+        if (result.selectedId && aimed) onPick(aimed);
+      }
     }
   });
 

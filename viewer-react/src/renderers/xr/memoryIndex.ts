@@ -142,6 +142,8 @@ export function selectMemories(memories: readonly AtlasMemory[], query: MemoryQu
 export type MenuAction =
   | { kind: 'voice' }
   | { kind: 'clear' }
+  | { kind: 'resetTime' }
+  | { kind: 'help' }
   | { kind: 'order'; order: MemoryOrder }
   | { kind: 'category'; category: string | null }
   | { kind: 'initial'; initial: string | null }
@@ -161,6 +163,13 @@ export interface MenuView {
   total: number;
   page: number;
   pages: number;
+}
+
+export interface MenuTime {
+  /** Local date at the selected place, matching the in-scene clock. */
+  date: string;
+  filtered: boolean;
+  windowDays: number;
 }
 
 export interface MenuState extends MemoryQuery {
@@ -245,7 +254,7 @@ function searchRow(state: MenuState): MenuRow {
  * so the pointer code is one switch and the interesting behaviour — what the
  * next category is, which page "Next" goes to — is testable without a scene.
  */
-export function buildMenu(memories: readonly AtlasMemory[], state: MenuState): MenuView {
+export function buildMenu(memories: readonly AtlasMemory[], state: MenuState, time?: MenuTime, helpOpen = false): MenuView {
   const matched = selectMemories(memories, state);
   const pageSize = Math.max(1, state.pageSize);
   const pages = Math.max(1, Math.ceil(matched.length / pageSize));
@@ -253,7 +262,16 @@ export function buildMenu(memories: readonly AtlasMemory[], state: MenuState): M
   const start = page * pageSize;
   const shown = matched.slice(start, start + pageSize);
 
-  const rows: MenuRow[] = [searchRow(state)];
+  const rows: MenuRow[] = [];
+  if (time) {
+    rows.push({
+      label: time.filtered ? `Time: ${time.date} · ±${time.windowDays} days` : 'Time: all dates',
+      action: { kind: 'none' },
+    });
+    if (time.filtered) rows.push({ label: 'Reset time · show all dates', action: { kind: 'resetTime' } });
+    rows.push({ label: helpOpen ? 'Close controls help' : 'Controls help', action: { kind: 'help' } });
+  }
+  rows.push(searchRow(state));
   rows.push({
     label: state.order === 'recent' ? 'Sort: most recent first' : 'Sort: nearest to this view',
     action: { kind: 'order', order: state.order === 'recent' ? 'nearby' : 'recent' },

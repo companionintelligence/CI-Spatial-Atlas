@@ -142,6 +142,18 @@ describe('the panel', () => {
     expect((second.rows.find((r) => r.action.kind === 'page')!.action as { page: number }).page).toBe(0);
   });
 
+  it('shows the selected date and offers an explicit time reset in XR', () => {
+    const selected = buildMenu(ARCHIVE, state(), { date: 'Mar 14, 2026', filtered: true, windowDays: 15 });
+    expect(selected.rows[0]!.label).toBe('Time: Mar 14, 2026 · ±15 days');
+    expect(selected.rows.some((row) => row.action.kind === 'resetTime')).toBe(true);
+    expect(selected.rows.some((row) => row.action.kind === 'help')).toBe(true);
+
+    const all = buildMenu(ARCHIVE, state(), { date: 'Mar 14, 2026', filtered: false, windowDays: 15 }, true);
+    expect(all.rows[0]!.label).toBe('Time: all dates');
+    expect(all.rows.some((row) => row.action.kind === 'resetTime')).toBe(false);
+    expect(all.rows.some((row) => row.label === 'Close controls help')).toBe(true);
+  });
+
   it('clamps a page past the end rather than showing an empty list', () => {
     const view = buildMenu(ARCHIVE, state({ page: 99 }));
     expect(view.page).toBe(1);
