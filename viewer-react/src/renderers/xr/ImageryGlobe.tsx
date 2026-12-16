@@ -1,7 +1,7 @@
 /** Stream satellite imagery at orbital scale and Google photorealistic
  * tiles near a selected place. Both paths supply in-scene credits. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { buildModuleUrl } from 'cesium';
 import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector2, type Object3D } from 'three';
 import { TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
@@ -10,6 +10,7 @@ import { EARTH_RADIUS_M, playerHeight, playerToEarth } from './worldTransform.js
 import { sunDirectionEarth } from './skyTime.js';
 import { WeatherSky, weatherUniforms } from './WeatherSky.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
+import { CityDetail, filterTileMap } from './tileQuality.js';
 import { syncTileCameras } from './tileCameras.js';
 import { createTileHealth, recordTileError, recordTileModel, sceneDetailState, type DetailState } from './tileHealth.js';
 import { watchTileAttributions } from './tileAttributions.js';
@@ -34,11 +35,7 @@ export interface ImageryGlobeProps {
   timeMs: () => number;
   conditionsAt: { lat: number; lon: number } | null;
   cloudCover?: number;
-  /**
-   * Screen-space error to aim for, in pixels. Higher is coarser: a headset
-   * renders the scene twice at a high framerate, so the desktop-grade default
-   * of ~6 buys detail nobody can hold still enough to see.
-   */
+  /** Base screen-space error in pixels, refined locally at city scale. */
   errorTarget?: number;
   onAttributions?: (lines: string[]) => void;
   /** Called when the chosen source cannot load, so the caller can fall back. */
@@ -236,7 +233,9 @@ const _drawingSize = new Vector2();
 export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onDetail, world, sky, timeMs, conditionsAt, cloudCover }: ImageryGlobeProps) {
   const google = source !== 'esri';
   const lighting = useMemo(rasterLighting, []);
-  const [tiles, setTiles] = useState<TilesRendererImpl | null>(null);
+  const supported = useThree(state => state.gl.capabilities.getMaxAnisotropy());
+  const [layer, setLayer] = useState<{ tiles: TilesRendererImpl; quality: CityDetail | null } | null>(null);
+  const tiles = layer?.tiles ?? null;
   useAttributions(tiles, onAttributions, google ? [source === 'ion-google' ? 'Google Maps · Cesium ion' : 'Google Maps'] : [ESRI_CREDIT]);
 
   // A coarse model can load successfully while every subsequent detail tile
@@ -265,7 +264,9 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     next.lruCache.maxSize = 320;
     next.downloadQueue.maxJobs = 4;
     next.parseQueue.maxJobs = 2;
-    if (google) {
+    const quality = google ? new CityDetail() : null;
+    if (google && quality) {
+      next.registerPlugin(quality);
       registerPhotorealAuth(next, source, source === 'ion-google' ? ionToken : mapsKey);
       next.registerPlugin(new TileCompressionPlugin({ disableMipmaps: false }));
     } else {
@@ -278,8 +279,11 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       }
     };
     const loadModel = ({ scene }: { scene: Object3D }) => {
-      if (!google) scene.traverse(node => {
-        if (!(node instanceof Mesh) || !(node.material instanceof MeshBasicMaterial)) return;
+      scene.traverse(node => {
+        if (!(node instanceof Mesh)) return;
+        if (Array.isArray(node.material)) node.material.forEach(material => filterTileMap(material, supported));
+        else filterTileMap(node.material, supported);
+        if (google || !(node.material instanceof MeshBasicMaterial)) return;
         node.material.onBeforeCompile = lighting.tile;
         node.material.customProgramCacheKey = () => 'atlas-raster-tile';
       });
@@ -288,7 +292,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     };
     next.addEventListener('load-error', loadError);
     next.addEventListener('load-model', loadModel);
-    setTiles(next);
+    setLayer({ tiles: next, quality });
     const env = (import.meta as unknown as { env: Record<string, unknown> }).env;
     if (env.DEV) {
       (window as unknown as { __atlasTiles?: unknown }).__atlasTiles = {
@@ -303,10 +307,10 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       next.removeEventListener('load-model', loadModel);
       next.dispose();
 
-      setTiles(null);
+      setLayer(null);
       delete (window as unknown as { __atlasTiles?: unknown }).__atlasTiles;
     };
-  }, [source, google, errorTarget, onFailed, onDetail, lighting]);
+  }, [source, google, errorTarget, onFailed, onDetail, lighting, supported]);
 
   useFrame((state) => {
     const { uAtlasSun, uAtlasCloud, uAtlasPlace } = lighting.uniforms;
@@ -332,9 +336,12 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     const now = performance.now();
     if (motion?.vection && motion.vection > 0.2) lastMotion.current = now;
     const moving = now - lastMotion.current < 350;
-    tiles.errorTarget = google
-      ? (moving ? 16 : errorTarget)
-      : (moving ? 5 : 1.5);
+    if (layer?.quality) {
+      layer.quality.updateFocus(tiles, presenting ? gl.xr.getCamera() : camera,
+        lighting.uniforms.uAtlasEye.value, transform.quaternion, now, moving, errorTarget);
+    } else {
+      tiles.errorTarget = moving ? 5 : 1.5;
+    }
     tiles.group.updateWorldMatrix(true, true);
     tiles.update();
     const stateNow = sceneDetailState(tiles.visibleTiles.size, tiles.loadProgress, moving,

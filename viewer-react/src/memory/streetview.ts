@@ -45,6 +45,25 @@ const apiKey = (): string | undefined => {
   return k ? k : undefined;
 };
 
+// The embed can use a separate website-restricted, Embed-only browser key.
+// Do not start the panorama or send coordinates until a user opens the dialog.
+function embedKey() {
+  const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
+  return env.VITE_GOOGLE_MAPS_EMBED_KEY?.trim() || apiKey();
+}
+
+export const streetViewEmbedAvailable = (): boolean => Boolean(embedKey());
+
+export function streetViewEmbedUrl(lat?: number, lon?: number, key = embedKey()): string | null {
+  if (!key?.trim() || !streetViewPanoramaUrl(lat, lon) || lat == null || lon == null) return null;
+  const url = new URL('https://www.google.com/maps/embed/v1/streetview');
+  url.search = new URLSearchParams({
+    key: key.trim(), location: `${lat.toFixed(5)},${lon.toFixed(5)}`,
+    radius: '120', fov: '85',
+  }).toString();
+  return url.href;
+}
+
 export const streetViewAvailable = (): boolean => Boolean(apiKey());
 
 /** One lookup per ~11m cell; memories at one venue share a panorama. */

@@ -2,7 +2,7 @@
 .atlas-street::backdrop,
 .atlas-street { background: #0b1019; }
 .atlas-street {
-  --space: clamp(14px, 4vmin, 36px);
+  --space: clamp(10px, 2vmin, 24px);
   position: fixed;
   inset: 0;
   margin: 0;
@@ -24,8 +24,8 @@
 }
 .atlas-street[open] {
   display: grid;
-  grid-template-rows: auto minmax(130px, 1fr) auto;
-  grid-template-columns: minmax(0, 820px);
+  grid-template-rows: auto minmax(200px, 1fr) auto;
+  grid-template-columns: minmax(200px, 1fr);
   align-content: center;
   justify-content: center;
   gap: var(--space);
@@ -73,28 +73,47 @@
 .atlas-street footer a:hover { background: var(--atlas-aqua-light); }
 .atlas-street footer svg { width: 14px; }
 .atlas-street .street-frame {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 14px;
-  margin: 0;
-  min-height: 0;
+  position: relative;
+  min-height: 200px;
+  background: #111d2c;
 }
-/* Always show the complete Google image, including the embedded attribution. */
-.atlas-street .street-frame img {
+.atlas-street .street-frame iframe {
+  display: block;
   width: 100%;
-  min-height: 0;
-  object-fit: contain;
+  height: 100%;
+  min-height: 200px;
+  border: 0;
+  border-radius: 8px;
 }
-.atlas-street figcaption { color: var(--atlas-fg-dim); }
-.atlas-street figcaption span { color: white; font-weight: 400; }
+.street-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 20px;
+  background: #111d2c;
+}
+.street-external {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--atlas-amber);
+  min-height: 44px;
+  margin-block: -7px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.street-external svg { width: 13px; height: 13px; }
+.street-external:hover { text-decoration: underline; }
 @media (max-width: 480px) {
   .atlas-street footer { flex-direction: column; }
   .atlas-street footer a { width: 100%; }
 }
 @media (max-height: 460px) {
   .atlas-street { --space: 8px; }
-  .atlas-street .street-frame { gap: 5px; }
+  .atlas-street header span { display: none; }
+  .atlas-street h2 { font-size: 20px; }
 }

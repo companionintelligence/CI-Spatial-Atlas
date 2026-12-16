@@ -28,8 +28,10 @@ describe('exploring the place around a memory', () => {
   it('uses a separate modal on request and leaves the panorama shortcut available', () => {
     const html = render(visit);
     expect(html).toContain('aria-haspopup="dialog"');
-    expect(html).toMatch(/<a class="atlas-btn"[^>]+map_action=pano[^>]*>Street View /);
-    expect(html).toContain('Preview here');
+    expect(html).toMatch(/<button [^>]*aria-haspopup="dialog"[^>]*>.*?Street View<\/button>/);
+    expect(html).toMatch(/<a class="street-external"[^>]+map_action=pano[^>]*>Open Maps /);
+    expect(html).not.toContain('<iframe');
+    expect(html).not.toContain('maps/embed');
     expect(html).toContain('Explore 360° in Google Maps');
     expect(html).toContain('referrerPolicy="no-referrer"');
     expect(html).not.toContain('<dialog');

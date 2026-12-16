@@ -103,35 +103,72 @@ describe('flight to the selected surface', () => {
     expect(centerSurface(viewer)).toEqual(Cesium.Cartographic.toCartesian(location));
   });
 
-  it('waits for a pending root and arriving detail even if Fly closer was pressed immediately', async () => {
+  it('keeps one request alive from a pending root through the close-up detail pass', async () => {
     vi.useFakeTimers();
     const { viewer, scene, camera, changes, opts, attach } = setup();
     opts.buildings = true;
     flyToRooftop(viewer, point, opts);
     await vi.advanceTimersByTimeAsync(3_200);
-    expect(camera.flyTo).toHaveBeenCalledOnce();
+    expect(camera.flyTo).toHaveBeenCalledTimes(2);
     expect(changes.at(-1)?.phase).toBe('sampling');
     const mesh = attach(52);
     mesh.tilesLoaded = false;
     scene.postRender.raiseEvent();
-    await vi.advanceTimersByTimeAsync(3_400);
+    await vi.advanceTimersByTimeAsync(1_300);
     expect(mesh.getHeight).not.toHaveBeenCalled();
     mesh.tilesLoaded = true;
     scene.postRender.raiseEvent();
     await vi.advanceTimersByTimeAsync(1);
     expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 52 });
+    expect(changes.filter(s => s.phase === 'arrived')).toHaveLength(1);
     expect(scene.postRender.numberOfListeners).toBe(0);
-    expect(camera.flyTo).toHaveBeenCalledTimes(2);
+    expect(camera.flyTo).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('continues down to the roof on the first click when Google only resolves it from the aerial position', async () => {
+    vi.useFakeTimers();
+    const { viewer, scene, camera, changes, opts, attach } = setup();
+    const mesh = attach();
+    mesh.tilesLoaded = false;
+    opts.reduceMotion = false;
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(8_500);
+    expect(changes.filter(s => s.phase === 'arrived')).toHaveLength(0);
+    const heights = () => camera.flyTo.mock.calls.map(([flight]) =>
+      Math.round(Cesium.Cartographic.fromCartesian(flight.destination as Cesium.Cartesian3).height));
+    expect(heights()).toEqual([680, 145]);
+    mesh.getHeight.mockReturnValue(92);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(heights()).toEqual([680, 145, 114]);
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 92 });
+    expect(changes.filter(s => s.phase === 'arrived')).toHaveLength(1);
+    expect(scene.postRender.numberOfListeners).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('tries the near view again after a settled frame without a local mesh hit', async () => {
+    vi.useFakeTimers();
+    const { viewer, camera, changes, opts, attach } = setup();
+    const mesh = attach();
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(changes.at(-1)?.phase).toBe('sampling');
+    mesh.getHeight.mockReturnValue(76);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 76 });
+    expect(camera.flyTo).toHaveBeenCalledTimes(3);
   });
 
   it('can land on stable local geometry while other blocks are streaming', async () => {
     vi.useFakeTimers();
-    const { viewer, scene, changes, opts, attach } = setup();
+    const { viewer, scene, changes, opts, camera, attach } = setup();
+    camera.positionWC = Cesium.Cartesian3.fromDegrees(point.lon, point.lat, 175);
     const mesh = attach(92);
     mesh.tilesLoaded = false;
     mesh.getHeight.mockReturnValueOnce(41);
     flyToRooftop(viewer, point, opts);
-    await vi.advanceTimersByTimeAsync(3_050);
+    await vi.advanceTimersByTimeAsync(1_550);
     scene.postRender.raiseEvent();
     scene.postRender.raiseEvent();
     expect(mesh.getHeight).toHaveBeenCalledOnce();
@@ -143,18 +180,39 @@ describe('flight to the selected surface', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 92 });
     expect(scene.postRender.numberOfListeners).toBe(0);
+    expect(camera.flyTo).toHaveBeenCalledOnce();
   });
 
-  it.each(['missing', 'stalled', 'unsupported'])('falls back when mesh height is %s', async (problem) => {
+  it.each(['missing', 'stalled', 'unsupported'])('stops at the aerial position when mesh height is %s', async (problem) => {
     vi.useFakeTimers();
-    const { viewer, scene, changes, opts, attach } = setup();
+    const { viewer, scene, camera, changes, opts, attach } = setup();
     const mesh = attach();
     if (problem === 'stalled') mesh.tilesLoaded = false;
     if (problem === 'unsupported') mesh.getHeight.mockImplementation(() => { throw new Error(); });
     flyToRooftop(viewer, point, opts);
-    await vi.advanceTimersByTimeAsync(8_100);
+    await vi.advanceTimersByTimeAsync(problem === 'stalled' ? 14_600 : 4_100);
     expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'aerial' });
     expect(scene.postRender.numberOfListeners).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(camera.flyTo).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not resume the descent after a gesture during the near pass', async () => {
+    vi.useFakeTimers();
+    const { viewer, camera, scene, changes, opts, attach } = setup();
+    const mesh = attach();
+    mesh.tilesLoaded = false;
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(camera.flyTo).toHaveBeenCalledTimes(2);
+    scene.canvas.dispatchEvent(new Event('wheel'));
+    mesh.tilesLoaded = true;
+    mesh.getHeight.mockReturnValue(67);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(camera.flyTo).toHaveBeenCalledTimes(2);
+    expect(changes.at(-1)?.phase).toBe('cancelled');
+    expect(scene.postRender.numberOfListeners).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('does not move the camera after a cancelled wait for the Google root', async () => {
