@@ -60,7 +60,8 @@ describe('addressed Companion history approval', () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: String(input), init: init ?? {} });
-      return json({ apps: [{ slug: 'ci-memory', url: 'https://memory.example.test/' }] });
+      // Portal filters by canonical app name but returns the Hub exposure slug.
+      return json({ apps: [{ slug: 'ci-memory-ci-marketplace', url: 'https://memory.example.test/' }] });
     }) as typeof fetch;
     const approved = await approvedHistoryMemory(fetchImpl);
     expect(approved).toEqual({ url: 'https://memory.example.test/api',
@@ -80,7 +81,8 @@ describe('addressed Companion history approval', () => {
     for (const apps of [[], [
       { slug: 'ci-memory', url: 'https://memory-one.example/' },
       { slug: 'ci-memory', url: 'https://memory-two.example/' },
-    ], [{ slug: 'ci-memory', url: 'https://evil.example/?token=x' }]]) {
+    ], [{ slug: 'ci-memory', url: 'https://evil.example/?token=x' }],
+    [{ url: 'https://memory.example.test/' }]]) {
       const fetchImpl = vi.fn(async () => json({ apps })) as typeof fetch;
       await expect(approvedHistoryMemory(fetchImpl)).rejects.toThrow(/approved.*Memory|invalid approved/i);
       expect(fetchImpl).toHaveBeenCalledTimes(1);
