@@ -118,6 +118,7 @@ export interface GlobeSceneProps {
   focusedId: string | null;
   onFocus: (memory: AtlasMemory) => void;
   onClearFocus: () => void;
+  onOpenStreet?: (memory: AtlasMemory) => void;
   onDetail: (detail: DetailState) => void;
   controls: { current: JourneyControls | null };
   source: TileSource;
@@ -154,6 +155,7 @@ export function GlobeScene({
   focusedId,
   onFocus,
   onClearFocus,
+  onOpenStreet,
   controls,
   onDetail,
   source,
@@ -599,9 +601,10 @@ export function GlobeScene({
       />
 
       {/* Remove the preview immediately on imagery fallback or source changes. */}
-      {source !== 'esri' && detail === 'ready' && (
+      {source !== 'esri' && detail === 'ready' && (!onOpenStreet || session) && (
         <StreetViewPlate
           googleReady
+          onOpenStreet={onOpenStreet}
           world={world}
           memories={memories}
           focusedId={focusedId}

@@ -127,6 +127,8 @@ bundled demo story on offline imagery, and says so. To go further, put these in
 | `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN` | Your real located memories from CI-Server |
 | `VITE_COMPANION_HUB_URL` | Your Companion Hub, which names the Memory server when `VITE_MEMORY_URL` is not set ([docs/DISCOVERY.md](docs/DISCOVERY.md)) |
 
+The Cloudflare workflow supplies the existing website key to Embed only. Set the dedicated `VITE_GOOGLE_MAPS_EMBED_KEY` secret to override it. Both renderers open Google's 3D tiles through Cesium ion unless a billing-enabled `VITE_GOOGLE_MAPS_DIRECT_KEY` secret is configured for Map Tiles and Street View Static. Without a direct key, the XR wrist control explicitly offers to leave the session for the interactive panorama, with a return button in Atlas.
+
 URL params override all of them per load: `?memory=<url>&token=<jwt>` for live
 memory, `?story=<url>` for a published story, `?renderer=cesium|xr` to force a
 renderer.

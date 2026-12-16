@@ -29,19 +29,21 @@ export interface StreetViewPlateProps {
   memories: AtlasMemory[];
   focusedId: string | null;
   googleReady: boolean;
+  onOpenStreet?: (memory: AtlasMemory) => void;
   hand?: XRHandedness;
 }
 
-export function StreetViewPlate({ world, memories, focusedId, googleReady, hand = 'left' }: StreetViewPlateProps) {
-  if (!googleReady || !focusedId || !streetViewAvailable()) return null;
+export function StreetViewPlate({ world, memories, focusedId, googleReady, onOpenStreet, hand = 'left' }: StreetViewPlateProps) {
+  if (!googleReady || !focusedId || (!onOpenStreet && !streetViewAvailable())) return null;
   const memory = memories.find(m => m.id === focusedId);
   if (!memory || !streetViewPanoramaUrl(memory.lat, memory.lon)) return null;
   // Never transfer a request to the next stop or to a fallback globe.
   return <StreetControl key={JSON.stringify([memory.id, memory.lat, memory.lon])}
-    memory={memory} world={world} hand={hand} />;
+    memory={memory} world={world} hand={hand} onOpenStreet={onOpenStreet} />;
 }
 
-function StreetControl({ memory, world, hand }: {
+function StreetControl({ memory, world, hand, onOpenStreet }: {
+  onOpenStreet?: (memory: AtlasMemory) => void;
   memory: AtlasMemory; world: WorldHandle; hand: XRHandedness;
 }) {
   const [open, setOpen] = useState(false);
@@ -52,6 +54,7 @@ function StreetControl({ memory, world, hand }: {
   const handedness = useRef<XRHandedness[]>([]);
   const triggers = useRef(new WeakMap<XRInputSource, PinTriggerState>());
   function toggle() {
+    if (onOpenStreet) { onOpenStreet(memory); return; }
     cue(open ? 'return' : 'open');
     setOpen(value => !value);
   }
@@ -68,14 +71,14 @@ function StreetControl({ memory, world, hand }: {
       setCard(drawPeekPlate({
         image: photo, title: memory.title, when: memory.whenDate,
         credit: photo ? peekCredit(shot?.captured) : null,
-        absence, action: open ? 'Select to close' : 'Select to preview',
+        absence, action: onOpenStreet ? 'Select to exit XR' : open ? 'Select to close' : 'Select to preview',
       }));
     };
 
     void labelFontReady().then(() => {
       if (!live) return;
       if (!shot) {
-        compose(null, !open ? 'Open Street View' : status === 'checking' || status === 'idle'
+        compose(null, onOpenStreet ? 'Street View in Atlas browser' : !open ? 'Open Street View' : status === 'checking' || status === 'idle'
           ? 'Checking nearby streets…' : streetViewMessage[status]);
         return;
       }
@@ -95,7 +98,7 @@ function StreetControl({ memory, world, hand }: {
       window.clearTimeout(timer);
       if (image) image.onload = image.onerror = null;
     };
-  }, [memory.title, memory.whenDate, open, status, shot]);
+  }, [memory.title, memory.whenDate, open, status, shot, onOpenStreet]);
 
   useEffect(() => () => card?.texture.dispose(), [card]);
   const geometry = useMemo(() => card
