@@ -59,8 +59,8 @@ the same file.
 |---|---|---|
 | Bundle ID (iOS) and application ID (Android) | `com.companionintelligence.atlas` | `PRODUCT_BUNDLE_IDENTIFIER` in `ios/App/App.xcodeproj/project.pbxproj` (both configurations); `applicationId` in `android/app/build.gradle` |
 | Display name | Companion Atlas | `CFBundleDisplayName` in `ios/App/App/Info.plist`; `app_name` in `android/app/src/main/res/values/strings.xml` |
-| Version name | 0.3.0 | `MARKETING_VERSION` in `ios/version.xcconfig`, which becomes `CFBundleShortVersionString` and Android `versionName` |
-| Build number | 5 | `CURRENT_PROJECT_VERSION` in `ios/version.xcconfig`, which becomes `CFBundleVersion` and Android `versionCode` |
+| Version name | 0.3.1 | `MARKETING_VERSION` in `ios/version.xcconfig`, which becomes `CFBundleShortVersionString` and Android `versionName` |
+| Build number | 6 | `CURRENT_PROJECT_VERSION` in `ios/version.xcconfig`, which becomes `CFBundleVersion` and Android `versionCode` |
 | iOS minimum | 15.0 | `IPHONEOS_DEPLOYMENT_TARGET` in the project; `platforms: [.iOS(.v15)]` in `ios/App/CapApp-SPM/Package.swift` |
 | iOS devices | iPhone and iPad | `TARGETED_DEVICE_FAMILY = "1,2"` |
 | Android minimum | API 24 | `minSdk` in `android/variables.gradle` |
