@@ -1,4 +1,4 @@
-import { storyEntities, type GeoPoint, type Story } from '@companion-atlas/story';
+import { normalizeCamera, sceneHighlightIds, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
 
 /** A file import starts a local story without the bundled demo's date range. */
 export function localStoryBase(sample: Story, now: Date = new Date()): Story {
@@ -11,6 +11,18 @@ export function localStoryBase(sample: Story, now: Date = new Date()): Story {
     layers: [],
     scenes: [],
   };
+}
+
+/** Keep unrepresented features on the globe without drawing an extra CZML
+ * billboard under each interactive memory pin. Scene-less stories get pins
+ * from their timed, located items in deriveModel. */
+export function importedOverlayIds(items: readonly Item[], standalone: Story | null): string[] {
+  if (!standalone) return items.map((item) => item.id);
+  const pinned = new Set(standalone.scenes.filter((scene) => scene.camera?.location).flatMap(sceneHighlightIds));
+  return items.filter((item) => standalone.scenes.length
+    ? !pinned.has(item.id)
+    : !item.time || !('position' in item && item.position),
+  ).map((item) => item.id);
 }
 
 /** Coordinates that can be framed, including GPX tracks and drawn shapes. */
@@ -26,7 +38,8 @@ export function framePoints(story: Story): GeoPoint[] {
     if (item.type === 'track') item.path.forEach(add);
   }
   for (const scene of story.scenes) {
-    if (scene.camera?.location) add(scene.camera.location);
+    const location = normalizeCamera(scene.camera)?.location;
+    if (location) add(location);
   }
   if (points.length <= 4096) return points;
 

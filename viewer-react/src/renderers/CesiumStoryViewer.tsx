@@ -13,7 +13,7 @@ import { watchImageryHealth } from './imageryHealth.js';
 import { fitAllCamera } from './fitAllCamera.js';
 import { framePoints } from '../story/localStory.js';
 import { createStorySky } from './storySky.js';
-import { mountAltitudeDetail, registerPhotorealisticSurface } from './rooftop.js';
+import { mountAltitudeDetail, registerBuildingSurface, registerPhotorealisticSurface } from './rooftop.js';
 import { createLayerScene, type LayerScene } from '../layers/cesium.js';
 import type { AtlasLayer } from '../layers/model.js';
 import { keepForGlobe, type CzmlLike } from './globeCzml.js';
@@ -72,8 +72,36 @@ function watchCreditHeight(container: HTMLElement) {
 /** Never pass Google's URL or response body through to the UI or console. */
 function buildingFailure(status?: number): string {
   if (status === 401 || status === 403) return 'Google denied 3D tiles. Check Map Tiles API access and billing.';
+  if (status === 404) return 'Google 3D data is unavailable for this project.';
   if (status === 429) return 'Google’s 3D tile limit was reached. Try again later.';
   return 'Could not load 3D buildings. Check your connection and retry.';
+}
+
+/* OSM is a building-only layer. It never replaces terrain and imagery. */
+export function attachOsmBuildings(viewer: Cesium.Viewer, tiles: Cesium.Cesium3DTileset, failed: () => void) {
+  const { scene, creditDisplay } = viewer;
+  scene.primitives.add(tiles);
+  const unregister = registerBuildingSurface(viewer, tiles, 'osm');
+  const stopHeight = watchCreditHeight(creditDisplay.container);
+  let active = true;
+  const stop = tiles.tileFailed.addEventListener(({ message }: { message?: string }) => {
+    if (/status code:\s*(401|403|429)\b/i.test(message ?? '')) {
+      queueMicrotask(() => { if (active) { detach(); failed(); } });
+    }
+  });
+  function detach() {
+    if (!active) return;
+    active = false;
+    stop();
+    stopHeight?.();
+    unregister();
+    if (!viewer.isDestroyed()) {
+      scene.primitives.remove(tiles);
+      nudge(viewer);
+    }
+  }
+  nudge(viewer);
+  return detach;
 }
 
 /** Keep the working globe visible until Google's initial view has loaded. */
@@ -250,7 +278,7 @@ export function CesiumStoryViewer({
   story, memories, places = [], focusedId, basemap = DEFAULT_BASEMAP, sunLighting = false,
   weather = null, weatherLocation = null, weatherEffects = true, mapFocus = null,
   buildings = false, overview = false,
-  onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable, onSatelliteSource,
+  onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable, onBuildingSource, onSatelliteSource,
   onGlobeStatus, onBasemapUnavailable,
   layers = [], claimedUrls, timeMs = null, extraItemIds = EMPTY_IDS,
   sceneMode = '3d', reduceMotion = false, hideJourneyRoute = false, showImages = false,
@@ -282,7 +310,9 @@ export function CesiumStoryViewer({
   onPickPlace?: (p: Place) => void;
   onHover?: (id: string | null) => void;
   onInteract?: () => void;
-  /** An unavailable Google surface restores the globe and resets the toggle. */
+  /** An optional alternate source must be named instead of looking like Google imagery. */
+  onBuildingSource?: (label: string | null) => void;
+  /** When no building service is available the globe remains usable. */
   onBuildingsUnavailable?: (reason: string) => void;
   /** User-added data sources (see src/layers/). Drawn above the basemap and
    *  below nothing — the story's own entities live in a CZML data source, which
@@ -386,6 +416,8 @@ export function CesiumStoryViewer({
   const onPickPlaceRef = useRef(onPickPlace); onPickPlaceRef.current = onPickPlace;
   const onHoverRef = useRef(onHover); onHoverRef.current = onHover;
   const onInteractRef = useRef(onInteract); onInteractRef.current = onInteract;
+  const buildingSourceRef = useRef(onBuildingSource);
+  buildingSourceRef.current = onBuildingSource;
   const onBuildingsUnavailableRef = useRef(onBuildingsUnavailable);
   onBuildingsUnavailableRef.current = onBuildingsUnavailable;
   const focusedIdRef = useRef(focusedId); focusedIdRef.current = focusedId;
@@ -912,12 +944,39 @@ export function CesiumStoryViewer({
     }
     let cancelled = false;
     let detach: (() => void) | undefined;
-    const handshake = setTimeout(() => {
-      cancelled = true;
-      onBuildingsUnavailableRef.current?.('3D buildings took too long to connect. The base map is still active.');
-    }, 12_000);
     const compact = viewer.scene.canvas.clientWidth < 720;
-    void Cesium.createGooglePhotorealistic3DTileset(undefined, {
+    buildingSourceRef.current?.(null);
+    let switched = false;
+    let handshake: ReturnType<typeof setTimeout>;
+    const fallback = async (reason: string) => {
+      if (switched || cancelled || viewer.isDestroyed()) return;
+      switched = true;
+      clearTimeout(handshake);
+      if (!Cesium.Ion.defaultAccessToken) {
+        onBuildingsUnavailableRef.current?.(reason);
+        return;
+      }
+      buildingSourceRef.current?.('Google unavailable · Loading OpenStreetMap…');
+      const unavailable = () => {
+        clearTimeout(handshake);
+        if (!cancelled && !viewer.isDestroyed()) onBuildingsUnavailableRef.current?.(reason);
+        cancelled = true;
+      };
+      handshake = setTimeout(unavailable, 12_000);
+      try {
+        const ts = await Cesium.createOsmBuildingsAsync({
+          defaultColor: Cesium.Color.fromCssColorString('#efebe4'),
+          enableShowOutline: !compact, showOutline: !compact,
+          ...buildingOptions,
+        });
+        clearTimeout(handshake);
+        if (cancelled || viewer.isDestroyed()) { ts.destroy(); return; }
+        detach = attachOsmBuildings(viewer, ts, unavailable);
+        buildingSourceRef.current?.('OpenStreetMap · Google 3D unavailable');
+      } catch { unavailable(); }
+    };
+    handshake = setTimeout(() => void fallback('3D buildings took too long to connect.'), 12_000);
+    const buildingOptions = {
       enableCollision: true,
       enablePick: true,
       // Cesium updates the list of providers from the visible glTF assets.
@@ -926,23 +985,21 @@ export function CesiumStoryViewer({
       // Bound the default 1.5 GB photo cache, especially on mobile GPUs.
       cacheBytes: (compact ? 128 : 384) * 1024 * 1024,
       maximumCacheOverflowBytes: (compact ? 64 : 128) * 1024 * 1024,
-    })
+    };
+    void Cesium.createGooglePhotorealistic3DTileset(undefined, buildingOptions)
       .then((ts) => {
+        if (switched || cancelled || viewer.isDestroyed()) { ts.destroy?.(); return; }
         clearTimeout(handshake);
-        if (cancelled || viewer.isDestroyed()) { ts.destroy?.(); return; }
         // The tileset object exists before it has visible ground. Keep the
         // regular globe in place until the first view is fully rendered; a
         // stalled or rejected tile otherwise leaves a black planet.
-        detach = attachPhotorealisticTiles(viewer, ts, (reason) => {
-          onBuildingsUnavailableRef.current?.(reason);
-        });
+        detach = attachPhotorealisticTiles(viewer, ts, fallback);
       })
       .catch((error: unknown) => {
-        clearTimeout(handshake);
-        if (cancelled) return;
+        if (cancelled || switched) return;
         // The upstream request URL can contain an API key.
         const status = (error as { statusCode?: number } | null)?.statusCode;
-        onBuildingsUnavailableRef.current?.(buildingFailure(status));
+        void fallback(buildingFailure(status));
       });
     return () => {
       cancelled = true;

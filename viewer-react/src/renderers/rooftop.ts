@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
 
 type Place = { lat?: number | null; lon?: number | null };
-type Surface = 'aerial' | 'terrain' | 'photorealistic';
+type Surface = 'aerial' | 'terrain' | 'photorealistic' | 'osm';
 export interface RooftopStatus {
   phase: 'sampling' | 'flying' | 'arrived' | 'cancelled' | 'unavailable';
   surface: Surface;
@@ -15,17 +15,23 @@ export interface RooftopOptions {
   onStatus?: (status: RooftopStatus) => void;
 }
 
-// Track the Google surface installed by this viewer. Scene-wide depth queries
+// Track the building surface installed by this viewer. Scene-wide depth queries
 // also include pins, paths and user models, which are unreliable for elevation.
 const surfaces = new WeakMap<Cesium.Viewer, Cesium.Cesium3DTileset>();
-export function registerPhotorealisticSurface(viewer: Cesium.Viewer, tileset: Cesium.Cesium3DTileset) {
+const outlines = new WeakSet<Cesium.Cesium3DTileset>();
+export function registerBuildingSurface(viewer: Cesium.Viewer, tileset: Cesium.Cesium3DTileset, kind: 'osm' | 'photorealistic') {
+  if (kind === 'osm') outlines.add(tileset);
   surfaces.set(viewer, tileset);
   return () => { if (surfaces.get(viewer) === tileset) surfaces.delete(viewer); };
 }
 
+export function registerPhotorealisticSurface(viewer: Cesium.Viewer, tileset: Cesium.Cesium3DTileset) {
+  return registerBuildingSurface(viewer, tileset, 'photorealistic');
+}
+
 function activeMesh(viewer: Cesium.Viewer): Cesium.Cesium3DTileset | undefined {
   const tileset = surfaces.get(viewer);
-  return tileset && !tileset.isDestroyed() && tileset.show && !viewer.scene.globe.show ? tileset : undefined;
+  return tileset && !tileset.isDestroyed() && tileset.show && (outlines.has(tileset) || !viewer.scene.globe.show) ? tileset : undefined;
 }
 
 /** Keep a tilted close-up centered on the visible mesh during subsequent
@@ -89,8 +95,9 @@ export function closeUpPose(
 ) {
   const target = Cesium.Cartographic.toCartesian(site);
   const local = Cesium.Transforms.eastNorthUpToFixedFrame(target);
-  const setback = mode === 'approach' ? 180 : mode === 'photorealistic' ? 38 : 62;
-  let rise = mode === 'approach' ? 680 : mode === 'photorealistic' ? 22 : 145;
+  const nearBuilding = mode === 'photorealistic' || mode === 'osm';
+  const setback = mode === 'approach' ? 180 : nearBuilding ? 38 : 62;
+  let rise = mode === 'approach' ? 680 : nearBuilding ? 22 : 145;
   const eye = (fraction: number) => Cesium.Matrix4.multiplyByPoint(local, new Cesium.Cartesian3(
     -Math.sin(heading) * setback * fraction, -Math.cos(heading) * setback * fraction, rise * fraction,
   ), new Cesium.Cartesian3());
@@ -152,7 +159,7 @@ async function surfaceAtDestination(
   }
 }
 
-/** Use only an already enabled Google tileset. A sampled position may be a
+/** Use only an already enabled building layer. A sampled position may be a
  * tree or pavement. Without a mesh hit stay high over the terrain or raster,
  * and clearly distinguish that view from the photorealistic surface. */
 export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: RooftopOptions): () => void {
@@ -224,18 +231,23 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
       onStatus?.({ phase: 'sampling', surface, message: 'Loading the 3D surface…' });
       const height = await surfaceAtDestination(viewer, site, signal);
       if (!current()) return cancel();
-      if (usable(height) && activeMesh(viewer)) { surface = 'photorealistic'; site.height = height; }
+      const mesh = activeMesh(viewer);
+      if (usable(height) && mesh) {
+        surface = outlines.has(mesh) ? 'osm' : 'photorealistic';
+        site.height = height;
+      }
     }
     if (!current()) return cancel();
-    const photo = surface === 'photorealistic';
+    const meshView = surface === 'photorealistic' || surface === 'osm';
     const pose = closeUpPose(site, heading, surface, (position) =>
-      photo ? activeMesh(viewer)?.getHeight(position, scene) : scene.globe.getHeight(position));
+      meshView ? activeMesh(viewer)?.getHeight(position, scene) : scene.globe.getHeight(position));
     const distance = Cesium.Cartesian3.distance(camera.positionWC, pose.destination);
-    onStatus?.({ phase: 'flying', surface, message: photo ? 'Approaching the 3D surface…' : 'Flying to the aerial view…' });
+    onStatus?.({ phase: 'flying', surface, message: meshView ? 'Approaching the 3D surface…' : 'Flying to the aerial view…' });
     await fly(pose, distance > 100_000 ? 2.3 : distance > 2_000 ? 1.65 : 1.1);
     if (!current()) return cancel();
-    if (photo && !activeMesh(viewer)) return finish('unavailable', '3D imagery is no longer available.');
-    finish('arrived', photo ? '3D surface view' :
+    if (meshView && !activeMesh(viewer)) return finish('unavailable', '3D imagery is no longer available.');
+    finish('arrived', surface === 'osm' ? 'OpenStreetMap · Modeled building height' :
+      meshView ? '3D surface view' :
       surface === 'terrain' ? 'Aerial view over terrain' : 'Aerial view · No 3D surface data');
   };
   void run().catch(() => finish('unavailable', 'Could not reach this place. Try the aerial map.'));

@@ -2,7 +2,7 @@ import * as Cesium from 'cesium';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   centerSurface, closeUpPose, detailAt, flyToRooftop, mountAltitudeDetail,
-  registerPhotorealisticSurface, type RooftopStatus,
+  registerPhotorealisticSurface, registerBuildingSurface, type RooftopStatus,
 } from '../src/renderers/rooftop.js';
 
 const point = { lat: 64.14, lon: -21.94 };
@@ -181,4 +181,17 @@ describe('flight to the selected surface', () => {
     remove();
     expect(scene.preRender.numberOfListeners).toBe(0);
   });
+});
+
+it('aims above the modeled OSM building with the terrain still visible', async () => {
+  const { scene, viewer, changes, opts, camera } = setup();
+  const mesh = { show: true, tilesLoaded: true, isDestroyed: () => false, getHeight: () => 65 };
+  const remove = registerBuildingSurface(viewer, mesh as unknown as Cesium.Cesium3DTileset, 'osm');
+  flyToRooftop(viewer, point, { ...opts, buildings: true });
+  await vi.waitFor(() => expect(changes.at(-1)?.phase).toBe('arrived'));
+  expect(scene.globe.show).toBe(true);
+  expect(changes.at(-1)).toMatchObject({ surface: 'osm', heightMetres: 65, message: expect.stringMatching(/OpenStreetMap/) });
+  const pose = camera.flyTo.mock.calls.at(-1)![0].destination as Cesium.Cartesian3;
+  expect(Cesium.Cartographic.fromCartesian(pose).height).toBeCloseTo(87);
+  remove();
 });

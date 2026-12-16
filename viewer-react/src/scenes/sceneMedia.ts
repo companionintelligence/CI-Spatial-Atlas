@@ -34,7 +34,7 @@
  * and dropped at playback — so it is the part that gets tested.
  */
 import { sceneHighlightIds, type MediaItem, type Scene, type Story } from '@companion-atlas/story';
-import { isLoadableMedia, safeMediaUrl } from '../ui/safeUrl.js';
+import { isLoadableMedia, loadablePhoto, safeMediaUrl } from '../ui/safeUrl.js';
 import { solarLocal } from '../model/atlasModel.js';
 
 // ---------------------------------------------------------------------------
@@ -132,7 +132,10 @@ export interface SceneMediaPool {
  *  test `sceneBackground` applies, and the only place this module decides
  *  whether a URL is usable. */
 function firstLoadable(urls: readonly (string | undefined)[]): string | null {
-  for (const u of urls) if (isLoadableMedia(u)) return safeMediaUrl(u)!;
+  for (const u of urls) {
+    const src = loadablePhoto(u);
+    if (src) return src;
+  }
   return null;
 }
 

@@ -4,6 +4,7 @@
  * into the stats / scrapbook / inspector / time-machine / globe the UI renders.
  */
 import { storyEntities, timelineBounds, sceneNarrative, sceneHighlightIds, type Story } from '@companion-atlas/story';
+import { isInlinePhoto } from '../ui/safeUrl.js';
 
 export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
 
@@ -104,11 +105,13 @@ function timeSpecMs(t: TimeLike): number {
 const locKey = (lat: number, lon: number) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
 const isMedia = (u?: string) => !!u && (/^https?:\/\//i.test(u) || /^\/stories\/[a-z0-9_-]+\.jpg$/i.test(u));
 
+const isPhoto = (url?: string) => isMedia(url) || isInlinePhoto(url);
+
 /** Best *thumbnail* URL for a memory (small surfaces: scrapbook/gallery/related),
  *  or undefined to fall back to the tint. */
 export function mediaThumb(m: AtlasMemory): string | undefined {
-  if (isMedia(m.media?.thumbnailUrl)) return m.media!.thumbnailUrl;
-  if (isMedia(m.media?.url) && m.media?.kind !== 'video') return m.media!.url;
+  if (isPhoto(m.media?.thumbnailUrl)) return m.media!.thumbnailUrl;
+  if (isPhoto(m.media?.url) && m.media?.kind !== 'video') return m.media!.url;
   return undefined;
 }
 
@@ -120,8 +123,8 @@ export function mediaVideo(m: AtlasMemory): string | undefined {
 /** Best *full-resolution* image URL for a memory (the lightbox), preferring the
  *  source over the thumbnail. Undefined → fall back to the tint. */
 export function mediaFull(m: AtlasMemory): string | undefined {
-  if (isMedia(m.media?.url) && m.media?.kind !== 'video') return m.media!.url;
-  if (isMedia(m.media?.thumbnailUrl)) return m.media!.thumbnailUrl;
+  if (isPhoto(m.media?.url) && m.media?.kind !== 'video') return m.media!.url;
+  if (isPhoto(m.media?.thumbnailUrl)) return m.media!.thumbnailUrl;
   return undefined;
 }
 

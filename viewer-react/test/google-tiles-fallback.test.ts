@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
-import { attachPhotorealisticTiles } from '../src/renderers/CesiumStoryViewer.js';
+import { attachOsmBuildings, attachPhotorealisticTiles } from '../src/renderers/CesiumStoryViewer.js';
 
 function setup() {
   const style = { setProperty: vi.fn(), removeProperty: vi.fn() };
@@ -157,5 +157,33 @@ describe('Google 3D Tiles surface fallback', () => {
     expect(tileset.tileVisible.numberOfListeners).toBe(0);
     expect(tileset.tileFailed.numberOfListeners).toBe(0);
     expect(scene.postRender.numberOfListeners).toBe(0);
+  });
+});
+
+describe('OpenStreetMap building fallback', () => {
+  it('overlays terrain without enabling Google branding or hiding the globe', () => {
+    const { viewer, scene, creditDisplay, tileset } = setup();
+    const detach = attachOsmBuildings(viewer, tileset, vi.fn());
+    expect(scene.globe.show).toBe(true);
+    expect(scene.primitives.add).toHaveBeenCalledWith(tileset);
+    expect(creditDisplay.addStaticCredit).not.toHaveBeenCalled();
+    detach();
+    detach();
+    expect(scene.primitives.remove).toHaveBeenCalledTimes(1);
+    expect(tileset.tileFailed.numberOfListeners).toBe(0);
+  });
+  it('returns to terrain exactly once after a denial but permits a local gap', async () => {
+    const { viewer, scene, tileset } = setup();
+    const failed = vi.fn();
+    const detach = attachOsmBuildings(viewer, tileset, failed);
+    tileset.tileFailed.raiseEvent({ message: 'Status Code: 404' });
+    await Promise.resolve();
+    expect(failed).not.toHaveBeenCalled();
+    for (let i = 0; i < 2; i++) tileset.tileFailed.raiseEvent({ message: 'Status Code: 403' });
+    await Promise.resolve();
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(scene.globe.show).toBe(true);
+    expect(scene.primitives.remove).toHaveBeenCalledTimes(1);
+    detach();
   });
 });
