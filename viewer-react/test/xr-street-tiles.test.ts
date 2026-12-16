@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { streetClient, streetGrid, parseStreetMeta, nextStreet } from '../src/renderers/xr/streetTiles.js';
+import { nearbyStreet, streetClient, streetGrid, parseStreetMeta, nextStreet } from '../src/renderers/xr/streetTiles.js';
 
 const meta = {
   panoId: 'one', heading: 12, tilt: 89, roll: 1,
@@ -47,6 +47,22 @@ describe('immersive Google Street View', () => {
     await expect(load(place, signal, 2048)).rejects.toThrow('coverage');
     await expect(load(place, signal, 2048)).rejects.toThrow('quota');
     expect(request).toHaveBeenCalledTimes(3);
+  });
+  it('only searches for connected roads by request, wrapping at the dateline', async () => {
+    const point = { lat: 0, lon: 179.99999 };
+    const probes = nearbyStreet(point, 90);
+    expect(Number(probes[0].lng)).toBeCloseTo(-179.99967, 4);
+    expect(probes).toHaveLength(4);
+    const request = vi.fn().mockResolvedValueOnce(Response.json({session: 'test'}))
+      .mockResolvedValueOnce(Response.json({ ...meta, links: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json(meta))
+      .mockResolvedValueOnce(Response.json({ ...meta, panoId: 'no-way-out', links: [] }));
+    const load = streetClient('fixture', request);
+    await expect(load({ ...point, findRoad: { heading: 90, exclude: 'one' } }, signal, 4096))
+      .rejects.toThrow('coverage');
+    expect(request).toHaveBeenCalledTimes(5);
+    expect(request.mock.calls.slice(1).every(([url]) => url.pathname.endsWith('/metadata'))).toBe(true);
   });
   it('preserves one session, requests only the visible panorama and closes every bitmap', async () => {
     const close = vi.fn(), drawImage = vi.fn();

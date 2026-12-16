@@ -7,7 +7,7 @@
  * this file is what wires them into one scene and decides where the viewer
  * arrives.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Group, Quaternion, Vector3 } from 'three';
 import { useXR, useXRStore } from '@react-three/xr';
@@ -229,7 +229,7 @@ export function GlobeScene({
     cue('return');
     setStreet(null);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activeStreet && street) setStreet(null);
     world.inStreet = !!activeStreet;
     if (!activeStreet) return;
@@ -567,13 +567,6 @@ export function GlobeScene({
     windowDays: Math.round(MEMORY_WINDOW_MS / 86_400_000),
   }), [clock.heading, timeFiltered]);
 
-  // Keep the globe transform but unmount its tiles, overlays and input targets.
-  // A street selection must not share the room with another map provider.
-  if (activeStreet) return (
-    <ImmersiveStreet lat={activeStreet.memory.lat!} lon={activeStreet.memory.lon!}
-      session={activeStreet.session} leave={closeStreet}
-      browser={onOpenStreet ? () => onOpenStreet(activeStreet.memory) : undefined} />
-  );
   const immersive = mode === 'immersive-vr' && !!session && hasStreetTiles;
   return (
     <>
@@ -587,16 +580,23 @@ export function GlobeScene({
           clears to alpha 1 by default. */}
       {sky && <color attach="background" args={['#020c14']} />}
       <AlphaForMode mode={mode} />
+      {activeStreet && (
+        <ImmersiveStreet lat={activeStreet.memory.lat!} lon={activeStreet.memory.lon!}
+          session={activeStreet.session} leave={closeStreet}
+          browser={onOpenStreet ? () => onOpenStreet(activeStreet.memory) : undefined} />
+      )}
       {/* Photorealistic tiles arrive with PBR materials and need lighting; the
           raster globe is unlit and ignores these. Once the sky has been grabbed
           the fixed key light gives way to the real sun for that instant. */}
       <ambientLight intensity={1.25 * (weatherPreset?.sunlightMultiplier ?? 1)} />
       <SkyLight world={world} timeMs={getLiveMs} intensityMultiplier={weatherPreset?.sunlightMultiplier ?? 1} />
       {/* The sky is scenery in VR and an occluder in AR — see sessionMode.ts. */}
-      {sky && <Starfield world={world} />}
-      {sky && <Celestials world={world} timeMs={getLiveMs} />}
+      {sky && !activeStreet && <Starfield world={world} />}
+      {sky && !activeStreet && <Celestials world={world} timeMs={getLiveMs} />}
 
-      <group ref={globe}>
+      {/* Keep the same tile session for the return flight. Freeze refinement
+          and hide the whole map while the sphere owns the view. */}
+      <group ref={globe} visible={!activeStreet}>
         <ImageryGlobe
           source={source}
           world={world}
@@ -614,46 +614,48 @@ export function GlobeScene({
         {source !== 'esri' && <NightShell world={world} timeMs={getLiveMs} />}
       </group>
 
-      <MemoryPins
-        world={world}
-        memories={windowed}
-        focusedId={focusedId}
-        onPick={travel}
-        maxLabels={!session && window.innerWidth < 600 && !focusedId ? 0 : 1}
-      />
-      <StoryPaths story={story} memories={memories} world={world} />
+      {!activeStreet && <>
+        <MemoryPins
+          world={world}
+          memories={windowed}
+          focusedId={focusedId}
+          onPick={travel}
+          maxLabels={!session && window.innerWidth < 600 && !focusedId ? 0 : 1}
+        />
+        <StoryPaths story={story} memories={memories} world={world} />
 
-      {/* The reachability half of the experience. Pins show what is in front of
-          you; this is how you get to the other 284. */}
-      <WristMenu
-        world={world}
-        memories={memories}
-        onTravel={travel}
-        dominant={DOMINANT_HAND}
-        flatVisible={false}
-        time={menuTime}
-        helpOpen={showHelp}
-        onResetTime={resetTime}
-        onToggleHelp={toggleHelp}
-      />
-
-      {/* The full sphere replaces the map so it can also open from orbit. */}
-      {(immersive || (source !== 'esri' && detail === 'ready' && (!onOpenStreet || session))) && (
-        <StreetViewPlate
-          googleReady
-          immersive={immersive}
-          onOpenStreet={immersive ? enterStreet : onOpenStreet}
+        {/* The reachability half of the experience. Pins show what is in front of
+            you; this is how you get to the other 284. */}
+        <WristMenu
           world={world}
           memories={memories}
-          focusedId={focusedId}
-          hand={DOMINANT_HAND === 'left' ? 'right' : 'left'}
+          onTravel={travel}
+          dominant={DOMINANT_HAND}
+          flatVisible={false}
+          time={menuTime}
+          helpOpen={showHelp}
+          onResetTime={resetTime}
+          onToggleHelp={toggleHelp}
         />
-      )}
+
+        {/* The full sphere replaces the map so it can also open from orbit. */}
+        {(immersive || (source !== 'esri' && detail === 'ready' && (!onOpenStreet || session))) && (
+          <StreetViewPlate
+            googleReady
+            immersive={immersive}
+            onOpenStreet={immersive ? enterStreet : onOpenStreet}
+            world={world}
+            memories={memories}
+            focusedId={focusedId}
+            hand={DOMINANT_HAND === 'left' ? 'right' : 'left'}
+          />
+        )}
+      </>}
 
       {/* Just under the globe and inside a 60° field of view: the imagery
           credit has to be readable in the headset, where there is no DOM to
           put it in, without the wearer having to look at the floor. */}
-      <group ref={hud} position={[0, 1.6, 0]}>
+      <group ref={hud} visible={!activeStreet} position={[0, 1.6, 0]}>
         {/* Keep the persistent cards outside the planet's silhouette. The
             centre stays available for routes, pins and the place itself. */}
         {session &&
@@ -666,7 +668,7 @@ export function GlobeScene({
           <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1 + (credits.length - 1) * 0.026} />}
         {session && showHelp &&
           <InfoPanel world={world} heading="Explore Atlas" lines={help} position={[0, -0.04, -0.97]} height={0.34} />}
-        {session && showComfort &&
+        {session && !activeStreet && showComfort &&
           <ComfortPanel
             world={world}
             settings={comfort}
@@ -678,7 +680,7 @@ export function GlobeScene({
 
       {/* The tunnel and the room grid it opens onto. Last in the scene because
           it draws over everything, which is the point of it. */}
-      <ComfortField world={world} />
+      {!activeStreet && <ComfortField world={world} />}
 
       {/* Beside the credits, not buried in a menu: someone who needs these is
           already wearing the headset and already uncomfortable. */}

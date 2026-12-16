@@ -319,6 +319,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
   }, [source, google, errorTarget, onFailed, onDetail, lighting, supported, world]);
 
   useFrame((state) => {
+    if (world.inStreet) return;
     const { uAtlasSun, uAtlasCloud, uAtlasPlace } = lighting.uniforms;
     const ms = timeMs();
     const { motion, transform, head } = world;

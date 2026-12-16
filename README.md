@@ -94,7 +94,9 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
   wrist menu and an immersive Street View photo sphere. Choose a memory, then
   select **Street View · 360°** on the off hand. Look toward a street and push
   the stick up to follow it, down for the opposite direction or sideways to
-  turn 30°. B and Y also step through linked panoramas. A or X returns to the
+  turn 30°. B and Y also step through linked panoramas. If a standalone photo
+  has no links, use **B · Find a nearby street** to look for connected imagery
+  within about 72 meters. A or X returns to the
   same place on the globe. The capture date belongs to the panorama. Street
   imagery is a monoscopic photo viewed in both eyes, with no invented depth.
 

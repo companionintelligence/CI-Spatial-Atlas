@@ -2,20 +2,24 @@ import { Matrix4, Quaternion, Ray, Raycaster, Vector3, type Intersection, type O
 import { WGS84_ELLIPSOID } from '3d-tiles-renderer/three';
 import { earthToPlayer, playerToEarth, setScaleAbout, type WorldTransform } from './worldTransform.js';
 
-const CLEARANCE_M = 8;
+// Looking straight at an aerial mesh from a few metres away magnifies
+// individual texels. Keep the block in view even with the stick held.
+const VIEW_RANGE_M = 110;
+const CLEARANCE_M = 75;
 const CLOSE_SCALE = 1 / 3200;
 
 /** Keep the point under the reticle still, with a gradual approach over
  * the last block. Pulling back and the original globe-scale zoom are unchanged. */
 export function zoomAtSurface(
-  transform: WorldTransform, head: Vector3, pivot: Vector3, logStep: number, relief: boolean,
+  transform: WorldTransform, head: Vector3, pivot: Vector3, logStep: number, surface?: RooftopSurface,
 ) {
   let step = logStep;
-  if (relief && step > 0) {
+  if (surface && step > 0) {
     const range = head.distanceTo(pivot) / transform.scale;
-    if (range <= CLEARANCE_M) return;
-    const ease = Math.min(1, 0.2 + range / 225);
-    step = Math.min(step * ease, Math.log(range / CLEARANCE_M));
+    if (range <= VIEW_RANGE_M) return;
+    const ease = Math.min(1, 0.2 + (range - VIEW_RANGE_M) / 135);
+    step = Math.min(step * ease, Math.log(range / VIEW_RANGE_M), surface.floorLimit(transform, head, pivot));
+    if (step <= 0) return;
   }
   setScaleAbout(transform, transform.scale * Math.exp(step), pivot);
 }
@@ -75,15 +79,33 @@ export class RooftopSurface {
     if (this.aim(this.ray, now, this.eye)) earthToPlayer(transform, this.eye, target);
   }
 
+  private setFloorRay(transform: WorldTransform, head: Vector3) {
+    playerToEarth(transform, head, this.eye);
+    WGS84_ELLIPSOID.getPositionToNormal(this.eye, this.normal);
+    this.down.origin.copy(this.eye).addScaledVector(this.normal, 900);
+    this.down.direction.copy(this.normal).negate();
+  }
+
+  /** An oblique zoom can reach a roof below the eye before reaching the
+   * intended building. Stop at that plane instead of pushing down and
+   * sliding sideways against keepAbove on every frame of a held zoom. */
+  floorLimit(transform: WorldTransform, head: Vector3, pivot: Vector3) {
+    if (!this.hasFloor || transform.scale < CLOSE_SCALE) return Infinity;
+    this.setFloorRay(transform, head);
+    if (this.down.distanceSqToPoint(this.floor) > 4) return Infinity;
+    // Scaling around the pivot descends by drop * (1 - exp(-step)).
+    const drop = playerToEarth(transform, pivot, this.ray.origin).sub(this.eye).dot(this.down.direction);
+    const remaining = this.eye.sub(this.floor).dot(this.normal) - CLEARANCE_M;
+    if (drop <= 0 || drop <= remaining) return Infinity;
+    return -Math.log1p(-Math.max(0, remaining) / drop);
+  }
+
   /** A more detailed roof can arrive above the earlier coarse model.
    * Check from above so we can recover even if the head is inside a mesh.
    * Limit the correction in player metres so a late tile cannot teleport the view. */
   keepAbove(transform: WorldTransform, head: Vector3, now: number, dt: number) {
     if (transform.scale < CLOSE_SCALE) return;
-    playerToEarth(transform, head, this.eye);
-    WGS84_ELLIPSOID.getPositionToNormal(this.eye, this.normal);
-    this.down.origin.copy(this.eye).addScaledVector(this.normal, 900);
-    this.down.direction.copy(this.normal).negate();
+    this.setFloorRay(transform, head);
     if (now - this.floorTime >= 100) {
       this.hasFloor = this.cast(this.down, this.floor);
       this.floorTime = now;

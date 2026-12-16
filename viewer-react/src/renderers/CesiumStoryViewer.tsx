@@ -105,19 +105,39 @@ export function attachOsmBuildings(viewer: Cesium.Viewer, tiles: Cesium.Cesium3D
   return detach;
 }
 
-// A visible city can continue refining for minutes. Confirm actual, rendered
-// mesh coverage across the view before allowing the base globe to disappear
-// early. An isolated tile or a frame looking into space is insufficient.
-function meshCoversView(viewer: Cesium.Viewer, mesh: Cesium.Cesium3DTileset) {
+// A globe-scale parent can return a height at every point while painting
+// just a few flat pixels across a city. Require a loaded mesh of useful
+// scale at each ground sample too. Sky at the edge of an orbital view is OK.
+function meshCoversView(
+  viewer: Cesium.Viewer, mesh: Cesium.Cesium3DTileset, loaded: Set<Cesium.Cesium3DTile>,
+) {
   const { canvas, globe } = viewer.scene;
-  if (!canvas?.clientWidth || !canvas.clientHeight) return false;
+  if (!canvas?.clientWidth || !canvas.clientHeight || !loaded.size) return false;
   try {
     for (const [x, y] of [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.85, 0.85], [0.15, 0.85]] as const) {
       const pixel = new Cesium.Cartesian2(canvas.clientWidth * x, canvas.clientHeight * y);
-      const hit = viewer.camera.pickEllipsoid(pixel, globe.ellipsoid);
-      if (!hit) return false;
+      const ray = viewer.camera.getPickRay(pixel);
+      const hit = (ray && globe.pick(ray, viewer.scene)) ?? viewer.camera.pickEllipsoid(pixel, globe.ellipsoid);
+      if (!hit) {
+        if (x === 0.5) return false;
+        continue;
+      }
       const site = Cesium.Cartographic.fromCartesian(hit, globe.ellipsoid);
-      if (!Number.isFinite(mesh.getHeight(site, viewer.scene))) return false;
+      const height = mesh.getHeight(site, viewer.scene);
+      if (height == null || !Number.isFinite(height)) return false;
+      site.height = height;
+      const surface = Cesium.Cartographic.toCartesian(site, globe.ellipsoid);
+      const range = Cesium.Cartesian3.distance(viewer.camera.positionWC, surface);
+      const error = Math.max(4, range / 80);
+      let covered = false;
+      for (const tile of loaded) {
+        if (tile.geometricError > error || !tile.content?.trianglesLength) continue;
+        if (Cesium.BoundingSphere.distanceSquaredTo(tile.boundingSphere, surface) <= error * error) {
+          covered = true;
+          break;
+        }
+      }
+      if (!covered) return false;
     }
     return true;
   } catch { return false; }
@@ -134,31 +154,34 @@ export function attachPhotorealisticTiles(
   const brand = new Cesium.Credit('Google Maps', true);
   let active = true;
   let ready = false;
-  let hasVisibleTile = false;
-  let probeAfter = performance.now() + 1_500;
+  const loaded = new Set<Cesium.Cesium3DTile>();
+  const partialAfter = performance.now() + 1_500;
+  let probeAfter = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stopHeight = watchCreditHeight(creditDisplay.container);
-  // initialTilesLoaded only fires once and can precede the first visible
-  // model. Check both conditions together after traversal, never from inside
-  // tileVisible. A previously visible tile may no longer be in this frame.
-  const stopVisible = tileset.tileVisible.addEventListener(() => { hasVisibleTile = true; });
+  // Preload performs traversal and height picking without drawing a Google
+  // parent over the raster map. There is no tileVisible event in this pass.
+  tileset.show = false;
+  tileset.preloadWhenHidden = true;
+  const stopLoad = tileset.tileLoad.addEventListener((tile: Cesium.Cesium3DTile) => { loaded.add(tile); });
+  const stopUnload = tileset.tileUnload.addEventListener((tile: Cesium.Cesium3DTile) => { loaded.delete(tile); });
   const stopFrame = scene.postRender.addEventListener(() => {
-    if (!active || ready || viewer.isDestroyed()) return;
-    const visible = hasVisibleTile;
-    hasVisibleTile = false;
-    if (!visible || scene.mode !== Cesium.SceneMode.SCENE3D) return;
-    if (!tileset.tilesLoaded) {
-      const now = performance.now();
-      if (now < probeAfter) return;
-      probeAfter = now + 1_000;
-      if (!meshCoversView(viewer, tileset)) return;
-    }
+    if (!active || ready || viewer.isDestroyed() || scene.mode !== Cesium.SceneMode.SCENE3D || !loaded.size) return;
+    const now = performance.now();
+    if (now < probeAfter || (!tileset.tilesLoaded && now < partialAfter)) return;
+    probeAfter = now + 500;
+    if (!meshCoversView(viewer, tileset, loaded)) return;
     ready = true;
     clearTimeout(timer);
-    stopVisible();
+    stopLoad();
+    stopUnload();
+    loaded.clear();
     stopFrame();
     creditDisplay.addStaticCredit(brand);
+    // Both writes happen between frames. Never composite the two maps.
     scene.globe.show = false;
+    tileset.preloadWhenHidden = false;
+    tileset.show = true;
     nudge(viewer);
   });
   // Cesium otherwise logs failed child URLs including the query key. A
@@ -172,7 +195,9 @@ export function attachPhotorealisticTiles(
     if (!active) return;
     active = false;
     clearTimeout(timer);
-    stopVisible();
+    stopLoad();
+    stopUnload();
+    loaded.clear();
     stopFrame();
     stopFailure();
     stopHeight?.();

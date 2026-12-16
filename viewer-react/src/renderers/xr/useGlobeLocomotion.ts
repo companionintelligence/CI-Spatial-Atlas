@@ -456,7 +456,7 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
         // Fine positioning near centre, fast travel at full deflection. A
         // dropped frame must never translate into an enormous jump.
         const rate = travel * (0.65 + 1.75 * Math.abs(travel));
-        zoomAtSurface(world.transform, world.head, _zoomPivot, -rate * Math.min(delta, 0.05), !!world.surface);
+        zoomAtSurface(world.transform, world.head, _zoomPivot, -rate * Math.min(delta, 0.05), world.surface);
         clampWorld(world.transform, world.head, world.limits, _zoomPivot);
       }
     }
@@ -562,7 +562,7 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
     const step = w.remaining * (1 - Math.exp(-Math.min(dt, 0.05) * 16));
     w.remaining -= step;
     if (Math.abs(w.remaining) < 0.0001) w.remaining = 0;
-    zoomAtSurface(world.transform, world.head, w.pivot, step, !!world.surface);
+    zoomAtSurface(world.transform, world.head, w.pivot, step, world.surface);
     clampWorld(world.transform, world.head, world.limits, w.pivot);
   }, -102);
 
@@ -603,7 +603,7 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
         touch.set(e.offsetX, e.offsetY);
         const next = a.distanceTo(b);
         if (distance > 12 && next > 12) {
-          zoomAtSurface(world.transform, world.head, _pos, Math.log(next / distance), !!world.surface);
+          zoomAtSurface(world.transform, world.head, _pos, Math.log(next / distance), world.surface);
           clampWorld(world.transform, world.head, world.limits, _pos);
         }
         world.dragged = 10;

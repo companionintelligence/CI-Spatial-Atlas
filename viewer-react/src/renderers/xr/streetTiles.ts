@@ -7,11 +7,12 @@ const key = env.VITE_GOOGLE_STREET_TILES_KEY?.trim() || env.VITE_GOOGLE_MAPS_API
 export const hasStreetTiles = !!key;
 const root = 'https://tile.googleapis.com/v1/';
 export type StreetLink = { panoId: string; heading: number };
-export type StreetTarget = { lat: number; lon: number } | { panoId: string };
+type Point = { lat: number; lon: number };
+export type StreetTarget = (Point & { findRoad?: { heading: number; exclude: string } }) | { panoId: string };
 export interface StreetMeta extends StreetLink {
   tileWidth: number; tileHeight: number; imageWidth: number; imageHeight: number;
   tilt: number; roll: number; copyright: string; date?: string;
-  links: StreetLink[]; reportProblemLink: string;
+  links: StreetLink[]; reportProblemLink: string; position?: Point;
 }
 export type StreetFailure = 'access' | 'coverage' | 'quota' | 'network' | 'timeout';
 export class StreetError extends Error {
@@ -19,7 +20,7 @@ export class StreetError extends Error {
 }
 const identifier = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 512;
 export function parseStreetMeta(raw: unknown): StreetMeta {
-  const p = raw as Partial<StreetMeta>;
+  const p = raw as Partial<StreetMeta> & { lat?: number; lng?: number };
   if (!p || !identifier(p.panoId)) throw new StreetError('coverage');
   const { imageWidth: w, imageHeight: h, tileWidth: tw, tileHeight: th } = p;
   if (![w, h, tw, th].every(n => Number.isSafeInteger(n) && n! > 0 && n! <= 32768)
@@ -30,6 +31,7 @@ export function parseStreetMeta(raw: unknown): StreetMeta {
   if (report.protocol !== 'https:' || report.username || report.password || report.port ||
       !/(^|\.)(google\.com|googleapis\.com)$/.test(report.hostname)) throw new StreetError('network');
   return {
+    position: streetViewPanoramaUrl(p.lat, p.lng) ? { lat: p.lat!, lon: p.lng! } : undefined,
     panoId: p.panoId, imageWidth: w!, imageHeight: h!, tileWidth: tw, tileHeight: th,
     heading: p.heading!, tilt: Number.isFinite(p.tilt) ? p.tilt! : 90, roll: Number.isFinite(p.roll) ? p.roll! : 0,
     reportProblemLink: report.href, copyright: p.copyright,
@@ -62,6 +64,21 @@ export function nextStreet(links: StreetLink[], heading: number): StreetLink | u
     if (current > score) { best = link; score = current; }
   }
   return score > -0.01 ? best : undefined;
+}
+
+// An isolated photo has no outbound links. On an explicit "Find street"
+// action only, look for a walkable panorama near this position. Each probe
+// excludes the starting point. No images are loaded for rejected locations.
+export function nearbyStreet(point: Point, heading: number) {
+  const lat = point.lat * Math.PI / 180;
+  const step = 38 / 6371000;
+  return [0, 90, -90, 180].map(turn => {
+    const angle = (heading + turn) * Math.PI / 180;
+    const phi = Math.asin(Math.sin(lat) * Math.cos(step) + Math.cos(lat) * Math.sin(step) * Math.cos(angle));
+    const dl = Math.atan2(Math.sin(angle) * Math.sin(step) * Math.cos(lat), Math.cos(step) - Math.sin(lat) * Math.sin(phi));
+    return { lat: (phi * 180 / Math.PI).toFixed(5),
+      lng: ((point.lon + dl * 180 / Math.PI + 540) % 360 - 180).toFixed(5), radius: '34' };
+  });
 }
 
 export function streetClient(apiKey = key, request = fetch) {
@@ -100,7 +117,21 @@ export function streetClient(apiKey = key, request = fetch) {
       if (typeof data?.session !== 'string' || !data.session) throw new StreetError('access');
       session = data.session;
     }
-    const meta = parseStreetMeta(await (await get('streetview/metadata', signal, query)).json());
+    const find = 'findRoad' in target ? target.findRoad : undefined;
+    const points = find && 'lat' in target ? nearbyStreet(target, find.heading) : [query];
+    let meta: StreetMeta | undefined;
+    for (const point of points) {
+      try {
+        const candidate = parseStreetMeta(await (await get('streetview/metadata', signal, point)).json());
+        if (find && (!candidate.links.length || candidate.panoId === find.exclude)) continue;
+        meta = candidate;
+        break;
+      } catch (error) {
+        if (!(find && error instanceof StreetError && error.kind === 'coverage')) throw error;
+      }
+    }
+    if (!meta) throw new StreetError('coverage');
+    const { panoId, tileWidth, tileHeight } = meta;
     const { width, height, cols, rows, z } = streetGrid(meta, maxTexture);
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -116,11 +147,11 @@ export function streetClient(apiKey = key, request = fetch) {
       const worker = async () => {
         while (index < rows * cols) {
           const n = index++, x = n % cols, y = Math.floor(n / cols);
-          const response = await get(`streetview/tiles/${z}/${x}/${y}`, controller.signal, { panoId: meta.panoId });
+          const response = await get(`streetview/tiles/${z}/${x}/${y}`, controller.signal, { panoId });
           const bitmap = await createImageBitmap(await response.blob());
           try {
             controller.signal.throwIfAborted();
-            ctx.drawImage(bitmap, x * meta.tileWidth, y * meta.tileHeight);
+            ctx.drawImage(bitmap, x * tileWidth, y * tileHeight);
           } finally { bitmap.close(); }
         }
       };
