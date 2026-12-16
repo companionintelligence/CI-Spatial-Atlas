@@ -257,7 +257,7 @@ export function deriveModel(story: Story): AtlasModel {
   memories = memories.filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
 
   const years = Number.isFinite(startMs) && Number.isFinite(stopMs)
-    ? Math.max(1, new Date(stopMs).getFullYear() - new Date(startMs).getFullYear() + 1)
+    ? Math.max(1, new Date(stopMs).getUTCFullYear() - new Date(startMs).getUTCFullYear() + 1)
     : 1;
 
   // Timeline axis ticks (evenly spaced across the span). The label granularity
@@ -269,14 +269,17 @@ export function deriveModel(story: Story): AtlasModel {
     const span = stopMs - startMs;
     const HOUR = 3_600_000;
     const DAY = 24 * HOUR;
+    // Axis labels are a fixed UTC scale. The moving readout below the map is
+    // local solar time at the active place; browser-local ticks used to make
+    // those two clocks disagree differently on every visitor's device.
     const label = (d: Date): string => {
       if (span < 36 * HOUR) {
-        const h = d.getHours();
+        const h = d.getUTCHours();
         const h12 = h % 12 === 0 ? 12 : h % 12;
-        return `${h12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+        return `${h12}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'} UTC`;
       }
-      if (span < 400 * DAY) return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
-      return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+      if (span < 400 * DAY) return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+      return `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
     };
     const n = 5;
     for (let i = 0; i <= n; i++) {
@@ -296,7 +299,19 @@ export function deriveModel(story: Story): AtlasModel {
   };
 }
 
-/** The memory whose time is closest to `ms` (used for the current place/readout). */
+/** The moment whose story segment is active at `ms`. On a route, the next
+ * place must not become current halfway through the flight just because it is
+ * now closer in time. Also works for unsorted archive queries. */
+export function activeMemoryAt(memories: readonly AtlasMemory[], ms: number): AtlasMemory | null {
+  let first: AtlasMemory | null = null;
+  let passed: AtlasMemory | null = null;
+  for (const memory of memories) {
+    if (!first || memory.timeMs < first.timeMs) first = memory;
+    if (memory.timeMs <= ms && (!passed || memory.timeMs > passed.timeMs)) passed = memory;
+  }
+  return passed ?? first;
+}
+
 /**
  * Fill in the place of memories the server could not resolve one for, using the
  * nearest known Place.
@@ -385,6 +400,8 @@ export function placeSummaries(memories: AtlasMemory[]): AtlasPlaceSummary[] {
   return [...byPlace.values()].sort((a, b) => b.visits - a.visits);
 }
 
+/** The memory nearest in time, including one still in the future. Useful for
+ * the browse-around-time strip; active journey state uses `activeMemoryAt`. */
 export function nearestMemory(memories: AtlasMemory[], ms: number): AtlasMemory | null {
   let best: AtlasMemory | null = null;
   let bd = Infinity;

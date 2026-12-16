@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
-import { solarLocal, nearestMemory, type AtlasModel } from '../model/atlasModel.js';
+import { solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
 
 const DAY = 86_400_000;
 
 export function TimeMachine({
-  model, currentMs, playing, sunLighting, onTogglePlay, onToggleSun, onScrub, onStep,
+  model, activeMemory, currentMs, playing, sunLighting, onTogglePlay, onToggleSun, onScrub, onScrubEnd, onStep,
 }: {
   model: AtlasModel;
+  /** The same active place used by the map chip, weather and camera flight. */
+  activeMemory: AtlasMemory | null;
   currentMs: number;
   playing: boolean;
   /** Whether the globe is lit by the real sun for the moment being viewed. */
@@ -15,6 +17,8 @@ export function TimeMachine({
   onTogglePlay: () => void;
   onToggleSun: () => void;
   onScrub: (ms: number) => void;
+  /** Move the globe once the reader has chosen a moment, not on every drag frame. */
+  onScrubEnd: (ms: number) => void;
   onStep: (dir: -1 | 1) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -97,11 +101,14 @@ export function TimeMachine({
    * strip — which, on a phone, is almost immediately.
    */
   const dragging = useRef(false);
+  const lastScrubbed = useRef<number | null>(null);
 
   const scrubTo = (clientX: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     const ratio = r.width > 0 ? (clientX - r.left) / r.width : 0;
-    onScrub(startMs + span * Math.min(1, Math.max(0, ratio)));
+    const ms = startMs + span * Math.min(1, Math.max(0, ratio));
+    lastScrubbed.current = ms;
+    onScrub(ms);
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -139,6 +146,13 @@ export function TimeMachine({
     } catch {
       // Already gone — the browser releases capture on its own at pointerup.
     }
+    if (lastScrubbed.current != null) onScrubEnd(lastScrubbed.current);
+    lastScrubbed.current = null;
+  };
+
+  const onPointerCancel = () => {
+    dragging.current = false;
+    lastScrubbed.current = null;
   };
 
   // Keyboard scrubbing (WCAG 2.1.1): Arrows step, Page keys jump, Home/End snap.
@@ -156,10 +170,13 @@ export function TimeMachine({
       default: return;
     }
     e.preventDefault();
-    onScrub(Math.min(stopMs, Math.max(startMs, ms)));
+    if (playing) onTogglePlay();
+    const chosen = Math.min(stopMs, Math.max(startMs, ms));
+    onScrub(chosen);
+    onScrubEnd(chosen);
   };
 
-  const near = nearestMemory(model.memories, currentMs);
+  const near = activeMemory;
   const when = solarLocal(currentMs, near?.lon);
   const finite = Number.isFinite(currentMs);
   const dateStr = finite ? when.whenDate : '—';
@@ -168,7 +185,7 @@ export function TimeMachine({
   // 1305 Allenford Ave, Los Angeles, CA, US, 90049"). Keep the leading name for
   // the readout — the inspector shows the full string.
   const shortPlace = near?.place ? near.place.split(',')[0]!.trim().slice(0, 38) : '';
-  const place = shortPlace ? ` over ${shortPlace}` : '';
+  const place = shortPlace ? ` · ${shortPlace}` : '';
 
   return (
     <div className="atlas-timemachine" role="group" aria-label="Time machine">
@@ -201,14 +218,14 @@ export function TimeMachine({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerCancel={onPointerCancel}
         onKeyDown={onKey}
         role="slider"
         aria-label="Scrub time"
         aria-valuemin={startMs}
         aria-valuemax={stopMs}
         aria-valuenow={finite ? currentMs : startMs}
-        aria-valuetext={finite ? `${dateStr}, ${timeStr} · ${when.tod}${place}` : undefined}
+        aria-valuetext={finite ? `${dateStr}, ${timeStr} approximate solar time · ${when.tod}${place}` : undefined}
         tabIndex={0}
       >
         <canvas ref={canvas} className="tm-histogram" aria-hidden="true" />
@@ -225,7 +242,7 @@ export function TimeMachine({
       </div>
       <div className="tm-readout">
         <div className="date">{dateStr}</div>
-        <div className="sub">{when.tod === 'night' ? <MoonIcon /> : <SunIcon />}{timeStr} · {when.tod}{place}</div>
+        <div className="sub" title="Approximate local solar time from longitude; timeline ticks use UTC">{when.tod === 'night' ? <MoonIcon /> : <SunIcon />}{timeStr} solar<span className="tm-place">{place}</span></div>
       </div>
     </div>
   );
