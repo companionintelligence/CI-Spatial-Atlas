@@ -145,7 +145,7 @@
         {
           "id": "flat-map",
           "url": "Local Atlas preview",
-          "alt": "The same sample story on the flat 2D map.",
+          "alt": "The sample journey on the flat 2D map: a route overview on desktop and a closer Accra segment on phones.",
           "motion": "pull-back",
           "focus": {
             "landscape": {
@@ -184,6 +184,21 @@
               },
               {
                 "wait": 6000
+              },
+              {
+                "click": "[role=\"slider\"][aria-label=\"Scrub time\"]"
+              },
+              {
+                "wait": 3000
+              },
+              {
+                "eval": "() => { if (innerWidth > 760) { const explore = document.querySelector('button[aria-label=\"Explore all memories\"]'); if (!explore) throw new Error('Explore control missing'); explore.click(); } }"
+              },
+              {
+                "wait": 5000
+              },
+              {
+                "eval": "async () => { const viewer = window.__atlasViewer; if (!viewer) throw new Error('Cesium viewer unavailable'); for (let i = 0; i < 120 && !viewer.scene.globe.tilesLoaded; i++) await new Promise((resolve) => setTimeout(resolve, 100)); await new Promise((resolve) => setTimeout(resolve, 1200)); }"
               }
             ],
             "mask": []
@@ -218,7 +233,7 @@
               { "wait": 12000 },
               { "eval": "() => { document.querySelector('button[aria-label=\"Dismiss\"]')?.click(); document.querySelector('button[aria-label=\"Next memory\"]')?.click(); }" },
               { "wait": 1800 },
-              { "eval": "() => { document.querySelector('button[aria-label=\"Tilt globe\"]')?.click(); }" },
+              { "eval": "() => { const tilt = document.querySelector('button.globe-control-tilt'); if (tilt?.getAttribute('aria-pressed') === 'false') tilt.click(); }" },
               { "eval": "() => { if (innerWidth > 760) { const zoom = document.querySelector('button[aria-label=\"Zoom out\"]'); for (let i = 0; i < 3; i++) zoom?.click(); } }" },
               { "wait": 5500 }
             ],
@@ -258,7 +273,7 @@
               { "waitFor": "aside[aria-label=\"Import and export\"] .io-list" },
               { "wait": 700 },
               { "eval": "() => { document.querySelector('button[aria-label=\"Next memory\"]')?.click(); }" },
-              { "eval": "() => { if (innerWidth <= 760) document.querySelector('button[aria-label=\"Fit all data\"]')?.click(); }" },
+              { "eval": "() => { if (innerWidth <= 760) document.querySelector('button[aria-label=\"Explore all memories\"]')?.click(); }" },
               { "wait": 5000 }
             ],
             "mask": []

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { connectionUrlError, forgetMemoryConnection, signInToMemory } from '../memory/auth.js';
 import { memoryAddressFromInput } from './memoryConnectHref.js';
@@ -18,10 +18,31 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const addressField = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement | HTMLFormElement | null>(null);
+  const firstButtonRef = useRef<HTMLButtonElement>(null);
+  const busyRef = useRef(busy);
+  const closeRef = useRef(onClose);
+  busyRef.current = busy;
+  closeRef.current = onClose;
 
   useEffect(() => {
-    addressField.current?.focus();
-  }, []);
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    (historyScope ? firstButtonRef.current : addressField.current)?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busyRef.current) { event.preventDefault(); closeRef.current(); }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]'))
+        .filter((element) => element.getClientRects().length > 0);
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      if (!dialogRef.current.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); previous?.focus(); };
+  }, [historyScope]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -64,20 +85,16 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
     window.location.reload();
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && !busy) onClose();
-  };
-
   if (historyScope) {
     return (
-      <div className="atlas-connect-scrim" onClick={() => { if (!busy) onClose(); }} onKeyDown={onKeyDown}>
-        <div className="atlas-auth-form atlas-connect" role="dialog" aria-modal="true" aria-labelledby="atlas-connect-title" onClick={(event) => event.stopPropagation()}>
+      <div className="atlas-connect-scrim" onClick={() => { if (!busy) onClose(); }}>
+        <div ref={(node) => { dialogRef.current = node; }} className="atlas-auth-form atlas-connect" role="dialog" aria-modal="true" aria-labelledby="atlas-connect-title" onClick={(event) => event.stopPropagation()}>
           <h2 id="atlas-connect-title">Companion Memory</h2>
-          <span className="atlas-auth-note">Located history from {connectedUrl}. Approved through Companion Portal for this browser tab.</span>
+          <span className="atlas-auth-note">Located history approved through Companion Portal for this browser tab.</span>
           <span className="atlas-auth-note">This connection can read located history. Saving to Memory needs a separate connection.</span>
           {error && <span className="atlas-auth-error" role="alert">{error}</span>}
           <div className="atlas-auth-actions">
-            <button className="atlas-btn ghost" type="button" onClick={onClose} disabled={busy}>Close</button>
+            <button ref={firstButtonRef} className="atlas-btn ghost" type="button" onClick={onClose} disabled={busy}>Close</button>
             <button className="atlas-btn ghost" type="button" onClick={() => void disconnect()} disabled={busy}>Disconnect</button>
           </div>
         </div>
@@ -89,9 +106,9 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
     <div
       className="atlas-connect-scrim"
       onClick={() => { if (!busy) onClose(); }}
-      onKeyDown={onKeyDown}
     >
       <form
+        ref={(node) => { dialogRef.current = node; }}
         className="atlas-auth-form atlas-connect"
         role="dialog"
         aria-modal="true"
@@ -101,7 +118,7 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
       >
         <h2 id="atlas-connect-title">Connect to Companion Memory</h2>
         <span className="atlas-auth-note">
-          {connectedUrl ? `Connected to ${connectedUrl}.` : 'Your memories load from your Companion Memory server.'}
+          {connectedUrl ? 'Connected to Companion Memory.' : 'Your memories load from your Companion Memory server.'}
         </span>
         <label>
           Server address

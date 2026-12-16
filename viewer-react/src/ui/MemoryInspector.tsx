@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PinIcon, ClockIcon, CameraIcon, SunIcon, MoonIcon, PlaneIcon, SaveIcon } from './icons.js';
-import { mediaThumb, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
+import { mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import type { StreetViewShot } from '../memory/streetview.js';
 import type { StreetViewStatus } from '../story/useStreetView.js';
@@ -78,6 +78,7 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
     ? `${Math.abs(memory.lat).toFixed(2)}°${memory.lat >= 0 ? 'N' : 'S'} ${Math.abs(memory.lon).toFixed(2)}°${memory.lon >= 0 ? 'E' : 'W'}`
     : '—';
   const hero = mediaThumb(memory);
+  const videoUrl = mediaVideo(memory);
   const tags = memory.tags?.length ? memory.tags : ['this journey', memory.tod, 'located'];
   const mediaLabel = memory.media?.kind === 'video' ? 'Video' : memory.media ? 'Photo'
     : memory.sourceKind === 'import' && memory.itemType === 'marker' ? 'Imported waypoint'
@@ -108,12 +109,12 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
           calendar entries, rides and orders with no media at all. A frame full
           of fake photos is what made the app read as a mockup; when there is
           nothing to show, the panel leads with the place instead. */}
-      {hero ? (
-        <button className="atlas-insp-hero" onClick={onExpand} aria-label="Open full media">
-          <img className="hero-media" src={hero} alt="" />
+      {hero || videoUrl ? (
+        <button className="atlas-insp-hero" onClick={onExpand} aria-label={videoUrl ? 'Play full video' : 'Open full image'}>
+          {hero ? <img className="hero-media" src={hero} alt="" /> : <span className="hero-media hero-video-placeholder">Play video</span>}
           <div className="tint" />
           <MomentBadge memory={memory} weather={weather} />
-          <span className="expand-hint">⤢</span>
+          <span className={`expand-hint${videoUrl ? ' is-video' : ''}`}>{videoUrl ? '▶' : '⤢'}</span>
         </button>
       ) : streetView ? (
         /* No photo of the moment, but we can still show the place itself. This

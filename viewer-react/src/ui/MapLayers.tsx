@@ -168,23 +168,32 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
   onToggleSun: () => void;
   onToggleBuildings: () => void;
 }) {
+  const featured = ['imagery', 'streets', 'terrain', 'natural'];
+  const mainMaps = featured.flatMap((id) => BASEMAPS.filter((b) => b.id === id));
+  const otherMaps = BASEMAPS.filter((b) => !featured.includes(b.id));
+  const [moreOpen, setMoreOpen] = useState(() => otherMaps.some((b) => b.id === basemap));
+  const option = (b: (typeof BASEMAPS)[number]) => (
+    <button
+      key={b.id}
+      className={`lay-opt${b.id === basemap ? ' active' : ''}`}
+      aria-pressed={b.id === basemap}
+      onClick={() => onBasemap(b.id)}
+    >
+      <span className={`lay-swatch lay-${b.id}`} aria-hidden="true" />
+      <span className="lay-label">{b.label}</span>
+      <span className="lay-hint">{b.id === DEFAULT_BASEMAP && satelliteSource === 'ion' ? 'Cesium ion World Imagery' : b.hint}</span>
+    </button>
+  );
   return (
     <>
       <div className="lay-head">Basemap</div>
       <div className="lay-grid">
-        {BASEMAPS.map((b) => (
-          <button
-            key={b.id}
-            className={`lay-opt${b.id === basemap ? ' active' : ''}`}
-            aria-pressed={b.id === basemap}
-            onClick={() => onBasemap(b.id)}
-          >
-            <span className={`lay-swatch lay-${b.id}`} aria-hidden="true" />
-            <span className="lay-label">{b.label}</span>
-            <span className="lay-hint">{b.id === DEFAULT_BASEMAP && satelliteSource === 'ion' ? 'Cesium ion World Imagery' : b.hint}</span>
-          </button>
-        ))}
+        {mainMaps.map(option)}
       </div>
+      {otherMaps.length > 0 && <details className="lay-extra" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
+        <summary>More basemaps{otherMaps.some((b) => b.id === basemap) ? ` · ${BASEMAPS.find((b) => b.id === basemap)?.label}` : ''}</summary>
+        <div className="lay-grid">{otherMaps.map(option)}</div>
+      </details>}
 
       <div className="lay-head">Terrain</div>
       <button

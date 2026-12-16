@@ -4,8 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Story } from '@companion-atlas/story';
 
-import { activeMemoryAt, deriveModel } from '../src/model/atlasModel.js';
+import { activeMemoryAt, deriveModel, solarLocal } from '../src/model/atlasModel.js';
 import { TimeMachine } from '../src/ui/TimeMachine.js';
+import { PlaceChip } from '../src/ui/Overlays.js';
 
 const story = JSON.parse(readFileSync(new URL('../public/stories/sample-pacific-journey.json', import.meta.url), 'utf8')) as Story;
 const model = deriveModel(story);
@@ -39,5 +40,24 @@ describe('the active story moment', () => {
     expect(markup).toContain('solar');
     expect(markup).toContain('Reykjavík');
     expect(markup).not.toContain('over Accra');
+  });
+
+  it('shows a searched destination and its solar time instead of the old memory place', () => {
+    const atMs = Date.parse('2026-03-14T08:26:00Z');
+    const activeMemory = activeMemoryAt(model.memories, atMs);
+    const searchedPlace = { label: 'Berlin, Germany', lat: 52.52, lon: 13.405 };
+    const noop = () => {};
+    const chip = renderToStaticMarkup(createElement(PlaceChip, { memory: activeMemory, searchedPlace }));
+    const timeline = renderToStaticMarkup(createElement(TimeMachine, {
+      model, activeMemory, searchedPlace, currentMs: atMs, playing: false, sunLighting: true,
+      onTogglePlay: noop, onToggleSun: noop, onScrub: noop, onScrubEnd: noop, onStep: noop,
+    }));
+
+    expect(chip).toContain('Berlin, Germany');
+    expect(chip).toContain('52.5200°N 13.4050°E');
+    expect(chip).not.toContain('Reykjavík');
+    expect(timeline).toContain('Berlin, Germany');
+    expect(timeline).toContain(solarLocal(atMs, searchedPlace.lon).whenTime);
+    expect(timeline).not.toContain('Reykjavík');
   });
 });

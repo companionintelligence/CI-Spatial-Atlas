@@ -58,7 +58,9 @@ export function paletteItems(
 ): PaletteItem[] {
   const q = query.trim().toLowerCase();
   const items: PaletteItem[] = memories
-    .filter((m) => !q || `${m.title} ${m.place ?? ''} ${m.narrative ?? ''}`.toLowerCase().includes(q))
+    .filter((m) => !q || `${m.title} ${m.place ?? ''} ${m.narrative ?? ''} ${m.whenDate} ${
+      Number.isFinite(m.timeMs) ? new Date(m.timeMs).toISOString().slice(0, 10) : ''
+    }`.toLowerCase().includes(q))
     .map((m) => ({
       kind: 'memory',
       id: `m:${m.id}`,

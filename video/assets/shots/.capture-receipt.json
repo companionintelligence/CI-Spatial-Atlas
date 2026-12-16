@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "at": "2026-12-16T07:52:17.303Z",
+  "kit": "0.35.0",
+  "shots": {
+    "flat-map.mobile.png": {
+      "ok": true,
+      "at": "2026-12-16T07:52:17.303Z",
+      "sha256": "1c1767af7d075d5cc88a7e18b676326357362c08f2759c2e23a1573f7971c911"
+    },
+    "flat-map.png": {
+      "ok": true,
+      "at": "2026-12-16T07:52:17.303Z",
+      "sha256": "7097e4c868fd93785452822e0a656e0f2d96528b607360a6afee0335c8e5b925"
+    },
+    "globe-story.mobile.png": {
+      "ok": true,
+      "at": "2026-12-16T07:52:17.303Z",
+      "sha256": "8e522abe89f301926a06adaa9aec969fcc99eea26b6be3c0a3b19b4d16b181c3"
+    },
+    "globe-story.png": {
+      "ok": true,
+      "at": "2026-12-16T07:52:17.303Z",
+      "sha256": "92db383723ef12d43f2e680578870a2a2f42065303cfc581e182d0b064ba1b9c"
+    },
+    "gpx-import.mobile.png": {
+      "ok": true,
+      "at": "2026-12-16T07:24:10.464Z",
+      "sha256": "1e7e3b933c306890fd0f64d2e59a98d385e909d950c7fe7ebdb9efec9d8f2fbc"
+    },
+    "gpx-import.png": {
+      "ok": true,
+      "at": "2026-12-16T07:24:10.464Z",
+      "sha256": "8bde5fca89f734df639e53d41d98c2c62c155bd8daf24763c7cf3c8856fc19be"
+    },
+    "historical-sky.mobile.png": {
+      "ok": true,
+      "at": "2026-12-16T07:24:10.464Z",
+      "sha256": "8071abf10d033d60c0288c3408849f1fec6dcccc3257b39a5f07184868123bc1"
+    },
+    "historical-sky.png": {
+      "ok": true,
+      "at": "2026-12-16T07:24:10.464Z",
+      "sha256": "fc6ce37fa55666ea7f00e1c19feeab87877e3380bd4bac0d6134490368bb1215"
+    },
+    "scrapbook.mobile.png": {
+      "ok": true,
+      "at": "2026-12-16T07:24:10.464Z",
+      "sha256": "40a89f60541557006489dbbcc181834fcc5beefdca79e49dad039f9bdeb64048"
+    },
+    "scrapbook.png": {
+      "ok": true,
+      "at": "2026-12-16T07:24:10.464Z",
+      "sha256": "43a00e399e9cc9a5d7f8a4f7bded50314bba9c68bc1647c5681214a5267e52c0"
+    },
+    "webxr-globe.mobile.png": {
+      "ok": true,
+      "at": "2026-12-16T07:24:10.464Z",
+      "sha256": "3c02cb7988ee781ae8d44d2152fc2bb8e5211a2aaa7eed7cd31e6eb6dfc67086"
+    },
+    "webxr-globe.png": {
+      "ok": true,
+      "at": "2026-12-16T07:24:10.464Z",
+      "sha256": "0975a8b9a45f55e2d0768a2fa3a1fd5896f32862b5bd27ca3121b0bd65e4afc0"
+    }
+  }
+}

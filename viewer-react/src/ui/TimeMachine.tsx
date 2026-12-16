@@ -5,11 +5,13 @@ import { solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasMod
 const DAY = 86_400_000;
 
 export function TimeMachine({
-  model, activeMemory, currentMs, playing, sunLighting, onTogglePlay, onToggleSun, onScrub, onScrubEnd, onStep,
+  model, activeMemory, searchedPlace, currentMs, playing, sunLighting, onTogglePlay, onToggleSun, onScrub, onScrubEnd, onStep,
 }: {
   model: AtlasModel;
   /** The same active place used by the map chip, weather and camera flight. */
   activeMemory: AtlasMemory | null;
+  /** A searched map destination temporarily replaces the memory's solar longitude. */
+  searchedPlace?: { label: string; lon: number } | null;
   currentMs: number;
   playing: boolean;
   /** Whether the globe is lit by the real sun for the moment being viewed. */
@@ -177,14 +179,17 @@ export function TimeMachine({
   };
 
   const near = activeMemory;
-  const when = solarLocal(currentMs, near?.lon);
+  const hasPlace = searchedPlace?.lon != null || near?.lon != null;
+  const when = solarLocal(currentMs, searchedPlace?.lon ?? near?.lon);
   const finite = Number.isFinite(currentMs);
   const dateStr = finite ? when.whenDate : '—';
   const timeStr = finite ? when.whenTime : '';
   // Real place names are full postal addresses ("Adler Theater for the Arts,
   // 1305 Allenford Ave, Los Angeles, CA, US, 90049"). Keep the leading name for
   // the readout — the inspector shows the full string.
-  const shortPlace = near?.place ? near.place.split(',')[0]!.trim().slice(0, 38) : '';
+  const shortPlace = searchedPlace?.label
+    ? searchedPlace.label.slice(0, 38)
+    : near?.place ? near.place.split(',')[0]!.trim().slice(0, 38) : '';
   const place = shortPlace ? ` · ${shortPlace}` : '';
 
   return (
@@ -225,7 +230,7 @@ export function TimeMachine({
         aria-valuemin={startMs}
         aria-valuemax={stopMs}
         aria-valuenow={finite ? currentMs : startMs}
-        aria-valuetext={finite ? `${dateStr}, ${timeStr} approximate solar time · ${when.tod}${place}` : undefined}
+        aria-valuetext={finite ? `${dateStr}, ${timeStr} ${hasPlace ? 'approximate solar time' : 'UTC'}${hasPlace ? ` · ${when.tod}` : ''}${place}` : undefined}
         tabIndex={0}
       >
         <canvas ref={canvas} className="tm-histogram" aria-hidden="true" />
@@ -242,7 +247,7 @@ export function TimeMachine({
       </div>
       <div className="tm-readout">
         <div className="date">{dateStr}</div>
-        <div className="sub" title="Approximate local solar time from longitude; timeline ticks use UTC">{when.tod === 'night' ? <MoonIcon /> : <SunIcon />}{timeStr} solar<span className="tm-place">{place}</span></div>
+        <div className="sub" title={hasPlace ? `Approximate local solar time from longitude${searchedPlace ? ` for ${searchedPlace.label}` : ''}; timeline ticks use UTC` : 'Timeline and current time use UTC until a place is selected'}>{hasPlace && (when.tod === 'night' ? <MoonIcon /> : <SunIcon />)}{timeStr} {hasPlace ? 'solar' : 'UTC'}<span className="tm-place">{place}</span></div>
       </div>
     </div>
   );

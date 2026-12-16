@@ -70,6 +70,7 @@ export function ScrapbookDrawer({
   // story, and this drawer holds the only Save button they will look for.
   const empty = entries.length === 0;
   const nothingToSave = empty && scenes.length === 0;
+  const hasDraft = !nothingToSave || canClear;
   // `selectedSceneIds.size` alone would count a checked id whose scene has
   // since been deleted — a stale selection nothing here can act on. Checking
   // it against the LIVE `scenes` list is what keeps this in sync with what
@@ -86,15 +87,15 @@ export function ScrapbookDrawer({
         <button className="sb-close" aria-label="Close scrapbook" onClick={onClose}>✕</button>
       </header>
 
-      <input
+      {hasDraft && <input
         className="sb-title"
         value={title}
         placeholder="Name this journey…"
         aria-label="Journey title"
         onChange={(e) => onTitle(e.target.value)}
-      />
+      />}
 
-      <div className="sb-vis" role="group" aria-label="Sharing when saved">
+      {hasDraft && <div className="sb-vis" role="group" aria-label="Sharing when saved">
         {VIS_LABEL.map(({ v, label }) => {
           const Icon = VIS_ICON[v];
           return (
@@ -104,7 +105,7 @@ export function ScrapbookDrawer({
             </button>
           );
         })}
-      </div>
+      </div>}
 
       {empty ? (
         <p className="sb-empty">

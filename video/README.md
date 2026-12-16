@@ -27,12 +27,10 @@ node --experimental-strip-types --disable-warning=ExperimentalWarning \
   /Users/liam/devel/ci/CI-Common/packages/video-kit/bin/ci-video.ts render --project video --format both
 ```
 
-The checked-in PNG shots are the captured Atlas UI at the storyboard's
-viewports, scaled to the video kit's output dimensions. The source captures are
-`assets/shots/*.raw.png` and are ignored because they can be regenerated.
-This host's overloaded GPU made the kit's native 3840×2160 browser screenshots
-time out, so the captured CSS-size frames were enlarged with Lanczos before
-compositing. The underlying screen content is unaltered.
+The checked-in PNG shots are direct captures of the Atlas UI at the kit's
+desktop and mobile viewports: 3840×2160 and 1080×1920 pixels. The flat-map
+scene shows the full sample route on desktop and a closer Accra segment on a
+phone, where a wide world map cannot fill a portrait frame.
 
 The imagery providers serve live tiles. Repeated captures may differ as their
 tiles, timeouts, and attribution change.

@@ -189,10 +189,10 @@ export function InteropPanel({
               "or an <iframe>" here regardless would have made that promise in
               exactly the state this panel is most used in, and the control it
               replaced ("Copy link to this view") never did. */}
-          {memory && <p className="io-hint">The link saves this camera and time without private memories.</p>}
+          {memory && <p className="io-hint">Recipients see the demo map at this position and time. Private memories are not included.</p>}
           <div className="io-actions">
             <button className="atlas-btn primary" onClick={onShare}>
-              <ShareIcon />{memory ? 'Copy a link to this view' : 'Copy a link or embed code'}
+              <ShareIcon />Share map position and time
             </button>
           </div>
         </section>

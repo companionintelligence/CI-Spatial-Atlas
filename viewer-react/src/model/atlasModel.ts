@@ -112,6 +112,11 @@ export function mediaThumb(m: AtlasMemory): string | undefined {
   return undefined;
 }
 
+/** A playable video must use the media source, never its still thumbnail. */
+export function mediaVideo(m: AtlasMemory): string | undefined {
+  return m.media?.kind === 'video' && isHttp(m.media.url) ? m.media.url : undefined;
+}
+
 /** Best *full-resolution* image URL for a memory (the lightbox), preferring the
  *  source over the thumbnail. Undefined → fall back to the tint. */
 export function mediaFull(m: AtlasMemory): string | undefined {

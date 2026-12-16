@@ -13,9 +13,8 @@
  * being offered embed code and getting a paragraph explaining why there is
  * none.
  *
- * The control this replaced was titled "Copy link to this view", which was
- * accurate whether or not a Memory was connected. Losing that when the button
- * moved is the kind of quiet regression this suite exists to catch.
+ * The entry opens a Share sheet; it does not copy until the reader presses
+ * Copy there. A private Memory view also cannot put its data in the link.
  */
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
@@ -42,10 +41,11 @@ const panel = (props: Partial<InteropPanelProps> = {}): string =>
 const CONNECTED = { url: 'https://ci.example/graphql', token: 't' };
 
 describe('a story that can be embedded', () => {
-  it('offers an embed action, because there is one to offer', () => {
+  it('opens sharing without claiming it has already copied anything', () => {
     const html = panel();
     expect(html).toContain('Share this view');
-    expect(html).toMatch(/Copy a link or embed code/i);
+    expect(html).toContain('Share map position and time');
+    expect(html).not.toContain('Copy a link');
   });
 });
 
@@ -58,13 +58,13 @@ describe('a memory-backed story, which cannot be embedded', () => {
 
   it('labels the button for what it will actually do', () => {
     const html = panel({ memory: CONNECTED });
-    expect(html).toContain('Copy a link to this view');
-    expect(html).not.toContain('Copy a link or embed code');
+    expect(html).toContain('Share map position and time');
+    expect(html).not.toContain('Copy a link');
   });
 
   it('still offers the link and explains that private memories are excluded', () => {
     const html = panel({ memory: CONNECTED });
-    expect(html).toMatch(/Copy a link to this view/i);
+    expect(html).toMatch(/Share map position and time/i);
     expect(html).toMatch(/private memories/i);
   });
 });

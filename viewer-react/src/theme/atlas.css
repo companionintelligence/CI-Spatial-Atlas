@@ -1053,12 +1053,8 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-inspector, .atlas-drawer { bottom: 136px; }
 }
 
-/* The connect sheet: a centred card over a dim scrim, above the chrome. */
-.atlas-connect {
-  position: fixed; inset: 0; z-index: var(--z-modal);
-  display: grid; place-items: center; padding: 16px;
-  background: rgba(2,10,14,.55);
-}
+/* Connection dialogs use .atlas-connect-scrim for the viewport overlay.
+   .atlas-connect is the inner native/approved-connection card. */
 .atlas-connect-card { width: min(420px, 100%); margin: 0; }
 .atlas-connect-card > strong { color: var(--atlas-fg-hi); font-size: 15px; }
 .atlas-connect-lede { color: var(--atlas-fg-dim); font-size: 12.5px; line-height: 1.5; }
