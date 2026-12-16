@@ -1,3 +1,4 @@
+import { coversPlace } from '../../offline/maps.js';
 /**
  * The immersive scene: a real Earth you can pick up.
  *
@@ -31,7 +32,7 @@ import { hasStreetTiles } from './streetTiles.js';
 import { StreetViewPlate } from './StreetViewPlate.js';
 import { StoryPaths } from './StoryPaths.js';
 import { pathCentre, pathViewRadius, storyPaths } from './pathData.js';
-import { nextAutoTileSource, type TileSource, type PhotorealSource } from './tilePolicy.js';
+import { isPhotorealSource, isSavedSource, nextAutoTileSource, type TileSource, type PhotorealSource } from './tilePolicy.js';
 import { WristMenu } from './WristMenu.js';
 import { createWorldMotion, loadComfort, saveComfort, type ComfortSettings } from './comfort.js';
 import { framingForMemory, renderedRadius } from './memoryIndex.js';
@@ -211,7 +212,9 @@ export function GlobeScene({
 
   const paths = useMemo(() => storyPaths(story), [story]);
   const routeCentre = useMemo(() => pathCentre(paths), [paths]);
-  const home = useMemo(() => memories.length ? centroid(memories) : routeCentre ?? centroid([]), [memories, routeCentre]);
+  const offline = isSavedSource(source);
+  const home = useMemo(() => offline ? { lat: source.lat, lon: source.lon }
+    : memories.length ? centroid(memories) : routeCentre ?? centroid([]), [offline, source, memories, routeCentre]);
   const stops = useMemo(() => memories.filter(m => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs), [memories]);
   const focusedStop = useMemo(() => stops.find(m => m.id === focusedId), [stops, focusedId]);
   const opening = useRef(focusedStop);
@@ -316,14 +319,14 @@ export function GlobeScene({
     if (!timeFiltered) return null;
     return focusedStop?.timeMs === activeMs ? focusedStop : nearestMemory(windowed, activeMs);
   }, [windowed, focusedStop, activeMs, timeFiltered]);
-  const weather = useWeather(activeMemory, activeMs);
+  const weather = useWeather(offline ? null : activeMemory, activeMs);
   const weatherPreset = useMemo(() => weatherScenePreset(weather), [weather]);
 
   // Arrive looking at the person's own memories. Once, when they first land: a
   // later story swap must not yank the globe out of the viewer's hands.
   const arrived = useRef(false);
   useEffect(() => {
-    if (arrived.current || (memories.length === 0 && paths.length === 0)) return;
+    if (arrived.current || (!offline && memories.length === 0 && paths.length === 0)) return;
     arrived.current = true;
     const portrait = window.innerWidth < 600 && window.innerHeight > window.innerWidth;
     const previewRadius = portrait ? 0.38 : HOME.radius;
@@ -331,7 +334,7 @@ export function GlobeScene({
     const stop = opening.current;
     const centre = stop ? { lat: stop.lat!, lon: stop.lon! } : home;
     frameGlobe(world.transform, { ...centre, centre: previewCentre, facing: HOME.head, radius: previewRadius });
-  }, [home, memories.length, paths.length, world]);
+  }, [home, offline, memories.length, paths.length, world]);
 
   const recenter = useCallback((head: Vector3, orientation: Quaternion, stop?: AtlasMemory) => {
     _arrivalForward.set(0, 0, -1).applyQuaternion(orientation);
@@ -375,14 +378,19 @@ export function GlobeScene({
     aim.y = 0;
     if (aim.lengthSq() < 1e-8) aim.set(0, 0, -1);
     aim.normalize();
+    const local = isSavedSource(source);
+    const nearby = local && coversPlace(source, memory.lat, memory.lon);
+    // Frame a local stop at the scale of its pack. An unsaved city has
+    // only the global texture, so keep the surrounding country in view.
+    const radius = local ? (nearby ? CITY_RADIUS * Math.max(1, 9 / source.radiusKm) : 1.3) : CITY_RADIUS;
     const to = framingForMemory(createWorldTransform(), {
       lat: memory.lat, lon: memory.lon, head: world.head, forward: aim,
-      radius: CITY_RADIUS, tilt: CITY_TILT, distance: 1, drop: 0.1,
+      radius, tilt: local && !nearby ? 0 : CITY_TILT, distance: 1, drop: 0.1,
     });
     // The exact same ray is used to anchor the zoom and to place the pin.
     aim.y = -0.1;
     flyTo(world, to, 1.25, aim.normalize());
-  }, [onFocus, selectMemoryTime, world]);
+  }, [onFocus, selectMemoryTime, world, source]);
 
   const viewRoute = useCallback(() => {
     if (!routeCentre) return;
@@ -526,12 +534,13 @@ export function GlobeScene({
   );
 
   const stepHint = routeCentre ? 'B / Y   View route' : 'Y   Previous  ·  B   Next';
+  const outside = offline && focusedStop && !coversPlace(source, focusedStop.lat, focusedStop.lon);
   const status = useMemo(() => [
     stepHint,
     'A / X   Return to Earth',
     `Look at your ${DOMINANT_HAND === 'left' ? 'right' : 'left'} hand for the list`,
-    ...(detail === 'ready' ? [] : [detail === 'limited' ? 'Limited map detail' : detail === 'loading' ? 'Loading imagery…' : 'Refining imagery…']),
-  ], [detail, stepHint]);
+    ...(outside ? ['Outside the saved area'] : detail === 'ready' ? [] : [detail === 'limited' ? 'Limited map detail' : detail === 'loading' ? 'Loading imagery…' : 'Refining imagery…']),
+  ], [outside, detail, stepHint]);
 
   const help = useMemo(() => [
     'Grip to turn or drag Earth',
@@ -567,7 +576,7 @@ export function GlobeScene({
     windowDays: Math.round(MEMORY_WINDOW_MS / 86_400_000),
   }), [clock.heading, timeFiltered]);
 
-  const immersive = mode === 'immersive-vr' && !!session && hasStreetTiles;
+  const immersive = !offline && mode === 'immersive-vr' && !!session && hasStreetTiles;
   return (
     <>
       {/* Space, not the page behind the canvas. Without an explicit clear
@@ -611,7 +620,7 @@ export function GlobeScene({
         />
         {/* Inside the world group, so the terminator turns and scales with the
             planet instead of being re-derived from the transform every frame. */}
-        {source !== 'esri' && <NightShell world={world} timeMs={getLiveMs} />}
+        {isPhotorealSource(source) && <NightShell world={world} timeMs={getLiveMs} />}
       </group>
 
       {!activeStreet && <>
@@ -639,7 +648,7 @@ export function GlobeScene({
         />
 
         {/* The full sphere replaces the map so it can also open from orbit. */}
-        {(immersive || (source !== 'esri' && detail === 'ready' && (!onOpenStreet || session))) && (
+        {(immersive || (isPhotorealSource(source) && detail === 'ready' && (!onOpenStreet || session))) && (
           <StreetViewPlate
             googleReady
             immersive={immersive}

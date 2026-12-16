@@ -1,3 +1,4 @@
+import { isTravelEdit, type TravelEdit, type TravelChoice } from '../story/travelDisplay.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { Visibility } from '@companion-atlas/story';
 
@@ -8,6 +9,7 @@ export interface ScrapbookDraft {
   /** The Companion has curated this set (narratives + agent provenance). Reset
    *  whenever the set changes, since the curation was written for the old one. */
   curated: boolean;
+  travel?: TravelEdit[];
 }
 
 const PREFIX = 'atlas.scrapbook.v1';
@@ -26,6 +28,7 @@ function read(scope: string | null): ScrapbookDraft {
         visibility: p.visibility === 'unlisted' || p.visibility === 'public' ? p.visibility : 'private',
         memoryIds: Array.isArray(p.memoryIds) ? p.memoryIds.filter((x): x is string => typeof x === 'string') : [],
         curated: p.curated === true,
+        travel: Array.isArray(p.travel) ? p.travel.filter(isTravelEdit) : [],
       };
     }
   } catch { /* fresh draft */ }
@@ -61,7 +64,16 @@ export function useScrapbook(scope: string | null) {
     setDraft((d) => (d.memoryIds.includes(id) ? d : { ...d, memoryIds: [...d.memoryIds, id], curated: false }));
   }, []);
   const remove = useCallback((id: string) => {
-    setDraft((d) => ({ ...d, memoryIds: d.memoryIds.filter((x) => x !== id), curated: false }));
+    setDraft((d) => ({ ...d, memoryIds: d.memoryIds.filter((x) => x !== id),
+      travel: d.travel?.filter(e => e.fromId !== id && e.toId !== id), curated: false }));
+  }, []);
+  const setTravel = useCallback((fromId: string, toId: string, mode: TravelChoice) => {
+    setDraft(d => ({
+      ...d, travel: [
+        ...(d.travel ?? []).filter(e => e.fromId !== fromId || e.toId !== toId),
+        { fromId, toId, mode },
+      ],
+    }));
   }, []);
   const clear = useCallback(() => setDraft((d) => ({ ...EMPTY, visibility: d.visibility })), []);
   const setTitle = useCallback((title: string) => setDraft((d) => ({ ...d, title })), []);
@@ -70,7 +82,7 @@ export function useScrapbook(scope: string | null) {
   const has = useCallback((id: string) => draft.memoryIds.includes(id), [draft.memoryIds]);
 
   return {
-    draft, add, remove, clear, setTitle, setVisibility, setCurated, has,
+    draft, add, remove, clear, setTravel, setTitle, setVisibility, setCurated, has,
     count: draft.memoryIds.length,
   };
 }

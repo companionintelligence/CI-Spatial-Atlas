@@ -6,7 +6,7 @@
  * `ScrapbookEntry` is deliberately plain data (no viewer types) so agents and
  * other surfaces can call these too.
  */
-import { STORY_SCHEMA_ID, type MediaItem, type Story, type Visibility } from './schema.js';
+import { STORY_SCHEMA_ID, type MediaItem, type Story, type TravelFromPrevious, type Visibility } from './schema.js';
 import { loadStory } from './normalize.js';
 
 export interface ScrapbookEntry {
@@ -16,6 +16,10 @@ export interface ScrapbookEntry {
   /** Human place label ("Reykjavík, Iceland"). */
   place?: string;
   timeMs: number;
+  timeEstimated?: boolean;
+  durationMinutes?: number;
+  /** Explicit choice using the source entry id, before scene ids are assigned. */
+  travelFromPrevious?: TravelFromPrevious;
   lat?: number;
   lon?: number;
   people?: string[];
@@ -46,6 +50,8 @@ export function journeyTitle(entries: ScrapbookEntry[]): string {
   const last = sorted[sorted.length - 1]!;
   const from = (first.place ?? first.title).split(',')[0]!.trim();
   const to = (last.place ?? last.title).split(',')[0]!.trim();
+  const arc = from === to ? from : `${from} → ${to}`;
+  if (first.timeEstimated || last.timeEstimated) return arc;
   const a = new Date(first.timeMs);
   const b = new Date(last.timeMs);
   const year = b.getUTCFullYear();
@@ -54,7 +60,6 @@ export function journeyTitle(entries: ScrapbookEntry[]): string {
     : a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear()
       ? `${day(first.timeMs)}–${b.getUTCDate()}, ${year}` // same month: "Mar 14–20"
       : `${day(first.timeMs)}–${day(last.timeMs)}, ${year}`;
-  const arc = from === to ? from : `${from} → ${to}`;
   return `${arc} · ${range}`;
 }
 
@@ -109,18 +114,25 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
       caption: e.title,
       description: e.narrative,
       locationName: e.place,
-      capturedAt: new Date(e.timeMs).toISOString(),
+      capturedAt: e.timeEstimated ? undefined : new Date(e.timeMs).toISOString(),
       location: { lat: e.lat, lon: e.lon },
       people: e.people,
     });
   }
 
-  const scenes = sorted.map((e) => ({
+  const scenes = sorted.map((e, i) => ({
     id: `sb-${e.id}`,
     title: e.title,
     place: e.place,
     narrative: e.narrative,
     time: new Date(e.timeMs).toISOString(),
+    timeEstimated: e.timeEstimated,
+    durationMinutes: e.durationMinutes,
+    // Selection or reordering can change the previous stop. Never attach a
+    // correction to a different leg or include the id of an omitted memory.
+    ...(e.travelFromPrevious && e.travelFromPrevious.fromId === sorted[i - 1]?.id
+      ? { travelFromPrevious: { fromId: `sb-${e.travelFromPrevious.fromId}`, mode: e.travelFromPrevious.mode } }
+      : {}),
     ...(e.lat != null && e.lon != null
       ? { camera: { location: { lat: e.lat, lon: e.lon }, range: 1_800_000 } }
       : {}),
@@ -156,7 +168,9 @@ export function curateJourney(entries: ScrapbookEntry[], opts: Omit<ScrapbookOpt
     ...e,
     narrative:
       e.narrative ??
-      `${todWord(e.timeMs, e.lon)}${e.place ? ` over ${e.place}` : ''} — stop ${i + 1} of ${sorted.length} on this journey.`,
+      (e.timeEstimated
+        ? `Stop ${i + 1} of ${sorted.length}${e.place ? ` at ${e.place}` : ''}.`
+        : `${todWord(e.timeMs, e.lon)}${e.place ? ` over ${e.place}` : ''} — stop ${i + 1} of ${sorted.length} on this journey.`),
   }));
   return buildScrapbookStory(narrated, { ...opts, title: opts.title ?? journeyTitle(narrated), curatedBy: 'atlas-curator' });
 }

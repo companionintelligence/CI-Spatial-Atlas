@@ -1,6 +1,10 @@
+import { memo } from 'react';
 import type { Scene, Visibility } from '@companion-atlas/story';
 import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
+import type { TravelLeg } from '../story/travel.js';
+import { canTrace, chosenMode, legMetrics, travelLabel, type TravelChoice } from '../story/travelDisplay.js';
 import { SparkIcon, PlayIcon, PlusIcon, LockIcon, HomeIcon, GlobeIcon, SaveIcon, DownloadIcon, TrashIcon } from './icons.js';
+import './scrapbook-travel.css';
 
 export type SaveState =
   | { s: 'idle' }
@@ -17,6 +21,60 @@ const VIS_LABEL: { v: Visibility; label: string }[] = [
 ];
 /** A symbol for each visibility choice. The word stays in the DOM for screen readers. */
 const VIS_ICON: Record<Visibility, typeof LockIcon> = { private: LockIcon, unlisted: HomeIcon, public: GlobeIcon };
+
+const MODE_LABELS: Record<TravelChoice, string> = {
+  auto: 'Auto', walk: 'Walk', bike: 'Bike', car: 'Car', bus: 'Bus',
+  train: 'Train', ferry: 'Ferry', flight: 'Flight', skip: 'Hide',
+};
+const MODE_OPTIONS = Object.entries(MODE_LABELS).map(([value, label]) => (
+  <option key={value} value={value}>{label}</option>
+));
+
+interface TravelEditorProps {
+  travel: readonly TravelLeg[];
+  onTravelMode: (fromId: string, toId: string, mode: TravelChoice) => void;
+}
+
+// Advancing the story clock should not reconcile every transport selector.
+const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: TravelEditorProps) {
+  const edits = travel.filter(leg => chosenMode(leg) !== 'auto').length;
+  return (
+    <details className="sb-travel">
+      <summary>
+        Travel between stops
+        <span>{edits ? `${edits} edited` : 'Auto'}</span>
+      </summary>
+      <p>Atlas estimates transport from direct distance and time between stops. Speeds are minimums. Choose a mode or hide a connection.</p>
+      <ol>
+        {travel.map(leg => {
+          const { from, to } = leg;
+          const mode = chosenMode(leg);
+          // A city name often repeats across an entire day of local stops.
+          const origin = from.place && from.place !== to.place ? from.place : from.title;
+          const destination = to.place && to.place !== from.place ? to.place : to.title;
+          return (
+            <li key={JSON.stringify([from.id, to.id])}>
+              <div>
+                <strong>{origin} → {destination}</strong>
+                <span>{legMetrics(leg)}</span>
+                <span className={mode === 'auto' ? undefined : 'edited'}>
+                  {travelLabel(leg)}{mode !== 'skip' && !canTrace(leg) && ' · No path'}
+                </span>
+              </div>
+              <select
+                aria-label={`Travel mode from ${origin} to ${destination}`}
+                value={mode}
+                onChange={event => onTravelMode(from.id, to.id, event.currentTarget.value as TravelChoice)}
+              >
+                {MODE_OPTIONS}
+              </select>
+            </li>
+          );
+        })}
+      </ol>
+    </details>
+  );
+});
 
 /**
  * The scrapbook drawer — collected memories become a journey: curate it with
@@ -36,8 +94,9 @@ const NO_SELECTION: ReadonlySet<string> = new Set();
 export function ScrapbookDrawer({
   open, entries, title, visibility, canSave, canClear, saveState,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
+  travel, onTravelMode,
   onClose, onTitle, onVisibility, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
-}: {
+}: Partial<TravelEditorProps> & {
   open: boolean;
   entries: AtlasMemory[];
   title: string;
@@ -162,6 +221,10 @@ export function ScrapbookDrawer({
               : 'Unchecked scenes still save with the story — just not as part of this journey.'}
           </p>
         </div>
+      )}
+
+      {!journeyEmpty && !!travel?.length && onTravelMode && (
+        <TravelEditor travel={travel} onTravelMode={onTravelMode} />
       )}
 
       {(!nothingToSave || canClear) && <div className="sb-actions">

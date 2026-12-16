@@ -1,7 +1,8 @@
+import { OfflineMaps, type OfflineProps } from '../offline/OfflineMaps.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type SVGProps } from 'react';
 import { BASEMAPS, DEFAULT_BASEMAP } from '../renderers/basemaps.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
-import { CloudIcon, BuildingIcon, LayersIcon, PlusIcon, SearchIcon, SunIcon } from './icons.js';
+import { CloudIcon, DownloadIcon, BuildingIcon, LayersIcon, PlusIcon, SearchIcon, SunIcon } from './icons.js';
 import {
   describeAvailability,
   FORMAT_META,
@@ -35,9 +36,10 @@ import '../layers/layers.css';
 export function MapLayers({
   open, basemap, satelliteSource = 'esri', sunLighting, buildings, buildingsAvailable, buildingsError, sceneMode = '3d',
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
-  layers, display, weatherEffects, onWeather, catalog = LAYER_CATALOG,
+  layers, display, weatherEffects, onWeather, offline, catalog = LAYER_CATALOG,
 }: {
   open: boolean;
+  offline?: OfflineProps;
   basemap: string;
   /** The imagery provider actually supplying the default Satellite map. */
   satelliteSource?: 'ion' | 'esri';
@@ -63,8 +65,9 @@ export function MapLayers({
   const popRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<PanelTab>('basemap');
 
+  const [manage, setManage] = useState(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setManage(false); return; }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); popRef.current?.querySelector('button')?.focus(); } };
     const onDown = (e: PointerEvent) => {
       if (!popRef.current?.contains(e.target as Node)) onClose();
@@ -97,6 +100,7 @@ export function MapLayers({
       {open && (
         <div className={`atlas-layers-pop${layers ? ' has-manager' : ''}`} role="dialog" aria-label="Map layers">
           <div className="atlas-menu-head"><strong>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={onClose}>×</button></div>
+          {manage && offline ? <OfflineMaps {...offline} back={() => setManage(false)} /> : <>
           {layers && (
             <div className="laym-tabs" role="tablist" aria-label="Layer panels">
               <Tab id="basemap" current={tab} onSelect={setTab}>Basemap</Tab>
@@ -108,6 +112,11 @@ export function MapLayers({
 
           {(!layers || tab === 'basemap') && (
             <div role={layers ? 'tabpanel' : undefined} aria-label="Basemap">
+              {offline && <button type="button" className={`lay-row offline-entry${offline.active ? ' active' : ''}`}
+                onClick={() => setManage(true)}>
+                <DownloadIcon /><span className="lay-label">Offline maps</span>
+                <span className="lay-hint">{offline.active ? 'Viewing a saved area · Manage maps' : 'Save an area to your server'}</span>
+              </button>}
               <BasemapPanel
                 basemap={basemap}
                 satelliteSource={satelliteSource}
@@ -132,6 +141,7 @@ export function MapLayers({
 
           {layers && tab === 'layers' && (
             <div role="tabpanel" aria-label="Layers">
+              {offline?.active && <p>Layers are paused while viewing a saved area. Choose an online basemap to show them.</p>}
               <LayerStackPanel control={layers} />
             </div>
           )}
@@ -141,6 +151,7 @@ export function MapLayers({
               <CatalogPanel control={layers} catalog={catalog} />
             </div>
           )}
+          </>}
         </div>
       )}
     </div>

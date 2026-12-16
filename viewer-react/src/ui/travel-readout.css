@@ -1,0 +1,60 @@
+.atlas-app .atlas-journey-chip.travel-readout {
+  padding: 5px 7px 5px 14px;
+  display: block;
+  width: min(395px, calc(100vw - 24px));
+  max-width: none;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: var(--atlas-glass);
+  border-color: var(--atlas-line-2);
+}
+.travel-main, .travel-summary-sub { display: flex; align-items: center; gap: 7px; }
+.atlas-app .travel-readout button {
+  background: transparent; border: none; color: var(--atlas-fg-hi); padding: 0;
+  margin: 0; min-height: 42px; cursor: pointer; font: inherit; border-radius: 10px;
+}
+.atlas-app .travel-readout button:disabled { cursor: default; }
+.atlas-app .travel-readout button:not(.travel-summary) { flex: 0 0 40px; display: grid; place-content: center; }
+.atlas-app .travel-readout button[aria-pressed=true] { background: var(--tint); color: var(--atlas-amber); }
+.atlas-app .travel-readout button:focus-visible { outline: 2px solid var(--atlas-amber); }
+.atlas-app .travel-readout .travel-close { font-size: 22px; }
+.atlas-app .travel-readout button:hover:not(:disabled) { color: var(--atlas-amber); }
+.travel-summary { flex: 1; text-align: left; min-width: 0; }
+.travel-summary-title, .travel-summary-sub span { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.travel-summary-title { font-size: 13px; font-weight: 700; }
+.travel-summary-sub { font-size: 11.5px; color: var(--atlas-fg-dim); margin-top: 3px; white-space: nowrap; }
+.travel-summary-sub strong, .travel-summary-sub svg { color: var(--atlas-amber); flex-shrink: 0; }
+.travel-summary-sub svg { width: 14px; height: 14px; }
+.travel-follow svg { width: 19px; height: 19px; }
+.travel-rule { position: absolute; bottom: 0; left: 0; height: 2px; width: 100%; transform-origin: left; background: var(--atlas-amber); }
+.travel-details { border-top: 1px solid var(--atlas-line); margin: 6px 8px 0 0; padding: 10px 0; }
+.travel-details p { color: var(--atlas-fg-dim); margin: 6px 0 0; }
+.atlas-app:has(.travel-readout) :is(.atlas-place-chip,.route-intro) { display: none; }
+.atlas-app:has(.travel-readout) .atlas-load { top: calc(var(--content-y) + 64px); }
+@media (min-width: 761px) and (max-width: 1140px) and (min-height: 591px) {
+  .atlas-app:has(.atlas-inspector) .atlas-journey-chip.travel-readout { left: auto; right: 18px; transform: none; }
+}
+@media (max-width: 470px) {
+  .travel-main, .travel-summary-sub { gap: 5px; }
+  .travel-summary-sub { font-size: 11px; }
+  .travel-summary-sub span:last-child { flex-shrink: 0; }
+}
+
+/* The mobile memory card normally shares the same slot as journey progress.
+ * Keep a single strip in motion, and make the memory available below on pause. */
+@media (max-width: 760px), (max-height: 590px) {
+  .atlas-app:has(.travel-readout) .atlas-inspector:is(.mobile-peek, .mobile-expanded) {
+    top: calc(var(--content-y) + 62px);
+    max-height: calc(var(--available) - 62px);
+  }
+  .atlas-app:has(.travel-readout[data-playing="true"]) .atlas-inspector.mobile-peek,
+  .atlas-app:has(.travel-readout .travel-summary[aria-expanded="true"]) .atlas-inspector,
+  .atlas-app:has(.atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-journal) .travel-readout {
+    visibility: hidden;
+  }
+  .atlas-app .atlas-journey-chip.travel-readout {
+    max-height: max(68px, var(--available));
+    overflow-y: auto;
+  }
+  .atlas-app:has(.travel-readout):has(.atlas-inspector) .atlas-load { top: calc(var(--content-y) + 124px); }
+}

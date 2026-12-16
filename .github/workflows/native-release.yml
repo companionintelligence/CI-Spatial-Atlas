@@ -234,7 +234,10 @@ jobs:
           set -euo pipefail
           rustup toolchain install stable --profile minimal
           rustup default stable
-          if [ -n "$RUST_TARGETS" ]; then rustup target add $RUST_TARGETS; fi
+          if [ -n "$RUST_TARGETS" ]; then
+            read -ra targets <<< "$RUST_TARGETS"
+            rustup target add "${targets[@]}"
+          fi
           rustc --version
 
       - name: Install workspace dependencies
@@ -1240,6 +1243,7 @@ jobs:
             echo "## What the apps do, and what they don't do yet"
             echo
             echo "- They need no server and no account. They open the bundled sample journey, labelled Demo data, on maps that need no key: Esri World Imagery, offline Natural Earth, EOX Sentinel-2, NASA GIBS and OpenStreetMap."
+            echo "- Scrapbooks estimate travel from the time and distance between stops. You can correct a suggestion or hide a connection. The dashed line shows an estimate."
             echo "- Timeline playback, place search, weather, KML and GeoJSON import and export, and scrapbook and scene authoring work without a backend. What you author is kept on the device."
             echo "- No map keys are built in, so there is no Cesium World Terrain, no photoreal 3D buildings and no Street View."
             echo "- **Desktop: demo only for now.** It shows the sample journey and the files you open. It cannot connect to Companion Memory, it has no sign-in, and WebXR is not available in it."
@@ -1247,7 +1251,7 @@ jobs:
               echo "- **Android:** Connect to Companion Memory takes the address of a Memory server you run, over HTTPS. It is experimental and has not been tested against a live server. Show my location and Nearby memories work while the app is open."
             fi
             echo "- Links in stories and map credits open in your browser."
-            echo "- **Tried before release:** the Windows app, on a Windows 11 PC. The macOS and Linux apps and the Android APK were built and checked by CI but not tried on a device."
+            echo "- The release workflow checked the packages. Physical device testing of this build is still pending."
             echo
             echo "## Installing"
             echo

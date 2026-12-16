@@ -199,8 +199,8 @@ interface MemoryEventNode {
 /**
  * CI-Server documents `timeSource: 'ingest'` as "this is not a real date" — the
  * source carried no time and `startTime` holds the import wall clock only
- * because the column is NOT NULL. Placing those on a globe's timeline would
- * scatter a person's history across whatever day the import ran.
+ * because the column is NOT NULL. Keep existing photo pins in their original
+ * positions, but flag their clocks so they cannot establish travel speeds.
  */
 function hasRealTime(node: MemoryEventNode): boolean {
   return node.timeSource !== 'ingest';
@@ -274,6 +274,9 @@ export function mediaItemsFromMemory(result: unknown, opts: MemoryMapOptions = {
       locationName: node.locationName ?? undefined,
       people: node.participantEntityIds?.length ? node.participantEntityIds : undefined,
       capturedAt: node.startTime ?? undefined,
+      ...(!hasRealTime(node) ? { timeEstimated: true } : {}),
+      ...(typeof node.durationMinutes === 'number' && Number.isFinite(node.durationMinutes) && node.durationMinutes >= 0
+        ? { durationMinutes: node.durationMinutes } : {}),
       location,
       sourceMemoryId: node.id,
       exif:

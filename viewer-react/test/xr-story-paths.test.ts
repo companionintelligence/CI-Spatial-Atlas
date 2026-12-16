@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { gpxToStory } from '@companion-atlas/story';
+import { buildScrapbookStory, gpxToStory, type ScrapbookEntry } from '@companion-atlas/story';
 import { journeyLinks, pathCentre, pathViewRadius, storyPaths } from '../src/renderers/xr/pathData.js';
-import type { AtlasMemory } from '../src/model/atlasModel.js';
+import { deriveModel, type AtlasMemory } from '../src/model/atlasModel.js';
 
 describe('a GPX route carried into WebXR', () => {
   const gpx = readFileSync(new URL('../public/stories/sample-golden-gate-walk.gpx', import.meta.url), 'utf8');
@@ -33,5 +33,59 @@ describe('scrapbook journey links', () => {
     expect(arc?.points[0]?.lat).toBeCloseTo(64.1, 4);
     expect(arc?.points.at(-1)?.lat).toBeCloseTo(5.6, 4);
     expect(Math.max(...arc!.points.map((point) => point.height ?? 0))).toBeGreaterThan(400_000);
+  });
+});
+
+describe('saved scrapbook connections in XR', () => {
+  const stop = (id: string, lon: number, minutes: number, fields?: Partial<ScrapbookEntry>): ScrapbookEntry => ({
+    id, title: id, lat: 0, lon, timeMs: minutes * 60_000, ...fields,
+  });
+  const a = stop('a', 0, 0);
+
+  it('shows short walks and uses the saved transport label only on the chosen pair', () => {
+    const b = stop('b', 0.004, 6);
+    const c = stop('c', 0.7, 66, { travelFromPrevious: { fromId: 'b', mode: 'train' } });
+    const story = buildScrapbookStory([c, b, a]);
+    const paths = storyPaths(story, deriveModel(story).memories);
+    expect(paths.map(path => path.title)).toEqual(['Possible walk', 'Train · Selected']);
+    expect(paths.every(p => p.inferred)).toBe(true);
+    expect(paths[0]!.points.at(-1)!.lon).toBeCloseTo(b.lon!, 5);
+    expect(storyPaths(story)).toEqual([]); // Route controls see only actual geometry.
+  });
+
+  it('does not connect across a hidden leg or an unlocated stop', () => {
+    const story = buildScrapbookStory([
+      a, stop('b', 0.1, 30, { travelFromPrevious: { fromId: 'a', mode: 'skip' } }),
+      stop('c', 0.2, 60), stop('d', 0.3, 90, { lat: undefined }),
+      stop('e', 0.4, 120), stop('f', 0.5, 150),
+    ]);
+    const lines = storyPaths(story, deriveModel(story).memories);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]!.points[0]!.lon).toBeCloseTo(0.1);
+    expect(lines[0]!.points.at(-1)!.lon).toBeCloseTo(0.2);
+    expect(lines[1]!.points[0]!.lon).toBeCloseTo(0.4);
+    expect(lines[1]!.points.at(-1)!.lon).toBeCloseTo(0.5);
+  });
+
+  it('omits stays, synthetic times, implausible travel and long gaps', () => {
+    for (const b of [
+      stop('b', 0.0001, 30), stop('b', 0.1, 30, { timeEstimated: true }),
+      stop('b', 12, 1), stop('b', 10, 1440),
+    ]) {
+      const story = buildScrapbookStory([a, b]);
+      expect(storyPaths(story, deriveModel(story).memories)).toEqual([]);
+    }
+  });
+
+  it('prefers a recorded GPX track and keeps ordinary story arcs unchanged', () => {
+    const gpx = readFileSync(new URL('../public/stories/sample-golden-gate-walk.gpx', import.meta.url), 'utf8');
+    const story = buildScrapbookStory([a, stop('b', 0.1, 30)]);
+    const memories = deriveModel(story).memories;
+    const tracked = { ...story, items: gpxToStory(gpx).items };
+    const paths = storyPaths(tracked, memories);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths).toEqual(storyPaths(tracked));
+    expect(paths.every(path => !path.inferred)).toBe(true);
+    expect(storyPaths({ ...story, provenance: undefined }, memories)).toEqual(journeyLinks(memories));
   });
 });

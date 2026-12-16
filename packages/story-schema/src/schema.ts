@@ -244,6 +244,10 @@ export const MediaItem = z.object({
   /** Participant entity ids from Companion Memory (`participantEntityIds`). */
   people: z.array(z.string()).optional(),
   capturedAt: Iso8601.optional(),
+  /** The media is positioned using a fallback clock (e.g. Memory ingest time). */
+  timeEstimated: z.boolean().optional(),
+  /** Duration of the source event, separate from a video's playback length. */
+  durationMinutes: z.number().nonnegative().optional(),
   location: GeoPoint.optional(),
   heading: z.number().optional(),
   exif: z.record(z.string(), z.unknown()).optional(),
@@ -338,6 +342,12 @@ export const SceneView = z.object({
   terrain: z.string().optional(),
 });
 
+/** An explicit choice for one adjacent pair. Playback estimates stay transient. */
+export const TravelFromPrevious = z.object({
+  fromId: z.string().min(1),
+  mode: z.enum(['walk', 'bike', 'car', 'bus', 'train', 'ferry', 'flight', 'skip']),
+});
+
 export const Scene = z.object({
   id: z.string(),
   title: z.string().optional(),
@@ -347,6 +357,11 @@ export const Scene = z.object({
   narrative: z.string().optional(),
   caption: z.string().optional(),
   time: TimeSpec.optional(),
+  /** True when time only positions this scene on the playback clock. */
+  timeEstimated: z.boolean().optional(),
+  /** Time spent at this stop, before travel to the next one. */
+  durationMinutes: z.number().nonnegative().optional(),
+  travelFromPrevious: TravelFromPrevious.optional(),
   camera: Camera.optional(),
   /** Entity ids highlighted on this page (into `items`/`media`). */
   itemIds: z.array(z.string()).optional(),
@@ -410,5 +425,6 @@ export type LayerAttribution = z.infer<typeof LayerAttribution>;
 export type LayerFormat = z.infer<typeof LayerFormat>;
 export type Layer = z.infer<typeof Layer>;
 export type Basemap = z.infer<typeof Basemap>;
+export type TravelFromPrevious = z.infer<typeof TravelFromPrevious>;
 export type Scene = z.infer<typeof Scene>;
 export type Story = z.infer<typeof Story>;

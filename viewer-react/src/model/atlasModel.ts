@@ -3,7 +3,7 @@
  * same 4D unit CI-Server Memory produces (docs/REDESIGN.md); here we shape it
  * into the stats / scrapbook / inspector / time-machine / globe the UI renders.
  */
-import { storyEntities, timelineBounds, sceneNarrative, sceneHighlightIds, type Story } from '@companion-atlas/story';
+import { storyEntities, timelineBounds, sceneNarrative, sceneHighlightIds, type Story, type TravelFromPrevious } from '@companion-atlas/story';
 import { isInlinePhoto } from '../ui/safeUrl.js';
 
 export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
@@ -19,6 +19,10 @@ export interface AtlasMemory {
   title: string;
   narrative?: string;
   timeMs: number;
+  /** A synthetic position on the timeline cannot establish speed. */
+  timeEstimated?: boolean;
+  /** Explicit user choice, only valid for the original pair of stops. */
+  travelFromPrevious?: TravelFromPrevious;
   whenDate: string; // "Jun 17, 2019"
   whenTime: string; // "7:41 PM" — local solar time at the memory's place
   tod: TimeOfDay;
@@ -102,6 +106,15 @@ function timeSpecMs(t: TimeLike): number {
   return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
 }
 
+/** A source interval can supply dwell time even without a separate duration. */
+function stopDuration(minutes: number | undefined, time: TimeLike, start: number): number | undefined {
+  if (minutes != null) return Number.isFinite(minutes) && minutes >= 0 ? minutes : undefined;
+  const end = typeof time === 'object' ? time.stop ?? time.end : undefined;
+  if (!end) return undefined;
+  const elapsed = Date.parse(end) - start;
+  return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed / 60_000 : undefined;
+}
+
 const locKey = (lat: number, lon: number) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
 const isMedia = (u?: string) => !!u && (/^https?:\/\//i.test(u) || /^\/stories\/[a-z0-9_-]+\.jpg$/i.test(u));
 
@@ -168,6 +181,10 @@ export function deriveModel(story: Story): AtlasModel {
     const loc = sc.camera?.location;
     const t = Number.isFinite(ms) ? ms : startMs;
     const ids = sceneHighlightIds(sc);
+    // Older projected scenes retain media ids and timestamps but omit the
+    // source clock flag. A nearby photo alone cannot establish a time match.
+    const media = ids.length === 1 ? source.get(ids[0]!) : undefined;
+    const timedSource = media?.capturedAt && Date.parse(media.capturedAt) === ms ? media : undefined;
     const refs = ids.map(id => byId.get(id));
     const extra = ids.length
       ? refs.find(v => v?.media) ?? refs.find(Boolean)
@@ -177,6 +194,8 @@ export function deriveModel(story: Story): AtlasModel {
       title: sc.title ?? `Memory ${i + 1}`,
       narrative: sceneNarrative(sc),
       timeMs: t,
+      timeEstimated: Number.isFinite(ms) ? sc.timeEstimated ?? timedSource?.timeEstimated : true,
+      travelFromPrevious: sc.travelFromPrevious,
       ...solarLocal(t, loc?.lon),
       lat: loc?.lat,
       lon: loc?.lon,
@@ -188,7 +207,7 @@ export function deriveModel(story: Story): AtlasModel {
       weather: extra?.weather,
       placeId: (sc as { placeId?: string }).placeId,
       category: (sc as { category?: string }).category,
-      durationMinutes: (sc as { durationMinutes?: number }).durationMinutes,
+      durationMinutes: stopDuration(sc.durationMinutes, sc.time, ms) ?? timedSource?.durationMinutes,
     };
   });
 
@@ -196,12 +215,13 @@ export function deriveModel(story: Story): AtlasModel {
   // authored scenes — project those entities into memories so every memory
   // surface (scrapbook / inspector / time-machine / globe) still populates.
   if (memories.length === 0) {
-    const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number; sourceKind?: string; itemType?: string; weather?: unknown }[] = [];
+    const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; timeEstimated?: boolean; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number; sourceKind?: string; itemType?: string; weather?: unknown }[] = [];
     for (const e of entities) {
       const pos = 'position' in e ? e.position : undefined;
       const ms = timeSpecMs(e.time);
       if (pos && Number.isFinite(ms)) {
         const extra = byId.get(e.id);
+        const media = source.get(e.id);
         const ex = e as { placeId?: string; placeName?: string; category?: string; durationMinutes?: number };
         located.push({
           id: e.id, title: e.title, description: e.description,
@@ -209,7 +229,8 @@ export function deriveModel(story: Story): AtlasModel {
           // the event's own title echoed back.
           place: ex.placeName ?? extra?.place,
           lat: pos.lat, lon: pos.lon, ms, media: extra?.media, tags: extra?.tags ?? e.tags,
-          placeId: ex.placeId, category: ex.category, durationMinutes: ex.durationMinutes,
+          placeId: ex.placeId, category: ex.category, timeEstimated: media?.timeEstimated,
+          durationMinutes: stopDuration(ex.durationMinutes ?? media?.durationMinutes, e.time, ms),
           sourceKind: e.source?.kind, itemType: e.type,
           weather: e.source?.weather ?? extra?.weather,
         });
@@ -221,6 +242,7 @@ export function deriveModel(story: Story): AtlasModel {
       title: x.title ?? `Memory ${i + 1}`,
       narrative: x.description,
       timeMs: x.ms,
+      timeEstimated: x.timeEstimated,
       ...solarLocal(x.ms, x.lon),
       lat: x.lat,
       lon: x.lon,
@@ -261,6 +283,10 @@ export function deriveModel(story: Story): AtlasModel {
   // Dedupe once here rather than at each render site.
   const seenIds = new Set<string>();
   memories = memories.filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
+  // Check adjacency after sorting and deduplication, without mutating the story.
+  memories.forEach((m, i) => {
+    if (m.travelFromPrevious && m.travelFromPrevious.fromId !== memories[i - 1]?.id) delete m.travelFromPrevious;
+  });
 
   const years = Number.isFinite(startMs) && Number.isFinite(stopMs)
     ? Math.max(1, new Date(stopMs).getUTCFullYear() - new Date(startMs).getUTCFullYear() + 1)

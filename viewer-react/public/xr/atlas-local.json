@@ -1,0 +1,38 @@
+{
+  "profileId": "atlas-local",
+  "author": "Companion Atlas",
+  "layouts": {
+    "left": {
+      "assetPath": "",
+      "gamepadMapping": "xr-standard",
+      "selectComponentId": "xr-standard-trigger",
+      "components": {
+        "xr-standard-trigger": { "type": "trigger", "gamepadIndices": { "button": 0 } },
+        "xr-standard-squeeze": { "type": "squeeze", "gamepadIndices": { "button": 1 } },
+        "xr-standard-thumbstick": { "type": "thumbstick", "gamepadIndices": { "button": 3, "xAxis": 2, "yAxis": 3 } },
+        "x-button": { "type": "button", "gamepadIndices": { "button": 4 } },
+        "y-button": { "type": "button", "gamepadIndices": { "button": 5 } }
+      }
+    },
+    "right": {
+      "assetPath": "",
+      "gamepadMapping": "xr-standard",
+      "selectComponentId": "xr-standard-trigger",
+      "components": {
+        "xr-standard-trigger": { "type": "trigger", "gamepadIndices": { "button": 0 } },
+        "xr-standard-squeeze": { "type": "squeeze", "gamepadIndices": { "button": 1 } },
+        "xr-standard-thumbstick": { "type": "thumbstick", "gamepadIndices": { "button": 3, "xAxis": 2, "yAxis": 3 } },
+        "a-button": { "type": "button", "gamepadIndices": { "button": 4 } },
+        "b-button": { "type": "button", "gamepadIndices": { "button": 5 } }
+      }
+    },
+    "none": {
+      "assetPath": "",
+      "gamepadMapping": "xr-standard",
+      "selectComponentId": "xr-standard-trigger",
+      "components": {
+        "xr-standard-trigger": { "type": "trigger", "gamepadIndices": { "button": 0 } }
+      }
+    }
+  }
+}

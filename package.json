@@ -1,7 +1,7 @@
 {
   "name": "companion-atlas",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Companion Atlas — 4D spatial storytelling viewer for the Companion Intelligence suite (formerly Companion Earth).",
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
@@ -18,7 +18,7 @@
     "typecheck": "npm run build -w packages/story-schema && npm run typecheck -w server",
     "lint:canon": "ci-lint-canon .",
     "account:new": "tsx scripts/new-account.ts",
-    "test:ci": "node --test scripts/ci/*.test.mjs"
+    "test:ci": "node --test scripts/ci/*.test.mjs viewer-react/offline-maps/test-server.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

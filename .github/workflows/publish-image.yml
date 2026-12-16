@@ -92,7 +92,7 @@ jobs:
       - name: "Gate: viewer and Cesium assets served"
         run: |
           set -euo pipefail
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             curl -fsS -o /dev/null http://127.0.0.1:18080/ && break
             sleep 1
           done
@@ -104,6 +104,14 @@ jobs:
             application/json*) echo "cesium assets ok ($ctype)" ;;
             *) echo "Cesium assets not served (got '$ctype')"; docker logs app; exit 1 ;;
           esac
+
+      - name: "Gate: map service is local and read-only by default"
+        run: |
+          set -euo pipefail
+          url=http://127.0.0.1:18080/offline-maps/
+          curl --retry 5 --retry-all-errors -fsS "$url" | jq -e '.enabled == false and .packs == []'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$url")" = 403
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "${url}missing.webp")" = 404
 
       - name: Container logs (on failure)
         if: failure()
@@ -207,12 +215,12 @@ jobs:
           # The port accepts connections before the process listens, so wait for an answer. A reset
           # connection is not a refusal, and --retry-connrefused alone does not retry it.
           body=""
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if body="$(curl -fsS --max-time 5 http://127.0.0.1:18787/healthz)"; then break; fi
             sleep 1
           done
           echo "$body"
-          printf '%s' "$body" | grep -q '"ok":true'
+          grep -q '"ok":true' <<< "$body"
 
       - name: "Gate: API story survives container restart"
         run: |
@@ -224,7 +232,7 @@ jobs:
             store.close();
           '
           docker restart api >/dev/null
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsS --max-time 5 http://127.0.0.1:18787/healthz >/dev/null; then break; fi
             sleep 1
           done
