@@ -191,6 +191,11 @@
   .atlas-top { flex-wrap: nowrap; min-height: 52px; height: 52px; padding: 0 6px; gap: 1px; }
   .atlas-top-mark { width: 24px; height: 24px; margin: 0 3px; }
   .atlas-top .atlas-icon-btn:has(.atlas-action-label) { flex: 0 0 40px; width: 40px; min-width: 40px; height: 44px; padding: 0; }
+  /* The two named map menus need full-width phone hit targets. Their height is
+     already 44px, so this leaves the single-row header and map area intact. */
+  .atlas-top .atlas-layers .atlas-icon-btn, .atlas-top .atlas-vis .atlas-icon-btn {
+    flex: 0 0 44px; width: 44px; min-width: 44px;
+  }
   .atlas-action-label { display: none; }
   /* Map sources and content visibility are adjacent controls. Name both on
      touch screens, where their icons have no hover tooltip. */
