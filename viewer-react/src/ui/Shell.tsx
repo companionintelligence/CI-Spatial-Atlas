@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { InstallAtlas } from './InstallAtlas.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import {
   BrandMark, ClockIcon, GlobeIcon, PeopleIcon, ImagesIcon, CameraIcon,
@@ -94,6 +95,7 @@ export function Rail({
           }}>
             <Icon/>{label}{badge ? <b>{badge}</b> : null}
           </button>)}
+        <InstallAtlas />
       </nav>
     </details>
   </>;

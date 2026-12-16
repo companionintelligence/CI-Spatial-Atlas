@@ -31,7 +31,7 @@ function sampled(points: readonly PathPoint[]): PathPoint[] {
 
 /** Recorded and drawn paths always take priority. Only the display layer
  * requests inferred connections. Route controls use actual geometry. */
-export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory[]): StoryPath[] {
+export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory[], legs?: TravelLeg[]): StoryPath[] {
   const result: StoryPath[] = [];
   let segments = 0;
   const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2) => {
@@ -53,7 +53,7 @@ export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory
       }
     }
   }
-  if (!result.length && fallbackMemories) return journeyLinks(fallbackMemories, isScrapbook(story));
+  if (!result.length && fallbackMemories) return journeyLinks(fallbackMemories, !!legs || isScrapbook(story), legs);
   return result;
 }
 
@@ -89,10 +89,10 @@ export function pathViewRadius(paths: readonly StoryPath[], centre: { lat: numbe
 
 /** Keep each surviving pair independent. Filtering individual stops first
  * would join both sides of a missing or explicitly hidden connection. */
-function* connections(memories: readonly AtlasMemory[], scrapbook: boolean):
+function* connections(memories: readonly AtlasMemory[], scrapbook: boolean, legs?: TravelLeg[]):
   Generator<{ from: AtlasMemory; to: AtlasMemory; leg?: TravelLeg }> {
   if (scrapbook) {
-    for (const leg of travelLegs(memories)) {
+    for (const leg of legs ?? travelLegs(memories)) {
       if (canTrace(leg)) yield { from: leg.from, to: leg.to, leg };
     }
     return;
@@ -101,11 +101,17 @@ function* connections(memories: readonly AtlasMemory[], scrapbook: boolean):
   for (let i = 1; i < places.length; i++) yield { from: places[i - 1]!, to: places[i]! };
 }
 
+/** Ground-level ends for nearby paths. A fixed 80 km offset hides the
+ * whole line behind the viewer when an urban scrapbook comes into focus. */
+export function journeyHeight(leg: TravelLeg, fraction: number) {
+  return Math.sin(Math.PI * fraction) * Math.min(400_000, leg.distanceKm * 35);
+}
+
 /** Link dated places with a raised great-circle arc when no GPS path exists. */
-export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false): StoryPath[] {
+export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false, legs?: TravelLeg[]): StoryPath[] {
   const result: StoryPath[] = [];
   let i = 0;
-  for (const { from, to, leg } of connections(memories, scrapbook)) {
+  for (const { from, to, leg } of connections(memories, scrapbook, legs)) {
     i++;
     const aLat = from.lat! * Math.PI / 180;
     const aLon = from.lon! * Math.PI / 180;
@@ -115,8 +121,6 @@ export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false
     const b = [Math.cos(bLat) * Math.cos(bLon), Math.cos(bLat) * Math.sin(bLon), Math.sin(bLat)];
     const angle = Math.acos(Math.max(-1, Math.min(1, a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!)));
     if (!leg && angle < 1e-4) continue;
-    // Keep short walks without giving them the vertical rise of a flight.
-    const rise = leg ? Math.min(400_000, leg.distanceKm * 150) : 400_000;
     const steps = Math.max(12, Math.min(96, Math.ceil(angle * 64)));
     const sine = Math.sin(angle);
     const points: PathPoint[] = [];
@@ -130,7 +134,7 @@ export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false
       points.push({
         lat: Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI,
         lon: Math.atan2(y, x) * 180 / Math.PI,
-        height: 80_000 + Math.sin(Math.PI * t) * rise,
+        height: leg ? journeyHeight(leg, t) : 80_000 + Math.sin(Math.PI * t) * 400_000,
       });
     }
     const title = leg ? travelLabel(leg) : 'Approximate journey between memories';

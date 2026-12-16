@@ -55,9 +55,12 @@ export function journeyTitle(entries: ScrapbookEntry[]): string {
   const a = new Date(first.timeMs);
   const b = new Date(last.timeMs);
   const year = b.getUTCFullYear();
+  if (a.getUTCFullYear() !== year) {
+    return `${arc} · ${day(first.timeMs)}, ${a.getUTCFullYear()}–${day(last.timeMs)}, ${year}`;
+  }
   const range = day(first.timeMs) === day(last.timeMs)
     ? `${day(first.timeMs)}, ${year}`
-    : a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear()
+    : a.getUTCMonth() === b.getUTCMonth()
       ? `${day(first.timeMs)}–${b.getUTCDate()}, ${year}` // same month: "Mar 14–20"
       : `${day(first.timeMs)}–${day(last.timeMs)}, ${year}`;
   return `${arc} · ${range}`;
@@ -102,12 +105,15 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
   const id = opts.id ?? scrapbookId(sorted);
 
   const media: MediaItem[] = [];
+  const mediaIds = new Map<ScrapbookEntry, string[]>();
   for (const e of sorted) {
     if (e.lat == null || e.lon == null) continue;
     const uri = isHttp(e.media?.url) ? e.media!.url! : isHttp(e.media?.thumbnailUrl) ? e.media!.thumbnailUrl! : undefined;
     if (!uri) continue; // scene still carries the place via its camera
+    const mediaId = `sb-media-${e.id}`;
+    mediaIds.set(e, [mediaId]);
     media.push({
-      id: `sb-media-${e.id}`,
+      id: mediaId,
       kind: e.media?.kind === 'video' ? 'video' : 'image',
       uri,
       thumbnailUri: isHttp(e.media?.thumbnailUrl) ? e.media!.thumbnailUrl : undefined,
@@ -122,6 +128,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
 
   const scenes = sorted.map((e, i) => ({
     id: `sb-${e.id}`,
+    mediaIds: mediaIds.get(e) ?? [],
     title: e.title,
     place: e.place,
     narrative: e.narrative,

@@ -6,11 +6,15 @@ import type { Story } from '@companion-atlas/story';
 import { deriveModel, type AtlasMemory } from '../model/atlasModel.js';
 import { GlobeScene, type JourneyControls } from './xr/GlobeScene.js';
 import { StreetViewDialog } from '../ui/StreetViewDialog.js';
+import { InstallAtlas } from '../ui/InstallAtlas.js';
+import { mapFromXR } from './rendererChoice.js';
 import { streetViewAvailable, streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
-import { GlobeIcon, CameraIcon, NextIcon, PrevIcon } from '../ui/icons.js';
+import { GlobeIcon, CameraIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from '../ui/icons.js';
 import { cue, setSoundEnabled, soundEnabled, unlockSound } from '../story/sound.js';
 import type { DetailState } from './xr/tileHealth.js';
 import { storyPaths } from './xr/pathData.js';
+import { storyFraction, storyTimeAt } from '../model/storyClock.js';
+import { locatedStops, playbackFor, playbackLabel, stepStop } from './xr/journeyPlayback.js';
 import './xr/preview.css';
 import { localInputs } from './xr/localInputs.js';
 import { initialTilePolicy } from './xr/ImageryGlobe.js';
@@ -68,6 +72,9 @@ export interface XRStorySceneProps {
   /** Pre-derived memories, when the caller already has them. */
   memories?: AtlasMemory[];
   focusedId?: string | null;
+  openingMs?: number | null;
+  localHandoff?: boolean;
+  fromMemory?: boolean;
   onPick?: (memory: AtlasMemory) => void;
   /** The session the page leads with. VR is the route it has always been. */
   entry?: XREntry;
@@ -75,7 +82,10 @@ export interface XRStorySceneProps {
   dataLabel?: string;
 }
 
-export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr', dataLabel }: XRStorySceneProps) {
+export function XRStoryScene({
+  story, memories, focusedId, openingMs = null, localHandoff = false, fromMemory = false,
+  onPick, entry = 'vr', dataLabel,
+}: XRStorySceneProps) {
   const derived = useMemo(() => deriveModel(story), [story]);
   const model = memories ?? derived.memories;
   const [focused, setFocused] = useState<string | null>(focusedId ?? null);
@@ -91,24 +101,27 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
   const [sounds, setSounds] = useState(soundEnabled);
   const controls = useRef<JourneyControls | null>(null);
   const [detail, setDetail] = useState<DetailState>('loading');
-  const stops = useMemo(() => model.filter(m => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs), [model]);
-  const index = stops.findIndex(m => m.id === focused);
-  const current = stops[index];
+  const stops = useMemo(() => locatedStops(model), [model]);
+  const journey = useMemo(() => playbackFor(story, model, fromMemory), [story, model, fromMemory]);
+  const [instant, setInstant] = useState(openingMs);
+  const [playing, setPlaying] = useState(false);
+  const current = stops.find(m => m.id === focused);
+  const times = journey && journey.times.length > 1 ? journey.times : null;
+  const position = times ? storyFraction(times, instant ?? times[0]) : 0;
+  const action = playing ? 'Pause' : position >= 1 ? 'Replay' : 'Play';
+  const labels = playbackLabel(journey, instant);
   const outside = isSavedSource(tiles.source) && current && !coversPlace(tiles.source, current.lat, current.lon);
   const first = current ?? stops[0];
   const hasRoute = useMemo(() => storyPaths(story).length > 0, [story]);
   const clearFocus = useCallback(() => setFocused(null), []);
   const step = (direction: number) => {
-    const start = index < 0 && direction < 0 ? 0 : index;
-    const memory = stops[(start + direction + stops.length) % stops.length];
+    const memory = stepStop(stops, focused, direction, instant);
     if (memory) controls.current?.travel(memory);
   };
-  const back = new URL(window.location.href);
-  if (back.searchParams.get('view') === 'ar') back.searchParams.delete('view');
-  back.searchParams.delete('xremu');
-  back.searchParams.delete('emulate');
-  back.searchParams.set('renderer', 'cesium');
-  if (current) back.searchParams.set('t', String(current.timeMs));
+  const back = mapFromXR(window.location.href);
+  if (localHandoff) back.searchParams.set('xrReturn', '1');
+  if (instant !== null) back.searchParams.set('t', String(Math.round(instant)));
+  else if (current) back.searchParams.set('t', String(current.timeMs));
   else back.searchParams.delete('t');
   const arSupported = useXRSessionModeSupported('immersive-ar');
 
@@ -154,6 +167,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
     if (offline) return;
     const panorama = streetViewPanoramaUrl(memory.lat, memory.lon);
     if (leaving.current || !panorama || !streetViewEmbedAvailable()) return;
+    controls.current?.pause();
     leaving.current = true;
     const { session, mode } = xrStore.getState();
     try {
@@ -202,6 +216,10 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             story={story}
             memories={model}
             timeline={derived.timeline}
+            journey={journey}
+            openingMs={openingMs}
+            onTime={setInstant}
+            onPlaying={setPlaying}
             dataLabel={sourceLabel}
             focusedId={focused}
             onFocus={focus}
@@ -225,7 +243,10 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
         }} />}
 
       <header className="xr-preview-header">
-        <a href={back.toString()} title="Back to the map"><GlobeIcon /> Atlas</a>
+        <a href={back.toString()} title="Back to the map" onClick={event => {
+          if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+          controls.current?.leave();
+        }}><GlobeIcon /> Atlas</a>
         <span>{sourceLabel}</span>
         <button type="button" aria-controls="atlas-xr-flat-controls" aria-expanded={showFlatTools}
           onClick={() => setShowFlatTools(value => !value)}>Controls</button>
@@ -240,17 +261,35 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
           <p>Drag to turn Earth. Pinch or scroll to zoom. Pick a pin to fly closer. Select Atlas to return to the map.</p>
           <strong>In a headset</strong>
           <p>Grip to turn Earth. Spread both hands or move a thumbstick to zoom. Pull the trigger over a pin to visit, or look at your off hand to browse.</p>
-          <p>{hasRoute ? 'B or Y frames your route.' : 'Y goes back one stop. B goes forward.'} A or X recenters the globe. Click the stick for comfort settings.</p>
+          <p>{hasRoute && !(journey && stops.length > 1) ? 'B or Y frames your route.' : 'Y goes back one stop. B goes forward.'} A or X recenters the globe.</p>
+          <p>{times ? 'Click the left stick to play or pause and the right stick for comfort settings. Drag the sky with the trigger to change the time.' : 'Click the stick for comfort settings.'}</p>
+          {times && <p>The dashed path and moving blue dot estimate travel between observations. Gaps stay unconnected.</p>}
           <button type="button" aria-pressed={sounds} onClick={() => {
             setSoundEnabled(!sounds);
             setSounds(!sounds);
           }}>Sound effects {sounds ? 'on' : 'off'}</button>
+          <InstallAtlas />
         </aside>
       )}
       {entryError && <div className="xr-alert" role="alert">{entryError}</div>}
       <footer className="xr-preview-footer">
         {(outside || detail !== 'ready') && <div className="xr-detail" role="status">
           {outside ? 'Outside the saved area' : detail === 'loading' ? 'Loading imagery…' : detail === 'limited' ? 'Limited map detail' : 'Refining imagery…'}
+        </div>}
+        {times && <div className="xr-journey">
+          <button type="button" aria-label={action + ' journey'} title={action + ' journey'}
+            onClick={() => controls.current?.togglePlayback()}>
+            {playing ? <PauseIcon /> : <PlayIcon />}
+          </button>
+          <div>
+            <div className="xr-journey-caption">
+              <strong>{labels[0] ?? story.title}</strong>
+              {labels[1] && <span>{labels[1]}</span>}
+            </div>
+            <input type="range" min="0" max="1" step="any" aria-label="Journey progress"
+              aria-valuetext={Math.round(position * 100) + '%'}
+              value={position} onChange={e => controls.current?.seek(storyTimeAt(times, e.currentTarget.valueAsNumber))} />
+          </div>
         </div>}
         <nav aria-label="Explore memories">
           <button type="button" aria-label="All places" title="All places" onClick={() => controls.current?.reset()}>

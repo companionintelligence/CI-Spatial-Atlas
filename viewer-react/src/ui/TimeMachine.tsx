@@ -1,3 +1,4 @@
+import { storyFraction, storyTimeAt } from '../model/storyClock.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
 import { solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
@@ -7,6 +8,7 @@ import './TimeMachine.css';
 
 interface Props {
   model: AtlasModel;
+  beats?: readonly number[];
   activeMemory: AtlasMemory | null;
   searchedPlace?: { label: string; lon: number } | null;
   currentMs: number;
@@ -80,14 +82,15 @@ function DateJump({ id, start, stop, ms, stops, onChoose, onClose }: {
 }
 
 export function TimeMachine({
-  model, activeMemory, searchedPlace, currentMs, playing, sunLighting,
+  model, beats, activeMemory, searchedPlace, currentMs, playing, sunLighting,
   playbackRate = 1, onPlaybackRate, onTogglePlay, onToggleSun, onScrub, onScrubEnd, onStep, onInspect,
 }: Props) {
   const { startMs: start, stopMs: stop } = model.timeline;
   const span = stop - start;
   const canPlay = Number.isFinite(span) && span > 0;
   const ms = Number.isFinite(currentMs) ? Math.max(start, Math.min(stop, currentMs)) : start;
-  const progress = canPlay ? (ms - start) / span : 0;
+  const fractionAt = (value: number) => beats ? storyFraction(beats, value) : canPlay ? (value - start) / span : 0;
+  const progress = fractionAt(ms);
   const ruler = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const pickerId = useId();
@@ -96,8 +99,8 @@ export function TimeMachine({
   const [hover, setHover] = useState<{ ms: number; index: number } | null>(null);
   const drag = useRef<{ pointer: number; origin: number; last: number } | null>(null);
   const stops = useMemo(() => timeStops(model.memories.filter(canLocate), start, stop), [model.memories, start, stop]);
-  const marks = useMemo(() => rulerLabels(stops, start, stop, width), [stops, start, stop, width]);
-  const dots = useMemo(() => groupStops(stops, start, stop, width), [stops, start, stop, width]);
+  const marks = useMemo(() => rulerLabels(stops, start, stop, width, beats), [stops, start, stop, width, beats]);
+  const dots = useMemo(() => groupStops(stops, start, stop, width, beats), [stops, start, stop, width, beats]);
 
   useEffect(() => {
     const el = ruler.current;
@@ -157,7 +160,7 @@ export function TimeMachine({
   function point(e: React.PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     const radius = e.shiftKey ? 0 : e.pointerType === 'mouse' ? 8 : 14;
-    return seekAt(stops, start, stop, e.clientX - box.left, box.width, radius);
+    return seekAt(stops, start, stop, e.clientX - box.left, box.width, radius, beats);
   }
 
   function begin(e: React.PointerEvent<HTMLDivElement>) {
@@ -199,7 +202,8 @@ export function TimeMachine({
   const keySeek = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === ' ') { e.preventDefault(); onTogglePlay(); return; }
-    const target = stepTime(e.key, ms, start, stop);
+    const next = beats ? stepTime(e.key, progress * 100, 0, 100) : stepTime(e.key, ms, start, stop);
+    const target = beats && next !== null ? Math.round(storyTimeAt(beats, next / 100)) : next;
     if (target == null) return;
     e.preventDefault();
     setHover(null);
@@ -282,7 +286,7 @@ export function TimeMachine({
             }}>{mark.label}</span>
           ))}
           {hover && preview && (
-            <div className="time-preview" aria-hidden="true" style={{ left: position((hover.ms - start) / span) }}>
+            <div className="time-preview" aria-hidden="true" style={{ left: position(fractionAt(hover.ms)) }}>
               {marker && <strong>{marker.place || marker.title}</strong>}
               <span>{preview.whenDate} · {preview.whenTime} UTC</span>
             </div>

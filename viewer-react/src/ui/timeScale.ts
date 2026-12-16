@@ -1,3 +1,4 @@
+import { storyFraction, storyTimeAt } from '../model/storyClock.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 
 const MINUTE = 60_000;
@@ -41,17 +42,19 @@ export function nearestStop(stops: readonly Stop[], ms: number): number {
 }
 
 export function seekAt(
-  stops: readonly Stop[], start: number, stop: number, x: number, width: number, radius: number,
+  stops: readonly Stop[], start: number, stop: number, x: number, width: number, radius: number, beats?: readonly number[],
 ) {
   const span = stop - start;
   if (span <= 0 || width <= 0) return { ms: start, index: -1 };
   const ratio = Math.min(1, Math.max(0, x / width));
-  const ms = start + Math.round(span * ratio);
+  const ms = beats ? Math.round(storyTimeAt(beats, ratio)) : start + Math.round(span * ratio);
   const index = nearestStop(stops, ms);
   const target = stops[index];
   // Always allow a trip to the endpoints, even beside a crowded memory.
   if (target && (ms === target.timeMs ||
-      (ratio > 0 && ratio < 1 && Math.abs(ms - target.timeMs) <= radius * span / width))) {
+      (ratio > 0 && ratio < 1 && (beats
+        ? Math.abs(ratio - storyFraction(beats, target.timeMs)) * width <= radius
+        : Math.abs(ms - target.timeMs) <= radius * span / width)))) {
     return { ms: target.timeMs, index };
   }
   return { ms, index: -1 };
@@ -59,10 +62,10 @@ export function seekAt(
 
 /** Collapse neighboring dots at phone widths. Keep each visible dot on an
  * actual event, preserving the exact tie between a tap and its timestamp. */
-export function groupStops(stops: readonly Stop[], start: number, stop: number, width: number) {
+export function groupStops(stops: readonly Stop[], start: number, stop: number, width: number, beats?: readonly number[]) {
   const groups: { fraction: number; count: number }[] = [];
   for (const memory of stops) {
-    const fraction = (memory.timeMs - start) / Math.max(1, stop - start);
+    const fraction = beats ? storyFraction(beats, memory.timeMs) : (memory.timeMs - start) / Math.max(1, stop - start);
     const previous = groups[groups.length - 1];
     if (previous && (fraction - previous.fraction) * width < 12) previous.count++;
     else groups.push({ fraction, count: 1 });
@@ -79,7 +82,7 @@ const seconds = utc({ hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
 /** Sparse stories get labels at actual stops. A dense archive gets a regular
  * scale. Anchor both ends and keep empty space around the endpoint labels. */
-export function rulerLabels(stops: readonly Stop[], start: number, stop: number, width: number) {
+export function rulerLabels(stops: readonly Stop[], start: number, stop: number, width: number, beats?: readonly number[]) {
   const span = stop - start;
   if (span <= 0 || !Number.isFinite(span)) return [];
   const format = span > 400 * DAY ? yearMonth : span > 5 * DAY ? monthDay : span < 5 * MINUTE ? seconds : hourMinute;
@@ -89,13 +92,13 @@ export function rulerLabels(stops: readonly Stop[], start: number, stop: number,
   const intervals = Math.max(1, Math.min(8, Math.floor(width / size) - 1));
   const candidates = stops.length && stops.length <= intervals + 1
     ? stops.map(m => m.timeMs)
-    : Array.from({ length: intervals - 1 }, (_, i) => start + span * (i + 1) / intervals);
+    : Array.from({ length: intervals - 1 }, (_, i) => beats ? storyTimeAt(beats, (i + 1) / intervals) : start + span * (i + 1) / intervals);
   const first = label(start);
   const last = label(stop);
   const marks = [{ fraction: 0, label: first + (format === hourMinute || format === seconds ? ' UTC' : '') }];
   if (width < size * 1.55 || last === first) return marks;
   for (const ms of candidates) {
-    const fraction = (ms - start) / span;
+    const fraction = beats ? storyFraction(beats, ms) : (ms - start) / span;
     const prev = marks[marks.length - 1];
     if ((fraction - prev.fraction) * width < (prev.fraction ? size : size * 1.5) ||
         (1 - fraction) * width < size * 1.5) continue;

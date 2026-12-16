@@ -7,6 +7,9 @@
  * uploaded, and a different story cannot accidentally adopt these local files.
  */
 import { loadStory, type Story } from '@companion-atlas/story';
+import { historyDraftScope } from '../auth/historyGrant.js';
+import { resumeKey } from './resume.js';
+import type { MemorySource } from '../memory/client.js';
 import type { StorySource } from './useStory.js';
 
 const DB_NAME = 'companion-atlas-local-handoff';
@@ -18,7 +21,13 @@ const LIFETIME_MS = 8 * 60 * 60 * 1000;
 interface Marker { id: string; scope: string; expiresAt: number }
 interface StoredStory extends Marker { story: Story }
 
-export function localHandoffScope(baseStory: Story, source: StorySource): string {
+export function localHandoffScope(baseStory: Story, source: StorySource, memory?: MemorySource | null): string {
+  if (source === 'memory' && memory) {
+    // All connected histories use the same story id. Never key a draft by
+    // that literal alone or include an access token in a storage key.
+    const scope = memory.historyScope ? historyDraftScope() : undefined;
+    return 'memory:' + resumeKey(memory.url, JSON.stringify([baseStory.id, scope]));
+  }
   return `${source}:${baseStory.id}`;
 }
 
@@ -81,12 +90,12 @@ function getRecord(id: string): Promise<StoredStory | null> {
 }
 
 /** Called only when the user chooses View in VR, before navigating. */
-export async function writeLocalHandoff(baseStory: Story, source: StorySource, story: Story): Promise<void> {
+export async function writeLocalHandoff(baseStory: Story, source: StorySource, story: Story, memory?: MemorySource | null): Promise<void> {
   const encoded = JSON.stringify(story);
   if (new Blob([encoded]).size > MAX_BYTES) {
     throw new Error('This local story exceeds the 64 MB VR handoff limit. Export or save a smaller story.');
   }
-  const scope = localHandoffScope(baseStory, source);
+  const scope = localHandoffScope(baseStory, source, memory);
   const prior = marker();
   const next: Marker = {
     id: prior?.id ?? crypto.randomUUID(),
@@ -98,9 +107,9 @@ export async function writeLocalHandoff(baseStory: Story, source: StorySource, s
 }
 
 /** Returns null when this tab has no handoff for the loaded base story. */
-export async function readLocalHandoff(baseStory: Story, source: StorySource): Promise<Story | null> {
+export async function readLocalHandoff(baseStory: Story, source: StorySource, memory?: MemorySource | null): Promise<Story | null> {
   const pending = marker();
-  if (!pending || pending.scope !== localHandoffScope(baseStory, source)) return null;
+  if (!pending || pending.scope !== localHandoffScope(baseStory, source, memory)) return null;
   if (pending.expiresAt <= Date.now()) {
     sessionStorage.removeItem(MARKER_KEY);
     throw new Error('The local VR handoff expired. Open the flat Atlas and choose View in VR again.');

@@ -7,6 +7,17 @@ git tag `vX.Y.Z` (`v0.1.0` and `v0.1.1` predate this policy) and sets the same
 version in every `package.json`, in `viewer-react/desktop` and in
 `viewer-react/mobile/ios/version.xcconfig`.
 
+## 0.3.1 — 2026-12-16
+
+### Added
+- Choose Install Atlas from More tools or XR Controls for the browser install prompt or instructions for your device.
+
+### Fixed
+- Return to the map from an empty XR history or renew an expired Companion approval.
+- Keep photos, the selected stop and the timeline aligned when switching between the map and WebXR. XR playback now follows the journey clock.
+- Account for recorded time at a stop when estimating travel. Give short journeys enough time to play.
+- Load signed Memory photos through the gateway, preserving their signatures.
+
 ## 0.3.0 — 2026-12-16
 
 ### Added

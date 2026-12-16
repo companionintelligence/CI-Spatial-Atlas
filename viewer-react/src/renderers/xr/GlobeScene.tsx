@@ -13,7 +13,9 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Group, Quaternion, Vector3 } from 'three';
 import { useXR, useXRStore } from '@react-three/xr';
 import type { Story } from '@companion-atlas/story';
-import { nearestMemory, solarLocal, type AtlasMemory } from '../../model/atlasModel.js';
+import { activeMemoryAt, nearestMemory, solarLocal, type AtlasMemory } from '../../model/atlasModel.js';
+import { advanceStoryTime } from '../../model/storyClock.js';
+import { centroid, journeyButtons, journeyFrame, locatedStops, playbackLabel, stepStop, type JourneyPlayback } from './journeyPlayback.js';
 import { useWeather } from '../../story/useWeather.js';
 import { cue } from '../../story/sound.js';
 import { weatherScenePreset } from '../historicalAtmosphere.js';
@@ -84,39 +86,24 @@ const DOMINANT_HAND: XRHandedness =
     ? 'left'
     : 'right');
 
-function centroid(memories: AtlasMemory[]): { lat: number; lon: number } {
-  // Average on the sphere, not in degrees: memories either side of the date
-  // line average to the middle of the Atlantic if you average longitudes.
-  let x = 0;
-  let y = 0;
-  let z = 0;
-  let n = 0;
-  for (const m of memories) {
-    if (m.lat == null || m.lon == null) continue;
-    const lat = (m.lat * Math.PI) / 180;
-    const lon = (m.lon * Math.PI) / 180;
-    x += Math.cos(lat) * Math.cos(lon);
-    y += Math.cos(lat) * Math.sin(lon);
-    z += Math.sin(lat);
-    n++;
-  }
-  if (n === 0) return { lat: 20, lon: 0 };
-  return {
-    lat: (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI,
-    lon: (Math.atan2(y, x) * 180) / Math.PI,
-  };
-}
-
 export interface JourneyControls {
   travel: (memory: AtlasMemory) => void;
   reset: () => void;
   viewRoute: () => void;
+  togglePlayback: () => void;
+  pause: () => void;
+  leave: () => void;
+  seek: (ms: number) => void;
 }
 
 export interface GlobeSceneProps {
   story: Story;
   memories: AtlasMemory[];
   timeline: { startMs: number; stopMs: number };
+  journey: JourneyPlayback | null;
+  openingMs: number | null;
+  onTime: (ms: number | null) => void;
+  onPlaying: (playing: boolean) => void;
   dataLabel?: string;
   focusedId: string | null;
   onFocus: (memory: AtlasMemory) => void;
@@ -154,6 +141,10 @@ export function GlobeScene({
   story,
   memories,
   timeline,
+  journey,
+  openingMs,
+  onTime,
+  onPlaying,
   dataLabel,
   focusedId,
   onFocus,
@@ -215,7 +206,17 @@ export function GlobeScene({
   const offline = isSavedSource(source);
   const home = useMemo(() => offline ? { lat: source.lat, lon: source.lon }
     : memories.length ? centroid(memories) : routeCentre ?? centroid([]), [offline, source, memories, routeCentre]);
-  const stops = useMemo(() => memories.filter(m => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs), [memories]);
+  const stops = useMemo(() => locatedStops(memories), [memories]);
+  const canPlay = !!journey && journey.times.length > 1;
+  const routeShortcut = !!routeCentre && !(journey && stops.length > 1);
+  const playing = useRef(false);
+  const fitOnPlay = useRef(true);
+  const pause = useCallback(() => {
+    if (!playing.current) return;
+    playing.current = false;
+    onPlaying(false);
+    if (cancelFlight(world)) fitOnPlay.current = true;
+  }, [onPlaying, world]);
   const focusedStop = useMemo(() => stops.find(m => m.id === focusedId), [stops, focusedId]);
   const opening = useRef(focusedStop);
 
@@ -224,10 +225,11 @@ export function GlobeScene({
     focusedStop.lat === street.memory.lat && focusedStop.lon === street.memory.lon ? street : null;
   const enterStreet = useCallback((memory: AtlasMemory) => {
     if (!session || memory.lat == null || memory.lon == null) return;
+    pause();
     cancelFlight(world);
     cue('open');
     setStreet({ session, memory });
-  }, [session, world]);
+  }, [session, world, pause]);
   const closeStreet = useCallback(() => {
     cue('return');
     setStreet(null);
@@ -257,49 +259,60 @@ export function GlobeScene({
   // animate a shader uniform would be absurd. `activeMs` is the throttled
   // mirror — the value the pin window, the readout and the sky bodies are
   // allowed to change on.
-  const liveMs = useRef(opening.current?.timeMs ?? span.startMs);
+  const liveMs = useRef(openingMs ?? opening.current?.timeMs ?? span.startMs);
   const lastPush = useRef(0);
   const [activeMs, setActiveMs] = useState(liveMs.current);
   const [timeFiltered, setTimeFiltered] = useState(!!opening.current);
   useEffect(() => {
-    liveMs.current = opening.current?.timeMs ?? span.startMs;
+    liveMs.current = openingMs ?? opening.current?.timeMs ?? span.startMs;
     setActiveMs(liveMs.current);
     setTimeFiltered(!!opening.current);
-  }, [span.startMs]);
+  }, [span.startMs, openingMs]);
 
   const getLiveMs = useCallback(() => liveMs.current, []);
 
   // Update React labels and pin filters every 80ms. The celestial bodies,
   // weather and sunlight all read the exact same live instant every frame.
-  const takeTime = useCallback((ms: number) => {
+  const takeTime = useCallback((ms: number, flush = false) => {
     liveMs.current = ms;
-    setTimeFiltered(true);
     const now = performance.now();
-    if (now - lastPush.current < 80) return;
+    if (!flush && now - lastPush.current < 80) return;
     lastPush.current = now;
+    setTimeFiltered(true);
     setActiveMs(ms);
-  }, []);
+    onTime(ms);
+    // Keep the pin, B/Y, Street View and return link on the same stop.
+    const stop = journey ? activeMemoryAt(stops, ms) : nearestMemory(stops, ms);
+    if (!stop || Math.abs(ms - stop.timeMs) > MEMORY_WINDOW_MS) {
+      if (focusedStop) onClearFocus();
+    } else if (stop !== focusedStop) onFocus(stop);
+  }, [stops, journey, focusedStop, onFocus, onClearFocus, onTime]);
 
   const selectMemoryTime = useCallback((memory: AtlasMemory) => {
+    pause();
     const next = timeForMemory(memory.timeMs, span);
+    onTime(next.instantMs);
     liveMs.current = next.instantMs;
     setActiveMs(next.instantMs);
     setTimeFiltered(next.filtered);
-  }, [span]);
+  }, [span, onTime, pause]);
 
   const resetTime = useCallback(() => {
+    pause();
+    onTime(null);
     onClearFocus();
     const next = resetHistoricalTime(span);
     liveMs.current = next.instantMs;
     setActiveMs(next.instantMs);
     setTimeFiltered(next.filtered);
-  }, [span, onClearFocus]);
+  }, [span, onClearFocus, onTime, pause]);
 
   // Flush on release, so letting go always lands the readout and the pin window
   // on the instant the hand actually stopped at, not up to 200 ms short of it.
   const takeHands = useCallback((hands: number) => {
-    if (hands === 0) setActiveMs(liveMs.current);
-  }, []);
+    if (hands === 0) takeTime(liveMs.current, true);
+    else pause();
+  }, [takeTime, pause]);
 
   useSkyGrab(world, {
     currentMs: () => liveMs.current,
@@ -317,8 +330,9 @@ export function GlobeScene({
 
   const activeMemory = useMemo(() => {
     if (!timeFiltered) return null;
-    return focusedStop?.timeMs === activeMs ? focusedStop : nearestMemory(windowed, activeMs);
-  }, [windowed, focusedStop, activeMs, timeFiltered]);
+    if (focusedStop?.timeMs === activeMs) return focusedStop;
+    return journey ? activeMemoryAt(windowed, activeMs) : nearestMemory(windowed, activeMs);
+  }, [windowed, focusedStop, activeMs, timeFiltered, journey]);
   const weather = useWeather(offline ? null : activeMemory, activeMs);
   const weatherPreset = useMemo(() => weatherScenePreset(weather), [weather]);
 
@@ -347,6 +361,7 @@ export function GlobeScene({
     cancelFlight(world);
     const place = stop ? { lat: stop.lat!, lon: stop.lon! } : home;
     frameGlobe(world.transform, { ...place, centre: _arrivalCentre, facing: head, radius: HOME.radius });
+    fitOnPlay.current = true;
     if (!stop) resetTime();
     // The scene panels share the arrival frame instead of staying at the
     // local-floor origin, which may be a metre from a seated viewer.
@@ -366,12 +381,14 @@ export function GlobeScene({
   const recenterHeld = useRef(false);
   const routeHeld = useRef(0);
   const comfortHeld = useRef(false);
+  const playHeld = useRef(false);
   const [showComfort, setShowComfort] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const toggleHelp = useCallback(() => setShowHelp((value) => !value), []);
   const viewOrientation = useRef(new Quaternion());
   const travel = useCallback((memory: AtlasMemory) => {
     if (memory.lat == null || memory.lon == null) return;
+    fitOnPlay.current = true;
     onFocus(memory);
     selectMemoryTime(memory);
     const aim = _forward.set(0, 0, -1).applyQuaternion(viewOrientation.current);
@@ -410,10 +427,59 @@ export function GlobeScene({
     setShowComfort(false);
   }, [world, recenter]);
 
+  const seek = useCallback((ms: number) => {
+    pause();
+    cancelFlight(world);
+    takeTime(ms, true);
+  }, [pause, takeTime, world]);
+
+  // A journey plays on a stable, framed map. Only the dot and light move;
+  // do not carry the wearer's head along the route or fight a manual zoom.
+  const togglePlayback = useCallback(() => {
+    if (!journey || !canPlay || activeStreet) return;
+    if (playing.current) {
+      pause();
+      takeTime(liveMs.current, true);
+      cue('pause');
+      return;
+    }
+    const { times } = journey;
+    const restart = liveMs.current >= times[times.length - 1] || !timeFiltered;
+    takeTime(restart ? times[0] : Math.max(times[0], liveMs.current), true);
+    playing.current = true;
+    onPlaying(true);
+    cue('play');
+    if (restart || fitOnPlay.current) {
+      fitOnPlay.current = false;
+      const frame = journeyFrame(stops);
+      const target = framingForMemory(createWorldTransform(), {
+        ...frame, head: world.head,
+        forward: _arrivalForward.set(0, 0, -1).applyQuaternion(viewOrientation.current),
+      });
+      flyTo(world, target, 0.7);
+    }
+  }, [journey, canPlay, activeStreet, pause, takeTime, onPlaying, timeFiltered, stops, world]);
+
+  useFrame((_state, delta) => {
+    if (!playing.current || !journey || activeStreet) return;
+    if (session ? session.visibilityState === 'hidden' : document.hidden) return;
+    const { times, duration } = journey;
+    const ms = advanceStoryTime(times, liveMs.current, Math.min(delta, 0.25) * 1000 / duration);
+    const ended = ms >= times[times.length - 1];
+    takeTime(ms, ended);
+    if (ended) {
+      pause();
+      cue('arrive');
+    }
+  }, -102);
+
   useEffect(() => {
-    controls.current = { travel, reset, viewRoute };
+    controls.current = {
+      travel, reset, viewRoute, togglePlayback, pause, seek,
+      leave: () => { pause(); world.releaseImagery?.(); },
+    };
     return () => { controls.current = null; };
-  }, [controls, travel, reset, viewRoute]);
+  }, [controls, travel, reset, viewRoute, togglePlayback, pause, seek, world]);
 
   useFrame((state, _delta, frame) => {
     const current = state.gl.xr.getSession?.() ?? null;
@@ -421,6 +487,7 @@ export function GlobeScene({
       arrivedInSession.current = null;
       recenterHeld.current = false;
       routeHeld.current = 0;
+      playHeld.current = false;
       comfortHeld.current = false;
       return;
     }
@@ -436,40 +503,30 @@ export function GlobeScene({
     viewOrientation.current.copy(_arrivalQuaternion);
     // A/X is the primary headset recovery action. The globe can be carried
     // away with a grip, and the wearer may have moved since entering the app.
-    const down = [...current.inputSources].some((input) => {
-      const button = input.gamepad?.buttons?.[4];
-      return !!button && (button.pressed || button.value > 0.6);
-    });
+    const { recenter: down, play, comfort: comfortDown, direction } = journeyButtons(current.inputSources, canPlay);
     const pressed = down && !recenterHeld.current;
     recenterHeld.current = down;
     if (arrivedInSession.current !== current) {
       recenter(world.head, _arrivalQuaternion, focusedStop);
       arrivedInSession.current = current;
     }
-    if (activeStreet) {
+    if (activeStreet || down) {
       routeHeld.current = 0;
+      playHeld.current = false;
+      if (!activeStreet && pressed) reset();
       return;
     }
-    if (pressed) reset();
-    // B and Y step through the archive even when its current time window
-    // contains just one stop. A recorded path keeps its route shortcut.
-    let direction = 0;
-    for (const input of current.inputSources) {
-      const button = input.gamepad?.buttons?.[5];
-      if (button && (button.pressed || button.value > 0.6)) direction = input.handedness === 'left' ? -1 : 1;
-    }
-    if (routeHeld.current && !direction && !down) {
-      if (routeCentre) viewRoute();
-      else if (stops.length) {
-        const index = focusedStop ? stops.indexOf(focusedStop) : routeHeld.current > 0 ? -1 : 0;
-        travel(stops[(index + routeHeld.current + stops.length) % stops.length]!);
+    // Commit on release so the locomotion handler doesn't immediately
+    // treat the initiating button press as a request to cancel the flight.
+    if (routeHeld.current && !direction) {
+      if (routeShortcut) viewRoute();
+      else {
+        const stop = stepStop(stops, focusedId, routeHeld.current, timeFiltered ? liveMs.current : null);
+        if (stop) travel(stop);
       }
-    }
+    } else if (playHeld.current && !play && !direction) togglePlayback();
     routeHeld.current = direction;
-    const comfortDown = [...current.inputSources].some((input) => {
-      const button = input.gamepad?.buttons?.[3];
-      return !!button && (button.pressed || button.value > 0.6);
-    });
+    playHeld.current = play;
     if (comfortDown && !comfortHeld.current) {
       cue('open');
       setShowComfort((value) => !value);
@@ -495,6 +552,8 @@ export function GlobeScene({
       // The sky-grab's live instant and the window it selects, so a driven
       // emulator can assert on numbers rather than on a screenshot.
       time: () => liveMs.current,
+      playing: () => playing.current,
+      travelLabel: () => playbackLabel(journey, liveMs.current),
       windowed: () => windowed,
       recenter: reset,
       viewRoute,
@@ -502,7 +561,7 @@ export function GlobeScene({
     return () => {
       delete w.__atlasXR;
     };
-  }, [world, r3f, store, memories, windowed, reset, viewRoute]);
+  }, [world, r3f, store, memories, windowed, reset, viewRoute, journey]);
 
   useGlobeLocomotion(world, globe, { origin: () => origin });
   // The globe overview needs gap-free global imagery; photorealistic 3D tiles
@@ -533,14 +592,16 @@ export function GlobeScene({
     [onAttributions],
   );
 
-  const stepHint = routeCentre ? 'B / Y   View route' : 'Y   Previous  ·  B   Next';
+  const stepHint = routeShortcut ? 'B / Y   View route' : 'Y   Previous  ·  B   Next';
+  const playHint = canPlay ? 'Left stick click   Play / Pause' : null;
   const outside = offline && focusedStop && !coversPlace(source, focusedStop.lat, focusedStop.lon);
   const status = useMemo(() => [
+    ...(playHint ? [playHint] : []),
     stepHint,
     'A / X   Return to Earth',
     `Look at your ${DOMINANT_HAND === 'left' ? 'right' : 'left'} hand for the list`,
     ...(outside ? ['Outside the saved area'] : detail === 'ready' ? [] : [detail === 'limited' ? 'Limited map detail' : detail === 'loading' ? 'Loading imagery…' : 'Refining imagery…']),
-  ], [outside, detail, stepHint]);
+  ], [outside, detail, stepHint, playHint]);
 
   const help = useMemo(() => [
     'Grip to turn or drag Earth',
@@ -548,10 +609,10 @@ export function GlobeScene({
     'Trigger a pin or wrist row to visit',
     'A / X   Recenter and show all dates',
     stepHint,
-    'Stick click   Comfort settings',
+    ...(playHint ? [playHint, 'Right stick click   Comfort settings'] : ['Stick click   Comfort settings']),
     'Trigger in the sky to move through days',
     'Two hands in the sky to move through years',
-  ], [stepHint]);
+  ], [stepHint, playHint]);
 
   // The date and time, in the scene, because there is nowhere else to put it.
   // Read as local solar time at the memories being looked at — the same reading
@@ -569,6 +630,7 @@ export function GlobeScene({
       ],
     };
   }, [activeMs, activeMemory, windowed, memories, timeFiltered, weather]);
+  const [legLabel, metrics] = playbackLabel(journey, timeFiltered ? activeMs : null);
 
   const menuTime = useMemo(() => ({
     date: clock.heading,
@@ -631,7 +693,8 @@ export function GlobeScene({
           onPick={travel}
           maxLabels={!session && window.innerWidth < 600 && !focusedId ? 0 : 1}
         />
-        <StoryPaths story={story} memories={memories} world={world} />
+        <StoryPaths story={story} memories={memories} world={world} journey={journey}
+          instant={timeFiltered ? getLiveMs : undefined} />
 
         {/* The reachability half of the experience. Pins show what is in front of
             you; this is how you get to the other 284. */}
@@ -669,6 +732,8 @@ export function GlobeScene({
             centre stays available for routes, pins and the place itself. */}
         {session &&
           <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.82, 0.28, -1.18]} height={0.22} />}
+        {session && legLabel && !showHelp &&
+          <InfoPanel world={world} heading={legLabel} lines={[metrics]} position={[0, -0.445, -1.24]} height={0.14} />}
         {/* The clock stays beside the globe in the same arrival frame. */}
         {clock && session ? (
           <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.82, 0.28, -1.18]} height={0.16 + (clock.lines.length - 2) * 0.036} />

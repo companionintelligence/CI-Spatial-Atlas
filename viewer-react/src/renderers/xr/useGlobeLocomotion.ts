@@ -57,6 +57,8 @@ export interface WorldFlight {
 
 /** Shared, mutable handle on the globe — read every frame, never re-rendered. */
 export interface WorldHandle {
+  /** Cancel pending imagery requests before a full-page renderer switch. */
+  releaseImagery?: () => void;
   inStreet?: boolean;
   transform: WorldTransform;
   limits: WorldLimits;

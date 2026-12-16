@@ -27,6 +27,7 @@ describe('buildScrapbookStory', () => {
     expect(story.scenes.map((s) => s.id)).toEqual(['sb-m-rey', 'sb-m-acc', 'sb-m-sfo']);
     // non-http media dropped from `media`, but the scene keeps the place
     expect(story.media!.map((m) => m.id)).toEqual(['sb-media-m-rey', 'sb-media-m-sfo']);
+    expect(story.scenes.map(s => s.mediaIds)).toEqual([['sb-media-m-rey'], [], ['sb-media-m-sfo']]);
     expect(story.scenes[1]!.place).toBe('Accra, Ghana');
     expect(story.media![0]!.people).toEqual(['person:amara']);
     expect(story.timeline!.start).toBe('2026-03-14T08:00:00.000Z');
@@ -40,6 +41,14 @@ describe('buildScrapbookStory', () => {
   it('titles the journey from first → last place and date range', () => {
     expect(journeyTitle(ENTRIES)).toBe('Reykjavík → San Francisco · Mar 14–20, 2026');
     expect(journeyTitle([])).toBe('My journey');
+  });
+
+  it('keeps both years even when a return visit falls on the same calendar day', () => {
+    const first = ENTRIES[0]!;
+    const returnOn = (day: string) => ({ ...first, id: 'return', timeMs: Date.parse(day) });
+    expect(journeyTitle([first, returnOn('2027-03-14')])).toBe('Reykjavík · Mar 14, 2026–Mar 14, 2027');
+    expect(journeyTitle([returnOn('2027-01-01'), first])).toBe('Reykjavík · Mar 14, 2026–Jan 1, 2027');
+    expect(journeyTitle([first])).toBe('Reykjavík · Mar 14, 2026');
   });
 });
 
