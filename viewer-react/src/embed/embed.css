@@ -168,3 +168,7 @@
 @media (max-width: 620px) {
   .atlas-share { top: 8px; right: 8px; left: 8px; width: auto; max-height: calc(100vh - 16px); }
 }
+@media (max-width: 760px) {
+  /* Expand the hit target into the panel padding without growing the header. */
+  .share-close { width: 44px; height: 44px; flex: none; margin-block: -8px; }
+}

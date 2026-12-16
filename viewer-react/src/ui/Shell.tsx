@@ -170,6 +170,9 @@ export function TopBar({
   sceneMode?: SceneModeName;
   onSceneMode?: (mode: SceneModeName) => void;
 }) {
+  const cycleTarget = sceneMode === '3d' ? '2d' : '3d';
+  const currentProjection = sceneMode === '3d' ? '3D globe' : sceneMode === '2d' ? '2D flat map' : '2.5D map with height';
+  const targetProjection = cycleTarget === '2d' ? '2D flat map' : '3D globe';
   return (
     <header className="atlas-top">
       <div className="atlas-wordmark"><BrandMark className="atlas-top-mark" gradientId="atlas-bm-top" aria-hidden="true" /><div className="atlas-wordmark-text"><b>Companion&nbsp;Atlas</b><span>Your life on Earth</span></div></div>
@@ -316,17 +319,18 @@ export function TopBar({
         // three. Which of the two is shown is a CSS decision (see atlas.css);
         // both are always in the DOM, so nothing here depends on measuring the
         // viewport in JavaScript. A cycle button is a weaker affordance than a
-        // segmented control — you cannot see the options — so the label says
-        // where it goes, not where it is.
+        // segmented control — you cannot see the options — so its visible text
+        // shows the current projection while its accessible name gives the
+        // switch target.
         <button
           type="button"
           className="atlas-scenemode-cycle"
-          data-label={sceneMode === '3d' ? 'Flat' : 'Globe'}
-          title={sceneMode === '3d' ? 'Switch to the flat map' : 'Switch to the globe'}
-          aria-label={sceneMode === '3d' ? 'Switch to the flat map' : 'Switch to the globe'}
-          onClick={() => onSceneMode(sceneMode === '3d' ? '2d' : '3d')}
+          data-label="View"
+          title={`Currently ${currentProjection}; switch to ${targetProjection}`}
+          aria-label={`Currently ${currentProjection}; switch to ${targetProjection}`}
+          onClick={() => onSceneMode(cycleTarget)}
         >
-          {sceneMode === '3d' ? '2D' : '3D'}
+          {SCENE_MODES.find(({ id }) => id === sceneMode)?.short}
         </button>
       )}
       {deviceNote && <span className="atlas-device-note" role="status">{deviceNote}</span>}

@@ -180,7 +180,7 @@
                 "eval": "() => { const b = document.querySelector('button.tm-play[aria-label=\"Pause\"]'); if (b) b.click(); }"
               },
               {
-                "eval": "() => { const b = document.querySelector(innerWidth <= 760 ? 'button[aria-label=\"Switch to the flat map\"]' : 'button[data-mode=\"2d\"]'); if (!b) throw new Error('2D projection control missing'); b.click(); }"
+                "eval": "() => { const b = document.querySelector(innerWidth <= 760 ? 'button.atlas-scenemode-cycle' : 'button[data-mode=\"2d\"]'); if (!b) throw new Error('2D projection control missing'); b.click(); }"
               },
               {
                 "wait": 6000
