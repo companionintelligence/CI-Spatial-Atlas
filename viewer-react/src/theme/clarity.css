@@ -163,6 +163,8 @@
   display: grid; padding: 6px; max-height: calc(100dvh - var(--content-y) - 12px); overflow: auto;
 }
 .atlas-more nav button { justify-content: start; padding: 0 14px; gap: 12px; min-height: 44px; border-radius: 11px; }
+.atlas-more .atlas-install-help { margin: 6px 14px 10px; font: 500 13px/1.55 var(--font-sans); white-space: normal; }
+#atlas-xr-flat-controls button.atlas-install { display: flex; margin-top: 8px; }
 .atlas-account { gap: 8px; justify-self: end; }
 .atlas-origin, .atlas-connect-action, .atlas-account .atlas-icon-btn {
   border-radius: 14px; padding: 0 16px; height: 44px; background: var(--atlas-glass); color: var(--atlas-fg-hi);

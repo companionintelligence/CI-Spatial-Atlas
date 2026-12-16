@@ -6,6 +6,8 @@ import type { Story } from '@companion-atlas/story';
 import { deriveModel, type AtlasMemory } from '../model/atlasModel.js';
 import { GlobeScene, type JourneyControls } from './xr/GlobeScene.js';
 import { StreetViewDialog } from '../ui/StreetViewDialog.js';
+import { InstallAtlas } from '../ui/InstallAtlas.js';
+import { mapFromXR } from './rendererChoice.js';
 import { streetViewAvailable, streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
 import { GlobeIcon, CameraIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from '../ui/icons.js';
 import { cue, setSoundEnabled, soundEnabled, unlockSound } from '../story/sound.js';
@@ -116,13 +118,8 @@ export function XRStoryScene({
     const memory = stepStop(stops, focused, direction, instant);
     if (memory) controls.current?.travel(memory);
   };
-  const back = new URL(window.location.href);
-  if (back.searchParams.get('view') === 'ar') back.searchParams.delete('view');
-  back.searchParams.delete('xremu');
-  back.searchParams.delete('emulate');
-  back.searchParams.set('renderer', 'cesium');
+  const back = mapFromXR(window.location.href);
   if (localHandoff) back.searchParams.set('xrReturn', '1');
-  else back.searchParams.delete('xrReturn');
   if (instant !== null) back.searchParams.set('t', String(Math.round(instant)));
   else if (current) back.searchParams.set('t', String(current.timeMs));
   else back.searchParams.delete('t');
@@ -271,6 +268,7 @@ export function XRStoryScene({
             setSoundEnabled(!sounds);
             setSounds(!sounds);
           }}>Sound effects {sounds ? 'on' : 'off'}</button>
+          <InstallAtlas />
         </aside>
       )}
       {entryError && <div className="xr-alert" role="alert">{entryError}</div>}

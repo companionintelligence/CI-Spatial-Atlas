@@ -16,12 +16,13 @@ import { deriveModel } from '../../model/atlasModel.js';
 import { openingMoment } from './journeyPlayback.js';
 import { restoredView } from '../../embed/embedUrl.js';
 import { XRStoryScene, type XREntry } from '../XRStoryScene.js';
+import { mapFromXR } from '../rendererChoice.js';
 import { storyPaths } from './pathData.js';
 import { StoryLoadError } from '../../ui/StoryLoadError.js';
 
 /** `entry` says which session the scene leads with: see `XRStoryScene`. */
 export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
-  const { story: loadedStory, error, loading, source, isSample, memory } = useStory();
+  const { story: loadedStory, error, loading, source, isSample, memory, historyGrantActive } = useStory();
   const [localStory, setLocalStory] = useState<typeof loadedStory>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [localLoading, setLocalLoading] = useState(true);
@@ -55,19 +56,17 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
   }
 
   if (error || localError || !model || !story) {
-    return <StoryLoadError error={error ?? localError} memoryUrl={memory?.url} />;
+    return <StoryLoadError error={error ?? localError} memoryUrl={memory?.url}
+      historyScope={historyGrantActive && !localError} />;
   }
 
   if (source === 'memory' && model.memories.length === 0 && storyPaths(story).length === 0) {
     return (
       <div className="atlas-boot">
         <div className="msg">
-          <strong>Connected to Companion Memory — no located memories yet.</strong>
-          <span>
-            The search matched nothing with coordinates. Memories need a location to appear on the globe;
-            imports without GPS won’t show here.
-          </span>
-          <span className="dim">Connected to {memory?.url}</span>
+          <strong>No places found in this search</strong>
+          <span>Companion Memory connected, but none of the matching memories have coordinates.</span>
+          <a className="atlas-btn primary" href={mapFromXR(window.location.href).href}>Return to map</a>
         </div>
       </div>
     );

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   chooseRenderer,
   isIOSWebView,
+  mapFromXR,
   parseRendererRequest,
   withARView,
   type RendererRequest,
@@ -19,6 +20,20 @@ const AR: XRSupport = { immersiveVR: false, immersiveAR: true };
 const BOTH: XRSupport = { immersiveVR: true, immersiveAR: true };
 const PLAIN: RendererRequest = { forced: null, wantsAR: false };
 const ASK_AR: RendererRequest = { forced: null, wantsAR: true };
+
+describe('returning to the map from XR', () => {
+  it('leaves XR even when AR is requested on a headset and keeps the Memory slice', () => {
+    const url = mapFromXR('https://example.org/?view=%20AR&renderer=xr&memoryStart=2026-01-01&memoryLimit=24&emulate=1&xremu&xrReturn=1');
+    expect(chooseRenderer(parseRendererRequest(url.search), BOTH)).toBe('cesium');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      renderer: 'cesium', memoryStart: '2026-01-01', memoryLimit: '24',
+    });
+  });
+
+  it('preserves a shared camera pose instead of treating it as an AR request', () => {
+    expect(mapFromXR('https://example.org/?view=1,2,3,4,5').searchParams.get('view')).toBe('1,2,3,4,5');
+  });
+});
 
 /** An `isSessionSupported` that answers from a table and records what it was asked. */
 function fakeXR(supported: Record<string, boolean>): XRLike & { calls: string[] } {
