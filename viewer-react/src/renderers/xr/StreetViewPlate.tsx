@@ -29,20 +29,22 @@ export interface StreetViewPlateProps {
   memories: AtlasMemory[];
   focusedId: string | null;
   googleReady: boolean;
+  immersive?: boolean;
   onOpenStreet?: (memory: AtlasMemory) => void;
   hand?: XRHandedness;
 }
 
-export function StreetViewPlate({ world, memories, focusedId, googleReady, onOpenStreet, hand = 'left' }: StreetViewPlateProps) {
+export function StreetViewPlate({ world, memories, focusedId, googleReady, onOpenStreet, immersive, hand = 'left' }: StreetViewPlateProps) {
   if (!googleReady || !focusedId || (!onOpenStreet && !streetViewAvailable())) return null;
   const memory = memories.find(m => m.id === focusedId);
   if (!memory || !streetViewPanoramaUrl(memory.lat, memory.lon)) return null;
   // Never transfer a request to the next stop or to a fallback globe.
   return <StreetControl key={JSON.stringify([memory.id, memory.lat, memory.lon])}
-    memory={memory} world={world} hand={hand} onOpenStreet={onOpenStreet} />;
+    memory={memory} immersive={immersive} world={world} hand={hand} onOpenStreet={onOpenStreet} />;
 }
 
-function StreetControl({ memory, world, hand, onOpenStreet }: {
+function StreetControl({ memory, world, hand, onOpenStreet, immersive }: {
+  immersive?: boolean;
   onOpenStreet?: (memory: AtlasMemory) => void;
   memory: AtlasMemory; world: WorldHandle; hand: XRHandedness;
 }) {
@@ -71,14 +73,14 @@ function StreetControl({ memory, world, hand, onOpenStreet }: {
       setCard(drawPeekPlate({
         image: photo, title: memory.title, when: memory.whenDate,
         credit: photo ? peekCredit(shot?.captured) : null,
-        absence, action: onOpenStreet ? 'Select to exit XR' : open ? 'Select to close' : 'Select to preview',
+        absence, action: immersive ? 'Select to enter 360°' : onOpenStreet ? 'Select to exit XR' : open ? 'Select to close' : 'Select to preview',
       }));
     };
 
     void labelFontReady().then(() => {
       if (!live) return;
       if (!shot) {
-        compose(null, onOpenStreet ? 'Street View in Atlas browser' : !open ? 'Open Street View' : status === 'checking' || status === 'idle'
+        compose(null, immersive ? 'Street View · 360°' : onOpenStreet ? 'Street View in Atlas browser' : !open ? 'Open Street View' : status === 'checking' || status === 'idle'
           ? 'Checking nearby streets…' : streetViewMessage[status]);
         return;
       }
@@ -98,7 +100,7 @@ function StreetControl({ memory, world, hand, onOpenStreet }: {
       window.clearTimeout(timer);
       if (image) image.onload = image.onerror = null;
     };
-  }, [memory.title, memory.whenDate, open, status, shot, onOpenStreet]);
+  }, [memory.title, memory.whenDate, open, status, shot, onOpenStreet, immersive]);
 
   useEffect(() => () => card?.texture.dispose(), [card]);
   const geometry = useMemo(() => card

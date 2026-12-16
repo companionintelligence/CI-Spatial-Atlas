@@ -101,6 +101,7 @@ jobs:
           # The existing key works for Embed. Keep direct billed services
           # opt-in so neither renderer opens a denied Maps session before ion.
           VITE_GOOGLE_MAPS_API_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_DIRECT_KEY || '' }}
+          VITE_GOOGLE_STREET_TILES_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_STREET_TILES_KEY || '' }}
           VITE_GOOGLE_MAPS_EMBED_KEY: ${{ inputs.deploy && (secrets.VITE_GOOGLE_MAPS_EMBED_KEY || secrets.VITE_GOOGLE_MAPS_API_KEY) || '' }}
           VITE_OIDC_ISSUER: https://hub.ci.computer/api/auth
           VITE_OIDC_CLIENT_ID: companion-atlas

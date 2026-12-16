@@ -91,7 +91,12 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
 - **Timeline playback** — scrub or play the journey in time order, with
   day/night lighting driven off the clock.
 - **WebXR** — grab-to-rotate and squeeze-to-zoom locomotion, memory pins, a
-  wrist menu, and an option to open Street View in the Atlas browser and return to VR.
+  wrist menu and an immersive Street View photo sphere. Choose a memory, then
+  select **Street View · 360°** on the off hand. Look toward a street and push
+  the stick up to follow it, down for the opposite direction or sideways to
+  turn 30°. B and Y also step through linked panoramas. A or X returns to the
+  same place on the globe. The capture date belongs to the panorama. Street
+  imagery is a monoscopic photo viewed in both eyes, with no invented depth.
 
   WebXR controller triggers select pins and wrist controls. Tracked-hand pinches
   can grab the globe, but selecting wrist rows and comfort toggles with hands
@@ -127,12 +132,15 @@ bundled demo story on offline imagery, and says so. To go further, put these in
 |---|---|
 | `VITE_CESIUM_ION_TOKEN` | Real ion World Imagery, World Terrain, OSM Buildings — free from [ion.cesium.com](https://ion.cesium.com/) |
 | `VITE_GOOGLE_MAPS_API_KEY` | Photorealistic 3D buildings, WebXR Street View Static previews and the web panorama when no separate embed key is set |
+| `VITE_GOOGLE_STREET_TILES_KEY` | Dedicated site-restricted Map Tiles key for immersive VR panoramas. Configure Street View Tiles quotas before enabling. |
 | `VITE_GOOGLE_MAPS_EMBED_KEY` | Optional dedicated Maps Embed API key for interactive Street View. Restrict it to the Atlas website and Maps Embed API. |
 | `VITE_MAPBOX_TOKEN` | Sharper satellite basemap |
 | `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN` | Your real located memories from CI-Server |
 | `VITE_COMPANION_HUB_URL` | Your Companion Hub, which names the Memory server when `VITE_MEMORY_URL` is not set ([docs/DISCOVERY.md](docs/DISCOVERY.md)) |
 
-The Cloudflare workflow supplies the existing website key to Embed only. Set the dedicated `VITE_GOOGLE_MAPS_EMBED_KEY` secret to override it. Both renderers open Google's 3D tiles through Cesium ion unless a billing-enabled `VITE_GOOGLE_MAPS_DIRECT_KEY` secret is configured for Map Tiles and Street View Static. Without a direct key, the XR wrist control explicitly offers to leave the session for the interactive panorama, with a return button in Atlas.
+The Cloudflare workflow supplies the existing website key to Embed only. Set the dedicated `VITE_GOOGLE_MAPS_EMBED_KEY` secret to override it. Both renderers open Google's 3D tiles through Cesium ion unless a billing-enabled `VITE_GOOGLE_MAPS_DIRECT_KEY` secret is configured for Map Tiles and Street View Static. The separate Street View Tiles key permits VR without enabling direct Google 3D. Selecting the wrist control starts a temporary Google session and requests the location at five decimal places. Each step loads one panorama at up to 4096 × 2048 pixels, with a maximum of 32 tiles. The viewer discards each texture when replaced or closed. It never stores the tiles or puts the panorama IDs in a saved journey. See [Street View Tiles](https://developers.google.com/maps/documentation/tile/streetview) and [Google Maps quotas](https://developers.google.com/maps/documentation/tile/usage-and-billing).
+
+On initial failure, A or X returns to the globe, Y retries and B explicitly leaves VR for the interactive Atlas browser panorama if available. Without a tile key, the browser handoff remains available when configured. AR keeps the room visible.
 
 URL params override all of them per load: `?memory=<url>&token=<jwt>` for live
 memory, `?story=<url>` for a published story, `?renderer=cesium|xr` to force a

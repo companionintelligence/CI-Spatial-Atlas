@@ -19,6 +19,9 @@ export interface RooftopOptions {
 // also include pins, paths and user models, which are unreliable for elevation.
 const surfaces = new WeakMap<Cesium.Viewer, Cesium.Cesium3DTileset>();
 const outlines = new WeakSet<Cesium.Cesium3DTileset>();
+// Use actual camera-to-site distance. A high-altitude city still needs
+// close-up detail, and looking down from orbit should release that budget.
+const closeTargets = new WeakMap<Cesium.Cesium3DTileset, Cesium.Cartesian3>();
 export function registerBuildingSurface(viewer: Cesium.Viewer, tileset: Cesium.Cesium3DTileset, kind: 'osm' | 'photorealistic') {
   if (kind === 'osm') outlines.add(tileset);
   surfaces.set(viewer, tileset);
@@ -50,7 +53,8 @@ export function centerSurface(viewer: Cesium.Viewer): Cesium.Cartesian3 | undefi
 
 /** Reserve the most detailed tiles for the near field. A wider tolerance
  * while orbiting avoids requesting street detail across an entire continent. */
-export function detailAt(height: number, compact: boolean) {
+export function detailAt(height: number, compact: boolean, nearPhoto = false) {
+  if (nearPhoto) return { ground: compact ? 1.25 : 1, mesh: compact ? 2.5 : 1.5 };
   if (height < 3_000) return { ground: compact ? 1.25 : 1, mesh: compact ? 4 : 2.5 };
   if (height < 30_000) return { ground: compact ? 1.6 : 1.3, mesh: compact ? 7 : 5 };
   if (height < 250_000) return { ground: 1.75, mesh: 9 };
@@ -62,11 +66,13 @@ export function mountAltitudeDetail(viewer: Cesium.Viewer) {
   const original = scene.globe.maximumScreenSpaceError;
   const update = () => {
     const height = camera.positionCartographic.height;
-    const quality = detailAt(height, scene.canvas.clientWidth < 720);
+    const mesh = surfaces.get(viewer);
+    const target = mesh && closeTargets.get(mesh);
+    const nearPhoto = target && Cesium.Cartesian3.distanceSquared(camera.positionWC, target) < 180 * 180;
+    const quality = detailAt(height, scene.canvas.clientWidth < 720, nearPhoto);
     if (scene.globe.maximumScreenSpaceError !== quality.ground) {
       scene.globe.maximumScreenSpaceError = quality.ground;
     }
-    const mesh = surfaces.get(viewer);
     if (mesh && !mesh.isDestroyed() && mesh.maximumScreenSpaceError !== quality.mesh) {
       mesh.maximumScreenSpaceError = quality.mesh;
     }
@@ -95,20 +101,44 @@ export function closeUpPose(
 ) {
   const target = Cesium.Cartographic.toCartesian(site);
   const local = Cesium.Transforms.eastNorthUpToFixedFrame(target);
-  // Untextured models need enough distance to read the surrounding blocks.
-  const nearBuilding = mode === 'photorealistic';
-  const setback = mode === 'approach' ? 180 : mode === 'osm' ? 220 : nearBuilding ? 38 : 62;
-  let rise = mode === 'approach' ? 680 : mode === 'osm' ? 175 : nearBuilding ? 22 : 145;
-  const eye = (fraction: number) => Cesium.Matrix4.multiplyByPoint(local, new Cesium.Cartesian3(
-    -Math.sin(heading) * setback * fraction, -Math.cos(heading) * setback * fraction, rise * fraction,
-  ), new Cesium.Cartesian3());
-  if (sample) {
-    for (const fraction of [0.5, 1]) {
-      const obstacle = safeHeight(() => sample(Cesium.Cartographic.fromCartesian(eye(fraction))));
-      if (usable(obstacle)) rise = Math.max(rise, (obstacle - site.height + 8) / fraction);
+  // At 60° horizontal FOV the photo view spans about 114 m. This fits a
+  // roof and its street, without magnifying a single low-resolution wall.
+  const photo = mode === 'photorealistic';
+  const setback = mode === 'approach' ? 180 : mode === 'osm' ? 220 : photo ? 84 : 62;
+  const rise = mode === 'approach' ? 680 : mode === 'osm' ? 175 : photo ? 52 : 145;
+  const candidate = (bearing: number) => {
+    let lift = rise;
+    let covered = true;
+    const eye = (fraction: number) => Cesium.Matrix4.multiplyByPoint(local, new Cesium.Cartesian3(
+      -Math.sin(bearing) * setback * fraction, -Math.cos(bearing) * setback * fraction, lift * fraction,
+    ), new Cesium.Cartesian3());
+    if (sample) {
+      for (const fraction of photo ? [0.25, 0.5, 0.75, 1] : [0.5, 1]) {
+        const obstacle = safeHeight(() => sample(Cesium.Cartographic.fromCartesian(eye(fraction))));
+        if (usable(obstacle)) {
+          const clearance = photo && fraction === 1 ? 15 : 8;
+          lift = Math.max(lift, (obstacle - site.height + clearance) / fraction);
+        } else if (photo) {
+          // Missing neighbors while tiles refine are not evidence of clear air.
+          covered = false;
+          lift = Math.max(lift, rise + 24);
+        }
+      }
+    }
+    return { destination: eye(1), lift, covered };
+  };
+  let view = candidate(heading);
+  if (photo && view.lift > rise + 24) {
+    // Keep the reader's bearing on a clear approach. If a tower would force
+    // a near-vertical view, look around it. Bound the extra picks to two
+    // nearby bearings, once per flight and never on the render loop.
+    for (const offset of [Math.PI / 6, -Math.PI / 6]) {
+      const side = candidate(heading + offset);
+      if (side.covered && side.lift + 8 < view.lift) view = side;
+      if (view.lift === rise) break;
     }
   }
-  const destination = eye(1);
+  const { destination } = view;
   const direction = Cesium.Cartesian3.subtract(target, destination, new Cesium.Cartesian3());
   Cesium.Cartesian3.normalize(direction, direction);
   const vertical = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(target);
@@ -285,6 +315,7 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
         targetMesh = hit.mesh;
         surface = outlines.has(targetMesh) ? 'osm' : 'photorealistic';
         site.height = hit.height;
+        if (surface === 'photorealistic') closeTargets.set(targetMesh, Cesium.Cartographic.toCartesian(site));
       }
     }
     if (!current()) return cancel();

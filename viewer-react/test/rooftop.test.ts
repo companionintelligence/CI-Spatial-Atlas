@@ -64,6 +64,47 @@ describe('flight to the selected surface', () => {
     expect(Cesium.Cartesian3.dot(pose.orientation.up, pose.orientation.direction)).toBeCloseTo(0);
   });
 
+  it('frames the street and roof without changing the heading when the approach is clear', () => {
+    const site = Cesium.Cartographic.fromDegrees(-73.98, 40.76, 65);
+    const target = Cesium.Cartographic.toCartesian(site);
+    const pose = closeUpPose(site, 0, 'photorealistic', () => 65);
+    const eye = Cesium.Cartographic.fromCartesian(pose.destination);
+    expect(eye.longitude).toBeCloseTo(site.longitude, 8);
+    expect(eye.latitude).toBeLessThan(site.latitude);
+    expect(eye.height).toBeCloseTo(117);
+    expect(Cesium.Cartesian3.distance(target, pose.destination)).toBeCloseTo(Math.hypot(84, 52));
+  });
+
+  it('looks around a narrow tower between the target and the camera instead of flying above the skyline', () => {
+    const site = Cesium.Cartographic.fromDegrees(-73.98, 40.76, 65);
+    const target = Cesium.Cartographic.toCartesian(site);
+    const pick = vi.fn((p: Cesium.Cartographic) =>
+      Math.abs(p.longitude - site.longitude) < 0.000002 && p.latitude < site.latitude - 0.000008 ? 260 : 65);
+    const pose = closeUpPose(site, 0, 'photorealistic', pick);
+    const eye = Cesium.Cartographic.fromCartesian(pose.destination);
+    expect(Math.abs(eye.longitude - site.longitude)).toBeGreaterThan(0.000002);
+    expect(eye.height).toBeCloseTo(117);
+    const line = new Cesium.Ray(pose.destination, pose.orientation.direction);
+    const center = Cesium.Ray.getPoint(line, Cesium.Cartesian3.distance(target, pose.destination));
+    expect(Cesium.Cartesian3.distance(center, target)).toBeLessThan(0.01);
+    expect(pick.mock.calls.length).toBeLessThanOrEqual(12);
+  });
+
+  it('leaves extra clearance when neighboring geometry is still missing', () => {
+    const site = Cesium.Cartographic.fromDegrees(0, 0, 40);
+    const pose = closeUpPose(site, 0, 'photorealistic', () => undefined);
+    expect(Cesium.Cartographic.fromCartesian(pose.destination).height).toBeCloseTo(116);
+  });
+
+  it('never chooses an unmeasured side street just because the known approach needs more clearance', () => {
+    const site = Cesium.Cartographic.fromDegrees(0, 0, 40);
+    const pose = closeUpPose(site, 0, 'photorealistic', p =>
+      Math.abs(p.longitude) < 0.0000001 ? 94 : undefined);
+    const eye = Cesium.Cartographic.fromCartesian(pose.destination);
+    expect(eye.longitude).toBeCloseTo(site.longitude, 8);
+    expect(eye.height).toBeGreaterThan(116);
+  });
+
   it('uses a single instant aerial view without a Google tileset or terrain', async () => {
     const { viewer, camera, changes, opts } = setup();
     flyToRooftop(viewer, point, opts);
@@ -99,7 +140,7 @@ describe('flight to the selected surface', () => {
     expect(changes.at(-1)?.message).not.toMatch(/roof/i);
     expect(scene.postRender.numberOfListeners).toBe(0);
     const destination = camera.flyTo.mock.calls[1]![0].destination as Cesium.Cartesian3;
-    expect(Cesium.Cartographic.fromCartesian(destination).height).toBeCloseTo(100);
+    expect(Cesium.Cartographic.fromCartesian(destination).height).toBeCloseTo(130);
     expect(centerSurface(viewer)).toEqual(Cesium.Cartographic.toCartesian(location));
   });
 
@@ -140,7 +181,7 @@ describe('flight to the selected surface', () => {
     expect(heights()).toEqual([680, 145]);
     mesh.getHeight.mockReturnValue(92);
     await vi.advanceTimersByTimeAsync(1_100);
-    expect(heights()).toEqual([680, 145, 114]);
+    expect(heights()).toEqual([680, 145, 144]);
     expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 92 });
     expect(changes.filter(s => s.phase === 'arrived')).toHaveLength(1);
     expect(scene.postRender.numberOfListeners).toBe(0);
@@ -243,6 +284,27 @@ describe('flight to the selected surface', () => {
     expect(camera.flyTo).toHaveBeenCalledOnce();
     expect(scene.postRender.numberOfListeners).toBe(0);
     expect(scene.morphStart.numberOfListeners).toBe(0);
+  });
+
+  it('reserves finer detail for the measured roof even at high elevation, then releases it on zoom out', async () => {
+    vi.useFakeTimers();
+    const { viewer, camera, scene, attach, opts } = setup();
+    const mesh = attach(1_650);
+    const remove = mountAltitudeDetail(viewer);
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(1);
+    camera.positionWC = camera.flyTo.mock.calls.at(-1)![0].destination as Cesium.Cartesian3;
+    camera.positionCartographic = Cesium.Cartographic.fromCartesian(camera.positionWC);
+    scene.preRender.raiseEvent();
+    expect(mesh.maximumScreenSpaceError).toBe(1.5);
+    scene.canvas.clientWidth = 390;
+    scene.preRender.raiseEvent();
+    expect(mesh.maximumScreenSpaceError).toBe(2.5);
+    camera.positionWC = Cesium.Cartesian3.fromDegrees(point.lon, point.lat, 2_000);
+    camera.positionCartographic = Cesium.Cartographic.fromCartesian(camera.positionWC);
+    scene.preRender.raiseEvent();
+    expect(mesh.maximumScreenSpaceError).toBe(4);
+    remove();
   });
 
   it('selects near-field detail on descent and releases it in orbit', () => {
