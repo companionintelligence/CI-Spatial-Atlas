@@ -611,11 +611,13 @@ export function GlobeScene({
           credit has to be readable in the headset, where there is no DOM to
           put it in, without the wearer having to look at the floor. */}
       <group ref={hud} position={[0, 1.6, 0]}>
+        {/* Keep the persistent cards outside the planet's silhouette. The
+            centre stays available for routes, pins and the place itself. */}
         {session &&
-          <InfoPanel world={world} heading="Companion Atlas" lines={status} position={[0, -0.34, -1.2]} height={0.15} />}
-        {/* The clock stays above the globe in the same arrival frame. */}
+          <InfoPanel world={world} heading="Companion Atlas" lines={status} position={[-0.85, -0.16, -1.2]} height={0.15} />}
+        {/* The clock stays beside the globe in the same arrival frame. */}
         {clock && session ? (
-          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0, 0.39, -1.15]} height={0.17} />
+          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.8, 0.38, -1.15]} height={0.17} />
         ) : null}
         {session && credits.length > 0 &&
           <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1} />}
