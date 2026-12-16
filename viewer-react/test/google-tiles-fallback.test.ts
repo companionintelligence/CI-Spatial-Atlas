@@ -82,6 +82,36 @@ describe('Google 3D Tiles surface fallback', () => {
     detach();
   });
 
+  it('keeps a covered city during slow refinement but rejects partial or stale views', () => {
+    vi.useFakeTimers();
+    const { scene, viewer, tileset, render, creditDisplay } = setup();
+    const pickEllipsoid = vi.fn(() => Cesium.Cartesian3.fromDegrees(-73.98, 40.76));
+    Object.assign(viewer, { camera: { pickEllipsoid } });
+    Object.assign(scene, { canvas: { clientWidth: 1600, clientHeight: 900 } });
+    const height = vi.fn(() => 85 as number | undefined).mockReturnValueOnce(91).mockReturnValueOnce(undefined);
+    Object.assign(tileset, { getHeight: height });
+    const unavailable = vi.fn();
+    const detach = attachPhotorealisticTiles(viewer, tileset, unavailable);
+    render(true, false);
+    expect(height).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_600);
+    render(true, false);
+    render(true, false);
+    expect(height).toHaveBeenCalledTimes(2);
+    expect(scene.globe.show).toBe(true);
+    vi.advanceTimersByTime(1_100);
+    render(false, false);
+    expect(scene.globe.show).toBe(true);
+    render(true, false);
+    expect(height).toHaveBeenCalledTimes(7);
+    expect(scene.globe.show).toBe(false);
+    expect(creditDisplay.addStaticCredit).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(20_000);
+    expect(unavailable).not.toHaveBeenCalled();
+    detach();
+    expect(scene.globe.show).toBe(true);
+  });
+
   it('reserves room as the provider credits wrap and releases it on detach', () => {
     const { viewer, tileset, render, style, creditDisplay } = setup();
     const disconnect = vi.fn();

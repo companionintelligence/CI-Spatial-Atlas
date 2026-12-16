@@ -105,6 +105,24 @@ export function attachOsmBuildings(viewer: Cesium.Viewer, tiles: Cesium.Cesium3D
   return detach;
 }
 
+// A visible city can continue refining for minutes. Confirm actual, rendered
+// mesh coverage across the view before allowing the base globe to disappear
+// early. An isolated tile or a frame looking into space is insufficient.
+function meshCoversView(viewer: Cesium.Viewer, mesh: Cesium.Cesium3DTileset) {
+  const { canvas, globe } = viewer.scene;
+  if (!canvas?.clientWidth || !canvas.clientHeight) return false;
+  try {
+    for (const [x, y] of [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.85, 0.85], [0.15, 0.85]] as const) {
+      const pixel = new Cesium.Cartesian2(canvas.clientWidth * x, canvas.clientHeight * y);
+      const hit = viewer.camera.pickEllipsoid(pixel, globe.ellipsoid);
+      if (!hit) return false;
+      const site = Cesium.Cartographic.fromCartesian(hit, globe.ellipsoid);
+      if (!Number.isFinite(mesh.getHeight(site, viewer.scene))) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+
 /** Keep the working globe visible until Google's initial view has loaded. */
 export function attachPhotorealisticTiles(
   viewer: Cesium.Viewer,
@@ -117,6 +135,7 @@ export function attachPhotorealisticTiles(
   let active = true;
   let ready = false;
   let hasVisibleTile = false;
+  let probeAfter = performance.now() + 1_500;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stopHeight = watchCreditHeight(creditDisplay.container);
   // initialTilesLoaded only fires once and can precede the first visible
@@ -127,7 +146,13 @@ export function attachPhotorealisticTiles(
     if (!active || ready || viewer.isDestroyed()) return;
     const visible = hasVisibleTile;
     hasVisibleTile = false;
-    if (!visible || !tileset.tilesLoaded || scene.mode !== Cesium.SceneMode.SCENE3D) return;
+    if (!visible || scene.mode !== Cesium.SceneMode.SCENE3D) return;
+    if (!tileset.tilesLoaded) {
+      const now = performance.now();
+      if (now < probeAfter) return;
+      probeAfter = now + 1_000;
+      if (!meshCoversView(viewer, tileset)) return;
+    }
     ready = true;
     clearTimeout(timer);
     stopVisible();
@@ -997,7 +1022,7 @@ export function CesiumStoryViewer({
         if (switched || cancelled || viewer.isDestroyed()) { ts.destroy?.(); return; }
         clearTimeout(handshake);
         // The tileset object exists before it has visible ground. Keep the
-        // regular globe in place until the first view is fully rendered; a
+        // regular globe in place until the first view has real coverage; a
         // stalled or rejected tile otherwise leaves a black planet.
         detach = attachPhotorealisticTiles(viewer, ts, fallback);
         if (source === 'ion') buildingSourceRef.current?.('Google Maps · 3D via Cesium ion');
