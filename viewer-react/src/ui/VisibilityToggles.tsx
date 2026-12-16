@@ -26,7 +26,8 @@ const CATEGORIES: ReadonlyArray<{ key: AuthoredCategory; label: string }> = [
  * which *categories of authored content* are. Hidden categories stay in the
  * story — this only ever changes what is drawn, never what is saved.
  */
-export function VisibilityToggles({ open, hidden, onToggleCategory, onToggle, onClose }: {
+export function VisibilityToggles({ inline, open, hidden, onToggleCategory, onToggle, onClose }: {
+  inline?: boolean;
   open: boolean;
   hidden: ReadonlySet<AuthoredCategory>;
   onToggleCategory: (category: AuthoredCategory) => void;
@@ -36,7 +37,7 @@ export function VisibilityToggles({ open, hidden, onToggleCategory, onToggle, on
   const popRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     const onDown = (e: PointerEvent) => {
       if (!popRef.current?.contains(e.target as Node)) onClose();
@@ -47,8 +48,19 @@ export function VisibilityToggles({ open, hidden, onToggleCategory, onToggle, on
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, inline]);
 
+  const rows = CATEGORIES.map(({ key, label }) => (
+            <label className="vis-row" key={key}>
+              <input
+                type="checkbox"
+                checked={!hidden.has(key)}
+                onChange={() => onToggleCategory(key)}
+              />
+              <span>{label}</span>
+            </label>
+          ));
+  if (inline) return <>{rows}</>;
   return (
     <div className="atlas-vis" ref={popRef}>
       <button
@@ -68,16 +80,7 @@ export function VisibilityToggles({ open, hidden, onToggleCategory, onToggle, on
         <div className="atlas-vis-pop" role="dialog" aria-label="What's shown on the globe">
           <div className="atlas-menu-head"><strong>Display</strong><button type="button" aria-label="Close display menu" onClick={onClose}>×</button></div>
           <div className="lay-head">On the globe</div>
-          {CATEGORIES.map(({ key, label }) => (
-            <label className="vis-row" key={key}>
-              <input
-                type="checkbox"
-                checked={!hidden.has(key)}
-                onChange={() => onToggleCategory(key)}
-              />
-              <span>{label}</span>
-            </label>
-          ))}
+          {rows}
           <div className="lay-head">Map key</div>
           <div className="atlas-map-key" aria-hidden="true">
             <span><i className="photo" /> Photo or video</span>

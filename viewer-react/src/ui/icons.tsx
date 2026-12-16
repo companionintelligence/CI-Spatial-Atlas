@@ -84,17 +84,11 @@ export const NextIcon = (p: P) => <svg {...S({ ...p, fill: 'currentColor', strok
 export function BrandMark({ gradientId = 'atlas-bm', ...props }: P & { gradientId?: string }) {
   return (
     <svg viewBox="0 0 100 100" {...props} role="img" aria-label="Companion Intelligence">
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#066c80" /><stop offset=".55" stopColor="#00a9a7" /><stop offset="1" stopColor="#72ddd4" />
-        </linearGradient>
-      </defs>
-      <g fill="none" stroke={`url(#${gradientId})`} strokeWidth="6" strokeLinecap="round">
-        <circle cx="50" cy="50" r="46" />
-        <ellipse cx="50" cy="50" rx="21" ry="46" />
-        <line x1="4" y1="50" x2="96" y2="50" />
-        <line x1="13" y1="28" x2="87" y2="28" />
-        <line x1="13" y1="72" x2="87" y2="72" />
+      <g transform="rotate(-26 50 50)" stroke="#ffbd65" strokeWidth="4.4" fill="none">
+        <circle cx="50" cy="50" r="36" />
+        <ellipse cx="50" cy="50" rx="16" ry="36"/>
+        <ellipse cx="50" cy="50" rx="48" ry="12" strokeWidth="3"/>
+        <circle cx="93" cy="45" r="6" fill="#ffbd65" stroke="none"/>
       </g>
     </svg>
   );

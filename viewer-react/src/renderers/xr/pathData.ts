@@ -36,7 +36,7 @@ export function storyPaths(story: Story): StoryPath[] {
     const points = sampled(raw);
     const needed = points.length - 1 + Number(closed);
     if (segments + needed > MAX_SEGMENTS) return;
-    result.push({ id, title: title || 'Imported route', color: color && HEX.test(color) ? color : '#58ebbf', points, closed, width });
+    result.push({ id, title: title || 'Imported route', color: color && HEX.test(color) ? color : '#fff1c9', points, closed, width });
     segments += needed;
   };
 
@@ -114,7 +114,7 @@ export function journeyLinks(memories: readonly AtlasMemory[]): StoryPath[] {
         height: 80_000 + Math.sin(Math.PI * t) * 400_000,
       });
     }
-    result.push({ id: `journey:${i}`, title: 'Approximate journey between memories', color: '#72ddd4', points, closed: false, width: 3, inferred: true });
+    result.push({ id: `journey:${i}`, title: 'Approximate journey between memories', color: '#ffca7b', points, closed: false, width: 3, inferred: true });
   }
   return result;
 }

@@ -23,8 +23,21 @@ export interface StreetViewShot {
   captured?: string;
 }
 
-const cache = new Map<string, StreetViewShot | null>();
-const inFlight = new Map<string, Promise<StreetViewShot | null>>();
+/** The public Maps URL uses no web API key. Keep the memory's title, original
+ * timestamp and account details out of the navigation, including the referrer. */
+export function streetViewPanoramaUrl(lat?: number, lon?: number): string | null {
+  if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)
+      || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const url = new URL('https://www.google.com/maps/@');
+  url.search = new URLSearchParams({
+    api: '1', map_action: 'pano', viewpoint: `${lat.toFixed(5)},${lon.toFixed(5)}`,
+  }).toString();
+  return url.href;
+}
+
+interface Panorama { location: string; captured?: string }
+const cache = new Map<string, Panorama | null>();
+const inFlight = new Map<string, Promise<Panorama | null>>();
 
 const apiKey = (): string | undefined => {
   const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -37,43 +50,49 @@ export const streetViewAvailable = (): boolean => Boolean(apiKey());
 /** One lookup per ~11m cell; memories at one venue share a panorama. */
 const keyFor = (lat: number, lon: number) => `${lat.toFixed(4)},${lon.toFixed(4)}`;
 
+async function lookup(lat: number, lon: number, key: string, signal?: AbortSignal): Promise<Panorama | null> {
+  const id = keyFor(lat, lon);
+  if (cache.has(id)) return cache.get(id) ?? null;
+  const pending = inFlight.get(id);
+  if (pending) return pending;
+
+  const req = (async (): Promise<Panorama | null> => {
+    try {
+      const location = `${lat},${lon}`;
+      const res = await fetch(`${META}?${new URLSearchParams({ location, key })}`, {
+        signal: signal ?? AbortSignal.timeout?.(8000), referrerPolicy: 'strict-origin',
+      });
+      if (!res.ok) return null;
+      const meta = (await res.json()) as { status?: string; date?: string };
+      // Cache confirmed coverage gaps. A timeout or service failure can recover.
+      if (meta.status !== 'OK' && meta.status !== 'ZERO_RESULTS') return null;
+      const panorama = meta.status === 'OK'
+        ? { location, captured: typeof meta.date === 'string' ? meta.date : undefined } : null;
+      cache.set(id, panorama);
+      return panorama;
+    } catch {
+      return null;
+    }
+  })();
+
+  inFlight.set(id, req);
+  try { return await req; } finally { inFlight.delete(id); }
+}
+
 export async function fetchStreetView(
   lat: number,
   lon: number,
   opts: { width?: number; height?: number; signal?: AbortSignal } = {},
 ): Promise<StreetViewShot | null> {
   const key = apiKey();
-  if (!key || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-
-  const id = keyFor(lat, lon);
-  if (cache.has(id)) return cache.get(id) ?? null;
-  const pending = inFlight.get(id);
-  if (pending) return pending;
-
-  const req = (async (): Promise<StreetViewShot | null> => {
-    try {
-      const res = await fetch(`${META}?location=${lat},${lon}&key=${key}`, { signal: opts.signal });
-      if (!res.ok) return null;
-      const meta = (await res.json()) as { status?: string; date?: string };
-      // ZERO_RESULTS is normal and common — plenty of real places have no
-      // panorama (indoors, private, rural). Not an error worth surfacing.
-      if (meta.status !== 'OK') return null;
-
-      const w = opts.width ?? 640;
-      const h = opts.height ?? 320;
-      return {
-        url: `${IMAGE}?size=${w}x${h}&location=${lat},${lon}&fov=80&pitch=0&key=${key}`,
-        captured: meta.date,
-      };
-    } catch {
-      return null;
-    } finally {
-      inFlight.delete(id);
-    }
-  })();
-
-  inFlight.set(id, req);
-  const result = await req;
-  cache.set(id, result);
-  return result;
+  if (!key || !streetViewPanoramaUrl(lat, lon)) return null;
+  const panorama = await lookup(lat, lon, key, opts.signal);
+  if (!panorama) return null;
+  // The inspector and VR plate share metadata but request different aspect ratios.
+  const size = (n: number) => Number.isFinite(n) ? Math.min(640, Math.max(1, Math.round(n))) : 640;
+  const params = new URLSearchParams({
+    size: `${size(opts.width ?? 640)}x${size(opts.height ?? 320)}`,
+    location: panorama.location, fov: '80', pitch: '0', return_error_code: 'true', key,
+  });
+  return { url: `${IMAGE}?${params}`, captured: panorama.captured };
 }

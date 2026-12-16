@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { guardRootTileStalls, watchTerrainFailure } from '../renderers/terrain.js';
 import { isAvailableAt, sortLayers, type AtlasLayer, type LayerOptions } from './model.js';
 
 /**
@@ -44,6 +45,8 @@ export function isAtlasManagedImagery(layer: Cesium.ImageryLayer): boolean {
 }
 
 export interface LayerScene {
+  /** A default terrain handshake may finish after a custom terrain is active. */
+  setBaseTerrain(provider: Cesium.TerrainProvider): void;
   /** Apply a stack. Safe to call on every render; it diffs. */
   sync(layers: readonly AtlasLayer[], atMs?: number | null): void;
   /** Remove everything this scene mounted and restore the original terrain. */
@@ -52,9 +55,12 @@ export interface LayerScene {
 
 interface Mounted {
   fingerprint: string;
+  shown: boolean;
+  opacity: number;
   imagery?: Cesium.ImageryLayer;
   dataSource?: Cesium.DataSource;
   tileset?: Cesium.Cesium3DTileset;
+  stopTerrain?: () => void;
   /** Set while an async mount is in flight; cleared if it is superseded. */
   cancelled?: boolean;
   credit?: Cesium.Credit;
@@ -207,24 +213,33 @@ export function createImageryProvider(layer: AtlasLayer, atMs?: number | null): 
  * rendering bug, and this way the slider simply has no effect on them.
  */
 export function applyDataSourceAlpha(ds: Cesium.DataSource, alpha: number): void {
-  const withAlpha = (c: Cesium.Color) => Cesium.Color.fromAlpha(c, alpha);
+  // Retain each authored colour so a layer can be dimmed and restored,
+  // including a polygon with its own translucent fill.
+  const withAlpha = (property: Cesium.ConstantProperty) => {
+    const original = authoredColors.get(property) ?? property.getValue(Cesium.JulianDate.now());
+    if (!(original instanceof Cesium.Color)) return;
+    authoredColors.set(property, original);
+    property.setValue(Cesium.Color.fromAlpha(original, original.alpha * alpha));
+  };
   for (const entity of ds.entities.values) {
     const point = entity.point;
     if (point?.color instanceof Cesium.ConstantProperty) {
-      point.color = new Cesium.ConstantProperty(withAlpha(point.color.getValue(Cesium.JulianDate.now())));
+      withAlpha(point.color);
     }
     const billboard = entity.billboard;
     if (billboard?.color instanceof Cesium.ConstantProperty) {
-      billboard.color = new Cesium.ConstantProperty(withAlpha(billboard.color.getValue(Cesium.JulianDate.now())));
+      withAlpha(billboard.color);
     }
     for (const graphic of [entity.polygon, entity.polyline, entity.ellipse, entity.rectangle, entity.corridor]) {
       const material = graphic?.material;
       if (material instanceof Cesium.ColorMaterialProperty && material.color instanceof Cesium.ConstantProperty) {
-        material.color = new Cesium.ConstantProperty(withAlpha(material.color.getValue(Cesium.JulianDate.now())));
+        withAlpha(material.color);
       }
     }
   }
 }
+
+const authoredColors = new WeakMap<Cesium.ConstantProperty, Cesium.Color>();
 
 /**
  * Mount a stack of layers on a viewer and keep it in step.
@@ -238,7 +253,7 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
   // Captured before we touch anything, so `destroy()` puts the globe back the
   // way the viewer configured it — Atlas's terrain may be ion's, may be the
   // ellipsoid, and this module must not decide which.
-  const baseTerrain = viewer.terrainProvider;
+  let baseTerrain = viewer.terrainProvider;
   let terrainOwner: string | null = null;
   let destroyed = false;
   /** Set by any mount/unmount, cleared by the render request in `sync`. */
@@ -252,6 +267,7 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
     const m = mounted.get(id);
     if (!m) return;
     m.cancelled = true;
+    m.stopTerrain?.();
     mounted.delete(id);
     sceneChanged = true;
     if (!viewer.isDestroyed()) {
@@ -269,7 +285,9 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
   };
 
   const mount = (layer: AtlasLayer, atMs: number | null | undefined, fp: string) => {
-    const record: Mounted = { fingerprint: fp };
+    const record: Mounted = {
+      fingerprint: fp, shown: layer.visible && isAvailableAt(layer, atMs), opacity: layer.opacity,
+    };
     mounted.set(layer.id, record);
     sceneChanged = true;
 
@@ -302,8 +320,11 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
           .then((ds) => {
             if (!alive() || record.cancelled) return;
             record.dataSource = ds;
-            viewer.dataSources.add(ds);
-            applyVectorAppearance(ds, layer);
+            ds.show = record.shown;
+            applyVectorAppearance(ds, { ...layer, opacity: record.opacity });
+            void viewer.dataSources.add(ds).then(() => {
+              if (record.cancelled && !viewer.isDestroyed()) viewer.dataSources.remove(ds, true);
+            });
             nudge();
           })
           .catch((e) => {
@@ -328,8 +349,9 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
           .then((tileset) => {
             if (!alive() || record.cancelled) { tileset.destroy?.(); return; }
             record.tileset = tileset;
+            tileset.show = record.shown;
+            applyTilesetAppearance(tileset, record.opacity);
             viewer.scene.primitives.add(tileset);
-            applyTilesetAppearance(tileset, layer);
             nudge();
           })
           .catch((e) => {
@@ -344,14 +366,21 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
             // it: two terrain layers loading at once must not race, and the
             // user may have hidden this one while it was in flight.
             if (!alive() || record.cancelled || terrainOwner !== layer.id) return;
-            viewer.terrainProvider = terrain;
+            viewer.terrainProvider = guardRootTileStalls(terrain);
+            record.stopTerrain = watchTerrainFailure(viewer, terrain, () => {
+              record.stopTerrain?.();
+              record.stopTerrain = undefined;
+              return baseTerrain;
+            });
             nudge();
           })
           .catch((e) => {
             // Keep whatever terrain is already mounted. A failed terrain swap
             // that left the globe with *no* surface would be far worse than a
             // flat one.
-            terrainOwner = null;
+            if (!alive() || record.cancelled || terrainOwner !== layer.id) return;
+            // Keep this failed mount until the layer is toggled or replaced.
+            // Retrying on every clock tick would send a storm of requests.
             console.error(`[atlas/layers] terrain "${layer.name}" failed to load; keeping the current terrain`, e);
           });
         return;
@@ -361,6 +390,7 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
 
   const sync: LayerScene['sync'] = (layers, atMs = null) => {
     if (!alive()) return;
+    if (!terrainOwner || !mounted.get(terrainOwner)?.stopTerrain) baseTerrain = viewer.terrainProvider;
     const ordered = sortLayers(layers);
     const wanted = new Set(ordered.map((l) => l.id));
 
@@ -372,10 +402,7 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
     const terrainLayer = [...ordered].reverse().find(
       (l) => l.format === 'quantized-mesh' && l.visible && isAvailableAt(l, atMs),
     );
-    if (terrainOwner && terrainOwner !== terrainLayer?.id) {
-      terrainOwner = null;
-      viewer.terrainProvider = baseTerrain;
-    }
+    if (terrainOwner && terrainOwner !== terrainLayer?.id) unmount(terrainOwner);
 
     for (const layer of ordered) {
       const fp = fingerprint(layer, atMs);
@@ -404,6 +431,13 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
       const m = mounted.get(layer.id);
       if (!m) continue;
       const shown = layer.visible && isAvailableAt(layer, atMs);
+      m.shown = shown;
+      if (m.opacity !== layer.opacity) {
+        m.opacity = layer.opacity;
+        if (m.dataSource) applyDataSourceAlpha(m.dataSource, layer.opacity);
+        if (m.tileset) applyTilesetAppearance(m.tileset, layer.opacity);
+        changed = true;
+      }
       if (m.imagery) {
         if (m.imagery.show !== shown) { m.imagery.show = shown; changed = true; }
         if (m.imagery.alpha !== layer.opacity) { m.imagery.alpha = layer.opacity; changed = true; }
@@ -411,7 +445,6 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
       if (m.dataSource && m.dataSource.show !== shown) { m.dataSource.show = shown; changed = true; }
       if (m.tileset) {
         if (m.tileset.show !== shown) { m.tileset.show = shown; changed = true; }
-        applyTilesetAppearance(m.tileset, layer);
       }
     }
 
@@ -450,6 +483,14 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
 
   return {
     sync,
+    setBaseTerrain(provider) {
+      if (!alive()) return;
+      baseTerrain = provider;
+      if (!terrainOwner || !mounted.get(terrainOwner)?.stopTerrain) {
+        viewer.terrainProvider = provider;
+        nudge();
+      }
+    },
     destroy() {
       for (const id of [...mounted.keys()]) unmount(id);
       destroyed = true;
@@ -489,12 +530,12 @@ function applyVectorAppearance(ds: Cesium.DataSource, layer: AtlasLayer): void {
 /** Opacity for a tileset. Only set when it is actually asked for: a style
  *  overrides whatever the tileset author baked in, so a full-opacity layer must
  *  leave the authored appearance alone. */
-function applyTilesetAppearance(tileset: Cesium.Cesium3DTileset, layer: AtlasLayer): void {
-  if (layer.opacity >= 1) {
+function applyTilesetAppearance(tileset: Cesium.Cesium3DTileset, opacity: number): void {
+  if (opacity >= 1) {
     if (tileset.style) tileset.style = undefined;
     return;
   }
   tileset.style = new Cesium.Cesium3DTileStyle({
-    color: `color('#ffffff', ${layer.opacity.toFixed(3)})`,
+    color: `color('#ffffff', ${opacity.toFixed(3)})`,
   });
 }

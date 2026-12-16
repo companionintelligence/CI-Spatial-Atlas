@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { XR, createXRStore, useXRSessionModeSupported } from '@react-three/xr';
 import type { Story } from '@companion-atlas/story';
 import { deriveModel, type AtlasMemory } from '../model/atlasModel.js';
-import { GlobeScene } from './xr/GlobeScene.js';
+import { GlobeScene, type JourneyControls } from './xr/GlobeScene.js';
+import { GlobeIcon, NextIcon, PrevIcon } from '../ui/icons.js';
+import { cue, setSoundEnabled, soundEnabled, unlockSound } from '../story/sound.js';
+import type { DetailState } from './xr/tileHealth.js';
+import { storyPaths } from './xr/pathData.js';
+import './xr/preview.css';
 import { googleApiKey, initialTileSource, tilePreference, type TileSource } from './xr/ImageryGlobe.js';
 
 /**
@@ -73,6 +78,27 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
   const [vrSupported, setVrSupported] = useState<boolean | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [showFlatTools, setShowFlatTools] = useState(false);
+  const [sounds, setSounds] = useState(soundEnabled);
+  const controls = useRef<JourneyControls | null>(null);
+  const [detail, setDetail] = useState<DetailState>('loading');
+  const stops = useMemo(() => model.filter(m => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs), [model]);
+  const index = stops.findIndex(m => m.id === focused);
+  const current = stops[index];
+  const first = current ?? stops[0];
+  const hasRoute = useMemo(() => storyPaths(story).length > 0, [story]);
+  const clearFocus = useCallback(() => setFocused(null), []);
+  const step = (direction: number) => {
+    const start = index < 0 && direction < 0 ? 0 : index;
+    const memory = stops[(start + direction + stops.length) % stops.length];
+    if (memory) controls.current?.travel(memory);
+  };
+  const back = new URL(window.location.href);
+  if (back.searchParams.get('view') === 'ar') back.searchParams.delete('view');
+  back.searchParams.delete('xremu');
+  back.searchParams.delete('emulate');
+  back.searchParams.set('renderer', 'cesium');
+  if (current) back.searchParams.set('t', String(current.timeMs));
+  else back.searchParams.delete('t');
   const arSupported = useXRSessionModeSupported('immersive-ar');
 
   useEffect(() => {
@@ -114,19 +140,21 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
   }, []);
 
   const enter = useCallback(async (mode: XREntry) => {
+    unlockSound();
     setEntryError(null);
     try {
       if (mode === 'vr') await xrStore.enterVR();
       else await xrStore.enterAR();
+      cue('open');
     } catch {
       setEntryError(`Could not start ${mode.toUpperCase()}. Check headset permissions and try again.`);
     }
   }, []);
 
   return (
-    <div style={styles.root}>
+    <div className="xr-preview" onPointerDownCapture={unlockSound} onKeyDownCapture={unlockSound}>
       <Canvas
-        style={styles.canvas}
+        style={{ position: 'absolute', inset: 0, touchAction: 'none' }}
         dpr={[1, 1.75]}
         // `alpha` must be on at context-creation time: a canvas made without
         // it can never composite over passthrough, and the AR session then
@@ -150,6 +178,9 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             dataLabel={dataLabel}
             focusedId={focused}
             onFocus={focus}
+            controls={controls}
+            onClearFocus={clearFocus}
+            onDetail={setDetail}
             source={source}
             onSourceFailed={onSourceFailed}
             onSourceChange={setSource}
@@ -159,127 +190,50 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
         </XR>
       </Canvas>
 
-      <div style={styles.chrome}>
-        {vrSupported === true && (
-          <button type="button" style={styles.enter} onClick={() => void enter('vr')}>
-            Enter VR
-          </button>
-        )}
-        {/* AR is offered only where the device actually has passthrough; on a
-            headset without it the session request just fails, and a button that
-            can only disappoint is worse than one that was never there. */}
-        {entry === 'ar' && arSupported && (
-          <button type="button" style={styles.enter} onClick={() => void enter('ar')}>
-            Enter AR
-          </button>
-        )}
-        <button type="button" style={styles.enter} aria-controls="atlas-xr-flat-controls" aria-expanded={showFlatTools} onClick={() => setShowFlatTools((value) => !value)}>
-          Controls
-        </button>
-        {dataLabel && <span style={styles.dataLabel}>{dataLabel}</span>}
-        <span style={styles.note}>
-          {entry === 'ar' && arSupported
-            ? 'Drag to turn the globe. Enter AR to place it in your room.'
-            : vrSupported === false
-              ? 'No headset detected — drag to turn the globe, scroll to zoom.'
-              : 'Drag to turn the globe, scroll to zoom.'}
-        </span>
-      </div>
+      <header className="xr-preview-header">
+        <a href={back.toString()} title="Back to the map"><GlobeIcon /> Atlas</a>
+        <span>{dataLabel}</span>
+        <button type="button" aria-controls="atlas-xr-flat-controls" aria-expanded={showFlatTools}
+          onClick={() => setShowFlatTools(value => !value)}>Controls</button>
+        {vrSupported && <button type="button" className="xr-enter" onClick={() => void enter('vr')}>Enter VR</button>}
+        {entry === 'ar' && arSupported && <button type="button" className="xr-enter" onClick={() => void enter('ar')}>Enter AR</button>}
+      </header>
       {showFlatTools && (
-        <aside id="atlas-xr-flat-controls" style={styles.flatControls} aria-label="Globe controls">
-          <strong style={styles.flatControlsHeading}>Explore the globe</strong>
-          <p style={styles.flatControlsText}>Drag to turn Earth. Scroll or pinch to zoom toward the pointer. Select a memory pin to turn to that place.</p>
-          <strong style={styles.flatControlsHeading}>In VR</strong>
-          <p style={styles.flatControlsText}>Squeeze a grip to grab Earth. Use both grips or the thumbstick to zoom. Press A or X to recenter; click the stick for comfort settings.</p>
+        <aside id="atlas-xr-flat-controls" aria-label="Globe controls" onKeyDown={event => {
+          if (event.key === 'Escape') setShowFlatTools(false);
+        }}>
+          <strong>Explore Earth</strong>
+          <p>Drag to turn Earth. Pinch or scroll to zoom. Pick a pin to fly closer. Select Atlas to return to the map.</p>
+          <strong>In a headset</strong>
+          <p>Grip to turn Earth. Spread both hands or move a thumbstick to zoom. Pull the trigger over a pin to visit, or look at your off hand to browse.</p>
+          <p>{hasRoute ? 'B or Y frames your route.' : 'Y goes back one stop. B goes forward.'} A or X recenters the globe. Click the stick for comfort settings.</p>
+          <button type="button" aria-pressed={sounds} onClick={() => {
+            setSoundEnabled(!sounds);
+            setSounds(!sounds);
+          }}>Sound effects {sounds ? 'on' : 'off'}</button>
         </aside>
       )}
-      {entryError && <div role="alert" style={styles.entryError}>{entryError}</div>}
-
-      {/* Third-party imagery: the credit is a condition of using it. In a
-          session there is no DOM, so the scene carries it too (see InfoPanel). */}
-      <div style={styles.credit}>{credits.join(' · ')}</div>
+      {entryError && <div className="xr-alert" role="alert">{entryError}</div>}
+      <footer className="xr-preview-footer">
+        {detail !== 'ready' && <div className="xr-detail" role="status">
+          {detail === 'loading' ? 'Loading imagery…' : detail === 'limited' ? 'Limited map detail' : 'Refining imagery…'}
+        </div>}
+        <nav aria-label="Explore memories">
+          <button type="button" aria-label="All places" title="All places" onClick={() => controls.current?.reset()}>
+            <GlobeIcon />
+          </button>
+          {hasRoute && <button type="button" onClick={() => controls.current?.viewRoute()}>Route</button>}
+          {first && <>
+            <button type="button" aria-label="Previous memory" onClick={() => step(-1)}><PrevIcon /></button>
+            <button type="button" className="xr-destination" title={first.title} onClick={() => controls.current?.travel(first)}>
+              <strong>{current ? current.place || current.title : 'Visit first memory'}</strong>
+              <span>{current ? `${current.whenDate} · ${current.whenTime} solar` : first.place || first.title}</span>
+            </button>
+            <button type="button" aria-label="Next memory" onClick={() => step(1)}><NextIcon /></button>
+          </>}
+        </nav>
+        <small>{credits.join(' · ')}</small>
+      </footer>
     </div>
   );
 }
-
-const styles: Record<string, CSSProperties> = {
-  root: {
-    position: 'absolute',
-    inset: 0,
-    background: 'var(--background, #041620)',
-    color: '#e8f2f4',
-    fontFamily: "var(--font-sans, 'Manrope', system-ui, sans-serif)",
-  },
-  canvas: { position: 'absolute', inset: 0, touchAction: 'none' },
-  chrome: {
-    position: 'absolute',
-    top: 16,
-    left: 16,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    flexWrap: 'wrap',
-    pointerEvents: 'none',
-  },
-  enter: {
-    pointerEvents: 'auto',
-    background: 'var(--primary, #c5e8dc)',
-    color: 'var(--primary-foreground, #041620)',
-    border: 'none',
-    borderRadius: 999,
-    padding: '10px 20px',
-    fontWeight: 600,
-    fontSize: 14,
-    letterSpacing: 0.2,
-    cursor: 'pointer',
-  },
-  note: { fontSize: 12, opacity: 0.7 },
-  flatControls: {
-    position: 'absolute',
-    zIndex: 2,
-    top: 68,
-    left: 16,
-    boxSizing: 'border-box',
-    width: 'min(300px, calc(100vw - 32px))',
-    maxHeight: 'calc(100vh - 112px)',
-    overflowY: 'auto',
-    borderRadius: 14,
-    border: '1px solid rgba(114, 221, 212, 0.38)',
-    background: 'rgba(4, 22, 32, 0.94)',
-    boxShadow: '0 12px 36px rgba(0, 0, 0, 0.34)',
-    padding: '16px 18px',
-    fontSize: 13,
-    lineHeight: 1.5,
-  },
-  flatControlsHeading: { display: 'block', fontSize: 13, color: '#72ddd4' },
-  flatControlsText: { margin: '5px 0 14px', color: '#d5e3e6' },
-  dataLabel: {
-    background: 'rgba(5, 31, 43, 0.82)',
-    border: '1px solid rgba(114, 221, 212, 0.55)',
-    borderRadius: 999,
-    padding: '6px 10px',
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: 0.3,
-  },
-  entryError: {
-    position: 'absolute',
-    top: 62,
-    left: 16,
-    maxWidth: 340,
-    borderRadius: 10,
-    background: 'rgba(5, 31, 43, 0.94)',
-    border: '1px solid #ee998f',
-    padding: '10px 12px',
-    fontSize: 13,
-  },
-  credit: {
-    position: 'absolute',
-    bottom: 10,
-    left: 16,
-    right: 16,
-    fontSize: 11,
-    opacity: 0.6,
-    pointerEvents: 'none',
-  },
-};

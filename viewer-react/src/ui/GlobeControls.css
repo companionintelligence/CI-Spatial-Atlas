@@ -1,69 +1,33 @@
-/* A compact map navigation cluster, above the time bar and outside the story
-   content. The stronger app selector supersedes the old phone-only positioning. */
-.atlas-app .atlas-globe-controls {
+.atlas-globe-controls {
   position: absolute;
-  z-index: var(--z-panel);
-  right: 18px;
-  bottom: 134px;
-  top: auto;
-  display: grid;
-  grid-template-columns: repeat(2, 44px);
-  gap: 4px;
-  padding: 5px;
-  border: 1px solid var(--atlas-line-2);
-  border-radius: 16px;
-  background: rgba(5, 22, 30, .89);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, .34);
-  backdrop-filter: blur(16px);
-  pointer-events: auto;
+  z-index: var(--z-chip);
+  right: calc(var(--edge) + var(--atlas-inset-right));
+  bottom: var(--deck-clear);
+  display: flex;
+  align-items: center;
 }
-
-.atlas-app .atlas-globe-controls button {
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
-  color: var(--atlas-fg-hi);
-  font: 600 22px/1 Manrope, sans-serif;
-  box-shadow: none;
-  cursor: pointer;
-  touch-action: manipulation;
+.atlas-globe-controls button {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 6px; min-width: 40px; height: 40px; padding: 0 10px;
+  border: none; border-radius: 11px; background: transparent; color: var(--atlas-fg);
+  font: 600 13px/1 var(--font-sans); cursor: pointer;
 }
-
-.atlas-app .atlas-globe-controls button:hover,
-.atlas-app .atlas-globe-controls button[aria-pressed="true"] {
-  background: rgba(114, 221, 212, .15);
-  color: var(--atlas-aqua-light);
-}
-
-.atlas-app .atlas-globe-controls button:disabled { opacity: .4; cursor: default; }
-.atlas-app .atlas-globe-controls button:disabled:hover { background: transparent; color: var(--atlas-fg-hi); }
-.atlas-app .atlas-globe-controls button:focus-visible { outline: 2px solid var(--atlas-aqua-light); outline-offset: 1px; }
-.atlas-app .atlas-globe-controls svg { width: 20px; height: 20px; }
-.atlas-app .atlas-globe-controls .globe-control-fit {
-  grid-column: 1 / -1;
-  width: auto;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-@media (max-width: 760px) {
-  .atlas-app .atlas-globe-controls {
-    right: 10px;
-    bottom: calc(56px + 68px + 16px + env(safe-area-inset-bottom, 0px));
+.atlas-globe-controls svg { width: 20px; height: 20px; }
+.globe-control-north path:first-of-type { stroke: var(--atlas-amber); }
+.atlas-globe-controls .globe-control-zoom { font: 400 23px/1 var(--font-sans); }
+.atlas-globe-controls button:hover, .atlas-globe-controls button[aria-pressed=true] { background: var(--tint); color: var(--atlas-amber); }
+.atlas-globe-controls button:disabled { opacity: .45; cursor: default; }
+.atlas-app.is-quiet .atlas-globe-controls { bottom: var(--atlas-deck-bottom); opacity: .72; }
+.atlas-app.is-embed .atlas-globe-controls { right: 10px; }
+@media (max-width: 760px), (max-height: 590px) {
+  .atlas-app:not(.is-embed, .is-quiet) .atlas-globe-controls {
+    left: calc(50% + 27px); right: auto; transform: translateX(-50%);
+    gap: 0; padding: 2px; border-radius: 14px;
   }
-  /* A selected memory occupies this edge of the map. Lift the controls above
-     the collapsed sheet; while the sheet is expanded, park them near the top. */
-  .atlas-app:has(.atlas-inspector.mobile-peek) .atlas-globe-controls {
-    bottom: calc(56px + 68px + 58px + 20px + env(safe-area-inset-bottom, 0px));
-  }
-  .atlas-app:has(.atlas-inspector.mobile-expanded) .atlas-globe-controls {
-    top: 14px;
-    bottom: auto;
-  }
+  .atlas-globe-controls button { height: 44px; min-width: 44px; padding: 0 6px; font-size: 12px; gap: 3px; }
+  .globe-control-tilt svg { display: none; }
+}
+@media (max-width: 355px) {
+  .atlas-app:not(.is-embed) .atlas-globe-controls .globe-control-clean { display: none; }
+  .atlas-app.is-quiet .atlas-globe-controls .globe-control-clean { display: flex; }
 }

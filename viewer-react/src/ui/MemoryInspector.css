@@ -1,0 +1,50 @@
+.atlas-inspector .memory-views {
+  margin-top: -6px;
+  color: var(--atlas-fg-dim);
+  font-size: 11.5px;
+}
+
+.atlas-app .atlas-inspector .memory-views .atlas-btn {
+  text-decoration: none;
+  min-width: 0;
+  padding-inline: 5px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.atlas-inspector .memory-views .atlas-btn svg { flex: none; }
+.atlas-inspector .memory-views .atlas-btn:hover:not(:disabled) {
+  border-color: var(--atlas-amber);
+  color: var(--atlas-fg-hi);
+}
+.atlas-inspector .memory-views .atlas-btn:disabled { opacity: .7; cursor: progress; }
+.atlas-inspector .memory-views-credit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 6px;
+  line-height: 1.4;
+  margin-top: 7px;
+}
+.atlas-inspector .memory-views-credit button {
+  font: inherit;
+  font-weight: 600;
+  color: var(--atlas-amber);
+  padding: 0 4px;
+  min-width: 44px;
+  min-height: 34px;
+  margin-block: -7px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.atlas-inspector .memory-views-credit button:hover { text-decoration: underline; }
+.atlas-inspector .memory-views-preview { margin-top: 8px; }
+.atlas-inspector .memory-views-preview figure { margin: 0; }
+/* Preserve the complete frame, including Google's embedded attribution. */
+.atlas-inspector .memory-views-preview img { display: block; width: 100%; height: auto; }
+.atlas-inspector .memory-views-preview figcaption { margin-top: 4px; }
+@media (pointer: coarse), (max-width: 760px) {
+  .atlas-app .atlas-inspector .atlas-insp-actions .atlas-btn,
+  .atlas-inspector .memory-views-credit button { min-height: 44px; }
+}

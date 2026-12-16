@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Companion Atlas</title>
-    <meta name="description" content="Companion Atlas is a 3D XR globe to review and plan your travels. Open a story on a 3D globe in the browser, or step into it in WebXR." />
+    <meta name="description" content="Companion Atlas brings your memories together on a 3D globe. Revisit places, follow a story through time, or step inside with WebXR." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="color-scheme" content="dark" />
     <link rel="canonical" href="https://atlas.ci.computer/" />
@@ -72,7 +72,7 @@
             "url": "https://atlas.ci.computer/",
             "applicationCategory": "TravelApplication",
             "operatingSystem": "Any modern web browser",
-            "description": "Companion Atlas is a 3D XR globe to review and plan your travels. Open a story on a 3D globe in the browser, or step into it in WebXR.",
+            "description": "Companion Atlas brings your memories together on a 3D globe. Revisit places, follow a story through time, or step inside with WebXR.",
             "image": "https://atlas.ci.computer/og-image.png",
             "publisher": { "@id": "https://ci.computer/#organization" },
             "sameAs": ["https://github.com/companionintelligence/CI-Spatial-Atlas"]
@@ -85,9 +85,9 @@
     <div id="root">
       <!-- Painted before the bundle loads, so a slow connection shows the app, not a blank page.
            React replaces this when the app mounts. Same drawing as the in-app BootScreen. -->
-      <div class="atlas-boot" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#041620;color:#8fb3b8;font:500 14px/1.4 Manrope,'Avenir Next',system-ui,sans-serif">
+      <div class="atlas-boot" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#041620;color:#fff9ec;font:500 14px/1.4 Manrope,'Avenir Next',system-ui,sans-serif">
         <div style="display:flex;flex-direction:column;align-items:center;gap:12px">
-          <svg viewBox="0 0 100 100" width="56" height="56" aria-hidden="true" style="animation:atlas-boot-breathe 2.4s ease-in-out infinite"><defs><linearGradient id="atlas-bm-boot" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#066c80"/><stop offset=".55" stop-color="#00a9a7"/><stop offset="1" stop-color="#72ddd4"/></linearGradient></defs><g fill="none" stroke="url(#atlas-bm-boot)" stroke-width="6" stroke-linecap="round"><circle cx="50" cy="50" r="46"/><ellipse cx="50" cy="50" rx="21" ry="46"/><line x1="4" y1="50" x2="96" y2="50"/><line x1="13" y1="28" x2="87" y2="28"/><line x1="13" y1="72" x2="87" y2="72"/></g></svg>
+          <img src="/icons/icon.svg" width="56" height="56" alt="" style="animation:atlas-boot-breathe 2.4s ease-in-out infinite"/>
           <span>Loading Companion Atlas…</span>
         </div>
       </div>

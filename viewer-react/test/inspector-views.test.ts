@@ -1,0 +1,46 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { MemoryInspector } from '../src/ui/MemoryInspector.js';
+import type { AtlasMemory } from '../src/model/atlasModel.js';
+
+const visit: AtlasMemory = {
+  id: 'visit', title: 'A walk in the park', timeMs: 0, gradient: '',
+  lat: 35, lon: 139, whenDate: 'Jan 1, 2024', whenTime: '9:30 AM', tod: 'day',
+};
+const render = (memory: AtlasMemory, rooftopBusy = false) =>
+  renderToStaticMarkup(createElement(MemoryInspector, {
+    memory, related: [], onFly: () => {}, onExpand: () => {}, collected: false,
+    onRooftop: () => {}, rooftopBusy,
+  }));
+
+describe('exploring the place around a memory', () => {
+  it('offers an aerial view and a private panorama launch without requesting imagery on render', () => {
+    const html = render(visit);
+    expect(html).toContain('Fly closer');
+    expect(html).toContain('map_action=pano');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('Google Maps · Current coverage');
+    expect(html).not.toContain('maps.googleapis.com');
+    expect(html).not.toContain('<img');
+  });
+
+  it('keeps the original photo opener alongside both views', () => {
+    const html = render({ ...visit, media: { kind: 'image', url: 'https://example.test/photo.jpg' } });
+    expect(html).toContain('Open full image');
+    expect(html).toContain('Fly closer');
+    expect(html).toContain('map_action=pano');
+  });
+
+  it('hides location actions when coordinates are unusable', () => {
+    const html = render({ ...visit, lat: undefined });
+    expect(html).not.toContain('Fly closer');
+    expect(html).not.toContain('Street View');
+  });
+
+  it('prevents repeating an in-progress aerial flight', () => {
+    const html = render(visit, true);
+    expect(html).toContain('disabled="" aria-busy="true"');
+    expect(html).toContain('Flying…');
+  });
+});

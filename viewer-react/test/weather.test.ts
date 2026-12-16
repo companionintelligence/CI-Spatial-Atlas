@@ -123,6 +123,7 @@ describe('historical weather', () => {
     vi.stubGlobal('fetch', fetch);
     await expect(fetchMemoryWeather(91, 0, Date.UTC(2020, 0, 3))).resolves.toBeNull();
     await expect(fetchMemoryWeather(0, 0, Date.UTC(1930, 0, 3))).resolves.toBeNull();
+    await expect(fetchMemoryWeather(0, 0, Date.now() + 86_400_000)).resolves.toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
 

@@ -1,0 +1,146 @@
+import * as Cesium from 'cesium';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  centerSurface, closeUpPose, detailAt, flyToRooftop, mountAltitudeDetail,
+  registerPhotorealisticSurface, type RooftopStatus,
+} from '../src/renderers/rooftop.js';
+
+const point = { lat: 64.14, lon: -21.94 };
+const location = Cesium.Cartographic.fromDegrees(point.lon, point.lat);
+
+function setup() {
+  const canvas = Object.assign(new EventTarget(), { clientWidth: 1280, clientHeight: 720 });
+  const scene = {
+    canvas,
+    mode: Cesium.SceneMode.SCENE3D,
+    globe: { show: true, getHeight: vi.fn(() => 0), maximumScreenSpaceError: 2 },
+    preRender: new Cesium.Event(), postRender: new Cesium.Event(), morphStart: new Cesium.Event(),
+    requestRender: vi.fn(() => queueMicrotask(() => scene.postRender.raiseEvent())),
+    pickPosition: vi.fn(() => Cesium.Cartographic.toCartesian(location)),
+    pickPositionSupported: true,
+  };
+  const camera = {
+    heading: Math.PI / 4, cancelFlight: vi.fn(),
+    flyTo: vi.fn((flight: Parameters<Cesium.Camera['flyTo']>[0]) => flight.complete?.()),
+    positionWC: Cesium.Cartesian3.fromDegrees(point.lon, point.lat, 18_000),
+    positionCartographic: Cesium.Cartographic.fromDegrees(point.lon, point.lat, 18_000),
+  };
+  const viewer = {
+    terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+    isDestroyed: () => false,
+    camera, scene,
+  } as unknown as Cesium.Viewer;
+  const changes: RooftopStatus[] = [];
+  const opts = {
+    buildings: false, reduceMotion: true,
+    onStatus: (status: RooftopStatus) => { changes.push(status); },
+  };
+  const attach = (height?: number) => {
+    opts.buildings = true;
+    scene.globe.show = false;
+    const mesh = {
+      show: true, tilesLoaded: true, isDestroyed: () => false,
+      maximumScreenSpaceError: 14, getHeight: vi.fn(() => height),
+    };
+    registerPhotorealisticSurface(viewer, mesh as unknown as Cesium.Cesium3DTileset);
+    return mesh;
+  };
+  return { viewer, camera, scene, changes, opts, attach };
+}
+
+describe('flight to the selected surface', () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('keeps the precise target centered even across the dateline and an obstructed approach', () => {
+    const site = Cesium.Cartographic.fromDegrees(179.99995, 79, 62);
+    const pose = closeUpPose(site, -Math.PI / 2, 'photorealistic', () => 114);
+    const eye = Cesium.Cartographic.fromCartesian(pose.destination);
+    expect(eye.longitude).toBeLessThan(0);
+    expect(eye.height).toBeGreaterThan(120);
+    const target = Cesium.Cartographic.toCartesian(site);
+    const ray = new Cesium.Ray(pose.destination, pose.orientation.direction);
+    const center = Cesium.Ray.getPoint(ray, Cesium.Cartesian3.distance(pose.destination, target));
+    expect(Cesium.Cartesian3.distance(center, target)).toBeLessThan(0.01);
+    expect(Cesium.Cartesian3.dot(pose.orientation.up, pose.orientation.direction)).toBeCloseTo(0);
+  });
+
+  it('uses a single instant aerial view without a Google tileset or terrain', async () => {
+    const { viewer, camera, changes, opts } = setup();
+    flyToRooftop(viewer, point, opts);
+    await Promise.resolve();
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'aerial' });
+    expect(camera.flyTo).toHaveBeenCalledOnce();
+    const flight = camera.flyTo.mock.calls[0]![0];
+    expect(flight.duration).toBe(0);
+    expect(Cesium.Cartographic.fromCartesian(flight.destination as Cesium.Cartesian3).height).toBeCloseTo(145);
+  });
+
+  it('uses the active terrain sample and ignores unrelated user models', async () => {
+    const { viewer, camera, scene, changes, opts } = setup();
+    viewer.terrainProvider = {} as Cesium.TerrainProvider;
+    scene.globe.getHeight.mockReturnValue(1264);
+    flyToRooftop(viewer, point, opts);
+    await Promise.resolve();
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'terrain', heightMetres: 1264 });
+    expect(scene.pickPosition).not.toHaveBeenCalled();
+    const destination = camera.flyTo.mock.calls[0]![0].destination as Cesium.Cartesian3;
+    expect(Cesium.Cartographic.fromCartesian(destination).height).toBeCloseTo(1409);
+  });
+
+  it('approaches a loaded Google mesh and distinguishes its surface from a confirmed roof', async () => {
+    vi.useFakeTimers();
+    const { viewer, scene, camera, changes, opts, attach } = setup();
+    attach(78);
+    opts.reduceMotion = false;
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(camera.flyTo).toHaveBeenCalledTimes(2);
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 78 });
+    expect(changes.at(-1)?.message).not.toMatch(/roof/i);
+    expect(scene.postRender.numberOfListeners).toBe(0);
+    const destination = camera.flyTo.mock.calls[1]![0].destination as Cesium.Cartesian3;
+    expect(Cesium.Cartographic.fromCartesian(destination).height).toBeCloseTo(100);
+    expect(centerSurface(viewer)).toEqual(Cesium.Cartographic.toCartesian(location));
+  });
+
+  it.each(['missing', 'stalled', 'unsupported'])('falls back when mesh height is %s', async (problem) => {
+    vi.useFakeTimers();
+    const { viewer, changes, opts, attach } = setup();
+    const mesh = attach();
+    if (problem === 'stalled') mesh.tilesLoaded = false;
+    if (problem === 'unsupported') mesh.getHeight.mockImplementation(() => { throw new Error(); });
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'aerial' });
+  });
+
+  it('cancels a pending height lookup when the user takes the globe', async () => {
+    vi.useFakeTimers();
+    const { viewer, scene, camera, changes, opts, attach } = setup();
+    attach(140).tilesLoaded = false;
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(10);
+    scene.canvas.dispatchEvent(new Event('pointerdown'));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(changes.at(-1)?.phase).toBe('cancelled');
+    expect(camera.flyTo).toHaveBeenCalledOnce();
+    expect(scene.postRender.numberOfListeners).toBe(0);
+    expect(scene.morphStart.numberOfListeners).toBe(0);
+  });
+
+  it('selects near-field detail on descent and releases it in orbit', () => {
+    const { viewer, camera, scene, attach } = setup();
+    const mesh = attach(48);
+    const remove = mountAltitudeDetail(viewer);
+    camera.positionCartographic.height = 185;
+    scene.preRender.raiseEvent();
+    expect(scene.globe.maximumScreenSpaceError).toBeLessThan(2);
+    expect(mesh.maximumScreenSpaceError).toBeLessThan(detailAt(185, true).mesh);
+    camera.positionCartographic.height = 9_000_000;
+    scene.preRender.raiseEvent();
+    expect(scene.globe.maximumScreenSpaceError).toBe(2);
+    expect(mesh.maximumScreenSpaceError).toBeGreaterThan(10);
+    remove();
+    expect(scene.preRender.numberOfListeners).toBe(0);
+  });
+});

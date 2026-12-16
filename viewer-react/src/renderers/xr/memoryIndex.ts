@@ -17,9 +17,12 @@ import { Vector3 } from 'three';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import {
   earthToGeodetic,
+  earthToPlayer,
   EARTH_RADIUS_M,
   frameGlobe,
+  geodeticToEarth,
   playerToEarth,
+  rotateAbout,
   type WorldTransform,
 } from './worldTransform.js';
 
@@ -369,7 +372,7 @@ const _earth = new Vector3();
  */
 export function framingForMemory(
   target: WorldTransform,
-  opts: { lat: number; lon: number; head: Vector3; forward: Vector3; radius: number; distance?: number; drop?: number },
+  opts: { lat: number; lon: number; head: Vector3; forward: Vector3; radius: number; distance?: number; drop?: number; tilt?: number },
 ): WorldTransform {
   _forward.copy(opts.forward);
   _forward.y = 0;
@@ -387,13 +390,23 @@ export function framingForMemory(
   _up.normalize();
   _centre.copy(_at).addScaledVector(_up, -opts.radius);
 
-  return frameGlobe(target, {
+  frameGlobe(target, {
     lat: opts.lat,
     lon: opts.lon,
     centre: _centre,
     facing: opts.head,
     radius: opts.radius,
   });
+  // The geodetic normal points at the viewer, but on an ellipsoid it does
+  // not pass through the centre. At city scale that offset is kilometres.
+  geodeticToEarth(opts.lat, opts.lon, 0, _earth);
+  earthToPlayer(target, _earth, _centre);
+  target.position.add(_centre.subVectors(_at, _centre));
+  if (opts.tilt) {
+    const east = _centre.set(-_forward.z, 0, _forward.x);
+    rotateAbout(target, _at, east, -opts.tilt);
+  }
+  return target;
 }
 
 /**
@@ -407,7 +420,7 @@ export function viewAnchor(t: WorldTransform, head: Vector3): GeoPoint {
   return { lat: g.lat, lon: g.lon };
 }
 
-/** The globe's rendered radius in player metres, for `travelRadius`. */
+/** The globe's rendered radius in player metres. */
 export function renderedRadius(t: WorldTransform): number {
   return EARTH_RADIUS_M * t.scale;
 }

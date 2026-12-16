@@ -1,24 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fetchMemoryWeather, weatherFromMetadata, type MemoryWeather } from '../memory/weather.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 
-/** Historical weather for the current place; null while unknown or unavailable. */
-export function useWeather(memory: AtlasMemory | null): MemoryWeather | null {
-  const key = memory ? `${memory.id}:${memory.timeMs}:${memory.lat}:${memory.lon}` : '';
-  const [result, setResult] = useState<{ key: string; weather: MemoryWeather | null }>({ key: '', weather: null });
+const hourOf = (ms: number) => Math.floor(ms / 3_600_000) * 3_600_000;
+
+/** Estimate the sky at the playhead. Attached readings belong to the actual
+ * memory hour only. Scrubbing across a year must not request every day. */
+export function useWeather(memory: AtlasMemory | null, timeMs?: number | null): MemoryWeather | null {
+  const lat = memory?.lat, lon = memory?.lon;
+  const hour = memory ? hourOf(timeMs != null && Number.isFinite(timeMs) ? timeMs : memory.timeMs) : null;
+  const metadata = memory && hour === hourOf(memory.timeMs) ? memory.weather : undefined;
+  const local = useMemo(() => weatherFromMetadata(metadata), [metadata]);
+  const key = memory ? `${memory.id}:${hour}:${lat}:${lon}` : '';
+  const [result, setResult] = useState<{ key: string; weather: MemoryWeather | null; metadata: unknown }>();
 
   useEffect(() => {
-    setResult({ key, weather: weatherFromMetadata(memory?.weather) });
-    if (!memory || memory.lat == null || memory.lon == null) return;
+    if (hour == null || lat == null || lon == null) return;
     const ac = new AbortController();
-    let cancelled = false;
-    void fetchMemoryWeather(memory.lat, memory.lon, memory.timeMs, ac.signal, memory.weather).then((w) => {
-      if (!cancelled) setResult({ key, weather: w });
-    });
-    return () => { cancelled = true; ac.abort(); };
-  }, [key, memory?.weather]);
+    const timer = setTimeout(() => {
+      void fetchMemoryWeather(lat, lon, hour, ac.signal, metadata).then((weather) => {
+        if (!ac.signal.aborted) setResult({ key, weather, metadata });
+      });
+    }, 180);
+    return () => { clearTimeout(timer); ac.abort(); };
+  }, [key, lat, lon, hour, metadata]);
 
   // Never paint the previous place's conditions on a newly selected location
   // while its archive request is still pending.
-  return result.key === key ? result.weather : weatherFromMetadata(memory?.weather);
+  return result?.key === key && result.metadata === metadata ? result.weather : local;
 }

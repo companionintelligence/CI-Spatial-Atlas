@@ -1,10 +1,22 @@
 import * as Cesium from 'cesium';
 
+/** Project the limb of the ellipsoid into the actual perspective frustum.
+ * The angular radius of the visible disc is asin(radius / cameraDistance).
+ * Fitting a sphere around just the pins can crop most of a continent, or
+ * tilt the southern half of Earth underneath the transport controls. */
+export function overviewDistance(radius: number, fovy: number, aspect: number): number {
+  const halfSpan = Math.tan(fovy / 2) * Math.min(0.72, 0.84 * aspect);
+  return radius * Math.hypot(1, 1 / halfSpan);
+}
+
 /** Fit the same located story in each projection. A 3D bounding sphere is a
  * poor 2D camera destination: Cesium interprets its offset in Earth-fixed
  * coordinates, leaving a planar map skewed or partly outside the viewport. */
 export function fitAllCamera(viewer: Cesium.Viewer, positions: Cesium.Cartesian3[], reduceMotion: boolean): void {
   if (positions.length === 0 || viewer.isDestroyed()) return;
+  // On first mount Cesium may still have the aspect of its zero-sized host.
+  // Read the current drawing buffer before fitting, including on rotation.
+  viewer.resize?.();
   const { camera, scene } = viewer;
   camera.cancelFlight();
   // A fit requested during a projection animation belongs to the destination
@@ -45,6 +57,25 @@ export function fitAllCamera(viewer: Cesium.Viewer, positions: Cesium.Cartesian3
     void camera.flyTo({ destination, duration: reduceMotion ? 0 : 1.6 });
   } else {
     const sphere = Cesium.BoundingSphere.fromPoints(positions);
+    const radius = scene.globe.ellipsoid.maximumRadius;
+    if (scene.mode === Cesium.SceneMode.SCENE3D && sphere.radius >= radius * 0.65 &&
+        camera.frustum instanceof Cesium.PerspectiveFrustum && camera.frustum.aspectRatio &&
+        camera.frustum.fovy) {
+      // For a nearly symmetric round-the-world trip the sphere centre can be
+      // at Earth's origin, which has no longitude. Use the first stop then.
+      const target = Cesium.Cartesian3.magnitude(sphere.center) < radius * 0.01
+        ? positions[0] : sphere.center;
+      const normal = Cesium.Cartesian3.normalize(target, new Cesium.Cartesian3());
+      const distance = overviewDistance(radius, camera.frustum.fovy, camera.frustum.aspectRatio);
+      void camera.flyTo({
+        destination: Cesium.Cartesian3.multiplyByScalar(normal, distance, normal),
+        orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+        duration: reduceMotion ? 0 : 1.6,
+        easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+      });
+      scene.requestRender();
+      return;
+    }
     // A fixed multiple of the sphere radius can crop an intercontinental
     // route on a narrow screen. Range 0 lets Cesium fit it to the frustum.
     // Keep a usable minimum distance for a single point or a tiny cluster.

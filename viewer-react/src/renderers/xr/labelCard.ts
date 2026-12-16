@@ -11,6 +11,7 @@ import { CanvasTexture, LinearFilter, SRGBColorSpace } from 'three';
 
 export interface LabelCard {
   texture: CanvasTexture;
+  hasPhoto?: boolean;
   /** Card width / height, so the caller can size a quad by height alone. */
   aspect: number;
   /**
@@ -35,6 +36,7 @@ export interface LabelContent {
   when?: string;
   place?: string;
   accent?: string;
+  photo?: ImageBitmap;
 }
 
 /** Drawn at 2x so the card survives being leaned into. */
@@ -61,9 +63,9 @@ export function infoCardHeight(rows: number): number {
   return INFO_CARD_METRICS.pad * 2 + INFO_CARD_METRICS.heading + rows * INFO_CARD_METRICS.row;
 }
 
-const INK = '#e8f2f4';
-const MUTED = '#a3babf';
-const BACKING = 'rgba(4, 22, 32, 0.88)';
+const INK = '#fff5df';
+const MUTED = '#d4d7df';
+const BACKING = 'rgba(15, 22, 33, 0.94)';
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, maxLines: number): string[] {
   const words = text.split(/\s+/).filter(Boolean);
@@ -106,7 +108,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
  * `dispose()` it — these are per-memory and a globe full of them would
  * otherwise leak a canvas each.
  */
-export function drawLabelCard({ title, when, place, accent = '#72ddd4' }: LabelContent): LabelCard {
+export function drawLabelCard({ title, when, place, accent = '#ffca7b', photo }: LabelContent): LabelCard {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
 
@@ -119,7 +121,9 @@ export function drawLabelCard({ title, when, place, accent = '#72ddd4' }: LabelC
   width = Math.min(Math.max(width, 140), MAX_WIDTH) + PAD * 2 + 10;
 
   const metaLines = (when ? 1 : 0) + (place ? 1 : 0);
-  const height = PAD * 2 + titleLines.length * LINE + metaLines * (META_SIZE + 8);
+  if (photo) width = Math.max(380, width);
+  const photoHeight = photo ? Math.round(width * 0.56) : 0;
+  const height = photoHeight + PAD * 2 + titleLines.length * LINE + metaLines * (META_SIZE + 8);
 
   canvas.width = Math.ceil(width * SCALE);
   canvas.height = Math.ceil(height * SCALE);
@@ -129,20 +133,33 @@ export function drawLabelCard({ title, when, place, accent = '#72ddd4' }: LabelC
   ctx.fillStyle = BACKING;
   roundRect(ctx, 0, 0, width, height, 12);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(197, 232, 220, 0.28)';
+  ctx.strokeStyle = 'rgba(255, 236, 202, 0.28)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // A colour bar tying the card to the pin it belongs to.
-  ctx.fillStyle = accent;
-  roundRect(ctx, 0, 8, 5, height - 16, 2.5);
-  ctx.fill();
+  if (photo) {
+    const w = width - 16;
+    const h = photoHeight - 8;
+    const scale = Math.max(w / photo.width, h / photo.height);
+    ctx.save();
+    roundRect(ctx, 8, 8, w, h, 7);
+    ctx.clip();
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(photo, 8 + (w - photo.width * scale) / 2, 8 + (h - photo.height * scale) / 2,
+      photo.width * scale, photo.height * scale);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = accent;
+    roundRect(ctx, 0, 8, 5, height - 16, 2.5);
+    ctx.fill();
+  }
 
-  let y = PAD + TITLE_SIZE;
+  let y = photoHeight + PAD + TITLE_SIZE;
+  const left = photo ? PAD : PAD + 10;
   ctx.fillStyle = INK;
   ctx.font = `600 ${TITLE_SIZE}px ${FONT}`;
   for (const line of titleLines) {
-    ctx.fillText(line, PAD + 10, y);
+    ctx.fillText(line, left, y, width - left - PAD);
     y += LINE;
   }
 
@@ -150,19 +167,22 @@ export function drawLabelCard({ title, when, place, accent = '#72ddd4' }: LabelC
   ctx.font = `500 ${META_SIZE}px ${FONT}`;
   if (when) {
     ctx.fillStyle = accent;
-    ctx.fillText(when, PAD + 10, y);
+    ctx.fillText(when, left, y, width - left - PAD);
     y += META_SIZE + 8;
   }
   if (place) {
     ctx.fillStyle = MUTED;
-    ctx.fillText(place, PAD + 10, y);
+    ctx.fillText(place, left, y, width - left - PAD);
   }
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  texture.minFilter = LinearFilter; // no mipmaps: the card is only ever read near 1:1
+  // Preserve the small text. Mipmapping the photograph and caption
+  // together blurred the date and place at controller distance.
+  texture.minFilter = LinearFilter;
+  texture.generateMipmaps = false;
   texture.anisotropy = 4;
-  return { texture, aspect: width / height };
+  return { texture, aspect: width / height, hasPhoto: !!photo };
 }
 
 /**
@@ -171,7 +191,7 @@ export function drawLabelCard({ title, when, place, accent = '#72ddd4' }: LabelC
  * both providers' terms) and the control hints. There is no DOM in an immersive
  * session, so an overlay in the page is not a substitute.
  */
-export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, minWidth = 0): LabelCard {
+export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, minWidth = 0, actions?: string[]): LabelCard {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
 
@@ -185,7 +205,8 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
   ctx.font = `500 ${META_SIZE}px ${FONT}`;
   for (const line of lines) width = Math.max(width, ctx.measureText(line).width);
   width = Math.max(minWidth, Math.min(width + PAD * 2, maxWidth));
-  const height = infoCardHeight(lines.length);
+  const rowHeight = INFO_CARD_METRICS.row + (actions ? 6 : 0);
+  const height = PAD * 2 + LINE + lines.length * rowHeight;
 
   canvas.width = Math.ceil(width * SCALE);
   canvas.height = Math.ceil(height * SCALE);
@@ -195,25 +216,47 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
   ctx.fillStyle = BACKING;
   roundRect(ctx, 0, 0, width, height, 12);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(197, 232, 220, 0.22)';
+  ctx.strokeStyle = 'rgba(255, 236, 202, 0.22)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.fillStyle = INK;
+  ctx.fillStyle = '#ffca7b';
   ctx.font = `600 ${TITLE_SIZE - 4}px ${FONT}`;
   ctx.fillText(heading, PAD, PAD + TITLE_SIZE - 6);
 
-  let y = PAD + LINE + META_SIZE - 4;
   ctx.font = `500 ${META_SIZE}px ${FONT}`;
   ctx.fillStyle = MUTED;
   const rows: CardRow[] = [];
   lines.forEach((line, i) => {
+    const top = PAD + LINE + i * rowHeight;
+    const y = top + rowHeight / 2 + META_SIZE * 0.33;
+    const action = actions?.[i];
+    const memory = action === 'select';
+    const dot = memory ? line.lastIndexOf(' · ') : -1;
+    const suffix = dot >= 0 ? line.slice(dot + 3) : '';
+    let space = width - PAD * 2;
+    if (action) {
+      if (memory) {
+        ctx.fillStyle = '#232d3b';
+        roundRect(ctx, PAD - 7, top + 1, width - PAD * 2 + 14, rowHeight - 2, 5);
+        ctx.fill();
+      }
+      const note = suffix || (action === 'none' || memory ? '' : '›');
+      ctx.fillStyle = '#ffca7b';
+      ctx.font = `600 ${META_SIZE - 2}px ${FONT}`;
+      const noteWidth = ctx.measureText(note).width;
+      ctx.fillText(note, width - PAD - noteWidth, y);
+      space -= noteWidth + 12;
+      ctx.fillStyle = memory ? INK : MUTED;
+      ctx.font = `${memory ? 700 : 500} ${META_SIZE}px ${FONT}`;
+    }
+    if (dot >= 0) line = line.slice(0, dot);
     let text = line;
-    while (text.length > 1 && ctx.measureText(text).width > width - PAD * 2) text = text.slice(0, -1);
+    if (ctx.measureText(line).width > space) {
+      while (text.length > 1 && ctx.measureText(text + '…').width > space) text = text.slice(0, -1);
+    }
     ctx.fillText(text === line ? text : `${text}…`, PAD, y);
-    y += META_SIZE + 7;
-    const top = PAD + LINE + i * (META_SIZE + 7);
-    rows.push({ top: top / height, bottom: (top + META_SIZE + 7) / height });
+    rows.push({ top: top / height, bottom: (top + rowHeight) / height });
   });
 
   const texture = new CanvasTexture(canvas);

@@ -2,6 +2,20 @@
 const FAILURE_WINDOW_MS = 10_000;
 const FAILURE_LIMIT = 3;
 
+export type DetailState = 'loading' | 'refining' | 'ready' | 'limited';
+
+/** A parsed parent tile is not a finished view. Keep the arrival cue until
+ * imagery is on screen, the user has stopped and the request queue settles.
+ * A stalled or failed feed still leaves the bundled basemap usable. */
+export function sceneDetailState(
+  visible: number, loadProgress: number, moving: boolean, failed: boolean, stalledMs: number,
+): DetailState {
+  if (failed) return 'limited';
+  if (visible && !moving && loadProgress >= 1) return 'ready';
+  if (!moving && stalledMs > 12_000) return 'limited';
+  return visible ? 'refining' : 'loading';
+}
+
 export interface TileHealth {
   loaded: number;
   recentErrors: number;

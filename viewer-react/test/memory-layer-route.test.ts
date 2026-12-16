@@ -15,6 +15,7 @@
  * only the route arc and the traveler disappear.
  */
 import { describe, expect, it } from 'vitest';
+import * as Cesium from 'cesium';
 import { buildMemoryLayer } from '../src/renderers/CesiumStoryViewer.js';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 
@@ -32,6 +33,19 @@ const TWO_LOCATED: AtlasMemory[] = [
 ];
 
 describe('buildMemoryLayer: the journey route', () => {
+  it('follows the short path over the date line during playback', () => {
+    const layer = buildMemoryLayer([
+      mem({ id: 'west', lat: 45, lon: 170, timeMs: 1000 }),
+      mem({ id: 'east', lat: 45, lon: -170, timeMs: 3000 }),
+    ], null, true);
+    const midpoint = layer.entities.getById('atlas-traveler')!.position!.getValue(
+      Cesium.JulianDate.fromDate(new Date(2000)),
+    )!;
+    const point = Cesium.Cartographic.fromCartesian(midpoint);
+    expect(Math.abs(Cesium.Math.toDegrees(point.longitude))).toBeCloseTo(180);
+    expect(Cesium.Math.toDegrees(point.latitude)).toBeGreaterThan(45);
+  });
+
   it('is drawn, with its traveler, when showRoute is true and 2+ memories are located', () => {
     const ds = buildMemoryLayer(TWO_LOCATED, null, true);
     const withPolyline = ds.entities.values.filter((e) => e.polyline);

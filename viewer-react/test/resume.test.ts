@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AtlasMemory } from '../src/model/atlasModel.js';
+import {
+  adjacentMemory, latestLocated, readView, rememberView, resumeKey, type ResumePoint,
+} from '../src/story/resume.js';
+
+function memory(id: string, timeMs: number, lat = 35.6895, lon = 139.6917): AtlasMemory {
+  return { id, timeMs, lat, lon, title: id, tod: 'day', whenDate: '', whenTime: '', gradient: '' };
+}
+const first = memory('first', 1000);
+const last = memory('last', 3000);
+const duplicate = memory('same instant', 3000, 48.8566, 2.3522);
+const outside = memory('invalid coordinates', 4000, 100, -193);
+
+describe('navigating located history', () => {
+  it('opens at the most recent valid location regardless of server order, taking the last tie', () => {
+    const unlocated = { ...memory('unknown', 5000), lon: undefined };
+    const broken = [outside, unlocated, memory('no time', NaN)];
+    expect(latestLocated([last, first, ...broken])).toBe(last);
+    expect(latestLocated([last, duplicate, first])).toBe(duplicate);
+    expect(latestLocated(broken)).toBeNull();
+  });
+
+  it('steps through simultaneous memories by selection and stops at both ends', () => {
+    const visits = [last, outside, duplicate, first];
+    expect(adjacentMemory(visits, 3000, last.id, 1)).toBe(duplicate);
+    expect(adjacentMemory(visits, 3000, duplicate.id, -1)).toBe(last);
+    expect(adjacentMemory(visits, 3000, duplicate.id, 1)).toBe(duplicate);
+    expect(adjacentMemory(visits, 1000, first.id, -1)).toBe(first);
+  });
+
+  it('uses the playhead between visits, even with an older memory selected', () => {
+    const visits = [last, outside, first];
+    expect(adjacentMemory(visits, 2000, first.id, -1)).toBe(first);
+    expect(adjacentMemory(visits, 2000, first.id, 1)).toBe(last);
+    expect(adjacentMemory([outside], 2000, null, 1)).toBeUndefined();
+  });
+});
+
+describe('returning to a saved view', () => {
+  const source = 'https://mock.example.test/story?token=fixture-token';
+  const key = resumeKey(source, 'fixture-story');
+  const point: ResumePoint = {
+    camera: { lat: 35.6895, lon: 139.6917, height: 12400, heading: 75, pitch: -45 },
+    timeMs: 1750, mode: 'columbus', context: 'memory', focus: first.id, rate: -2,
+  };
+  const saved = new Map<string, string>();
+  beforeEach(() => {
+    saved.clear();
+    vi.stubGlobal('localStorage', {
+      setItem: (k: string, v: string) => saved.set(k, v),
+      getItem: (k: string) => saved.get(k) ?? null,
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('restores pose, projection, time, focus and reverse speed after the anchor is loaded again', () => {
+    rememberView(key, point, first);
+    expect(readView(key, [last, { ...first, title: 'renamed' }], 1000, 3000)).toEqual(point);
+  });
+
+  it('preserves an overview without reopening memory details', () => {
+    const overview: ResumePoint = { ...point, mode: '2d', context: 'overview', focus: null, timeMs: 1000 };
+    rememberView(key, overview, first);
+    expect(readView(key, [first, last], 1000, 3000)).toEqual(overview);
+  });
+
+  it('separates stories and servers without persisting a URL, token or title', () => {
+    rememberView(key, point, first);
+    expect(readView(resumeKey('demo', 'fixture-story'), [first], 1000, 3000)).toBeNull();
+    expect(readView(resumeKey(source, 'other-story'), [first], 1000, 3000)).toBeNull();
+    expect(JSON.stringify([...saved])).not.toMatch(/mock\.example|fixture-token|fixture-story|first/);
+  });
+
+  it('ignores stale bookmarks after an account or history scope change', () => {
+    rememberView(key, point, first);
+    for (const changed of [last, { ...first, timeMs: 1250 }, { ...first, lat: 35.65 }, { ...first, lon: 128 }]) {
+      expect(readView(key, [changed], 1000, 3000)).toBeNull();
+    }
+    expect(readView(key, [first], 1800, 3000)).toBeNull();
+    expect(readView(key, [first], 1000, 1600)).toBeNull();
+  });
+
+  it('rejects invalid poses and falls back to safe playback settings for unknown values', () => {
+    rememberView(key, point, first);
+    const data = JSON.parse(saved.get(key)!);
+    for (const pose of ['190,0,12345', '0,0,0', '0,0,200000001', 'not a camera']) {
+      saved.set(key, JSON.stringify({ ...data, pose }));
+      expect(readView(key, [first], 1000, 3000)).toBeNull();
+    }
+    saved.set(key, JSON.stringify({ ...data, rate: 100, mode: 'unknown', context: 'unknown' }));
+    expect(readView(key, [first], 1000, 3000)).toEqual({ ...point, rate: 1, mode: '3d', context: 'free' });
+  });
+
+  it('keeps the story usable if browser storage is corrupt or inaccessible', () => {
+    saved.set(key, '{');
+    expect(readView(key, [first], 1000, 3000)).toBeNull();
+    const denied = () => { throw new Error('Access denied'); };
+    vi.stubGlobal('localStorage', { getItem: denied, setItem: denied });
+    expect(() => rememberView(key, point, first)).not.toThrow();
+    expect(readView(key, [first], 1000, 3000)).toBeNull();
+  });
+});

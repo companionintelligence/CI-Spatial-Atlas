@@ -16,7 +16,7 @@ export function selectBasemapLayers(
   mounted: MountedBasemapLayers,
   clock?: Cesium.Clock,
   times?: Cesium.TimeIntervalCollection | null,
-): void {
+): Cesium.ImageryLayer | null {
   const clearOverlay = () => {
     for (let i = collection.length - 1; i >= 0; i--) {
       const layer = collection.get(i);
@@ -27,17 +27,22 @@ export function selectBasemapLayers(
   };
 
   // The offline raster is always the floor. Ion is an optional satellite layer
-  // above it, so selecting Natural Earth must hide ion as well as clear any
+  // above it, so selecting the offline map must hide ion as well as clear any
   // custom overlay; otherwise the picker changes while the ground stays Bing.
   if (!entry.create || (mounted.ionExpected && entry.id === DEFAULT_BASEMAP)) {
     clearOverlay();
     if (mounted.ion) mounted.ion.show = entry.id === DEFAULT_BASEMAP;
-    return;
+    return entry.id === DEFAULT_BASEMAP ? mounted.ion : mounted.offline;
   }
 
   // Construct first so a bad provider leaves the current map on screen.
   const provider = entry.create(entry.id === 'gibs' && clock && times ? { clock, times } : undefined);
+  const overlay = new Cesium.ImageryLayer(provider);
   clearOverlay();
   if (mounted.ion) mounted.ion.show = false;
-  collection.add(new Cesium.ImageryLayer(provider));
+  // The layer synchronizer may already have run this tick. A late basemap
+  // must not cover selected weather, imported tiles or annotations.
+  const baseCount = Number(Boolean(mounted.offline)) + Number(Boolean(mounted.ion));
+  collection.add(overlay, baseCount);
+  return overlay;
 }

@@ -23,12 +23,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { buildModuleUrl } from 'cesium';
-import { BackSide, CanvasTexture, Color, DoubleSide, LinearMipmapLinearFilter, SRGBColorSpace, Vector2, type Camera, type Object3D } from 'three';
+import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector2, type Camera, type Object3D } from 'three';
 import { GoogleCloudAuthPlugin, TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
 import { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
-import { EARTH_RADIUS_M } from './worldTransform.js';
+import { EARTH_RADIUS_M, playerHeight, playerToEarth } from './worldTransform.js';
+import { sunDirectionEarth } from './skyTime.js';
+import { WeatherSky, weatherUniforms } from './WeatherSky.js';
+import type { WorldHandle } from './useGlobeLocomotion.js';
 import { syncTileCameras } from './tileCameras.js';
-import { createTileHealth, recordTileError, recordTileModel } from './tileHealth.js';
+import { createTileHealth, recordTileError, recordTileModel, sceneDetailState, type DetailState } from './tileHealth.js';
 import { watchTileAttributions } from './tileAttributions.js';
 
 /** WGS84 polar radius over equatorial radius — the ellipsoid's flattening. */
@@ -48,6 +51,9 @@ export type TileSource = 'esri' | 'google';
 
 export interface ImageryGlobeProps {
   source: TileSource;
+  timeMs: () => number;
+  conditionsAt: { lat: number; lon: number } | null;
+  cloudCover?: number;
   /**
    * Screen-space error to aim for, in pixels. Higher is coarser: a headset
    * renders the scene twice at a high framerate, so the desktop-grade default
@@ -57,10 +63,55 @@ export interface ImageryGlobeProps {
   onAttributions?: (lines: string[]) => void;
   /** Called when the chosen source cannot load, so the caller can fall back. */
   onFailed?: (source: TileSource) => void;
-  /** Called when the first visible source model has arrived. */
-  onReady?: () => void;
-  /** Current comfort motion, used to lower tile work during movement. */
-  motion?: { vection: number };
+  onDetail?: (state: DetailState) => void;
+  world: WorldHandle;
+  sky: boolean;
+}
+
+// XYZTilesPlugin gives every raster vertex a geodetic normal in Earth
+// coordinates. Shading there keeps dawn in the same place from orbit to
+// street level, even once the viewer has passed through the atmosphere.
+function rasterLighting() {
+  const uniforms = weatherUniforms();
+  const shade = (body: boolean): MeshBasicMaterial['onBeforeCompile'] => shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = 'varying vec3 vAtlasNormal; varying vec3 vAtlasView;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      // Three's SphereGeometry has its poles along Y. Its parent mesh
+      // rotates it by +90° on X to align it with the WGS84 tiles.
+      `#include <begin_vertex>
+       vAtlasNormal = ${body ? 'vec3(normal.x, -normal.z, normal.y)' : 'normal'};`,
+    ).replace('#include <project_vertex>', '#include <project_vertex>\n vAtlasView = mvPosition.xyz;');
+    shader.fragmentShader = `
+      uniform vec3 uAtlasSun;
+      uniform vec3 uAtlasPlace;
+      uniform float uAtlasCloud;
+      uniform float uAtlasHeight;
+      uniform float uAtlasMeters;
+      varying vec3 vAtlasView;
+      varying vec3 vAtlasNormal;
+    ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec3 n = normalize(vAtlasNormal);
+      float daylight = dot(n, uAtlasSun);
+      float night = 1.0 - smoothstep(-0.14, 0.12, daylight);
+      float dusk = 1.0 - smoothstep(0.0, 0.18, abs(daylight));
+      // An observation in one city must not overcast the whole planet.
+      float overcast = uAtlasCloud * smoothstep(0.99985, 0.999995, dot(n, uAtlasPlace));
+      outgoingLight *= mix(vec3(1.0), vec3(0.13, 0.20, 0.32), night);
+      outgoingLight += vec3(0.095, 0.033, 0.010) * dusk * (1.0 - overcast);
+      outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.21, 0.72, 0.07))) * 0.68, overcast * 0.56);
+      // Aerial perspective over the distant ground. Use true metres so
+      // changing the size of the globe cannot put the whole planet in fog.
+      float nearby = 1.0 - smoothstep(25000.0, 175000.0, uAtlasHeight);
+      float distanceM = length(vAtlasView) * uAtlasMeters;
+      float haze = 1.0 - exp(-max(0.0, distanceM - 6800.0) * (0.000014 + 0.000011 * overcast));
+      vec3 air = mix(vec3(0.41, 0.59, 0.74), vec3(0.014, 0.024, 0.052), night);
+      air = mix(air, vec3(0.72, 0.39, 0.23), dusk * (0.56 - 0.30 * overcast));
+      outgoingLight = mix(outgoingLight, air, nearby * haze * 0.65);
+      #include <opaque_fragment>
+    `);
+  };
+  return { uniforms, body: shade(true), tile: shade(false) };
 }
 
 /**
@@ -77,7 +128,7 @@ export interface ImageryGlobeProps {
  * lattice of dark triangles across the imagery. 0.99 clears it with room to
  * spare and is still invisible from orbit and 64 km underfoot at street level.
  */
-function GlobeBody() {
+function GlobeBody({ lighting }: { lighting: ReturnType<typeof rasterLighting> }) {
   const [texture, setTexture] = useState<CanvasTexture | null>(null);
 
   useEffect(() => {
@@ -128,7 +179,8 @@ function GlobeBody() {
       {/* A material compiled before its map arrives has no USE_MAP shader
           define. Remount when the texture changes; otherwise its white base
           colour shows through every gap in the streamed tile mesh. */}
-      <meshBasicMaterial key={texture?.uuid ?? 'solid'} color={texture ? '#ffffff' : '#062434'} map={texture} side={DoubleSide} />
+      <meshBasicMaterial key={texture?.uuid ?? 'solid'} color={texture ? '#ffffff' : '#062434'} map={texture} side={DoubleSide}
+        onBeforeCompile={lighting.body} customProgramCacheKey={() => 'atlas-raster-body'} />
     </mesh>
   );
 }
@@ -138,11 +190,10 @@ function GlobeBody() {
  * line of sight grazes the limb — which reads as the blue edge from orbit and
  * as horizon haze from the ground, from the same six lines.
  */
-function Atmosphere() {
-  const uniforms = useMemo(() => ({ uColor: { value: new Color('#7fd4e8') } }), []);
+function Atmosphere({ uniforms }: { uniforms: ReturnType<typeof weatherUniforms> }) {
   return (
     <mesh rotation={[Math.PI / 2, 0, 0]} scale={[1, POLAR_RATIO, 1]} renderOrder={2}>
-      <sphereGeometry args={[EARTH_RADIUS_M * 1.02, 48, 24]} />
+      <sphereGeometry args={[EARTH_RADIUS_M * 1.025, 96, 48]} />
       <shaderMaterial
         transparent
         depthWrite={false}
@@ -151,20 +202,29 @@ function Atmosphere() {
         vertexShader={`
           varying vec3 vNormal;
           varying vec3 vView;
+          varying vec3 vEarth;
           void main() {
             vec4 mv = modelViewMatrix * vec4(position, 1.0);
             vView = -mv.xyz;
             vNormal = normalMatrix * normal;
+            vEarth = vec3(normal.x, -normal.z, normal.y);
             gl_Position = projectionMatrix * mv;
           }
         `}
         fragmentShader={`
-          uniform vec3 uColor;
+          uniform vec3 uAtlasSun;
+          uniform float uAtlasHeight;
+          varying vec3 vEarth;
           varying vec3 vNormal;
           varying vec3 vView;
           void main() {
             float grazing = 1.0 - abs(dot(normalize(vNormal), normalize(vView)));
-            gl_FragColor = vec4(uColor, pow(grazing, 3.0) * 0.9);
+            float solar = dot(normalize(vEarth), uAtlasSun);
+            float day = smoothstep(-0.35, 0.30, solar);
+            float dawn = 1.0 - smoothstep(0.0, 0.2, abs(solar));
+            vec3 color = mix(vec3(0.06, 0.16, 0.37), vec3(0.27, 0.68, 1.0), day);
+            color += dawn * vec3(0.60, 0.19, 0.01);
+            gl_FragColor = vec4(color, pow(grazing, 3.0) * (0.48 + 0.42 * day) * smoothstep(95000.0, 160000.0, uAtlasHeight));
           }
         `}
       />
@@ -193,8 +253,9 @@ function useAttributions(tiles: TilesRendererImpl | null, onAttributions: ((line
 
 const _drawingSize = new Vector2();
 
-export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onReady, motion }: ImageryGlobeProps) {
+export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onDetail, world, sky, timeMs, conditionsAt, cloudCover }: ImageryGlobeProps) {
   const google = source === 'google';
+  const lighting = useMemo(rasterLighting, []);
   const [tiles, setTiles] = useState<TilesRendererImpl | null>(null);
   useAttributions(tiles, onAttributions, google ? ['Imagery © Google'] : [ESRI_CREDIT]);
 
@@ -204,11 +265,18 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
   const health = useRef(createTileHealth());
   const registered = useRef(new Set<Camera>());
   const lastMotion = useRef(0);
+  const lastModel = useRef(0);
+  const detail = useRef<DetailState>('loading');
+  const quietSince = useRef(0);
   useEffect(() => {
     health.current = createTileHealth();
+    lastModel.current = performance.now();
+    quietSince.current = 0;
+    detail.current = 'loading';
+    onDetail?.('loading');
     registered.current.clear();
     const next = new TilesRendererImpl(google ? undefined : ESRI_URL);
-    next.errorTarget = google ? errorTarget : 3;
+    next.errorTarget = google ? errorTarget : 1.5;
     // The library's defaults retain ~430 MB and thousands of models, beyond
     // a standalone browser's useful GPU budget. Evict unused content sooner.
     next.lruCache.minBytesSize = 96 * 1024 * 1024;
@@ -226,8 +294,14 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     const loadError = (event: { tile: unknown | null }) => {
       if (recordTileError(health.current, event.tile === null, performance.now())) onFailed?.(source);
     };
-    const loadModel = (_event: { scene: Object3D }) => {
-      if (recordTileModel(health.current)) onReady?.();
+    const loadModel = ({ scene }: { scene: Object3D }) => {
+      if (!google) scene.traverse(node => {
+        if (!(node instanceof Mesh) || !(node.material instanceof MeshBasicMaterial)) return;
+        node.material.onBeforeCompile = lighting.tile;
+        node.material.customProgramCacheKey = () => 'atlas-raster-tile';
+      });
+      recordTileModel(health.current);
+      lastModel.current = performance.now();
     };
     next.addEventListener('load-error', loadError);
     next.addEventListener('load-model', loadModel);
@@ -236,7 +310,9 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     if (env.DEV) {
       (window as unknown as { __atlasTiles?: unknown }).__atlasTiles = {
         stats: () => ({ cameras: next.cameras.length, visible: next.visibleTiles.size, active: next.activeTiles.size,
-          errorTarget: next.errorTarget, cacheMaxBytes: next.lruCache.maxBytesSize }),
+          errorTarget: next.errorTarget, cacheMaxBytes: next.lruCache.maxBytesSize,
+          detail: detail.current, loadProgress: next.loadProgress,
+          maxDepth: Math.max(0, ...Array.from(next.visibleTiles, tile => tile.internal.depth)) }),
       };
     }
     return () => {
@@ -247,29 +323,54 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       setTiles(null);
       delete (window as unknown as { __atlasTiles?: unknown }).__atlasTiles;
     };
-  }, [source, google, errorTarget, onFailed, onReady]);
+  }, [source, google, errorTarget, onFailed, onDetail, lighting]);
 
   useFrame((state) => {
+    const { uAtlasSun, uAtlasCloud, uAtlasPlace } = lighting.uniforms;
+    const ms = timeMs();
+    const { motion, transform, head } = world;
+    sunDirectionEarth(ms, uAtlasSun.value);
+    playerToEarth(transform, head, lighting.uniforms.uAtlasEye.value);
+    lighting.uniforms.uAtlasHeight.value = playerHeight(transform, head);
+    lighting.uniforms.uAtlasMeters.value = 1 / transform.scale;
+    lighting.uniforms.uAtlasDrift.value = (ms / 86400000 % 32) * 0.03125;
+    uAtlasCloud.value = conditionsAt ? cloudCover ?? 0 : 0;
+    if (conditionsAt) {
+      const lat = conditionsAt.lat * Math.PI / 180;
+      const lon = conditionsAt.lon * Math.PI / 180;
+      uAtlasPlace.value.set(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat));
+    }
     if (!tiles) return;
     const { gl, camera } = state;
     const presenting = gl.xr.isPresenting;
     const eyes = presenting ? gl.xr.getCamera().cameras : null;
     const size = presenting ? gl.getDrawingBufferSize(_drawingSize) : state.size;
     syncTileCameras(tiles, registered.current, camera, eyes, size);
-    if (motion?.vection && motion.vection > 0.2) lastMotion.current = performance.now();
-    const moving = performance.now() - lastMotion.current < 350;
+    const now = performance.now();
+    if (motion?.vection && motion.vection > 0.2) lastMotion.current = now;
+    const moving = now - lastMotion.current < 350;
     tiles.errorTarget = google
-      ? (presenting ? (moving ? 18 : 10) : errorTarget)
-      : (presenting ? (moving ? 8 : 4) : 3);
+      ? (moving ? 16 : errorTarget)
+      : (moving ? 5 : 1.5);
     tiles.group.updateWorldMatrix(true, true);
     tiles.update();
+    const stateNow = sceneDetailState(tiles.visibleTiles.size, tiles.loadProgress, moving,
+      health.current.fallbackRequested && health.current.recentErrors > 0,
+      now - Math.max(lastModel.current, lastMotion.current));
+    if (stateNow !== 'ready') quietSince.current = 0;
+    else if (!quietSince.current) quietSince.current = now;
+    if (stateNow !== detail.current && (!quietSince.current || now - quietSince.current > 300)) {
+      detail.current = stateNow;
+      onDetail?.(stateNow);
+    }
   }, -50);
 
   return (
     <>
-      <GlobeBody />
+      <GlobeBody lighting={lighting} />
       {tiles && <primitive object={tiles.group} />}
-      <Atmosphere />
+      <Atmosphere uniforms={lighting.uniforms} />
+      <WeatherSky uniforms={lighting.uniforms} sky={sky} />
     </>
   );
 }
