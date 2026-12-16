@@ -1,57 +1,57 @@
 {
   "version": 1,
-  "at": "2026-12-16T07:52:17.303Z",
+  "at": "2026-12-16T08:33:14.690Z",
   "kit": "0.35.0",
   "shots": {
     "flat-map.mobile.png": {
       "ok": true,
-      "at": "2026-12-16T07:52:17.303Z",
-      "sha256": "1c1767af7d075d5cc88a7e18b676326357362c08f2759c2e23a1573f7971c911"
+      "at": "2026-12-16T08:33:14.690Z",
+      "sha256": "dcdb2c728a6615c8230c5ec48c3f2322b51c51f22478d558983b8c25f67152e5"
     },
     "flat-map.png": {
       "ok": true,
-      "at": "2026-12-16T07:52:17.303Z",
+      "at": "2026-12-16T08:33:14.690Z",
       "sha256": "7097e4c868fd93785452822e0a656e0f2d96528b607360a6afee0335c8e5b925"
     },
     "globe-story.mobile.png": {
       "ok": true,
-      "at": "2026-12-16T07:52:17.303Z",
-      "sha256": "8e522abe89f301926a06adaa9aec969fcc99eea26b6be3c0a3b19b4d16b181c3"
+      "at": "2026-12-16T08:33:14.690Z",
+      "sha256": "4fad257bf63c422ae241029dc3e761d461f98d3a8815d133446f63c01a821d1b"
     },
     "globe-story.png": {
       "ok": true,
-      "at": "2026-12-16T07:52:17.303Z",
+      "at": "2026-12-16T08:33:14.690Z",
       "sha256": "92db383723ef12d43f2e680578870a2a2f42065303cfc581e182d0b064ba1b9c"
     },
     "gpx-import.mobile.png": {
       "ok": true,
-      "at": "2026-12-16T07:24:10.464Z",
-      "sha256": "1e7e3b933c306890fd0f64d2e59a98d385e909d950c7fe7ebdb9efec9d8f2fbc"
+      "at": "2026-12-16T08:33:14.690Z",
+      "sha256": "43828aacb3c005519d7a58d27b2ca9cd21aff25fdb5e06d3a26d6baadf5ef6d7"
     },
     "gpx-import.png": {
       "ok": true,
-      "at": "2026-12-16T07:24:10.464Z",
+      "at": "2026-12-16T08:33:14.690Z",
       "sha256": "8bde5fca89f734df639e53d41d98c2c62c155bd8daf24763c7cf3c8856fc19be"
     },
     "historical-sky.mobile.png": {
       "ok": true,
-      "at": "2026-12-16T07:24:10.464Z",
-      "sha256": "8071abf10d033d60c0288c3408849f1fec6dcccc3257b39a5f07184868123bc1"
+      "at": "2026-12-16T08:33:14.690Z",
+      "sha256": "e40d2185d6a145ebfb0ec0ba3b39cc9e29d4569059b239d658a3aea13d04ad17"
     },
     "historical-sky.png": {
       "ok": true,
-      "at": "2026-12-16T07:24:10.464Z",
-      "sha256": "fc6ce37fa55666ea7f00e1c19feeab87877e3380bd4bac0d6134490368bb1215"
+      "at": "2026-12-16T08:33:14.690Z",
+      "sha256": "81dc4191ba3885700a3db4e33d22678d27f5be18642d0519db859ffbe30a896a"
     },
     "scrapbook.mobile.png": {
       "ok": true,
-      "at": "2026-12-16T07:24:10.464Z",
-      "sha256": "40a89f60541557006489dbbcc181834fcc5beefdca79e49dad039f9bdeb64048"
+      "at": "2026-12-16T08:33:14.690Z",
+      "sha256": "39d4101570bc094aee6711509e24685ff2296895fc5dc41315dea5840adbeb62"
     },
     "scrapbook.png": {
       "ok": true,
-      "at": "2026-12-16T07:24:10.464Z",
-      "sha256": "43a00e399e9cc9a5d7f8a4f7bded50314bba9c68bc1647c5681214a5267e52c0"
+      "at": "2026-12-16T08:33:14.690Z",
+      "sha256": "c1af1b9160cec4f119dce32c068eaf8a3b5e055e8c81bc12776e2f976b3a1a64"
     },
     "webxr-globe.mobile.png": {
       "ok": true,
