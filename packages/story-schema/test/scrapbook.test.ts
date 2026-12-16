@@ -27,6 +27,7 @@ describe('buildScrapbookStory', () => {
     expect(story.scenes.map((s) => s.id)).toEqual(['sb-m-rey', 'sb-m-acc', 'sb-m-sfo']);
     // non-http media dropped from `media`, but the scene keeps the place
     expect(story.media!.map((m) => m.id)).toEqual(['sb-media-m-rey', 'sb-media-m-sfo']);
+    expect(story.scenes[1]!.place).toBe('Accra, Ghana');
     expect(story.media![0]!.people).toEqual(['person:amara']);
     expect(story.timeline!.start).toBe('2026-03-14T08:00:00.000Z');
     expect(story.timeline!.stop).toBe('2026-03-20T01:10:00.000Z');

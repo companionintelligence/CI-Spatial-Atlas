@@ -1039,6 +1039,9 @@
               "title": {
                 "type": "string"
               },
+              "place": {
+                "type": "string"
+              },
               "narrative": {
                 "type": "string"
               },

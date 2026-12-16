@@ -174,7 +174,7 @@ export function deriveModel(story: Story): AtlasModel {
       ...solarLocal(t, loc?.lon),
       lat: loc?.lat,
       lon: loc?.lon,
-      place: extra?.place,
+      place: sc.place ?? extra?.place,
       gradient: GRADIENTS[i % GRADIENTS.length]!,
       media: extra?.media,
       tags: extra?.tags,

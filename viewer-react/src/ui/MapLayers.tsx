@@ -81,15 +81,17 @@ export function MapLayers({
         aria-label="Map layers"
         aria-expanded={open}
         aria-haspopup="dialog"
-        data-label="Layers"
-        title="Map layers"
+        data-label="Map"
+        title="Map style and layers"
         onClick={onToggle}
       >
         <LayersIcon />
+        <span className="atlas-action-label" aria-hidden="true">Map</span>
       </button>
 
       {open && (
         <div className={`atlas-layers-pop${layers ? ' has-manager' : ''}`} role="dialog" aria-label="Map layers">
+          <div className="atlas-menu-head"><strong>Map appearance</strong><button type="button" aria-label="Close map menu" onClick={onClose}>×</button></div>
           {layers && (
             <div className="laym-tabs" role="tablist" aria-label="Layer panels">
               <Tab id="basemap" current={tab} onSelect={setTab}>Basemap</Tab>

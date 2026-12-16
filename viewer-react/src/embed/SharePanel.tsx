@@ -176,8 +176,8 @@ export function SharePanel({
         )}
       </section>
 
-      <section className="share-section" aria-labelledby="share-embed-label">
-        <span className="share-label" id="share-embed-label">Embed on a page</span>
+      <details className="share-section share-embed">
+        <summary className="share-label" id="share-embed-label">Embed on a page</summary>
         {!embed.ok ? (
           <p className="share-refusal" role="note">{embed.message}</p>
         ) : (
@@ -243,7 +243,7 @@ export function SharePanel({
             </p>
           </>
         )}
-      </section>
+      </details>
 
       {/* One status line for both controls, named by the copy message itself.
           `role="status"` so the outcome is announced, not only seen. */}

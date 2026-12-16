@@ -1427,7 +1427,7 @@ export function AtlasApp() {
               setBuildingsError(null);
               setBuildings((v) => !v);
             }}
-            onToggle={() => setLayersOpen((o) => !o)}
+            onToggle={() => { setVisOpen(false); setLayersOpen((o) => !o); }}
             onClose={() => setLayersOpen(false)}
             layers={layerControl}
           />
@@ -1437,7 +1437,7 @@ export function AtlasApp() {
             open={visOpen}
             hidden={hiddenCategories}
             onToggleCategory={toggleVisibilityCategory}
-            onToggle={() => setVisOpen((o) => !o)}
+            onToggle={() => { setLayersOpen(false); setVisOpen((o) => !o); }}
             onClose={() => setVisOpen(false)}
           />
         )}

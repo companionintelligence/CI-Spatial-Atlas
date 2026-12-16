@@ -150,6 +150,19 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
       <div className="atlas-insp-body">
         <div className="atlas-insp-title">{memory.title}</div>
         {memory.narrative && <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: 'var(--atlas-fg-dim)' }}>{memory.narrative}</p>}
+        <div className="atlas-insp-actions">
+          <button className="atlas-btn primary" onClick={() => onFly(memory)}><PlaneIcon />Fly here</button>
+          {onCollect && (
+            <button
+              className={`atlas-btn${collected ? ' collected' : ''}`}
+              onClick={onCollect}
+              aria-pressed={collected}
+              title={collected ? 'Remove from your scrapbook' : 'Save to your scrapbook'}
+            >
+              <SaveIcon />{collected ? 'Saved' : 'Save'}
+            </button>
+          )}
+        </div>
         <div className="atlas-meta-row"><PinIcon />{memory.place ?? 'Unknown place'} <span className="m">{coord}</span></div>
         <div className="atlas-meta-row"><ClockIcon />{memory.whenDate} <span className="m">{memory.whenTime}</span></div>
         {memory.durationMinutes != null && memory.durationMinutes > 0 && (
@@ -203,19 +216,6 @@ export function MemoryInspector({ memory, related, place, weather, streetView, s
             </div>
           </>
         )}
-        <div className="atlas-insp-actions">
-          <button className="atlas-btn primary" onClick={() => onFly(memory)}><PlaneIcon />Fly here</button>
-          {onCollect && (
-            <button
-              className={`atlas-btn${collected ? ' collected' : ''}`}
-              onClick={onCollect}
-              aria-pressed={collected}
-              title={collected ? 'Remove from your scrapbook' : 'Save to your scrapbook'}
-            >
-              <SaveIcon />{collected ? 'Saved' : 'Save'}
-            </button>
-          )}
-        </div>
       </div>
     </aside>
   );

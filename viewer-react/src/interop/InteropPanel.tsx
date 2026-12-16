@@ -223,7 +223,7 @@ export function InteropPanel({
         </button>
       </section>
 
-      <MediaUploadSection api={ATLAS_API} onUploaded={took} position={uploadPosition} />
+      {ATLAS_API && <MediaUploadSection api={ATLAS_API} onUploaded={took} position={uploadPosition} />}
 
       {memory?.historyScope ? (
         <p className="io-hint">Your approved connection shows located history on the globe. To import more from Memory or save to it, connect with a separate Memory account.</p>

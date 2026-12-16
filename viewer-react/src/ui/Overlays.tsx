@@ -37,12 +37,11 @@ export function PlaceChip({ memory }: { memory: AtlasMemory | null }) {
     ? `${Math.abs(memory.lat).toFixed(4)}°${memory.lat >= 0 ? 'N' : 'S'} ${Math.abs(memory.lon).toFixed(4)}°${memory.lon >= 0 ? 'E' : 'W'}`
     : null;
   return (
-    <div className="atlas-place-chip">
+    <div className="atlas-place-chip" title={coord ?? undefined}>
       {/* With no known place the coordinate carries the chip on its own. The
           title used to stand in here, which read as though the event's name
           were the name of a location. */}
-      <PinIcon />{memory.place ?? (coord ? 'Unnamed location' : memory.title)}
-      {coord && <>&nbsp;<span className="coord">{coord}</span></>}
+      <PinIcon />{memory.place ?? (coord ? `Near ${coord}` : memory.title)}
     </div>
   );
 }

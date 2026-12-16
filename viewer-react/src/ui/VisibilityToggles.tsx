@@ -56,15 +56,17 @@ export function VisibilityToggles({ open, hidden, onToggleCategory, onToggle, on
         aria-label="What's shown on the globe"
         aria-expanded={open}
         aria-haspopup="dialog"
-        data-label="Show"
+        data-label="Display"
         title="What's shown on the globe"
         onClick={onToggle}
       >
         <EyeIcon />
+        <span className="atlas-action-label" aria-hidden="true">Display</span>
       </button>
 
       {open && (
         <div className="atlas-vis-pop" role="dialog" aria-label="What's shown on the globe">
+          <div className="atlas-menu-head"><strong>Display</strong><button type="button" aria-label="Close display menu" onClick={onClose}>×</button></div>
           <div className="lay-head">On the globe</div>
           {CATEGORIES.map(({ key, label }) => (
             <label className="vis-row" key={key}>
@@ -76,6 +78,13 @@ export function VisibilityToggles({ open, hidden, onToggleCategory, onToggle, on
               <span>{label}</span>
             </label>
           ))}
+          <div className="lay-head">Map key</div>
+          <div className="atlas-map-key" aria-hidden="true">
+            <span><i className="photo" /> Photo or video</span>
+            <span><i className="place" /> Place</span>
+            <span><i className="focus" /> Selected moment</span>
+            <span><i className="route" /> Journey route</span>
+          </div>
         </div>
       )}
     </div>
