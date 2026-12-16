@@ -87,6 +87,10 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
   day/night lighting driven off the clock.
 - **WebXR** — grab-to-rotate and squeeze-to-zoom locomotion, memory pins, a
   wrist menu, and Street View plates in the headset.
+
+  WebXR controller triggers select pins and wrist controls. Tracked-hand pinches
+  can grab the globe, but selecting wrist rows and comfort toggles with hands
+  remains unsupported; those controls currently require a controller gamepad.
 - Load any `companion.atlas/story@1` document via `?story=<url>` — legacy Atlas
   *and* CI-Earth-2 documents both normalize through `loadStory`.
 - A containerized processing server (`server/`) exposing the same capability
