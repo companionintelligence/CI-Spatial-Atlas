@@ -383,7 +383,7 @@ export function AtlasApp() {
   useEffect(() => {
     setRooftop(null);
     return () => { cancelRooftop.current(); };
-  }, [viewer, focusedId, buildings, sceneMode, presenting]);
+  }, [viewer, positionKey, story?.id, focusedId, focused?.lat, focused?.lon, sceneMode, presenting]);
   const [gpu, setGpu] = useState(false);
   const [enhanced, setEnhanced] = useState(true);
   useEffect(() => {
@@ -616,13 +616,24 @@ export function AtlasApp() {
     if (viewer && !viewer.isDestroyed()) viewer.camera.cancelFlight();
   }, [pause, viewer]);
 
+  // Only offer to enable the layer where the reader can also switch it off.
+  const rooftop3D = buildingsAvailable && chrome.topBar && !chrome.embedded;
   const approachPlace = (location: AtlasMemory) => {
     if (!viewer || viewer.isDestroyed()) return;
     stopMotion();
+    reachedEnd.current = false;
+    flownToRef.current = location.id;
     setViewContext('memory');
     cue('fly');
+    // The explicit 3D action starts both operations. The flight waits for
+    // the mesh, even if the layer was off at the time of the click. Cancel
+    // on a manual toggle or failure below, never on our own enable.
+    if (rooftop3D && !buildings) {
+      setBuildingsError(null);
+      setBuildings(true);
+    }
     cancelRooftop.current = flyToRooftop(viewer, location, {
-      buildings, reduceMotion, onStatus: event => {
+      buildings: buildings || rooftop3D, reduceMotion, onStatus: event => {
         setRooftop(event.phase === 'cancelled' ? null : event);
         if (event.phase === 'arrived') cue('arrive');
       },
@@ -1648,6 +1659,8 @@ export function AtlasApp() {
             </>}
             onToggleSun={toggleSun}
             onToggleBuildings={() => {
+              cancelRooftop.current();
+              setRooftop(null);
               setBuildingsError(null);
               setBuildings((v) => !v);
             }}
@@ -1677,6 +1690,8 @@ export function AtlasApp() {
           buildings={buildings}
           onBuildingSource={setBuildingsError}
           onBuildingsUnavailable={(reason) => {
+            cancelRooftop.current();
+            setRooftop({ phase: 'unavailable', surface: 'aerial', message: reason });
             setBuildings(false);
             setBuildingsError(reason);
           }}
@@ -1760,6 +1775,7 @@ export function AtlasApp() {
             memory={focused}
             onDismiss={() => setFocusedId(null)}
             onRooftop={sceneMode === '3d' ? approachPlace : undefined}
+            rooftop3D={rooftop3D}
             rooftopBusy={approach}
             related={related}
             place={focused ? placeIndex.get(focused.placeId ?? `name:${focused.place ?? ''}`) ?? null : null}
