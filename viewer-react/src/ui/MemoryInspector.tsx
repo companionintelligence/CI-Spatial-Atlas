@@ -139,10 +139,10 @@ function PlaceViews({ memory, panorama, onRooftop, rooftopBusy }: AerialAction &
   const [preview, setPreview] = useState(false);
   const configured = streetViewAvailable();
   const maps = (
-    <a className={configured ? 'memory-views-link' : 'atlas-btn'} href={panorama} target="_blank"
+    <a className="atlas-btn" href={panorama} target="_blank"
       rel="noopener noreferrer" referrerPolicy="no-referrer" aria-describedby={description}
-      title="Open this location in Google Maps in a new tab">
-      {configured ? 'Explore 360°' : 'Street View'} <ExternalArrow />
+      title="Explore 360° in Google Maps in a new tab">
+      Street View <ExternalArrow />
     </a>
   );
   return (
@@ -154,16 +154,17 @@ function PlaceViews({ memory, panorama, onRooftop, rooftopBusy }: AerialAction &
             <BuildingIcon aria-hidden="true" />{rooftopBusy ? 'Flying…' : 'Fly closer'}
           </button>
         )}
-        {configured ? (
-          <button type="button" className="atlas-btn" aria-haspopup="dialog" aria-describedby={description}
-            onClick={event => { event.currentTarget.focus(); setPreview(true); }}>
-            <CameraIcon aria-hidden="true" />Street View
-          </button>
-        ) : maps}
+        {maps}
       </div>
       <div className="memory-views-credit">
         <span id={description}>Google Maps · Current coverage</span>
-        {configured && maps}
+        {configured && (
+          <button type="button" aria-haspopup="dialog" aria-describedby={description}
+            title="Request a Street View image for this location"
+            onClick={event => { event.currentTarget.focus(); setPreview(true); }}>
+            Preview here
+          </button>
+        )}
       </div>
       {preview && <StreetViewDialog memory={memory} panorama={panorama} dismiss={() => setPreview(false)} />}
     </div>
