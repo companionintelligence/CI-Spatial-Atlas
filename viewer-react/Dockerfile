@@ -9,7 +9,9 @@
 # from GitHub Packages with the same short-lived token as the other private
 # @companionintelligence packages. No CI-Common submodule is needed.
 
-FROM node:22-alpine AS build
+# CI uses the public mirror for Docker Hub images on shared runners.
+ARG ATLAS_REGISTRY=docker.io
+FROM ${ATLAS_REGISTRY}/library/node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS build
 WORKDIR /app
 COPY package*.json ./
 COPY packages/story-schema/package.json packages/story-schema/tsconfig.json packages/story-schema/
@@ -62,7 +64,7 @@ ENV VITE_CESIUM_ION_TOKEN=$VITE_CESIUM_ION_TOKEN \
     VITE_ATLAS_API=$VITE_ATLAS_API
 RUN VITE_ATLAS_OFFLINE_MAPS=1 npm run build -w viewer-react
 
-FROM nginx:1.27-alpine AS runtime
+FROM ${ATLAS_REGISTRY}/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS runtime
 RUN apk add --no-cache nodejs su-exec tini \
     && adduser -D -H -u 10001 atlasmaps
 COPY viewer-react/offline-maps/server.mjs /opt/atlas/server.mjs
