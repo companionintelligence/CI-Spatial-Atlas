@@ -34,3 +34,26 @@ export function pinOnRay<T>(
   }
   return chosen;
 }
+
+export interface PinTriggerState {
+  held: boolean;
+  armedId: string | null;
+}
+
+export interface PinTriggerResult {
+  state: PinTriggerState;
+  selectedId: string | null;
+}
+
+/** A selection begins on press and completes only when the same pin is released. */
+export function advancePinTrigger(
+  previous: PinTriggerState,
+  down: boolean,
+  aimedId: string | null,
+  uiClaimed: boolean,
+): PinTriggerResult {
+  if (down === previous.held) return { state: previous, selectedId: null };
+  if (down) return { state: { held: true, armedId: uiClaimed ? null : aimedId }, selectedId: null };
+  const selectedId = !uiClaimed && previous.armedId === aimedId ? aimedId : null;
+  return { state: { held: false, armedId: null }, selectedId };
+}

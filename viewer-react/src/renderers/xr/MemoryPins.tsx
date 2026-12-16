@@ -29,7 +29,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { earthToPlayer, geodeticToEarth, type WorldTransform } from './worldTransform.js';
 import { drawLabelCard, labelFontReady, type LabelCard } from './labelCard.js';
-import { pinOnRay, type RayPin } from './pinRayPick.js';
+import { advancePinTrigger, pinOnRay, type PinTriggerState, type RayPin } from './pinRayPick.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
 const TEAL = new Color('#72ddd4');
@@ -134,8 +134,7 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
     () => points.map((point) => ({ value: point.memory, position: point.position, visible: false })),
     [points],
   );
-  const triggerHeld = useRef(new WeakSet<XRInputSource>());
-  const armedPin = useRef(new WeakMap<XRInputSource, string>());
+  const triggerStates = useRef(new WeakMap<XRInputSource, PinTriggerState>());
 
   const dots = useRef<InstancedMesh>(null);
   const [labelled, setLabelled] = useState<string[]>([]);
@@ -216,10 +215,8 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
         const button = source.gamepad?.buttons?.[0];
         if (!button) continue;
         const down = button.pressed || button.value > 0.6;
-        const wasDown = triggerHeld.current.has(source);
-        if (down === wasDown) continue;
-        if (down) triggerHeld.current.add(source);
-        else triggerHeld.current.delete(source);
+        const prior = triggerStates.current.get(source) ?? { held: false, armedId: null };
+        if (down === prior.held) continue;
 
         const pose = frame.getPose(source.targetRaySpace, space);
         let aimed: AtlasMemory | null = null;
@@ -230,13 +227,9 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
           _rayDirection.set(0, 0, -1).applyQuaternion(_rayQuaternion.set(q.x, q.y, q.z, q.w));
           aimed = pinOnRay(rayPins, _rayOrigin, _rayDirection);
         }
-        if (down) {
-          if (aimed) armedPin.current.set(source, aimed.id);
-        } else {
-          const armed = armedPin.current.get(source);
-          armedPin.current.delete(source);
-          if (armed && aimed?.id === armed) onPick(aimed);
-        }
+        const result = advancePinTrigger(prior, down, aimed?.id ?? null, world.uiHands.has(source.handedness));
+        triggerStates.current.set(source, result.state);
+        if (result.selectedId && aimed) onPick(aimed);
       }
     }
   });

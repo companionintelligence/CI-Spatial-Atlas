@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { pinOnRay } from '../src/renderers/xr/pinRayPick.js';
+import { advancePinTrigger, pinOnRay } from '../src/renderers/xr/pinRayPick.js';
 
 const origin = new Vector3(0, 0, 0);
 const forward = new Vector3(0, 0, -1);
@@ -16,5 +16,22 @@ describe('XR controller pin selection', () => {
   it('rejects a miss rather than selecting a nearby unrelated memory', () => {
     expect(pinOnRay([pin('off-axis', 0.1, -1)], origin, forward)).toBeNull();
     expect(pinOnRay([pin('behind', 0, 1)], origin, forward)).toBeNull();
+  });
+
+  it('selects on release only if the ray still targets the same pin', () => {
+    const empty = { held: false, armedId: null };
+    const press = advancePinTrigger(empty, true, 'reykjavik', false);
+    expect(press.selectedId).toBeNull();
+    expect(advancePinTrigger(press.state, false, 'reykjavik', false).selectedId).toBe('reykjavik');
+    expect(advancePinTrigger(press.state, false, 'tokyo', false).selectedId).toBeNull();
+    expect(advancePinTrigger(press.state, false, null, false).selectedId).toBeNull();
+  });
+
+  it('does not steal a trigger press used by the wrist or comfort panel', () => {
+    const empty = { held: false, armedId: null };
+    const uiPress = advancePinTrigger(empty, true, 'reykjavik', true);
+    expect(advancePinTrigger(uiPress.state, false, 'reykjavik', false).selectedId).toBeNull();
+    const pinPress = advancePinTrigger(empty, true, 'reykjavik', false);
+    expect(advancePinTrigger(pinPress.state, false, 'reykjavik', true).selectedId).toBeNull();
   });
 });
