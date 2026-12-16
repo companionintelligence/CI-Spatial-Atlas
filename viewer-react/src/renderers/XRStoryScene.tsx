@@ -1,3 +1,4 @@
+import { coversPlace } from '../offline/maps.js';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { XR, createXRStore, useXRSessionModeSupported } from '@react-three/xr';
@@ -11,8 +12,9 @@ import { cue, setSoundEnabled, soundEnabled, unlockSound } from '../story/sound.
 import type { DetailState } from './xr/tileHealth.js';
 import { storyPaths } from './xr/pathData.js';
 import './xr/preview.css';
+import { localInputs } from './xr/localInputs.js';
 import { initialTilePolicy } from './xr/ImageryGlobe.js';
-import { failedTileSource, type TileSource } from './xr/tilePolicy.js';
+import { failedTileSource, isSavedSource, type TileSource } from './xr/tilePolicy.js';
 
 /**
  * Immersive WebXR renderer (R3F).
@@ -41,7 +43,9 @@ import { failedTileSource, type TileSource } from './xr/tilePolicy.js';
  * default Quest 3 profile.
  */
 
+const launchTiles = initialTilePolicy();
 export const xrStore = createXRStore({
+  ...(isSavedSource(launchTiles.source) ? localInputs(window.location.href) : {}),
   // Emulation is installed once, before the renderer is dynamically imported,
   // by `maybeInstallXREmulator()` in main.tsx. Passing the old store-level
   // `emulate` option as well created a second iwer runtime, which produced
@@ -75,7 +79,9 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
   const derived = useMemo(() => deriveModel(story), [story]);
   const model = memories ?? derived.memories;
   const [focused, setFocused] = useState<string | null>(focusedId ?? null);
-  const [tiles, setTiles] = useState(initialTilePolicy);
+  const [tiles, setTiles] = useState(launchTiles);
+  const offline = isSavedSource(tiles.source);
+  const sourceLabel = offline ? [dataLabel, 'Saved map'].filter(Boolean).join(' · ') : dataLabel;
   const [credits, setCredits] = useState<string[]>([]);
   const [vrSupported, setVrSupported] = useState<boolean | null>(null);
   const [street, setStreet] = useState<{ memory: AtlasMemory; panorama: string; resume?: XREntry } | null>(null);
@@ -88,6 +94,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
   const stops = useMemo(() => model.filter(m => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs), [model]);
   const index = stops.findIndex(m => m.id === focused);
   const current = stops[index];
+  const outside = isSavedSource(tiles.source) && current && !coversPlace(tiles.source, current.lat, current.lon);
   const first = current ?? stops[0];
   const hasRoute = useMemo(() => storyPaths(story).length > 0, [story]);
   const clearFocus = useCallback(() => setFocused(null), []);
@@ -144,6 +151,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
   // A cross-origin panorama is a browser surface. Only leave the immersive
   // session when the user has selected the explicit exit action on the wrist.
   const openStreet = useCallback(async (memory: AtlasMemory) => {
+    if (offline) return;
     const panorama = streetViewPanoramaUrl(memory.lat, memory.lon);
     if (leaving.current || !panorama || !streetViewEmbedAvailable()) return;
     leaving.current = true;
@@ -156,7 +164,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
     } finally {
       leaving.current = false;
     }
-  }, []);
+  }, [offline]);
 
   const enter = useCallback(async (mode: XREntry) => {
     unlockSound();
@@ -194,12 +202,12 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             story={story}
             memories={model}
             timeline={derived.timeline}
-            dataLabel={dataLabel}
+            dataLabel={sourceLabel}
             focusedId={focused}
             onFocus={focus}
             controls={controls}
             onClearFocus={clearFocus}
-            onOpenStreet={!streetViewAvailable() && streetViewEmbedAvailable() ? openStreet : undefined}
+            onOpenStreet={!offline && !streetViewAvailable() && streetViewEmbedAvailable() ? openStreet : undefined}
             onDetail={setDetail}
             source={tiles.source}
             onSourceFailed={onSourceFailed}
@@ -218,7 +226,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
 
       <header className="xr-preview-header">
         <a href={back.toString()} title="Back to the map"><GlobeIcon /> Atlas</a>
-        <span>{dataLabel}</span>
+        <span>{sourceLabel}</span>
         <button type="button" aria-controls="atlas-xr-flat-controls" aria-expanded={showFlatTools}
           onClick={() => setShowFlatTools(value => !value)}>Controls</button>
         {vrSupported && <button type="button" className="xr-enter" onClick={() => void enter('vr')}>Enter VR</button>}
@@ -241,8 +249,8 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
       )}
       {entryError && <div className="xr-alert" role="alert">{entryError}</div>}
       <footer className="xr-preview-footer">
-        {detail !== 'ready' && <div className="xr-detail" role="status">
-          {detail === 'loading' ? 'Loading imagery…' : detail === 'limited' ? 'Limited map detail' : 'Refining imagery…'}
+        {(outside || detail !== 'ready') && <div className="xr-detail" role="status">
+          {outside ? 'Outside the saved area' : detail === 'loading' ? 'Loading imagery…' : detail === 'limited' ? 'Limited map detail' : 'Refining imagery…'}
         </div>}
         <nav aria-label="Explore memories">
           <button type="button" aria-label="All places" title="All places" onClick={() => controls.current?.reset()}>
@@ -257,7 +265,7 @@ export function XRStoryScene({ story, memories, focusedId, onPick, entry = 'vr',
             </button>
             <button type="button" aria-label="Next memory" onClick={() => step(1)}><NextIcon /></button>
           </>}
-          {current && streetViewEmbedAvailable() && streetViewPanoramaUrl(current.lat, current.lon) &&
+          {!offline && current && streetViewEmbedAvailable() && streetViewPanoramaUrl(current.lat, current.lon) &&
             <button type="button" aria-label="Street View" title="Street View" aria-haspopup="dialog"
               onClick={() => void openStreet(current)}><CameraIcon /></button>}
         </nav>

@@ -1,3 +1,7 @@
+import { addTravelLayer } from './journeyTravel.js';
+import type { TravelLeg } from '../story/travel.js';
+import { packImagery } from '../offline/imagery.js';
+import type { MapPack } from '../offline/maps.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { Viewer, CzmlDataSource, Cesium3DTileset, type CesiumComponentRef } from 'resium';
@@ -326,13 +330,13 @@ export function frameProjection(viewer: Cesium.Viewer, mode: Cesium.SceneMode, v
 }
 
 export function CesiumStoryViewer({
-  story, memories, places = [], focusedId, basemap = DEFAULT_BASEMAP, sunLighting = false,
+  story, memories, places = [], focusedId, basemap = DEFAULT_BASEMAP, offlinePack = null, sunLighting = false,
   weather = null, weatherLocation = null, weatherEffects = true, mapFocus = null,
   buildings = false, overview = false,
   onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable, onBuildingSource, onSatelliteSource,
   onGlobeStatus, onBasemapUnavailable,
   layers = [], claimedUrls, timeMs = null, extraItemIds = EMPTY_IDS,
-  sceneMode = '3d', reduceMotion = false, hideJourneyRoute = false, showImages = false,
+  sceneMode = '3d', reduceMotion = false, hideJourneyRoute = false, journeyLegs, showImages = false,
 }: {
   story: Story;
   memories: AtlasMemory[];
@@ -340,6 +344,7 @@ export function CesiumStoryViewer({
   focusedId: string | null;
   /** Keyless basemap id from BASEMAPS. */
   basemap?: string;
+  offlinePack?: MapPack | null;
   /** Cast the real sun terminator across the globe. */
   sunLighting?: boolean;
   /** Historical conditions for the current place and timeline moment. */
@@ -408,6 +413,7 @@ export function CesiumStoryViewer({
    *  reads as something the note tool just drew rather than a pre-existing
    *  feature of the globe. */
   hideJourneyRoute?: boolean;
+  journeyLegs?: TravelLeg[];
   /** A photo or video with no owning scene reaches the globe as a real image
    *  billboard (see `globeCzml.ts`) rather than the plain point every other
    *  sceneless passthrough gets. Off by default — an upload used to appear on
@@ -489,7 +495,6 @@ export function CesiumStoryViewer({
   useEffect(() => {
     let disposed = false;
     let raf = 0;
-    let cleanupTerrainError: (() => void) | undefined;
     let handler: Cesium.ScreenSpaceEventHandler | undefined;
     let cleanupInteract: (() => void) | undefined;
 
@@ -501,7 +506,7 @@ export function CesiumStoryViewer({
       }
       const alive = () => !disposed && !v.isDestroyed();
       const token = Cesium.Ion.defaultAccessToken;
-      const hasIon = Boolean(token) && token !== PLACEHOLDER_TOKEN;
+      const hasIon = basemapRef.current !== 'saved' && Boolean(token) && token !== PLACEHOLDER_TOKEN;
       setIonFailed(false);
       setFloorReady(false);
       setIonReady(false);
@@ -558,39 +563,6 @@ export function CesiumStoryViewer({
           }
         }
       })();
-
-      // Terrain, deliberately *outside* the ion branch and not chained behind
-      // the imagery await above.
-      //
-      // `createTerrain()` (renderers/terrain.ts) resolves in a defined order —
-      // the deployment's own quantized-mesh tileset from `VITE_TERRAIN_URL`,
-      // then ion World Terrain, then the ellipsoid — and only the middle rung
-      // needs a token. This used to call `createWorldTerrainAsync()` inline
-      // inside `if (hasIon)`, which made the one terrain option that works
-      // *without* an account unreachable for exactly the keyless deployments it
-      // exists for: `VITE_TERRAIN_URL` and `VITE_TERRAIN_CREDIT` were
-      // documented settings that no code read. It also sat after `await`ing the
-      // ion imagery, so a slow (or 8-second-timing-out) imagery handshake
-      // delayed terrain that has nothing to do with it.
-      //
-      // No `withTimeout` here: `createTerrain` carries the same 8 s budget on
-      // both of its remote rungs, and it resolves rather than rejects — the
-      // ellipsoid is a legitimate answer, not a failure.
-      void createTerrain()
-        .then((choice) => {
-          if (!alive()) return;
-          console.info(`[cesium] terrain: ${choice.source}`);
-          // The ellipsoid is already what the Viewer mounts with. Assigning a
-          // second one would call `invalidateAllTiles` — throwing away every
-          // tile loaded so far — to arrive at the same globe.
-          if (choice.source === 'ellipsoid') return;
-          const layers = layerSceneRef.current;
-          if (layers) layers.setBaseTerrain(choice.provider);
-          else v.terrainProvider = choice.provider;
-          cleanupTerrainError = watchTerrainFailure(v, choice.provider);
-          nudge(v);
-        })
-        .catch((e) => console.warn('[cesium] terrain selection failed', e));
 
       // Apply the *current* lighting choice rather than a hard-coded `false`.
       // This runs a frame or more after mount (Resium hands the viewer over on a
@@ -748,7 +720,6 @@ export function CesiumStoryViewer({
     return () => {
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
-      cleanupTerrainError?.();
       cleanupInteract?.();
       handler?.destroy();
       mountedImageryRef.current = { offline: null, ion: null, ionExpected: false };
@@ -761,7 +732,7 @@ export function CesiumStoryViewer({
   // ---- memory layer: pins + journey arc + traveler (rebuilt on memory change) ----
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
-    const ds = buildMemoryLayer(memories, focusedIdRef.current, !hideJourneyRoute);
+    const ds = buildMemoryLayer(memories, focusedIdRef.current, !hideJourneyRoute, journeyLegs);
     memLayerRef.current = ds;
     // The layer is rebuilt from scratch, so the pin the highlight was last
     // applied to no longer exists. Forget it, or the next focus change would
@@ -785,7 +756,7 @@ export function CesiumStoryViewer({
       if (memLayerRef.current === ds) memLayerRef.current = null;
       void added.then((d) => { if (!viewer.isDestroyed()) viewer.dataSources.remove(d ?? ds, true); });
     };
-  }, [viewer, memories, hideJourneyRoute]);
+  }, [viewer, memories, hideJourneyRoute, journeyLegs]);
 
   // ---- focus highlight: repaint two pins, rather than all of them every frame ----
   useEffect(() => {
@@ -806,6 +777,31 @@ export function CesiumStoryViewer({
       void added.then((d) => { if (!viewer.isDestroyed()) viewer.dataSources.remove(d ?? ds, true); });
     };
   }, [viewer, places]);
+
+  const localMap = basemap === 'saved';
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed()) return;
+    let active = true;
+    let stopWatching: (() => void) | undefined;
+    const apply = (provider: Cesium.TerrainProvider) => {
+      const scene = layerSceneRef.current;
+      if (scene) scene.setBaseTerrain(provider);
+      else viewer.terrainProvider = provider;
+      nudge(viewer);
+    };
+    if (localMap) {
+      if (!(viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider)) {
+        apply(new Cesium.EllipsoidTerrainProvider());
+      }
+    } else {
+      void createTerrain().then(choice => {
+        if (!active || viewer.isDestroyed() || choice.source === 'ellipsoid') return;
+        apply(choice.provider);
+        stopWatching = watchTerrainFailure(viewer, choice.provider);
+      }).catch(e => console.warn('[cesium] terrain selection failed', e));
+    }
+    return () => { active = false; stopWatching?.(); };
+  }, [viewer, localMap]);
 
   // ---- basemap switching ----
   // Swap the imagery layer in place rather than remounting the viewer, so the
@@ -887,7 +883,7 @@ export function CesiumStoryViewer({
   useEffect(() => {
     if (!viewer || viewer.isDestroyed() || !floorReady) return;
     const mounted = mountedImageryRef.current;
-    const entry = resolveBasemap(basemap);
+    const entry = offlinePack && basemap === 'saved' ? packImagery(offlinePack) : resolveBasemap(basemap);
     if (entry.id === DEFAULT_BASEMAP && mounted.ionExpected && !ionReady && !ionFailed) return;
     let active = true;
     const unavailable = () => {
@@ -927,7 +923,7 @@ export function CesiumStoryViewer({
       unavailable();
     }
     return () => { active = false; stopHealth?.(); };
-  }, [viewer, basemap, gibsTimes, ionFailed, ionReady, floorReady]);
+  }, [viewer, basemap, offlinePack, gibsTimes, ionFailed, ionReady, floorReady]);
 
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
@@ -1140,6 +1136,7 @@ export function buildMemoryLayer(
   memories: AtlasMemory[],
   focusedId: string | null,
   showRoute: boolean,
+  journeyLegs?: TravelLeg[],
 ): Cesium.CustomDataSource {
   const ds = new Cesium.CustomDataSource('atlas-memories');
   const dark = Cesium.Color.fromCssColorString('#141721');
@@ -1198,6 +1195,10 @@ export function buildMemoryLayer(
     });
   }
 
+  if (journeyLegs) {
+    if (showRoute) addTravelLayer(ds, journeyLegs);
+    return ds;
+  }
   const route = [...located].sort((a, b) => a.timeMs - b.timeMs);
   if (showRoute && route.length > 1) {
     ds.entities.add({

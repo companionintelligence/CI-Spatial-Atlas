@@ -9,7 +9,9 @@
 # from GitHub Packages with the same short-lived token as the other private
 # @companionintelligence packages. No CI-Common submodule is needed.
 
-FROM node:22-alpine AS build
+# CI uses the public mirror for Docker Hub images on shared runners.
+ARG ATLAS_REGISTRY=docker.io
+FROM ${ATLAS_REGISTRY}/library/node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS build
 WORKDIR /app
 COPY package*.json ./
 COPY packages/story-schema/package.json packages/story-schema/tsconfig.json packages/story-schema/
@@ -60,9 +62,13 @@ ENV VITE_CESIUM_ION_TOKEN=$VITE_CESIUM_ION_TOKEN \
     VITE_TERRAIN_URL=$VITE_TERRAIN_URL \
     VITE_TERRAIN_CREDIT=$VITE_TERRAIN_CREDIT \
     VITE_ATLAS_API=$VITE_ATLAS_API
-RUN npm run build -w viewer-react
+RUN VITE_ATLAS_OFFLINE_MAPS=1 npm run build -w viewer-react
 
-FROM nginx:1.27-alpine AS runtime
+FROM ${ATLAS_REGISTRY}/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS runtime
+RUN apk add --no-cache nodejs su-exec tini \
+    && adduser -D -H -u 10001 atlasmaps
+COPY viewer-react/offline-maps/server.mjs /opt/atlas/server.mjs
+COPY viewer-react/offline-maps/start.sh /opt/atlas/start.sh
 COPY --from=build /app/viewer-react/dist /usr/share/nginx/html
 # Serve on 8080 to match the port this app advertises to CI-Hub in both
 # hub/config.json ("port": 8080) and hub/docker-compose.json
@@ -81,6 +87,7 @@ COPY --from=build /app/viewer-react/dist /usr/share/nginx/html
 # application/octet-stream. default_type applies only when no extension matches, which is why
 # this is a location rule and not a `types { }` block: that would replace the whole inherited
 # table and every other file would lose its type.
-RUN printf 'server {\n  listen 8080;\n  root /usr/share/nginx/html;\n  location = /sw.js { add_header Cache-Control "no-cache"; }\n  location = /manifest.webmanifest { default_type application/manifest+json; }\n  location / { try_files $uri $uri/ /index.html; }\n}\n' \
+RUN printf 'server {\n  listen 8080;\n  root /usr/share/nginx/html;\n  location = /sw.js { add_header Cache-Control "no-cache"; }\n  location = /manifest.webmanifest { default_type application/manifest+json; }\n  location ^~ /offline-maps/ { access_log off; proxy_set_header Cookie ""; client_max_body_size 1k; proxy_read_timeout 300s; proxy_pass http://127.0.0.1:8789; }\n  location / { try_files $uri $uri/ /index.html; }\n}\n' \
     > /etc/nginx/conf.d/default.conf
 EXPOSE 8080
+CMD ["/sbin/tini", "-g", "--", "/bin/sh", "/opt/atlas/start.sh"]

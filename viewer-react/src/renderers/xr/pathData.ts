@@ -2,6 +2,8 @@
 import { storyEntities, type Story } from '@companion-atlas/story';
 import { EARTH_RADIUS_M } from './worldTransform.js';
 import type { AtlasMemory } from '../../model/atlasModel.js';
+import { travelLegs, type TravelLeg } from '../../story/travel.js';
+import { canTrace, isScrapbook, travelLabel } from '../../story/travelDisplay.js';
 
 export interface PathPoint { lat: number; lon: number; height?: number }
 export interface StoryPath {
@@ -27,8 +29,9 @@ function sampled(points: readonly PathPoint[]): PathPoint[] {
   return result;
 }
 
-/** Tracks, drawn lines and polygon outlines from GPX, KML, GeoJSON or Story. */
-export function storyPaths(story: Story): StoryPath[] {
+/** Recorded and drawn paths always take priority. Only the display layer
+ * requests inferred connections. Route controls use actual geometry. */
+export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory[]): StoryPath[] {
   const result: StoryPath[] = [];
   let segments = 0;
   const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2) => {
@@ -50,6 +53,7 @@ export function storyPaths(story: Story): StoryPath[] {
       }
     }
   }
+  if (!result.length && fallbackMemories) return journeyLinks(fallbackMemories, isScrapbook(story));
   return result;
 }
 
@@ -83,13 +87,26 @@ export function pathViewRadius(paths: readonly StoryPath[], centre: { lat: numbe
   return Math.max(2, Math.min(2_000, EARTH_RADIUS_M * 0.35 / Math.max(100, spread)));
 }
 
-/** Link dated places with a raised great-circle arc when no GPS path exists. */
-export function journeyLinks(memories: readonly AtlasMemory[]): StoryPath[] {
+/** Keep each surviving pair independent. Filtering individual stops first
+ * would join both sides of a missing or explicitly hidden connection. */
+function* connections(memories: readonly AtlasMemory[], scrapbook: boolean):
+  Generator<{ from: AtlasMemory; to: AtlasMemory; leg?: TravelLeg }> {
+  if (scrapbook) {
+    for (const leg of travelLegs(memories)) {
+      if (canTrace(leg)) yield { from: leg.from, to: leg.to, leg };
+    }
+    return;
+  }
   const places = memories.filter((m) => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs);
+  for (let i = 1; i < places.length; i++) yield { from: places[i - 1]!, to: places[i]! };
+}
+
+/** Link dated places with a raised great-circle arc when no GPS path exists. */
+export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false): StoryPath[] {
   const result: StoryPath[] = [];
-  for (let i = 1; i < places.length; i++) {
-    const from = places[i - 1]!;
-    const to = places[i]!;
+  let i = 0;
+  for (const { from, to, leg } of connections(memories, scrapbook)) {
+    i++;
     const aLat = from.lat! * Math.PI / 180;
     const aLon = from.lon! * Math.PI / 180;
     const bLat = to.lat! * Math.PI / 180;
@@ -97,7 +114,9 @@ export function journeyLinks(memories: readonly AtlasMemory[]): StoryPath[] {
     const a = [Math.cos(aLat) * Math.cos(aLon), Math.cos(aLat) * Math.sin(aLon), Math.sin(aLat)];
     const b = [Math.cos(bLat) * Math.cos(bLon), Math.cos(bLat) * Math.sin(bLon), Math.sin(bLat)];
     const angle = Math.acos(Math.max(-1, Math.min(1, a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!)));
-    if (angle < 1e-4) continue;
+    if (!leg && angle < 1e-4) continue;
+    // Keep short walks without giving them the vertical rise of a flight.
+    const rise = leg ? Math.min(400_000, leg.distanceKm * 150) : 400_000;
     const steps = Math.max(12, Math.min(96, Math.ceil(angle * 64)));
     const sine = Math.sin(angle);
     const points: PathPoint[] = [];
@@ -111,10 +130,11 @@ export function journeyLinks(memories: readonly AtlasMemory[]): StoryPath[] {
       points.push({
         lat: Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI,
         lon: Math.atan2(y, x) * 180 / Math.PI,
-        height: 80_000 + Math.sin(Math.PI * t) * 400_000,
+        height: 80_000 + Math.sin(Math.PI * t) * rise,
       });
     }
-    result.push({ id: `journey:${i}`, title: 'Approximate journey between memories', color: '#ffca7b', points, closed: false, width: 3, inferred: true });
+    const title = leg ? travelLabel(leg) : 'Approximate journey between memories';
+    result.push({ id: `journey:${i}`, title, color: '#ffca7b', points, closed: false, width: 3, inferred: true });
   }
   return result;
 }

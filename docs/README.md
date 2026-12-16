@@ -7,6 +7,8 @@
 | [`CONSOLIDATION.md`](CONSOLIDATION.md) | The CI-Earth-2 consolidation plan and what is still open on it |
 | [`REDESIGN.md`](REDESIGN.md) | What the viewer's UI is trying to be |
 | [`INTEGRATION.md`](INTEGRATION.md) | Wiring Atlas to CI-Portal and CI-Server |
+| [`SCRAPBOOK-TRAVEL.md`](SCRAPBOOK-TRAVEL.md) | Playback, transport estimates, corrections and saved stories |
+| [`OFFLINE-MAPS.md`](OFFLINE-MAPS.md) | Server downloads, offline coverage, map licensing and 3D performance |
 | [`HISTORICAL-WEATHER.md`](HISTORICAL-WEATHER.md) | Historical weather sources, Story metadata, sky effects, API access and attribution |
 | [`mcp-api.md`](mcp-api.md) | The MCP tool reference for creating and publishing stories, manually or by an agent |
 

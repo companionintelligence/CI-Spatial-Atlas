@@ -1,3 +1,4 @@
+import { coversPlace, type MapPack } from '../offline/maps.js';
 import { useEffect, useId, useState } from 'react';
 import { ExternalArrow, StreetViewDialog } from './StreetViewDialog.js';
 import { PinIcon, ClockIcon, CameraIcon, SunIcon, MoonIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
@@ -94,7 +95,8 @@ function PlaceViews({ memory, panorama, onRooftop, rooftop3D, rooftopBusy }: Aer
   );
 }
 
-export function MemoryInspector({ memory, related, place, weather, onRooftop, rooftop3D, rooftopBusy, onDismiss, onFly, onExpand, collected, onCollect }: AerialAction & {
+export function MemoryInspector({ serverMap, memory, related, place, weather, onRooftop, rooftop3D, rooftopBusy, onDismiss, onFly, onExpand, collected, onCollect }: AerialAction & {
+  serverMap?: MapPack | null;
   memory: AtlasMemory | null;
   related: AtlasMemory[];
   /** Everything else that happened at this memory's place, for the visit history. */
@@ -175,7 +177,10 @@ export function MemoryInspector({ memory, related, place, weather, onRooftop, ro
             </button>
           )}
         </div>
-        {panorama && (
+        {serverMap && <div className="atlas-meta-row"><PinIcon />
+          {coversPlace(serverMap, memory.lat, memory.lon) ? 'Saved map' : 'Outside the saved area'}
+        </div>}
+        {!serverMap && panorama && (
           <PlaceViews key={JSON.stringify([memory.id, memory.lat, memory.lon])} memory={memory} panorama={panorama}
             rooftop3D={rooftop3D}
             onRooftop={onRooftop && (m => { setMobileExpanded(false); onRooftop(m); })} rooftopBusy={rooftopBusy} />

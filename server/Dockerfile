@@ -17,7 +17,9 @@
 # dependencies never enter this image, and neither do the root's private
 # @companionintelligence dev tools, so no registry token is needed.
 
-FROM node:22-bookworm-slim AS build
+# CI uses the public mirror for Docker Hub images on shared runners.
+ARG ATLAS_REGISTRY=docker.io
+FROM ${ATLAS_REGISTRY}/library/node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/story-schema/package.json packages/story-schema/
@@ -34,7 +36,7 @@ COPY server/ server/
 RUN npm run build -w server
 
 # Production dependencies only, from the same lockfile, for the runtime stage.
-FROM node:22-bookworm-slim AS deps
+FROM ${ATLAS_REGISTRY}/library/node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/story-schema/package.json packages/story-schema/
@@ -43,7 +45,7 @@ COPY viewer-react/package.json viewer-react/
 RUN npm ci --no-audit --no-fund --omit=dev --workspace server \
     && mkdir -p server/node_modules
 
-FROM denoland/deno:debian-2.9.5 AS runtime
+FROM ${ATLAS_REGISTRY}/denoland/deno:debian-2.9.5@sha256:b429777c3dcff34a6488f365a1537db1640b2d48379b60f5e6206be034472463 AS runtime
 WORKDIR /app/server
 ENV NODE_ENV=production
 ENV ATLAS_DB_PATH=/data/atlas.db

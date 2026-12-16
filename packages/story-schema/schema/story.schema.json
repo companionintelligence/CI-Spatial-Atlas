@@ -205,6 +205,13 @@
               "capturedAt": {
                 "$ref": "#/definitions/CompanionAtlasStory/properties/createdAt"
               },
+              "timeEstimated": {
+                "type": "boolean"
+              },
+              "durationMinutes": {
+                "type": "number",
+                "minimum": 0
+              },
               "location": {
                 "$ref": "#/definitions/CompanionAtlasStory/properties/view/properties/camera/properties/location"
               },
@@ -1050,6 +1057,40 @@
               },
               "time": {
                 "$ref": "#/definitions/CompanionAtlasStory/properties/items/items/anyOf/0/properties/time"
+              },
+              "timeEstimated": {
+                "type": "boolean"
+              },
+              "durationMinutes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "travelFromPrevious": {
+                "type": "object",
+                "properties": {
+                  "fromId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "walk",
+                      "bike",
+                      "car",
+                      "bus",
+                      "train",
+                      "ferry",
+                      "flight",
+                      "skip"
+                    ]
+                  }
+                },
+                "required": [
+                  "fromId",
+                  "mode"
+                ],
+                "additionalProperties": false
               },
               "camera": {
                 "$ref": "#/definitions/CompanionAtlasStory/properties/view/properties/camera"

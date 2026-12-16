@@ -15,7 +15,9 @@ import { RooftopSurface } from './rooftop.js';
 import { syncTileCameras } from './tileCameras.js';
 import { createTileHealth, recordTileError, recordTileModel, sceneDetailState, type DetailState } from './tileHealth.js';
 import { watchTileAttributions } from './tileAttributions.js';
-import { tilePolicy, type TileSource } from './tilePolicy.js';
+import { isPhotorealSource, isSavedSource, tilePolicy, type TileSource } from './tilePolicy.js';
+import { MAP_CREDIT, savedMap } from '../../offline/maps.js';
+import { savedTilesPlugin } from './savedTiles.js';
 import { tileAccessFailure, registerPhotorealAuth } from './tileAuth.js';
 
 /** WGS84 polar radius over equatorial radius — the ellipsoid's flattening. */
@@ -232,12 +234,14 @@ function useAttributions(tiles: TilesRendererImpl | null, onAttributions: ((line
 const _drawingSize = new Vector2();
 
 export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onDetail, world, sky, timeMs, conditionsAt, cloudCover }: ImageryGlobeProps) {
-  const google = source !== 'esri';
+  const google = isPhotorealSource(source);
   const lighting = useMemo(rasterLighting, []);
   const supported = useThree(state => state.gl.capabilities.getMaxAnisotropy());
   const [layer, setLayer] = useState<{ tiles: TilesRendererImpl; quality: CityDetail | null } | null>(null);
   const tiles = layer?.tiles ?? null;
-  useAttributions(tiles, onAttributions, google ? [source === 'ion-google' ? 'Google Maps · Cesium ion' : 'Google Maps'] : [ESRI_CREDIT]);
+  const credit = isSavedSource(source) ? MAP_CREDIT : source === 'esri' ? ESRI_CREDIT
+    : source === 'ion-google' ? 'Google Maps · Cesium ion' : 'Google Maps';
+  useAttributions(tiles, onAttributions, [credit]);
 
   // A coarse model can load successfully while every subsequent detail tile
   // fails. Keep fallback available after that first success, but require a
@@ -255,7 +259,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     detail.current = 'loading';
     onDetail?.('loading');
 
-    const next = new TilesRendererImpl(google ? undefined : ESRI_URL);
+    const next = new TilesRendererImpl(source === 'esri' ? ESRI_URL : undefined);
     next.errorTarget = google ? errorTarget : 1.5;
     // The library's defaults retain ~430 MB and thousands of models, beyond
     // a standalone browser's useful GPU budget. Evict unused content sooner.
@@ -274,6 +278,8 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       next.registerPlugin(quality);
       registerPhotorealAuth(next, source, source === 'ion-google' ? ionToken : mapsKey);
       next.registerPlugin(new TileCompressionPlugin({ disableMipmaps: false }));
+    } else if (isSavedSource(source)) {
+      next.registerPlugin(savedTilesPlugin(source));
     } else {
       next.registerPlugin(new XYZTilesPlugin({ levels: ESRI_MAX_LEVEL, shape: 'ellipsoid', useRecommendedSettings: false }));
     }
@@ -380,6 +386,6 @@ const mapsKey = env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '';
 const ionToken = env.VITE_CESIUM_ION_TOKEN?.trim() ?? '';
 
 export function initialTilePolicy() {
-  const wanted = new URLSearchParams(window.location.search).get('tiles');
-  return tilePolicy(wanted, !!mapsKey, !!ionToken);
+  const wanted = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('tiles');
+  return tilePolicy(wanted, !!mapsKey, !!ionToken, savedMap());
 }

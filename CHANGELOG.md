@@ -7,9 +7,15 @@ git tag `vX.Y.Z` (`v0.1.0` and `v0.1.1` predate this policy) and sets the same
 version in every `package.json`, in `viewer-react/desktop` and in
 `viewer-react/mobile/ios/version.xcconfig`.
 
-## Unreleased
+## 0.3.0 — 2026-12-16
 
 ### Added
+- Scrapbook playback estimates travel between dated stops. Follow the route in 3D,
+  scrub in either direction and correct or hide an estimate in the editor. Saved
+  stories carry explicit choices. The XR overview respects hidden connections.
+- Marketplace servers can save satellite imagery for local use in the browser
+  and WebXR. Downloads and deletion require a map operator key. See
+  [Offline maps](docs/OFFLINE-MAPS.md) for coverage and access limits.
 - **Store builds from CI.** `mobile-release.yml` (manual) builds an App Store IPA and a Google
   Play app bundle: unsigned by default, signed with `mode=sign`, and sent to TestFlight and
   Play's internal testing track with `mode=upload`. The Xcode version is an input, so a run can

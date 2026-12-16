@@ -50,9 +50,13 @@ jobs:
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
+        with:
+          image: mirror.gcr.io/tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
       - name: Compute tags
         id: meta
@@ -78,6 +82,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: ATLAS_REGISTRY=mirror.gcr.io
           file: viewer-react/Dockerfile
           load: true
           tags: ${{ steps.meta.outputs.sha_tag }}
@@ -92,7 +97,7 @@ jobs:
       - name: "Gate: viewer and Cesium assets served"
         run: |
           set -euo pipefail
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             curl -fsS -o /dev/null http://127.0.0.1:18080/ && break
             sleep 1
           done
@@ -104,6 +109,14 @@ jobs:
             application/json*) echo "cesium assets ok ($ctype)" ;;
             *) echo "Cesium assets not served (got '$ctype')"; docker logs app; exit 1 ;;
           esac
+
+      - name: "Gate: map service is local and read-only by default"
+        run: |
+          set -euo pipefail
+          url=http://127.0.0.1:18080/offline-maps/
+          curl --retry 5 --retry-all-errors -fsS "$url" | jq -e '.enabled == false and .packs == []'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$url")" = 403
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "${url}missing.webp")" = 404
 
       - name: Container logs (on failure)
         if: failure()
@@ -123,6 +136,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: ATLAS_REGISTRY=mirror.gcr.io
           file: viewer-react/Dockerfile
           push: true
           platforms: linux/amd64,linux/arm64
@@ -161,9 +175,13 @@ jobs:
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
+        with:
+          image: mirror.gcr.io/tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
       - name: Compute tags
         id: meta
@@ -187,6 +205,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: ATLAS_REGISTRY=mirror.gcr.io
           file: server/Dockerfile
           load: true
           tags: ${{ steps.meta.outputs.sha_tag }}
@@ -207,12 +226,12 @@ jobs:
           # The port accepts connections before the process listens, so wait for an answer. A reset
           # connection is not a refusal, and --retry-connrefused alone does not retry it.
           body=""
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if body="$(curl -fsS --max-time 5 http://127.0.0.1:18787/healthz)"; then break; fi
             sleep 1
           done
           echo "$body"
-          printf '%s' "$body" | grep -q '"ok":true'
+          grep -q '"ok":true' <<< "$body"
 
       - name: "Gate: API story survives container restart"
         run: |
@@ -224,7 +243,7 @@ jobs:
             store.close();
           '
           docker restart api >/dev/null
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsS --max-time 5 http://127.0.0.1:18787/healthz >/dev/null; then break; fi
             sleep 1
           done
@@ -256,6 +275,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: ATLAS_REGISTRY=mirror.gcr.io
           file: server/Dockerfile
           push: true
           platforms: linux/amd64,linux/arm64
