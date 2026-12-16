@@ -80,10 +80,39 @@ describe('fit all located story points', () => {
     expect(flyToBoundingSphere).not.toHaveBeenCalled();
   });
 
-  it('keeps the globe bounding sphere in 3D', () => {
+  it('fits all globe points to a portrait frustum from above', () => {
     const { viewer, flyTo, flyToBoundingSphere } = cameraIn(Cesium.SceneMode.SCENE3D);
     fitAllCamera(viewer, places, false);
     expect(flyTo).not.toHaveBeenCalled();
     expect(flyToBoundingSphere).toHaveBeenCalledOnce();
+    const [sphere, options] = flyToBoundingSphere.mock.lastCall as [Cesium.BoundingSphere, {
+      duration: number;
+      offset: Cesium.HeadingPitchRange;
+    }];
+    expect(sphere).toBeInstanceOf(Cesium.BoundingSphere);
+    expect(options.offset.pitch).toBe(-Math.PI / 2);
+    expect(options.offset.range).toBe(0);
+    expect(options.duration).toBe(1.6);
+  });
+
+  it('keeps the angled globe view while fitting a desktop frustum', () => {
+    const { viewer, flyToBoundingSphere } = cameraIn(Cesium.SceneMode.SCENE3D, 1440, 900);
+    fitAllCamera(viewer, places, true);
+    const [, options] = flyToBoundingSphere.mock.lastCall as [Cesium.BoundingSphere, {
+      duration: number;
+      offset: Cesium.HeadingPitchRange;
+    }];
+    expect(options.offset.pitch).toBe(-Math.PI / 3);
+    expect(options.offset.range).toBe(0);
+    expect(options.duration).toBe(0);
+  });
+
+  it('keeps a usable distance from a single 3D place', () => {
+    const { viewer, flyToBoundingSphere } = cameraIn(Cesium.SceneMode.SCENE3D);
+    fitAllCamera(viewer, [places[0]], false);
+    const [, options] = flyToBoundingSphere.mock.lastCall as [Cesium.BoundingSphere, {
+      offset: Cesium.HeadingPitchRange;
+    }];
+    expect(options.offset.range).toBe(35_000);
   });
 });

@@ -45,9 +45,14 @@ export function fitAllCamera(viewer: Cesium.Viewer, positions: Cesium.Cartesian3
     void camera.flyTo({ destination, duration: reduceMotion ? 0 : 1.6 });
   } else {
     const sphere = Cesium.BoundingSphere.fromPoints(positions);
+    // A fixed multiple of the sphere radius can crop an intercontinental
+    // route on a narrow screen. Range 0 lets Cesium fit it to the frustum.
+    // Keep a usable minimum distance for a single point or a tiny cluster.
+    const portrait = scene.canvas.clientHeight > scene.canvas.clientWidth;
+    const range = sphere.radius * 3 < 35_000 ? 35_000 : 0;
     void camera.flyToBoundingSphere(sphere, {
       duration: reduceMotion ? 0 : 1.6,
-      offset: new Cesium.HeadingPitchRange(0, -Math.PI / 3, Math.max(35_000, sphere.radius * 3)),
+      offset: new Cesium.HeadingPitchRange(0, portrait ? -Math.PI / 2 : -Math.PI / 3, range),
     });
   }
   scene.requestRender();
