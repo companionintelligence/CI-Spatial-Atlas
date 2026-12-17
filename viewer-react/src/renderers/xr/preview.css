@@ -45,7 +45,8 @@
 .xr-preview-header a svg { color: var(--primary); }
 .xr-preview-header > span { margin-right: auto; font-size: 12px; text-shadow: 0 1px 4px #080f1d; }
 .xr-preview button.xr-enter { color: var(--primary-foreground); background: var(--primary); }
-.xr-preview button.xr-enter:hover { background: var(--foreground); }
+.xr-preview button.xr-enter:disabled { cursor: wait; opacity: .75; }
+.xr-preview button.xr-enter:enabled:hover { background: var(--foreground); }
 .xr-preview-footer {
   bottom: 0;
   padding-bottom: max(8px, env(safe-area-inset-bottom));

@@ -370,7 +370,6 @@ export function GlobeScene({
     const place = stop ? { lat: stop.lat!, lon: stop.lon! } : home;
     frameGlobe(world.transform, { ...place, centre: _arrivalCentre, facing: head, radius: HOME.radius });
     fitOnPlay.current = true;
-    if (!stop) resetTime();
     // The scene panels share the arrival frame instead of staying at the
     // local-floor origin, which may be a metre from a seated viewer.
     if (hud.current) {
@@ -378,7 +377,7 @@ export function GlobeScene({
       hud.current.quaternion.setFromAxisAngle(_arrivalUp, Math.atan2(-_arrivalForward.x, -_arrivalForward.z));
     }
     world.recenterEpoch = (world.recenterEpoch ?? 0) + 1;
-  }, [home, world, resetTime]);
+  }, [home, world]);
 
   // A local-floor origin is a room anchor, not the viewer's head. On the Quest
   // used for this smoke the first tracked head was almost a metre left of that
@@ -428,12 +427,20 @@ export function GlobeScene({
     flyTo(world, target, 1.6);
   }, [paths, resetTime, routeCentre, world]);
 
-  const reset = useCallback(() => {
+  // A/X brings the globe back in reach. Keep the selected photo and
+  // instant, including a stop midway through a flight. All places and
+  // the wrist menu still offer an explicit way to clear the date filter.
+  const returnGlobe = useCallback((stop?: AtlasMemory) => {
     cue('return');
-    recenter(world.head, viewOrientation.current);
+    pause();
+    recenter(world.head, viewOrientation.current, stop);
     setShowHelp(false);
     setShowComfort(false);
-  }, [world, recenter]);
+  }, [world, recenter, pause]);
+  const reset = useCallback(() => {
+    resetTime();
+    returnGlobe();
+  }, [resetTime, returnGlobe]);
 
   const seek = useCallback((ms: number) => {
     pause();
@@ -530,7 +537,7 @@ export function GlobeScene({
     if (activeStreet || down) {
       routeHeld.current = 0;
       playHeld.current = false;
-      if (!activeStreet && pressed) reset();
+      if (!activeStreet && pressed) returnGlobe(focusedStop);
       return;
     }
     // Commit on release so the locomotion handler doesn't immediately
@@ -624,7 +631,7 @@ export function GlobeScene({
     'Grip to turn or drag Earth',
     'Both grips or stick up/down to zoom',
     'Trigger a pin or wrist row to visit',
-    'A / X   Recenter and show all dates',
+    'A / X   Recenter at this moment',
     stepHint,
     ...(playHint ? [playHint, 'Right stick click   Comfort settings'] : ['Stick click   Comfort settings']),
     'Trigger in the sky to move through days',

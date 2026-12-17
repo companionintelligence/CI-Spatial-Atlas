@@ -28,6 +28,27 @@ it('turns at orbit scale then keeps the selected high-latitude stop still during
   expect(target.position.distanceTo(to.position)).toBeLessThan(1e-10);
 });
 
+it('stays at city scale between nearby photos, including across the date line', () => {
+  const head = new Vector3(0.4, 1.4, 1);
+  const frame = (lon: number, radius = CITY_RADIUS) => framingForMemory(createWorldTransform(), {
+    lat: 10, lon, head, forward: new Vector3(0, 0, -1), radius, tilt: CITY_TILT, distance: 1, drop: 0.1,
+  });
+  const from = frame(179.99);
+  const to = frame(-179.99);
+  const legs = planJourney(from, to, head, 1.25);
+  expect(legs).toHaveLength(1);
+  expect(legs[0]!.seconds).toBeLessThan(1.25);
+  const target = createWorldTransform();
+  for (let t = 0; t < 1.25; t += 0.025) {
+    sampleJourney(legs, t, target);
+    expect(target.scale).toBeCloseTo(from.scale, 12);
+    expect(playerHeight(target, head) * target.scale).toBeGreaterThan(0.5);
+  }
+  expect(target.position.distanceTo(to.position)).toBeLessThan(1e-10);
+  expect(planJourney(from, frame(165), head, 1.25)).toHaveLength(3);
+  expect(planJourney(from, frame(179.99, CITY_RADIUS * 2), head, 1.25)).toHaveLength(3);
+});
+
 it('distinguishes visible parent tiles, a settled view and a stalled feed', () => {
   expect(sceneDetailState(0, 1, false, false, 150)).toBe('loading');
   expect(sceneDetailState(3, 0.4, false, false, 250)).toBe('refining');
