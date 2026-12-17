@@ -11,7 +11,7 @@ type Hour = [epochHour: number, temperature: number | null, condition: number | 
   oktas: number | null, windKmh: number | null, precipitation: number | null];
 type Series = { station: Station; providers: string[]; hours: Hour[] };
 type IndexRow = [...Station, startYear: number, endYear: number | null];
-type Point = Pick<AtlasMemory, 'id' | 'timeMs' | 'lat' | 'lon' | 'weather' | 'timeEstimated' | 'media' | 'itemType'>;
+type Point = Pick<AtlasMemory, 'id' | 'timeMs' | 'lat' | 'lon' | 'weather' | 'timeEstimated' | 'media' | 'itemType' | 'weatherPhotoId'>;
 const HOUR = 3_600_000;
 const samples = trip.series as unknown as Record<string, Series>;
 const credit = {
@@ -167,11 +167,31 @@ function photoChoices() {
   return choices;
 }
 
+function isPhoto(point: Point) {
+  return !point.timeEstimated && (point.media?.kind === 'image' || point.itemType === 'photo');
+}
+
+// A local scrapbook assigns a fresh scene ID to each stop. Only link a
+// generated scene back to a matching photo from the currently approved
+// history. Never infer access from an imported scene's ID alone. This runs
+// on a freshly derived view model, leaving the exportable Story untouched.
+export function linkPhotoWeather(scenes: Point[], history: readonly Point[]) {
+  const photos = new Map(history.filter(p => p.id.startsWith('mem:') && isPhoto(p))
+    .map(p => ['sb-' + p.id, p]));
+  for (const scene of scenes) {
+    const photo = photos.get(scene.id);
+    if (!photo || !isPhoto(scene) || !located(photo) || photo.timeMs !== scene.timeMs ||
+        photo.lat !== scene.lat || photo.lon !== scene.lon) continue;
+    scene.weatherPhotoId = photo.id;
+    scene.weather ??= photo.weather;
+  }
+}
+
 function photoKey(point: Point) {
-  if (point.timeEstimated || !point.id.startsWith('mem:') ||
-      (point.media?.kind !== 'image' && point.itemType !== 'photo')) return null;
+  const id = point.weatherPhotoId ?? point.id;
+  if (!id.startsWith('mem:') || !isPhoto(point)) return null;
   const scope = historyDraftScope();
-  return scope ? resumeKey(scope, JSON.stringify([point.id, point.timeMs])) : null;
+  return scope ? resumeKey(scope, JSON.stringify([id, point.timeMs])) : null;
 }
 
 export function canChoosePhotoWeather(point: Point) {

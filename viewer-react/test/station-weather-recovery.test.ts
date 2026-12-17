@@ -132,12 +132,22 @@ describe('photo weather hour', () => {
     expect(web.choosePhotoWeather(stop, 10)).toBe(true);
     expect(web.weatherAt(stop)).toMatchObject({ tempC: 26, code: 0, overrideClock: 'Jul 18, 10 AM CDT' });
     expect(web.weatherAt({ ...stop, id: 'mem:test-two' })?.overrideClock).toBeUndefined();
+    const scene = { ...photo, id: 'sb-' + photo.id };
+    expect(web.weatherAt(scene)?.overrideClock).toBeUndefined();
+    const others = [
+      { ...scene, lat: 32 }, { ...scene, timeMs: scene.timeMs + 1 },
+      { ...scene, id: 'sb-mem:test-two' }, { ...scene, timeEstimated: true },
+    ];
+    web.linkPhotoWeather([scene, ...others], [stop]);
+    expect(web.weatherAt(scene)).toMatchObject({ tempC: 26, overrideClock: 'Jul 18, 10 AM CDT' });
+    for (const other of others) expect(web.canChoosePhotoWeather(other)).toBe(false);
     expect(web.weatherAt(stop, Date.UTC(2024, 6, 18, 15))?.overrideClock).toBeUndefined();
     expect(stop.timeMs).toBe(visit.timeMs);
     expect(fetch).not.toHaveBeenCalled();
     expect(store.get('atlas.photo-weather.v1')).not.toMatch(/test-approval-a|fixture|mem:test-one|2024-07|30\.012345/);
     approve('test-approval-b');
     expect(web.weatherAt(stop)?.overrideClock).toBeUndefined();
+    expect(web.weatherAt(scene)?.overrideClock).toBeUndefined();
     approve('test-approval-a');
     vi.resetModules();
     const xr = await import('../src/memory/stationWeather.js');
@@ -145,7 +155,11 @@ describe('photo weather hour', () => {
     const unsubscribe = xr.subscribeWeather(redraw);
     await vi.waitFor(() => expect(redraw).toHaveBeenCalledOnce());
     expect(xr.weatherAt(stop)).toMatchObject({ tempC: 26, overrideClock: 'Jul 18, 10 AM CDT' });
-    expect(xr.choosePhotoWeather(stop, null)).toBe(true);
+    const returned = { ...photo, id: 'sb-' + photo.id };
+    xr.linkPhotoWeather([returned], [stop]);
+    expect(xr.weatherAt(returned)?.overrideClock).toBe('Jul 18, 10 AM CDT');
+    expect(xr.choosePhotoWeather(returned, null)).toBe(true);
+    expect(xr.weatherAt(returned)).toMatchObject({ tempC: 15, code: 3 });
     expect(xr.weatherAt(stop)).toMatchObject({ tempC: 15, code: 3 });
     expect(xr.weatherAt(stop)?.overrideClock).toBeUndefined();
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/weather-stations.json']);
