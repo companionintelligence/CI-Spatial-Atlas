@@ -18,7 +18,7 @@ import { fitAllCamera } from './fitAllCamera.js';
 import { framePoints } from '../story/localStory.js';
 import { GOOGLE_ION_ASSET_ID, requestGoogleTiles } from './googleTiles.js';
 import { createStorySky } from './storySky.js';
-import { mountAltitudeDetail, registerBuildingSurface, registerPhotorealisticSurface } from './rooftop.js';
+import { markBuildingFailure, mountAltitudeDetail, registerBuildingSurface, registerPhotorealisticSurface } from './rooftop.js';
 import { createLayerScene, type LayerScene } from '../layers/cesium.js';
 import type { AtlasLayer } from '../layers/model.js';
 import { keepForGlobe, type CzmlLike } from './globeCzml.js';
@@ -153,6 +153,7 @@ export function attachPhotorealisticTiles(
   tileset: Cesium.Cesium3DTileset,
   onUnavailable: (reason: string) => void,
   timeoutMs = 20_000,
+  onReady?: () => void,
 ): () => void {
   const { scene, creditDisplay } = viewer;
   const brand = new Cesium.Credit('Google Maps', true);
@@ -186,6 +187,7 @@ export function attachPhotorealisticTiles(
     scene.globe.show = false;
     tileset.preloadWhenHidden = false;
     tileset.show = true;
+    onReady?.();
     nudge(viewer);
   });
   // Cesium otherwise logs failed child URLs including the query key. A
@@ -985,14 +987,18 @@ export function CesiumStoryViewer({
   useEffect(() => {
     if (!viewer || viewer.isDestroyed() || !buildings || sceneMode !== '3d') return;
     const ion = Boolean(Cesium.Ion.defaultAccessToken && Cesium.Ion.defaultAccessToken !== PLACEHOLDER_TOKEN);
+    const unavailableBuildings = (reason: string) => {
+      markBuildingFailure(viewer);
+      onBuildingsUnavailableRef.current?.(reason);
+    };
     if (!Cesium.GoogleMaps.defaultApiKey && !ion) {
-      onBuildingsUnavailableRef.current?.('3D buildings need Google Maps or Cesium ion access.');
+      unavailableBuildings('3D buildings need Google Maps or Cesium ion access.');
       return;
     }
     let cancelled = false;
     let detach: (() => void) | undefined;
     const compact = viewer.scene.canvas.clientWidth < 720;
-    buildingSourceRef.current?.(null);
+    buildingSourceRef.current?.('Loading 3D imagery…');
     let switched = false;
     let handshake: ReturnType<typeof setTimeout>;
     const fallback = async (reason: string) => {
@@ -1000,13 +1006,13 @@ export function CesiumStoryViewer({
       switched = true;
       clearTimeout(handshake);
       if (!ion) {
-        onBuildingsUnavailableRef.current?.(reason);
+        unavailableBuildings(reason);
         return;
       }
       buildingSourceRef.current?.('Google unavailable · Loading OpenStreetMap…');
       const unavailable = () => {
         clearTimeout(handshake);
-        if (!cancelled && !viewer.isDestroyed()) onBuildingsUnavailableRef.current?.(reason);
+        if (!cancelled && !viewer.isDestroyed()) unavailableBuildings(reason);
         cancelled = true;
       };
       handshake = setTimeout(unavailable, 12_000);
@@ -1045,8 +1051,9 @@ export function CesiumStoryViewer({
         // The tileset object exists before it has visible ground. Keep the
         // regular globe in place until the first view has real coverage; a
         // stalled or rejected tile otherwise leaves a black planet.
-        detach = attachPhotorealisticTiles(viewer, ts, fallback);
-        if (source === 'ion') buildingSourceRef.current?.('Google Maps · 3D via Cesium ion');
+        detach = attachPhotorealisticTiles(viewer, ts, fallback, undefined, () => {
+          buildingSourceRef.current?.(source === 'ion' ? 'Google Maps · 3D via Cesium ion' : 'Google Photorealistic 3D Tiles');
+        });
       })
       .catch((error: unknown) => {
         if (cancelled || switched) return;

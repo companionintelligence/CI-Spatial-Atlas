@@ -18,12 +18,20 @@ export interface RooftopOptions {
 // Track the building surface installed by this viewer. Scene-wide depth queries
 // also include pins, paths and user models, which are unreliable for elevation.
 const surfaces = new WeakMap<Cesium.Viewer, Cesium.Cesium3DTileset>();
+const providerFailed = new WeakSet<Cesium.Viewer>();
+/** A failed provider can immediately release a pending descent to the aerial
+ * fallback. Unregistering a mesh alone may be a handoff to OSM. */
+export function markBuildingFailure(viewer: Cesium.Viewer) {
+  providerFailed.add(viewer);
+  if (!viewer.isDestroyed()) viewer.scene.requestRender();
+}
 const outlines = new WeakSet<Cesium.Cesium3DTileset>();
 // Use actual camera-to-site distance. A high-altitude city still needs
 // close-up detail, and looking down from orbit should release that budget.
 const closeTargets = new WeakMap<Cesium.Cesium3DTileset, Cesium.Cartesian3>();
 export function registerBuildingSurface(viewer: Cesium.Viewer, tileset: Cesium.Cesium3DTileset, kind: 'osm' | 'photorealistic') {
   if (kind === 'osm') outlines.add(tileset);
+  providerFailed.delete(viewer);
   surfaces.set(viewer, tileset);
   return () => { if (surfaces.get(viewer) === tileset) surfaces.delete(viewer); };
 }
@@ -51,6 +59,18 @@ export function centerSurface(viewer: Cesium.Viewer): Cesium.Cartesian3 | undefi
   return (ray && scene.globe.pick(ray, scene)) || camera.pickEllipsoid(pixel, scene.globe.ellipsoid);
 }
 
+/** Surface location under the reticle. Picking can fail while projections
+ * are morphing or if a tilted camera is pointed above the horizon. */
+export function cameraViewTarget(viewer: Cesium.Viewer) {
+  try {
+    const hit = centerSurface(viewer);
+    if (!hit) return;
+    const point = Cesium.Cartographic.fromCartesian(hit);
+    if (!point) return;
+    return { lat: Cesium.Math.toDegrees(point.latitude), lon: Cesium.Math.toDegrees(point.longitude) };
+  } catch { return; }
+}
+
 /** Reserve the most detailed tiles for the near field. A wider tolerance
  * while orbiting avoids requesting street detail across an entire continent. */
 export function detailAt(height: number, compact: boolean, nearPhoto = false) {
@@ -73,8 +93,11 @@ export function mountAltitudeDetail(viewer: Cesium.Viewer) {
     if (scene.globe.maximumScreenSpaceError !== quality.ground) {
       scene.globe.maximumScreenSpaceError = quality.ground;
     }
-    if (mesh && !mesh.isDestroyed() && mesh.maximumScreenSpaceError !== quality.mesh) {
-      mesh.maximumScreenSpaceError = quality.mesh;
+    if (mesh && !mesh.isDestroyed()) {
+      // A city at full close-up detail can exhaust the cache before Cesium
+      // selects even one complete child level. Get a coherent block first.
+      const error = mesh.show ? quality.mesh : Math.max(7, quality.mesh);
+      if (mesh.maximumScreenSpaceError !== error) mesh.maximumScreenSpaceError = error;
     }
   };
   update();
@@ -104,7 +127,7 @@ export function closeUpPose(
   // At 60° horizontal FOV the photo view spans about 114 m. This fits a
   // roof and its street, without magnifying a single low-resolution wall.
   const photo = mode === 'photorealistic';
-  const setback = mode === 'approach' ? 180 : mode === 'osm' ? 220 : photo ? 84 : 62;
+  const setback = mode === 'approach' ? 18 : mode === 'osm' ? 220 : photo ? 84 : 62;
   const rise = mode === 'approach' ? 680 : mode === 'osm' ? 175 : photo ? 52 : 145;
   const candidate = (bearing: number) => {
     let lift = rise;
@@ -173,6 +196,10 @@ async function surfaceAtDestination(
 ) {
   const { scene } = viewer;
   let stop: (() => void) | undefined;
+  let stopTiles: (() => void) | undefined;
+  // A loaded child is sometimes still hidden behind a coarse parent. Only
+  // tileVisible refers to geometry Cesium actually selected for this frame.
+  const visible: Cesium.BoundingSphere[] = [];
   const sample = new Promise<{ mesh: Cesium.Cesium3DTileset; height: number } | undefined>((resolve) => {
     let checking: Cesium.Cesium3DTileset | undefined;
     let nextCheck = 0;
@@ -180,18 +207,24 @@ async function surfaceAtDestination(
     let previous: number | undefined;
     stop = scene.postRender.addEventListener(() => {
       if (signal.aborted || viewer.isDestroyed()) return;
+      if (providerFailed.has(viewer)) { resolve(undefined); return; }
       const mesh = activeMesh(viewer);
+      const detail = visible.splice(0);
       if (!mesh) { checking = undefined; return; }
       const now = performance.now();
       if (mesh !== checking) {
         checking = mesh;
+        stopTiles?.();
+        stopTiles = !outlines.has(mesh) ? mesh.tileVisible?.addEventListener((tile: Cesium.Cesium3DTile) => {
+          if (tile.geometricError <= 8.5 && tile.content?.trianglesLength) visible.push(tile.boundingSphere);
+        }) : undefined;
         previous = undefined;
         since = now;
         nextCheck = now;
       }
       // A coarse tile can be stable while the camera is still far from
       // the roof. Only use partial geometry after the near view has loaded.
-      if (!mesh.tilesLoaded && stage === 'approach') {
+      if (!mesh.tilesLoaded && stage === 'approach' && !stopTiles) {
         // Hold the wide shot until the new provider has actually taken
         // over. A still-refining city can finish loading at block scale.
         if (now - since >= 2_000) resolve(undefined);
@@ -209,6 +242,13 @@ async function surfaceAtDestination(
         if (mesh.tilesLoaded && (stage === 'approach' || now - since >= 4_000)) resolve(undefined);
         return;
       }
+      if (!mesh.tilesLoaded && stopTiles) {
+        const at = Cesium.Cartesian3.fromRadians(site.longitude, site.latitude, height);
+        if (!detail.some(bounds => Cesium.BoundingSphere.distanceSquaredTo(bounds, at) <= 16)) {
+          previous = undefined;
+          return;
+        }
+      }
       if (mesh.tilesLoaded) { resolve({ mesh, height }); return; }
       if (usable(previous) && Math.abs(previous - height) < 1) {
         resolve({ mesh, height: Math.max(previous, height) });
@@ -223,9 +263,12 @@ async function surfaceAtDestination(
     if (!signal.aborted && !viewer.isDestroyed()) scene.requestRender();
   }, 500);
   try {
-    return await waitFor(sample, stage === 'approach' ? 8_000 : 12_000, signal);
+    // Stay above the block through a cold handshake and the initial view.
+    // Descending to raster height mid-load can put the camera in a tower.
+    return await waitFor(sample, stage === 'approach' ? 34_000 : 12_000, signal);
   } finally {
     clearInterval(probe);
+    stopTiles?.();
     stop?.();
   }
 }
@@ -237,6 +280,7 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
   const { onStatus, reduceMotion, buildings } = options;
   const { lat, lon } = place;
   flights.get(viewer)?.();
+  providerFailed.delete(viewer);
   if (viewer.isDestroyed() || viewer.scene.mode !== Cesium.SceneMode.SCENE3D ||
       lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon) ||
       Math.abs(lat) > 90 || Math.abs(lon) > 180) {
@@ -291,13 +335,15 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
       if (usable(height)) { surface = 'terrain'; site.height = height; }
     }
 
-    const aerialMessage = surface === 'terrain' ? 'Aerial view over terrain' : 'Aerial view · No 3D surface data';
+    const aerialMessage = () => !buildings ? 'Aerial view · Rooftop needs online 3D buildings'
+      : providerFailed.has(viewer) ? 'Aerial view · Buildings unavailable. Check Map layers.'
+      : surface === 'terrain' ? 'Aerial view over terrain' : 'Aerial view · No 3D surface data';
     const aerialPose = () => closeUpPose(site, heading, surface, position =>
       (buildings ? activeMesh(viewer)?.getHeight(position, scene) : undefined) ?? scene.globe.getHeight(position));
     let targetMesh: Cesium.Cesium3DTileset | undefined;
     if (buildings) {
       const distance = Cesium.Cartesian3.distance(camera.positionWC, Cesium.Cartographic.toCartesian(site));
-      const approach = distance > 1_200;
+      const approach = distance > 1_200 || !activeMesh(viewer);
       if (approach) {
         await fly(closeUpPose(site, heading, 'approach'), distance > 100_000 ? 1.9 : 1.1);
         if (!current()) return cancel();
@@ -308,14 +354,19 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
 
       // Moving closer requests the detail needed to resolve the selected
       // building. Keep this one flight cancellable through the second sample.
-      if (approach && (!hit || hit.mesh !== activeMesh(viewer))) {
+      const visible = activeMesh(viewer);
+      if (approach && !hit && !providerFailed.has(viewer) &&
+          (!visible || (!outlines.has(visible) && visible.tileVisible && !visible.tilesLoaded))) {
+        return finish('unavailable', 'Still waiting for building detail. Try Rooftop again.');
+      }
+      if (approach && !providerFailed.has(viewer) && (!hit || hit.mesh !== visible)) {
         onStatus?.({ phase: 'flying', surface, message: 'Approaching the block…' });
         await fly(aerialPose(), 1.1);
         if (!current()) return cancel();
         onStatus?.({ phase: 'sampling', surface, message: 'Refining the 3D surface…' });
         hit = await surfaceAtDestination(viewer, site, signal, 'near');
         if (!current()) return cancel();
-        if (!hit || hit.mesh !== activeMesh(viewer)) return finish('arrived', aerialMessage);
+        if (!hit || hit.mesh !== activeMesh(viewer)) return finish('arrived', aerialMessage());
       }
       if (hit && hit.mesh === activeMesh(viewer)) {
         targetMesh = hit.mesh;
@@ -334,7 +385,7 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
     if (!current()) return cancel();
     if (targetMesh && activeMesh(viewer) !== targetMesh) return finish('unavailable', '3D imagery is no longer available.');
     finish('arrived', surface === 'osm' ? 'OpenStreetMap · Modeled building height' :
-      targetMesh ? '3D surface view' : aerialMessage);
+      targetMesh ? '3D surface view' : aerialMessage());
   };
   void run().catch(() => finish('unavailable', 'Could not reach this place. Try the aerial map.'));
   return cancel;

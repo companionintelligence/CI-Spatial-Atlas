@@ -31,3 +31,82 @@
   .atlas-app:not(.is-embed) .atlas-globe-controls .globe-control-clean { display: none; }
   .atlas-app.is-quiet .atlas-globe-controls .globe-control-clean { display: flex; }
 }
+
+/* Keep the map itself and the time ruler clear. On a phone the two place
+   actions occupy a single thumb-width at the edge, above the navigation. */
+.globe-views {
+  display: flex;
+  gap: 2px;
+  padding-right: 6px;
+  margin-right: 5px;
+  border-right: 1px solid var(--atlas-line-2);
+}
+.atlas-globe-controls .globe-views button {
+  color: var(--foreground);
+  background: var(--tint);
+  font-weight: 700;
+  min-height: 44px;
+}
+.globe-views svg { color: var(--primary); }
+.atlas-globe-controls .globe-views button:is(:hover, :focus-visible) {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.globe-views button:is(:hover, :focus-visible) svg { color: inherit; }
+.globe-views-hint {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: min(66vw, 240px);
+  padding: 12px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: 600 13px/1.4 var(--font-sans);
+  box-shadow: var(--shadow-lg);
+}
+@media (max-width: 1440px) {
+  .atlas-app:has(.globe-views) .rooftop-status { bottom: calc(var(--deck-clear) + 60px); }
+}
+@media (min-width: 761px) and (min-height: 591px) {
+  .globe-views-hint { left: 0; right: auto; }
+  .atlas-app:has(.atlas-inspector .memory-views) .globe-views { display: none; }
+}
+@media (max-width: 760px), (max-height: 590px) {
+  .globe-views {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    flex-direction: column;
+    margin: 0;
+    padding: 2px;
+    background: var(--atlas-glass);
+    border: 1px solid var(--atlas-line);
+    border-radius: 14px;
+    box-shadow: var(--shadow-md);
+  }
+  .globe-views-hint { bottom: 0; right: calc(100% + 8px); }
+  .atlas-app:has(.globe-views) .rooftop-status {
+    left: calc(50% - 34px);
+    max-width: min(calc(100vw - 100px), 248px);
+    padding: 9px 12px;
+  }
+  .atlas-globe-controls .globe-views button {
+    flex-direction: column;
+    width: 54px;
+    height: 49px;
+    gap: 3px;
+    padding: 0;
+    font-size: 11px;
+    line-height: 1;
+    background: transparent;
+  }
+  .globe-views .globe-view-long { display: none; }
+  .atlas-app:has(.atlas-inspector.mobile-expanded .memory-views) .globe-views { display: none; }
+}
+@media (max-height: 590px) and (min-width: 550px) {
+  .globe-views { flex-direction: row; right: 60px; }
+  .atlas-app:has(.globe-views) .rooftop-status { left: calc(50% - 76px); }
+}

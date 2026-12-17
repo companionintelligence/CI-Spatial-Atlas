@@ -1,8 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AtlasMemory } from '../model/atlasModel.js';
-import { streetViewEmbedUrl } from '../memory/streetview.js';
+import { streetViewEmbedAvailable, streetViewEmbedUrl } from '../memory/streetview.js';
 import './StreetView.css';
+
+export interface StreetPlace {
+  lat?: number;
+  lon?: number;
+  title: string;
+  place?: string;
+  whenDate?: string;
+}
 
 export function ExternalArrow() {
   return (
@@ -11,8 +18,8 @@ export function ExternalArrow() {
   );
 }
 
-function StreetPanorama({ memory, retry }: { memory: AtlasMemory; retry: () => void }) {
-  const src = streetViewEmbedUrl(memory.lat, memory.lon);
+function StreetPanorama({ memory, wide, retry }: { memory: StreetPlace; wide: boolean; retry: () => void }) {
+  const src = streetViewEmbedUrl(memory.lat, memory.lon, undefined, wide ? 1000 : 120);
   const [phase, setPhase] = useState<'loading' | 'loaded' | 'slow'>('loading');
   useEffect(() => {
     if (phase !== 'loading') return;
@@ -38,11 +45,13 @@ function StreetPanorama({ memory, retry }: { memory: AtlasMemory; retry: () => v
 /** Street View cannot share the screen with a non-Google basemap. Use an
  * opaque native modal and an opaque backdrop, including during loading. */
 export function StreetViewDialog({ memory, panorama, dismiss, resume }: {
-  memory: AtlasMemory; panorama: string; dismiss: () => void;
+  memory: StreetPlace; panorama: string; dismiss: () => void;
   resume?: { label: string; enter: () => void };
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [attempt, setAttempt] = useState(0);
+  const [wide, setWide] = useState(false);
+  const embedded = streetViewEmbedAvailable();
   const title = useId();
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -63,12 +72,24 @@ export function StreetViewDialog({ memory, panorama, dismiss, resume }: {
             strokeLinecap="round"><path d="m5 5 10 10M5 15 15 5" /></svg>
         </button>
       </header>
-      <StreetPanorama key={attempt} memory={memory} retry={() => {
+      {embedded ? <StreetPanorama key={attempt} memory={memory} wide={wide} retry={() => {
         dialog.current?.querySelector('button')?.focus();
         setAttempt(value => value + 1);
-      }} />
+      }} /> : (
+        <div className="street-frame">
+          <div className="street-loading" role="status">
+            <strong>Explore this spot in Google Maps</strong>
+            <span>Street View is not configured in this viewer. Open Maps to look for a nearby panorama.</span>
+          </div>
+        </div>
+      )}
       <footer>
-        <span>Memory · {memory.whenDate} · Imagery date may differ</span>
+        {embedded && <div className="street-coverage">
+          <span>{memory.whenDate ? `Memory · ${memory.whenDate} · Imagery date may differ` : 'Google Maps · Current coverage'}</span>
+          <button type="button" onClick={() => { setWide(value => !value); setAttempt(value => value + 1); }}>
+            {wide ? 'Return to this spot' : 'Search within 1 km'}
+          </button>
+        </div>}
         {resume && <button type="button" onClick={resume.enter}>{resume.label}</button>}
         <a href={panorama} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
           Open Google Maps <ExternalArrow />

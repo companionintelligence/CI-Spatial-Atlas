@@ -1,6 +1,6 @@
 /* Keep every state opaque, including the backdrop during orientation changes. */
 .atlas-street::backdrop,
-.atlas-street { background: #0b1019; }
+.atlas-street { background: var(--background); }
 .atlas-street {
   --space: clamp(10px, 2vmin, 24px);
   position: fixed;
@@ -19,7 +19,7 @@
   max-height: none;
   overflow: auto;
   overscroll-behavior: contain;
-  font: 500 14px/1.45 Manrope, sans-serif;
+  font: 500 14px/1.45 var(--font-sans);
   color: var(--atlas-fg);
 }
 .atlas-street[open] {
@@ -39,7 +39,7 @@
 .atlas-street header > div { min-width: 0; }
 .atlas-street header span { color: var(--atlas-amber); font-weight: 700; font-size: 13px; }
 .atlas-street h2 {
-  font: clamp(23px, 4vmin, 36px)/1.2 var(--serif);
+  font: 700 clamp(18px, 3vmin, 24px)/1.25 var(--font-sans);
   color: var(--atlas-fg-hi);
   letter-spacing: -.02em;
   margin: 2px 0 0;
@@ -60,7 +60,7 @@
   min-height: 44px;
   background: var(--atlas-card);
   border: 1px solid var(--atlas-line-2);
-  border-radius: 24px;
+  border-radius: 10px;
   cursor: pointer;
   text-decoration: none;
 }
@@ -69,13 +69,15 @@
 .atlas-street header button { width: 44px; flex-shrink: 0; padding: 0; }
 .atlas-street header svg { width: 22px; }
 .atlas-street footer { flex-wrap: wrap; color: var(--atlas-fg-dim); font-size: 13px; }
-.atlas-street footer a { color: var(--atlas-ink); background: var(--atlas-amber); border: none; }
-.atlas-street footer a:hover { background: var(--atlas-aqua-light); }
+.atlas-street footer a { color: var(--primary-foreground); background: var(--primary); border: none; }
+.atlas-street footer a:hover { background: color-mix(in srgb, var(--primary), var(--foreground) 12%); }
+.atlas-street .street-coverage { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.atlas-street footer a { margin-inline-start: auto; }
 .atlas-street footer svg { width: 14px; }
 .atlas-street .street-frame {
   position: relative;
   min-height: 200px;
-  background: #111d2c;
+  background: var(--card);
 }
 .atlas-street .street-frame iframe {
   display: block;
@@ -94,7 +96,7 @@
   gap: 12px;
   text-align: center;
   padding: 20px;
-  background: #111d2c;
+  background: var(--card);
 }
 .street-external {
   display: inline-flex;
@@ -109,8 +111,10 @@
 .street-external svg { width: 13px; height: 13px; }
 .street-external:hover { text-decoration: underline; }
 @media (max-width: 480px) {
-  .atlas-street footer { flex-direction: column; }
-  .atlas-street footer a { width: 100%; }
+  .atlas-street footer { gap: 6px; }
+  .atlas-street .street-coverage { font-size: 11px; gap: 6px; }
+  .atlas-street footer button { flex-shrink: 0; font-size: 12px; padding: 0 10px; }
+  .atlas-street footer a { padding: 0 10px; font-size: 12px; }
 }
 @media (max-height: 460px) {
   .atlas-street { --space: 8px; }

@@ -17,22 +17,9 @@ import {
 } from '../layers/index.js';
 import { LAYER_CATALOG } from '../layers/catalog.js';
 import '../layers/layers.css';
+import './MapLayers.css';
 
-/**
- * Basemap picker, sun toggle — and the layer manager.
- *
- * It stays one popover because all of it answers the same question: what is on
- * the globe right now. Three tabs rather than three panels stacked in one
- * scroll, because the stack can be long and the basemap swatches must not
- * disappear off the top of it.
- *
- * **The layer manager is optional.** Everything to do with layers hangs off the
- * single `layers` prop (a `LayerControl`, which `useLayers()` returns). Without
- * it this renders exactly what it always did — one basemap panel, no tabs — so
- * the control can be wired up in `AtlasApp` in its own commit, and so a surface
- * that has no layer stack (a share preview, a screenshot harness) is not forced
- * to invent one.
- */
+/** The optional layer manager adds display, overlay stack and catalog tabs. */
 export function MapLayers({
   open, basemap, satelliteSource = 'esri', sunLighting, buildings, buildingsAvailable, buildingsError, sceneMode = '3d',
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
@@ -45,7 +32,7 @@ export function MapLayers({
   satelliteSource?: 'ion' | 'esri';
   sunLighting: boolean;
   buildings: boolean;
-  /** False when no Google key is configured — the control explains itself. */
+  /** The viewer can load buildings through Google Maps or Cesium ion. */
   buildingsAvailable: boolean;
   buildingsError?: string | null;
   sceneMode?: SceneModeName;
@@ -102,7 +89,18 @@ export function MapLayers({
           <div className="atlas-menu-head"><strong>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={onClose}>×</button></div>
           {manage && offline ? <OfflineMaps {...offline} back={() => setManage(false)} /> : <>
           {layers && (
-            <div className="laym-tabs" role="tablist" aria-label="Layer panels">
+            <div className="laym-tabs" role="tablist" aria-label="Layer panels"
+              onKeyDown={event => {
+                const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+                const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
+                const next = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1
+                  : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : null;
+                if (next == null || at < 0) return;
+                event.preventDefault();
+                const target = tabs[(next + tabs.length) % tabs.length];
+                target.focus();
+                target.click();
+              }}>
               <Tab id="basemap" current={tab} onSelect={setTab}>Basemap</Tab>
               {display && <Tab id="display" current={tab} onSelect={setTab}>Display</Tab>}
               <Tab id="layers" current={tab} onSelect={setTab} count={layers.count}>Layers</Tab>
@@ -112,11 +110,6 @@ export function MapLayers({
 
           {(!layers || tab === 'basemap') && (
             <div role={layers ? 'tabpanel' : undefined} aria-label="Basemap">
-              {offline && <button type="button" className={`lay-row offline-entry${offline.active ? ' active' : ''}`}
-                onClick={() => setManage(true)}>
-                <DownloadIcon /><span className="lay-label">Offline maps</span>
-                <span className="lay-hint">{offline.active ? 'Viewing a saved area · Manage maps' : 'Save an area to your server'}</span>
-              </button>}
               <BasemapPanel
                 basemap={basemap}
                 satelliteSource={satelliteSource}
@@ -132,7 +125,12 @@ export function MapLayers({
               {onWeather && <button type="button" className={`lay-row${weatherEffects ? ' active' : ''}`}
                 aria-pressed={weatherEffects} onClick={onWeather}>
                 <CloudIcon/><span className="lay-label">Weather</span>
-                <span className="lay-hint">{weatherEffects ? 'At the selected place and hour' : 'Hide weather effects'}</span>
+                <span className="lay-hint">{weatherEffects ? 'At the selected place and hour' : 'Show weather at the selected time'}</span>
+              </button>}
+              {offline && <button type="button" className={`lay-row offline-entry${offline.active ? ' active' : ''}`}
+                onClick={() => setManage(true)}>
+                <DownloadIcon /><span className="lay-label">Offline maps</span>
+                <span className="lay-hint">{offline.active ? 'Viewing a saved area · Manage maps' : 'Save an area to your server'}</span>
               </button>}
             </div>
           )}
@@ -173,6 +171,7 @@ function Tab({ id, current, onSelect, count, children }: {
       role="tab"
       type="button"
       aria-selected={current === id}
+      tabIndex={current === id ? 0 : -1}
       onClick={() => onSelect(id)}
     >
       {children}
@@ -194,6 +193,8 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
   onToggleSun: () => void;
   onToggleBuildings: () => void;
 }) {
+  // Google replaces the globe. The OpenStreetMap fallback is an overlay.
+  const photo = buildings && !buildingsError?.startsWith('OpenStreetMap');
   const featured = ['imagery', 'streets', 'terrain', 'natural'];
   const mainMaps = featured.flatMap((id) => BASEMAPS.filter((b) => b.id === id));
   const otherMaps = BASEMAPS.filter((b) => !featured.includes(b.id));
@@ -201,8 +202,8 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
   const option = (b: (typeof BASEMAPS)[number]) => (
     <button
       key={b.id}
-      className={`lay-opt${b.id === basemap ? ' active' : ''}`}
-      aria-pressed={b.id === basemap}
+      className={`lay-opt${!photo && b.id === basemap ? ' active' : ''}`}
+      aria-pressed={!photo && b.id === basemap}
       onClick={() => onBasemap(b.id)}
     >
       <span className={`lay-swatch lay-${b.id}`} aria-hidden="true" />
@@ -212,16 +213,6 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
   );
   return (
     <>
-      <div className="lay-head">Basemap</div>
-      <div className="lay-grid">
-        {mainMaps.map(option)}
-      </div>
-      {otherMaps.length > 0 && <details className="lay-extra" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
-        <summary>More basemaps{otherMaps.some((b) => b.id === basemap) ? ` · ${BASEMAPS.find((b) => b.id === basemap)?.label}` : ''}</summary>
-        <div className="lay-grid">{otherMaps.map(option)}</div>
-      </details>}
-
-      <div className="lay-head">Terrain</div>
       <button
         className={`lay-row${buildings ? ' active' : ''}`}
         aria-pressed={buildings}
@@ -230,17 +221,28 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
       >
         <BuildingIcon />
         <span className="lay-label">3D buildings</span>
-        <span className="lay-hint">
+        <span className="lay-hint" aria-live="polite">
           {!globe ? 'Switch to 3D to see buildings'
-            : buildingsError ?? (!buildingsAvailable ? 'Unavailable in this viewer'
+            : buildingsError ?? (!buildingsAvailable ? 'Connect Google Map Tiles or Cesium ion for Rooftop'
               : buildings ? 'Google Photorealistic 3D Tiles' : 'Google Maps · Photorealistic 3D Tiles')}
         </span>
       </button>
 
+      <div className="lay-head">Basemap</div>
+      {buildings && <p className="lay-switch-note">Choose a map below to turn off 3D buildings.</p>}
+      <div className="lay-grid">
+        {mainMaps.map(option)}
+      </div>
+      {otherMaps.length > 0 && <details className="lay-extra" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
+        <summary>More basemaps{otherMaps.some((b) => b.id === basemap) ? ` · ${BASEMAPS.find((b) => b.id === basemap)?.label}` : ''}</summary>
+        <div className="lay-grid">{otherMaps.map(option)}</div>
+      </details>}
+
       <div className="lay-head">Lighting</div>
       <button
-        className={`lay-row${sunLighting ? ' active' : ''}`}
-        aria-pressed={sunLighting}
+        className={`lay-row${sunLighting && !photo ? ' active' : ''}`}
+        aria-pressed={sunLighting && !photo}
+        disabled={photo}
         onClick={onToggleSun}
       >
         <SunIcon />
@@ -250,7 +252,7 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
               globe underneath them, so globe lighting draws nothing at all
               while they are on. Say so, rather than leaving a live-looking
               toggle that cannot change the picture. */}
-          {buildings
+          {photo
             ? 'Hidden while 3D buildings are on'
             : sunLighting
               ? 'Follow the story clock'
@@ -313,12 +315,9 @@ function LayerStackPanel({ control }: { control: LayerControl }) {
               key={layer.id}
               layer={layer}
               control={control}
-              /* The arrows act on the *panel's* order (topmost first), so the
-                 first row cannot go up and the last cannot go down — but only
-                 when the list is unfiltered, since a filtered list's neighbours
-                 are not the stack's neighbours. */
-              atTop={i === 0}
-              atBottom={i === shown.length - 1}
+              /* A filtered list's neighbors may be separated by hidden layers. */
+              atTop={i === 0 || !!query.trim()}
+              atBottom={i === shown.length - 1 || !!query.trim()}
             />
           ))}
         </ul>
@@ -472,7 +471,7 @@ function CatalogPanel({ control, catalog }: { control: LayerControl; catalog: Ca
   const [query, setQuery] = useState('');
   const results = useMemo(() => searchCatalog(query, catalog), [query, catalog]);
   const added = useMemo(
-    () => new Set(control.layers.map((l) => l.catalogId).filter((id): id is string => Boolean(id))),
+    () => new Map(control.layers.map(layer => [layer.catalogId, layer])),
     [control.layers],
   );
 
@@ -496,26 +495,30 @@ function CatalogPanel({ control, catalog }: { control: LayerControl; catalog: Ca
         </p>
       ) : (
         <ul className="laym-cat">
-          {results.map((entry) => (
-            <li key={entry.id} className={`laym-cat-row${added.has(entry.id) ? ' is-added' : ''}`}>
-              <span className="laym-name">{entry.name}</span>
-              <span className="laym-desc">{entry.description}</span>
-              <span className="laym-credit">
-                {entry.attribution.url
-                  ? <a href={entry.attribution.url} target="_blank" rel="noreferrer noopener">{entry.attribution.text}</a>
-                  : entry.attribution.text}
-                {entry.attribution.licence && <> · <span className="laym-licence">{entry.attribution.licence}</span></>}
-              </span>
-              <button
-                className="laym-add"
-                type="button"
-                aria-label={`Add ${entry.name}`}
-                onClick={() => control.addFromCatalog(entry)}
-              >
-                {added.has(entry.id) ? 'Added' : 'Add'}
-              </button>
-            </li>
-          ))}
+          {results.map((entry) => {
+            const layer = added.get(entry.id);
+            const action = layer ? (layer.visible ? 'Hide' : 'Show') : 'Add';
+            return (
+              <li key={entry.id} className={`laym-cat-row${added.has(entry.id) ? ' is-added' : ''}`}>
+                <span className="laym-name">{entry.name}</span>
+                <span className="laym-desc">{entry.description}</span>
+                <span className="laym-credit">
+                  {entry.attribution.url
+                    ? <a href={entry.attribution.url} target="_blank" rel="noreferrer noopener">{entry.attribution.text}</a>
+                    : entry.attribution.text}
+                  {entry.attribution.licence && <> · <span className="laym-licence">{entry.attribution.licence}</span></>}
+                </span>
+                <button
+                  className="laym-add"
+                  type="button"
+                  aria-label={`${action} ${entry.name}`}
+                  onClick={() => layer ? control.toggle(layer.id) : control.addFromCatalog(entry)}
+                >
+                  {action}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </>

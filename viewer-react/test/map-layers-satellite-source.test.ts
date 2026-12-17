@@ -32,6 +32,12 @@ describe('Satellite source label', () => {
     expect(basemapPanel('esri')).toContain('Esri World Imagery');
   });
 
+  it('gives the operator setup guidance on a keyless deployment', () => {
+    const html = basemapPanel('esri');
+    expect(html).toContain('Connect Google Map Tiles or Cesium ion for Rooftop');
+    expect(html).toContain('class="lay-opt active"');
+  });
+
   it.each(['2d', 'columbus'] as const)('pauses buildings and tells the reader why in %s', mode => {
     const html = basemapPanel('ion', mode);
     expect(html).toContain('Switch to 3D to see buildings');
@@ -43,5 +49,8 @@ describe('Satellite source label', () => {
     const html = basemapPanel('ion', '3d');
     expect(html).toContain('Google Photorealistic 3D Tiles');
     expect(html).toContain('Hidden while 3D buildings are on');
+    expect(html).toContain('Choose a map below to turn off 3D buildings');
+    expect(html).not.toContain('class="lay-opt active"');
+    expect(html).toContain('class="lay-row" aria-pressed="false" disabled=""');
   });
 });

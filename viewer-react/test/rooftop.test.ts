@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  centerSurface, closeUpPose, detailAt, flyToRooftop, mountAltitudeDetail,
+  centerSurface, closeUpPose, markBuildingFailure, detailAt, flyToRooftop, mountAltitudeDetail,
   registerPhotorealisticSurface, registerBuildingSurface, type RooftopStatus,
 } from '../src/renderers/rooftop.js';
 
@@ -167,6 +167,57 @@ describe('flight to the selected surface', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('holds the city view through a cold load and ignores a stable parent below a tower', async () => {
+    vi.useFakeTimers();
+    const { viewer, scene, camera, changes, opts, attach } = setup();
+    const mesh = attach(-22);
+    mesh.show = false;
+    mesh.tilesLoaded = false;
+    scene.globe.show = true;
+    const tileVisible = new Cesium.Event();
+    Object.assign(mesh, { tileVisible });
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(camera.flyTo).toHaveBeenCalledOnce();
+    expect(mesh.getHeight).not.toHaveBeenCalled();
+    mesh.show = true;
+    scene.globe.show = false;
+    scene.postRender.raiseEvent();
+    const bounds = new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(point.lon, point.lat, 366), 80);
+    const frame = (geometricError: number) => tileVisible.raiseEvent({
+      geometricError, content: { trianglesLength: 50 }, boundingSphere: bounds,
+    });
+    await vi.advanceTimersByTimeAsync(1_500);
+    for (const error of [10_000, 10_000, 4, 4]) {
+      frame(error);
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(camera.flyTo).toHaveBeenCalledOnce();
+    mesh.getHeight.mockReturnValue(366);
+    for (let i = 0; i < 2; i++) {
+      frame(4);
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'photorealistic', heightMetres: 366 });
+    expect(camera.flyTo).toHaveBeenCalledTimes(2);
+    expect(tileVisible.numberOfListeners).toBe(0);
+    expect(scene.postRender.numberOfListeners).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('lands on the aerial map immediately when both building providers fail', async () => {
+    vi.useFakeTimers();
+    const { viewer, changes, opts } = setup();
+    opts.buildings = true;
+    flyToRooftop(viewer, point, opts);
+    await vi.advanceTimersByTimeAsync(50);
+    markBuildingFailure(viewer);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(changes.at(-1)).toMatchObject({ phase: 'arrived', surface: 'aerial' });
+    expect(changes.at(-1)?.message).toContain('Buildings unavailable');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('continues down to the roof on the first click when Google only resolves it from the aerial position', async () => {
     vi.useFakeTimers();
     const { viewer, scene, camera, changes, opts, attach } = setup();
@@ -304,6 +355,19 @@ describe('flight to the selected surface', () => {
     camera.positionCartographic = Cesium.Cartographic.fromCartesian(camera.positionWC);
     scene.preRender.raiseEvent();
     expect(mesh.maximumScreenSpaceError).toBe(4);
+    remove();
+  });
+
+  it('loads the hidden city at block scale and restores near-field detail at the handoff', () => {
+    const { viewer, camera, scene, attach } = setup();
+    const mesh = attach(367);
+    camera.positionCartographic.height = 680;
+    mesh.show = false;
+    const remove = mountAltitudeDetail(viewer);
+    expect(mesh.maximumScreenSpaceError).toBe(7);
+    mesh.show = true;
+    scene.preRender.raiseEvent();
+    expect(mesh.maximumScreenSpaceError).toBe(2.5);
     remove();
   });
 
