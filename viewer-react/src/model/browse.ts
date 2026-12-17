@@ -27,10 +27,18 @@ export function coordinatePlace(query: string): GeoPlace | null {
   return { id: 'location-' + label, source: 'coordinates', lat, lon, name: label, label, detail: 'Latitude, longitude' };
 }
 
+/** A reverse geocoder often prefixes the town with a short Plus Code.
+ * Keep that code in the source for grouping and exact location details. */
+export function displayPlaceName(name?: string): string | undefined {
+  if (!name) return undefined;
+  const plain = name.trim().replace(/^[23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{2,3}\s+/i, '').trim();
+  return plain || name;
+}
+
 export function mediaTitle(title: string, place: string | undefined, video: boolean): string {
   // Keep authored captions and source files intact. Hide machine names in the viewer only.
   if (!/^(?:[a-f0-9-]{24,}|(?:img|dsc|pxl|vid|mov)[-_]?\d{4,}(?:[-_]\d+)*)(?:\.(?:jpe?g|heic|webp|png|avif|mov|mp4|webm))?$/i.test(title.trim())) return title;
-  const site = place?.split(',')[0]?.trim();
+  const site = displayPlaceName(place)?.split(',')[0]?.trim();
   const kind = video ? 'Video' : 'Photo';
   return site ? kind + ' · ' + site : kind;
 }

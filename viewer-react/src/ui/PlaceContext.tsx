@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { findNearbyPlaces, type NearbyPlace } from '../memory/nearbyPlaces.js';
+import { findNearbyPlaces, useNearbyPlaces } from '../memory/nearbyPlaces.js';
 import type { SamplePlaceContext } from '../story/samplePlaces.js';
 
 function NearbyLookup({ lat, lon }: { lat: number; lon: number }) {
-  const [state, setState] = useState<'ready' | 'busy' | 'error' | NearbyPlace[]>('ready');
+  const entries = useNearbyPlaces(lat, lon);
+  const [expanded, setExpanded] = useState(false);
+  const [state, setState] = useState<'ready' | 'busy' | 'error' | 'empty'>('ready');
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const load = async () => {
@@ -13,8 +15,8 @@ function NearbyLookup({ lat, lon }: { lat: number; lon: number }) {
     setState('busy');
     const timeout = window.setTimeout(() => control.abort(), 12_000);
     try {
-      const entries = await findNearbyPlaces(lat, lon, control.signal);
-      if (!control.signal.aborted) setState(entries);
+      const results = await findNearbyPlaces(lat, lon, control.signal);
+      if (!control.signal.aborted) setState(results.length ? 'ready' : 'empty');
     } catch {
       if (control === request.current) setState('error');
     } finally {
@@ -22,19 +24,21 @@ function NearbyLookup({ lat, lon }: { lat: number; lon: number }) {
     }
   };
   return <div className="nearby-context">
-    {Array.isArray(state) ? <>
-      {!state.length ? <p role="status">No nearby articles with location data.</p> : <>
+    {entries ? <>
         <h4>Nearby on Wikipedia</h4>
         <p className="info-fine">Nearby places may differ from where you stopped.</p>
-        {state.map(item => <article key={item.url}>
+        {(expanded ? entries : entries.slice(0, 1)).map(item => <article key={item.url}>
           <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
-          <span> · {item.distanceM < 50 ? 'within 50 m' : 'about ' + Math.round(item.distanceM / 10) * 10 + ' m'}</span>
+          <span> · {item.distanceM < 50 ? 'within 50 m' : item.distanceM >= 1000 ? 'about ' + (item.distanceM / 1000).toFixed(1) + ' km' : 'about ' + Math.round(item.distanceM / 10) * 10 + ' m'}</span>
           <p>{item.excerpt}</p>
         </article>)}
+        {entries.length > 1 && <button type="button" className="info-text-action" aria-expanded={expanded}
+          onClick={() => setExpanded(open => !open)}>
+          {expanded ? 'Show fewer places' : 'Show ' + (entries.length - 1) + ' more nearby'}
+        </button>}
         <p className="info-fine">Excerpts by Wikipedia contributors · <a href="https://creativecommons.org/licenses/by-sa/4.0/"
           target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></p>
-      </>}
-    </> : <>
+    </> : state === 'empty' ? <p role="status">No nearby articles with location data within 10 km.</p> : <>
       <button type="button" className="info-text-action" disabled={state === 'busy'} onClick={load}>
         {state === 'busy' ? 'Looking nearby…' : state === 'error' ? 'Retry nearby search' : 'Find nearby places on Wikipedia'}
       </button>

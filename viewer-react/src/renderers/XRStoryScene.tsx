@@ -146,6 +146,7 @@ export function XRStoryScene({
   };
   const back = mapFromXR(window.location.href);
   if (localHandoff) back.searchParams.set('xrReturn', '1');
+  else if (instant !== null || current) back.searchParams.set('xrReturn', 'map');
   if (instant !== null) back.searchParams.set('t', String(Math.round(instant)));
   else if (current) back.searchParams.set('t', String(current.timeMs));
   else back.searchParams.delete('t');
