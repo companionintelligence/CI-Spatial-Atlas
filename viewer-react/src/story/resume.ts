@@ -74,3 +74,25 @@ export function adjacentMemory(memories: AtlasMemory[], ms: number, id: string |
   return dir === 1 ? ordered.find(m => m.timeMs > ms) ?? ordered.at(-1)
     : ordered.reverse().find(m => m.timeMs < ms) ?? ordered.at(-1);
 }
+
+// The time alone can't identify a photo in a burst. Send only its ordinal,
+// never a private record ID. API results may arrive in a different order.
+function visitsAt(memories: readonly AtlasMemory[], ms: number) {
+  return memories.filter(m => m.timeMs === ms && canLocate(m))
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+export function setXRVisit(params: URLSearchParams, memories: readonly AtlasMemory[], id?: string | null) {
+  params.delete('xrVisit');
+  if (!id || !params.has('t')) return;
+  const tied = visitsAt(memories, Number(params.get('t')));
+  if (tied.length < 2) return;
+  const index = tied.findIndex(m => m.id === id);
+  if (index >= 0) params.set('xrVisit', String(index));
+}
+
+export function xrVisit(memories: readonly AtlasMemory[], ms: number, ordinal?: string | null) {
+  if (!ordinal || !/^(0|[1-9][0-9]*)$/.test(ordinal)) return;
+  const tied = visitsAt(memories, ms);
+  if (tied.length > 1) return tied[Number(ordinal)];
+}

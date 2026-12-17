@@ -1,3 +1,7 @@
+import { useMemo, useSyncExternalStore } from 'react';
+import { historyDraftScope } from '../auth/historyGrant.js';
+import { resumeKey } from '../story/resume.js';
+
 /** Explicit lookup only. Never send a timestamp, title, photo or account identifier. */
 export interface NearbyPlace {
   title: string;
@@ -17,7 +21,7 @@ export function nearbyUrl(lat: number, lon: number) {
   const params = new URLSearchParams({
     action: 'query', format: 'json', formatversion: '2', origin: '*',
     generator: 'geosearch', ggscoord: lat.toFixed(3) + '|' + lon.toFixed(3),
-    ggsradius: '1000', ggslimit: '7', ggsnamespace: '0', prop: 'extracts|coordinates|pageprops',
+    ggsradius: '10000', ggslimit: '7', ggsnamespace: '0', prop: 'extracts|coordinates|pageprops',
     exintro: '1', explaintext: '1', exlimit: '7', exchars: '420', ppprop: 'disambiguation',
   });
   return 'https://en.wikipedia.org/w/api.php?' + params;
@@ -28,17 +32,17 @@ export function nearbyPages(pages: Page[], lat: number, lon: number): NearbyPlac
   const results: NearbyPlace[] = [];
   for (const page of pages) {
     const c = page?.coordinates?.[0];
-    if (!page?.title || typeof page.title !== 'string' || !Number.isSafeInteger(page.pageid) ||
+    if (!page?.title || typeof page.title !== 'string' || !Number.isSafeInteger(page.pageid) || page.pageid! <= 0 ||
         !c || !Number.isFinite(c.lat) || !Number.isFinite(c.lon) || typeof page.extract !== 'string' ||
         page.pageprops?.disambiguation != null || /^\d{4}\s/.test(page.title)) continue;
     const dx = ((c.lon - lon + 540) % 360 - 180) * Math.cos(lat * Math.PI / 180);
     const distanceM = Math.round(111_195 * Math.hypot(c.lat - lat, dx));
-    if (distanceM > 1100) continue;
-    const intro = page.extract.replace(/\s+/g, ' ').trim();
+    if (!Number.isFinite(distanceM) || distanceM > 10100) continue;
+    const intro = page.extract.slice(0, 500).replace(/\s+/g, ' ').trim();
     if (!intro) continue;
     const end = intro.search(/[.!?](?=\s|$)/);
     results.push({
-      title: page.title, distanceM,
+      title: page.title.slice(0, 180), distanceM,
       excerpt: end >= 0 ? intro.slice(0, end + 1) : intro.slice(0, 420),
       url: 'https://en.wikipedia.org/?curid=' + page.pageid,
     });
@@ -49,6 +53,7 @@ export function nearbyPages(pages: Page[], lat: number, lon: number): NearbyPlac
 export async function findNearbyPlaces(lat: number, lon: number, signal: AbortSignal) {
   const url = nearbyUrl(lat, lon);
   if (!url) return [];
+  const key = placeKey(lat, lon);
   const response = await fetch(url, {
     credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal,
     headers: { 'Api-User-Agent': 'CompanionAtlas/1.0 (https://atlas.ci.computer)' },
@@ -56,5 +61,64 @@ export async function findNearbyPlaces(lat: number, lon: number, signal: AbortSi
   if (!response.ok) throw new Error('Lookup unavailable');
   const data = await response.json();
   if (data?.error) throw new Error('Invalid response');
-  return nearbyPages(data?.query?.pages, lat, lon);
+  const results = nearbyPages(data?.query?.pages, lat, lon);
+  // Ignore late results after switching account or navigating to another visit.
+  if (!signal.aborted && key === placeKey(lat, lon) && results.length) remember(key, results);
+  return results;
+}
+
+// Carry only public excerpts across the flat → XR transition. This opaque
+// lookup key is scoped to one approval and has no role in authorization.
+const cacheName = 'atlas.nearby.v1';
+const limit = 16;
+type ResultCache = Map<string, NearbyPlace[]>;
+let cache: ResultCache | undefined;
+const listeners = new Set<() => void>();
+function placeKey(lat: number, lon: number) {
+  return resumeKey(historyDraftScope() ?? 'local', lat.toFixed(5) + '|' + lon.toFixed(5));
+}
+
+function safeEntry(item: NearbyPlace) {
+  return typeof item?.title === 'string' && item.title.length <= 180 &&
+    typeof item.excerpt === 'string' && item.excerpt.length <= 500 &&
+    Number.isFinite(item.distanceM) && item.distanceM >= 0 && item.distanceM <= 10100 &&
+    typeof item.url === 'string' && /^https:\/\/en\.wikipedia\.org\/\?curid=\d+$/.test(item.url);
+}
+
+function places(): ResultCache {
+  if (cache) return cache;
+  const map: ResultCache = new Map();
+  try {
+    const entries = JSON.parse(sessionStorage.getItem(cacheName) ?? '[]');
+    if (Array.isArray(entries)) for (const row of entries.slice(-limit)) {
+      if (!Array.isArray(row)) continue;
+      const [key, pages] = row;
+      if (typeof key === 'string' && key.length < 64 && Array.isArray(pages) &&
+          pages.length > 0 && pages.length <= 3 && pages.every(safeEntry)) map.set(key, pages);
+    }
+  } catch { /* Storage unavailable or malformed. In-memory lookups still work. */ }
+  return cache = map;
+}
+
+function remember(key: string, entries: NearbyPlace[]) {
+  const map = places();
+  map.delete(key);
+  map.set(key, entries);
+  while (map.size > limit) map.delete(map.keys().next().value!);
+  try { sessionStorage.setItem(cacheName, JSON.stringify([...map])); } catch { /* tab storage optional */ }
+  listeners.forEach(update => update());
+}
+
+const subscribe = (update: () => void) => {
+  listeners.add(update);
+  return () => { listeners.delete(update); };
+};
+
+export function cachedNearbyPlaces(lat: number, lon: number) {
+  return places().get(placeKey(lat, lon)) ?? null;
+}
+
+export function useNearbyPlaces(lat?: number, lon?: number): NearbyPlace[] | null {
+  const read = useMemo(() => () => lat == null || lon == null ? null : cachedNearbyPlaces(lat, lon), [lat, lon]);
+  return useSyncExternalStore(subscribe, read, () => null);
 }

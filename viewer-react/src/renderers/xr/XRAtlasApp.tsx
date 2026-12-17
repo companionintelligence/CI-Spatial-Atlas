@@ -11,8 +11,9 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useStory } from '../../story/useStory.js';
-import { readLocalHandoff } from '../../story/localHandoff.js';
-import { deriveModel } from '../../model/atlasModel.js';
+import { usePlaces } from '../../story/usePlaces.js';
+import { localHandoffScope, readLocalHandoff } from '../../story/localHandoff.js';
+import { deriveModel, nameUnplacedMemories } from '../../model/atlasModel.js';
 import { openingMoment } from './journeyPlayback.js';
 import { restoredView } from '../../embed/embedUrl.js';
 import { XRStoryScene, type XREntry } from '../XRStoryScene.js';
@@ -40,6 +41,8 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
   }, [loadedStory, source, loading, error, memory]);
   const story = localStory ?? loadedStory;
   const model = useMemo(() => (story ? deriveModel(story) : null), [story]);
+  const { places } = usePlaces(!localStory && !localLoading && source === 'memory' ? memory : null);
+  const named = useMemo(() => model ? nameUnplacedMemories(model.memories, places) : [], [model, places]);
   const opening = useMemo(() => {
     if (!model) return null;
     const time = restoredView(window.location.search).timeMs;
@@ -49,7 +52,8 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
       return story?.id === 'world-postcards'
         ? openingMoment(model.memories, model.timeline, model.timeline.startMs) : null;
     }
-    return openingMoment(model.memories, model.timeline, time);
+    return openingMoment(model.memories, model.timeline, time,
+      new URLSearchParams(window.location.search).get('xrVisit'));
   }, [model, isSample, localStory, story]);
 
   if (loading || (loadedStory && localLoading)) {
@@ -80,7 +84,11 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
   return (
     <XRStoryScene
       story={story}
-      memories={model.memories}
+      memories={named}
+      places={places}
+      sample={isSample && !localStory && story.id === 'world-postcards'}
+      draftScope={localStory ? null : source === 'memory' && memory
+        ? localHandoffScope(story, source, memory) : isSample ? story.id : null}
       focusedId={opening?.id ?? null}
       openingMs={opening?.timeMs ?? null}
       localHandoff={!!localStory}

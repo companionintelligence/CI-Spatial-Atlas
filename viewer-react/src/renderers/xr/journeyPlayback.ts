@@ -1,3 +1,4 @@
+import { xrVisit } from '../../story/resume.js';
 import type { Story } from '@companion-atlas/story';
 import { activeMemoryAt, type AtlasMemory } from '../../model/atlasModel.js';
 import { storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
@@ -31,11 +32,13 @@ export function playbackFor(story: Story, memories: AtlasMemory[], fromMemory: b
  * photo because it happens to be closer to the requested instant. */
 export function openingMoment(
   memories: AtlasMemory[], timeline: { startMs: number; stopMs: number }, requested: number | null,
+  ordinal?: string | null,
 ) {
   const stops = locatedStops(memories);
   const ms = requested === null ? null : timeline.stopMs <= timeline.startMs
     ? timeline.startMs : clampToSpan(requested, timeline.startMs, timeline.stopMs);
-  const stop = ms === null ? stops.at(-1) : activeMemoryAt(stops, ms);
+  const stop = ms === null ? stops.at(-1)
+    : (ms === requested ? xrVisit(stops, ms, ordinal) : null) ?? activeMemoryAt(stops, ms);
   return { id: stop?.id ?? null, timeMs: ms ?? stop?.timeMs ?? null };
 }
 

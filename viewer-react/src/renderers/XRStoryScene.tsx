@@ -1,14 +1,21 @@
+import { displayPlaceName } from '../model/browse.js';
+import { useNearbyPlaces } from '../memory/nearbyPlaces.js';
+import { useScrapbook } from '../scrapbook/useScrapbook.js';
+import { samplePlaceContext } from '../story/samplePlaces.js';
+import { VisitDetails } from './xr/VisitDetails.js';
+import { captionExcerpt, visitNote } from './xr/visitNote.js';
 import { ChapterPicker } from '../ui/ChapterPicker.js';
 import { ConnectMemorySheet } from '../ui/ConnectMemorySheet.js';
 import { coversPlace } from '../offline/maps.js';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { XR, createXRStore, useXRSessionModeSupported } from '@react-three/xr';
-import type { Story } from '@companion-atlas/story';
+import type { Place, Story } from '@companion-atlas/story';
 import { deriveModel, type AtlasMemory } from '../model/atlasModel.js';
 import { GlobeScene, type JourneyControls } from './xr/GlobeScene.js';
 import { StreetViewDialog } from '../ui/StreetViewDialog.js';
 import { InstallAtlas } from '../ui/InstallAtlas.js';
+import { setXRVisit } from '../story/resume.js';
 import { mapFromXR } from './rendererChoice.js';
 import { streetViewAvailable, streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
 import { GlobeIcon, CameraIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from '../ui/icons.js';
@@ -75,6 +82,9 @@ export interface XRStorySceneProps {
   memories?: AtlasMemory[];
   focusedId?: string | null;
   openingMs?: number | null;
+  places?: Place[];
+  sample?: boolean;
+  draftScope?: string | null;
   localHandoff?: boolean;
   fromMemory?: boolean;
   onPick?: (memory: AtlasMemory) => void;
@@ -86,7 +96,7 @@ export interface XRStorySceneProps {
 
 export function XRStoryScene({
   story, memories, focusedId, openingMs = null, localHandoff = false, fromMemory = false,
-  onPick, entry = 'vr', dataLabel,
+  onPick, entry = 'vr', dataLabel, places, sample = false, draftScope = null,
 }: XRStorySceneProps) {
   const derived = useMemo(() => deriveModel(story), [story]);
   const model = memories ?? derived.memories;
@@ -100,7 +110,9 @@ export function XRStoryScene({
   const leaving = useRef(false);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
-  const [showFlatTools, setShowFlatTools] = useState(false);
+  const [panel, setPanel] = useState<'controls' | 'details' | null>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const scrapbook = useScrapbook(draftScope);
   const [sounds, setSounds] = useState(soundEnabled);
   const controls = useRef<JourneyControls | null>(null);
   const [detail, setDetail] = useState<DetailState>('loading');
@@ -109,6 +121,15 @@ export function XRStoryScene({
   const [instant, setInstant] = useState(openingMs);
   const [playing, setPlaying] = useState(false);
   const current = stops.find(m => m.id === focused);
+  const context = useMemo(() => sample && current ? samplePlaceContext(current.id) : undefined, [sample, current]);
+  const description = current?.placeId ? places?.find(p => p.id === current.placeId)?.description : undefined;
+  const nearby = useNearbyPlaces(current?.lat, current?.lon);
+  const note = useMemo(() => visitNote(context, description, nearby), [context, description, nearby]);
+  // The map and the preview share the same base-story draft. Handed-off
+  // scrapbooks already carry the reviewed caption in their scene narrative.
+  const caption = draftScope && current ? scrapbook.draft.captions?.find(c => c.id === current.id)?.text : undefined;
+  const saved = caption ?? (localHandoff ? current?.narrative : undefined);
+  const displayedCaption = current && saved ? captionExcerpt(saved, current.title, current.whenDate) : undefined;
   const times = journey && journey.times.length > 1 ? journey.times : null;
   const position = times ? storyFraction(times, instant ?? times[0]) : 0;
   const action = playing ? 'Pause' : position >= 1 ? 'Replay' : 'Play';
@@ -116,16 +137,21 @@ export function XRStoryScene({
   const outside = isSavedSource(tiles.source) && current && !coversPlace(tiles.source, current.lat, current.lon);
   const first = current ?? stops[0];
   const hasRoute = useMemo(() => storyPaths(story).length > 0, [story]);
-  const clearFocus = useCallback(() => setFocused(null), []);
+  const clearFocus = useCallback(() => {
+    setFocused(null);
+    setPanel(panel => panel === 'details' ? null : panel);
+  }, []);
   const step = (direction: number) => {
     const memory = stepStop(stops, focused, direction, instant);
     if (memory) controls.current?.travel(memory);
   };
   const back = mapFromXR(window.location.href);
   if (localHandoff) back.searchParams.set('xrReturn', '1');
+  else if (instant !== null || current) back.searchParams.set('xrReturn', 'map');
   if (instant !== null) back.searchParams.set('t', String(Math.round(instant)));
   else if (current) back.searchParams.set('t', String(current.timeMs));
   else back.searchParams.delete('t');
+  setXRVisit(back.searchParams, stops, current?.id);
   const arSupported = useXRSessionModeSupported('immersive-ar');
 
   useEffect(() => {
@@ -225,6 +251,8 @@ export function XRStoryScene({
             onPlaying={setPlaying}
             dataLabel={sourceLabel}
             focusedId={focused}
+            caption={displayedCaption}
+            note={note}
             onFocus={focus}
             controls={controls}
             onClearFocus={clearFocus}
@@ -252,17 +280,26 @@ export function XRStoryScene({
           controls.current?.leave();
         }}><GlobeIcon /> Atlas</a>
         <span>{sourceLabel}</span>
-        <button type="button" aria-controls="atlas-xr-flat-controls" aria-expanded={showFlatTools}
-          onClick={() => setShowFlatTools(value => !value)}>Controls</button>
+        {current && <button type="button" ref={detailsButton} aria-controls="xr-visit-details" aria-expanded={panel === 'details'}
+          onClick={() => {
+            controls.current?.pause();
+            setPanel(panel === 'details' ? null : 'details');
+          }}>Details</button>}
+        <button type="button" aria-controls="atlas-xr-flat-controls" aria-expanded={panel === 'controls'}
+          onClick={() => setPanel(panel === 'controls' ? null : 'controls')}>Controls</button>
         {vrSupported && <button type="button" className="xr-enter" onClick={() => void enter('vr')}>Enter VR</button>}
         {entry === 'ar' && arSupported && <button type="button" className="xr-enter" onClick={() => void enter('ar')}>Enter AR</button>}
       </header>
-      {showFlatTools && (
+      {panel === 'details' && current && <VisitDetails key={current.id} memory={current} offline={offline}
+        description={description} context={context} caption={caption} nearby={nearby}
+        onSave={draftScope ? text => scrapbook.setCaption(current.id, text) : undefined}
+        onDismiss={() => { setPanel(null); detailsButton.current?.focus(); }}/>}
+      {panel === 'controls' && (
         <aside id="atlas-xr-flat-controls" aria-label="Globe controls" onKeyDown={event => {
-          if (event.key === 'Escape') setShowFlatTools(false);
+          if (event.key === 'Escape') setPanel(null);
         }}>
           {!fromMemory && <button type="button" onClick={() => {
-            setShowFlatTools(false); setConnectOpen(true);
+            setPanel(null); setConnectOpen(true);
           }}>Connect memories</button>}
           <strong>Explore Earth</strong>
           <p>Drag to turn Earth. Pinch or scroll to zoom. Pick a pin to fly closer. Select Atlas to return to the map.</p>
@@ -273,7 +310,7 @@ export function XRStoryScene({
           {times && <p>The dashed path and moving blue dot estimate travel between observations. Gaps stay unconnected.</p>}
           <ChapterPicker story={story} memories={stops} onSelect={m => {
             controls.current?.travel(m);
-            setShowFlatTools(false);
+            setPanel(null);
           }}/>
           <button type="button" aria-pressed={sounds} onClick={() => {
             setSoundEnabled(!sounds);
@@ -310,8 +347,8 @@ export function XRStoryScene({
           {first && <>
             <button type="button" aria-label="Previous memory" onClick={() => step(-1)}><PrevIcon /></button>
             <button type="button" className="xr-destination" title={first.title} onClick={() => controls.current?.travel(first)}>
-              <strong>{current ? current.place || current.title : 'Visit first memory'}</strong>
-              <span>{current ? `${current.whenDate} · ${current.whenTime} solar` : first.place || first.title}</span>
+              <strong>{current ? displayPlaceName(current.place) || current.title : 'Visit first memory'}</strong>
+              <span>{current ? current.whenDate + ' · ' + (current.timeEstimated ? 'Time estimated' : current.whenTime + ' solar') : displayPlaceName(first.place) || first.title}</span>
             </button>
             <button type="button" aria-label="Next memory" onClick={() => step(1)}><NextIcon /></button>
           </>}

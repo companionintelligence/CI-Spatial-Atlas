@@ -30,6 +30,8 @@ export interface WeatherDay {
 
 export interface MemoryWeather {
   day?: WeatherDay;
+  /** Station hour explicitly chosen for one photo. The visit timestamp is unchanged. */
+  overrideClock?: string;
   illustrative?: boolean;
   /** Celsius at the memory's hour. */
   tempC: number;

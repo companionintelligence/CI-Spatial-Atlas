@@ -1,3 +1,5 @@
+import { displayPlaceName } from '../model/browse.js';
+import { useNearbyPlaces } from '../memory/nearbyPlaces.js';
 import { DayWeather } from './DayWeather.js';
 import { PlaceContext } from './PlaceContext.js';
 import { CaptionEditor } from './CaptionEditor.js';
@@ -6,7 +8,7 @@ import { coversPlace, type MapPack } from '../offline/maps.js';
 import { useLayoutEffect, useRef, useId, useState } from 'react';
 import { ExternalArrow, StreetViewDialog } from './StreetViewDialog.js';
 import { PinIcon, ClockIcon, CameraIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
-import { mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
+import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
 import './MemoryInspector.css';
@@ -67,6 +69,30 @@ function PlaceViews({ memory, panorama, onRooftop, rooftop3D, rooftopBusy }: Aer
   );
 }
 
+// Wait for the original to load before covering the preview. Never follow a
+// thumbnail to a different origin or preload an entire journey during playback.
+function VisitPhoto({ memory, preview, upgrade, onError }: {
+  memory: AtlasMemory; preview: string; upgrade: boolean; onError: () => void;
+}) {
+  const [loaded, setLoaded] = useState(false);
+  const full = upgrade && memory.media?.kind === 'image' && mediaFull(memory);
+  let original: string | undefined;
+  if (full && full !== preview && typeof window !== 'undefined') {
+    try {
+      const small = new URL(preview, window.location.href);
+      const large = new URL(full, window.location.href);
+      if (large.origin === small.origin && !large.username && !large.password &&
+          (large.protocol === 'https:' || large.origin === window.location.origin)) original = large.href;
+    } catch { /* Retain the usable preview. */ }
+  }
+  return <>
+    <img className="hero-media" src={preview} alt="" referrerPolicy="no-referrer" onError={onError}/>
+    {original && <img className="hero-media visit-original" src={original} alt=""
+      loading="lazy" decoding="async" referrerPolicy="no-referrer"
+      style={{ opacity: loaded ? 1 : 0 }} onLoad={() => setLoaded(true)} />}
+  </>;
+}
+
 interface InspectorProps extends AerialAction {
   serverMap?: MapPack | null;
   memory: AtlasMemory | null;
@@ -111,6 +137,7 @@ function VisitList({ title, items, selected, choose }: {
 
 export function MemoryInspector(props: InspectorProps) {
   const { memory } = props;
+  const nearby = useNearbyPlaces(memory?.lat, memory?.lon);
   const [expanded, setExpanded] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [failedImage, setFailedImage] = useState<string>();
@@ -147,11 +174,11 @@ export function MemoryInspector(props: InspectorProps) {
   const others = related.filter(m => !visits.some(v => v.id === m.id));
   const showList = visits.length > 1 || related.length > 0;
   const context = sample ? samplePlaceContext(memory.id) : undefined;
-  const site = memory.place || place?.name;
+  const site = displayPlaceName(memory.place || place?.name);
   const city = site?.split(',')[0];
   const time = memory.timeEstimated ? 'Time estimated' : memory.whenTime + (memory.lon == null ? ' UTC' : ' solar');
   const peekWeather = weather
-    ? [weather.illustrative ? 'Sample' : null, Math.round(weather.tempC) + '°C', weather.code >= 0 ? weather.label : null]
+    ? [weather.overrideClock ? 'Chosen' : weather.illustrative ? 'Sample' : null, Math.round(weather.tempC) + '°C', weather.code >= 0 ? weather.label : null]
       .filter(Boolean).join(' · ') : null;
   const onVisit = (m: AtlasMemory) => {
     comingFromList.current = memory.id !== m.id;
@@ -205,7 +232,7 @@ export function MemoryInspector(props: InspectorProps) {
       <div hidden={browsing && showList}>
         {hero || videoUrl ? (
           <button className="atlas-insp-hero" onClick={onExpand} aria-label={videoUrl ? 'Play full video' : 'Open full image'}>
-            {hero ? <img className="hero-media" src={hero} alt="" referrerPolicy="no-referrer" onError={() => setFailedImage(hero)}/>
+            {hero ? <VisitPhoto key={hero} memory={memory} preview={hero} upgrade={!onRead} onError={() => setFailedImage(hero)}/>
               : <span className="hero-media hero-video-placeholder">Play video</span>}
             <span className={'expand-hint' + (videoUrl ? ' is-video' : '')}>{videoUrl ? '▶' : '⤢'}</span>
           </button>
@@ -244,9 +271,10 @@ export function MemoryInspector(props: InspectorProps) {
           <DayWeather memory={memory} weather={weather} offline={!!serverMap}/>
           <PlaceContext context={context} description={placeDescription} placeName={city}
             lat={memory.lat} lon={memory.lon} offline={!!serverMap}/>
-          {onCaption && <CaptionEditor memory={memory} weather={weather} saved={caption} onSave={onCaption}/>}
+          {onCaption && <CaptionEditor nearby={nearby} memory={memory} weather={weather} saved={caption} onSave={onCaption}/>}
           <details className="memory-details">
             <summary>Location and details</summary>
+            {memory.place && site !== memory.place && <p>{memory.place}</p>}
             {panorama && <p>{memory.lat!.toFixed(5)}, {memory.lon!.toFixed(5)}</p>}
             {memory.durationMinutes != null && memory.durationMinutes > 0 && <p>Duration · {formatDuration(memory.durationMinutes)}</p>}
             {memory.category && <p>{memory.category}</p>}

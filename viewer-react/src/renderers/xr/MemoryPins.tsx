@@ -26,11 +26,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Color, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
+import { displayPlaceName } from '../../model/browse.js';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { aboveHorizon } from '../horizon.js';
 import { earthToPlayer, playerToEarth, geodeticToEarth, type WorldTransform } from './worldTransform.js';
 import { drawLabelCard, labelFontReady, type LabelCard } from './labelCard.js';
-import { paintPhoto, photoSource } from './memoryPhoto.js';
+import { paintVisitPhoto } from './memoryPhoto.js';
 import { advancePinTrigger, pinOnRay, type PinTriggerState, type RayPin } from './pinRayPick.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
@@ -114,12 +115,13 @@ export interface MemoryPinsProps {
   world: WorldHandle;
   memories: AtlasMemory[];
   focusedId: string | null;
+  caption?: string;
   onPick?: (memory: AtlasMemory) => void;
   /** How many cards to show at once. More than a handful is unreadable. */
   maxLabels?: number;
 }
 
-export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }: MemoryPinsProps) {
+export function MemoryPins({ world, memories, focusedId, caption, onPick, maxLabels = 6 }: MemoryPinsProps) {
   const points = useMemo<PinPoint[]>(
     () =>
       memories
@@ -266,7 +268,8 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
       {labelled.map((id) => {
         const point = points.find((p) => p.memory.id === id);
         return point ? (
-          <PinLabel key={id} world={world} point={point} focused={id === focusedId} />
+          <PinLabel key={id} world={world} point={point} focused={id === focusedId}
+            caption={id === focusedId ? caption : undefined} />
         ) : null;
       })}
     </group>
@@ -277,7 +280,9 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
  * One memory's card. Billboarded to the viewer and floated just above its pin,
  * far enough that the marker stays visible under it.
  */
-function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoint; focused: boolean }) {
+function PinLabel({ world, point, focused, caption }: {
+  world: WorldHandle; point: PinPoint; focused: boolean; caption?: string;
+}) {
   const mesh = useRef<Mesh>(null);
   const [label, setLabel] = useState<{ memory: AtlasMemory; focused: boolean; card: LabelCard } | null>(null);
   const memory = point.memory;
@@ -286,16 +291,17 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const { title, whenDate, whenTime, place } = memory;
+    const { title, whenDate, whenTime } = memory;
+    const place = displayPlaceName(memory.place);
     const made: LabelCard[] = [];
-    const when = [whenDate, whenTime].filter(Boolean).join(' · ');
+    const when = [whenDate, memory.timeEstimated ? 'Time estimated' : whenTime].filter(Boolean).join(' · ');
     // Manrope may not have reached the font set yet; drawing before it has
     // bakes the platform fallback into the texture for good.
     void labelFontReady().then(() => {
       if (signal.aborted) return;
       const display = (photo?: ImageBitmap) => {
         const card = drawLabelCard({
-          title, when, photo,
+          title, when, photo, caption,
           place: place && place !== title ? place : undefined,
           accent: focused ? '#e8f2f4' : '#c5e8dc',
         });
@@ -303,14 +309,13 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
         setLabel({ memory, focused, card });
       };
       display();
-      const src = focused && photoSource(memory, window.location.origin);
-      if (src) void paintPhoto(src, signal, display);
+      if (focused) void paintVisitPhoto(memory, window.location.origin, signal, display);
     });
     return () => {
       controller.abort();
       for (const card of made) card.texture.dispose();
     };
-  }, [memory, focused]);
+  }, [memory, focused, caption]);
 
   useFrame((state, _delta, frame) => {
     const node = mesh.current;
@@ -327,8 +332,8 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
     else state.camera.getWorldQuaternion(_cameraQuat);
     node.quaternion.copy(_cameraQuat);
     const immersive = state.gl.xr.isPresenting;
-    const height = card.hasPhoto
-      ? distance * (immersive ? 0.48 : 0.39) / card.aspect
+    const height = card.hasPhoto || (focused && caption)
+      ? distance * Math.min(immersive ? 0.53 : 0.42, (immersive ? 0.48 : 0.39) / card.aspect)
       : distance * CARD_ANGLE * (focused && immersive ? 1.36 : 1);
     node.scale.set(height * card.aspect, height, 1);
     // Sit the card above the pin along the *screen's* up axis, so it never

@@ -37,7 +37,7 @@ export function memoryConnectHref(currentHref: string, address: string): string 
   if (!memory) return null;
   const next = new URL(currentHref);
   next.searchParams.set('memory', memory);
-  for (const key of ['story', 'token', 'apiKey', 'code', 'state', 'xrReturn', 't']) next.searchParams.delete(key);
+  for (const key of ['story', 'token', 'apiKey', 'code', 'state', 'xrVisit', 'xrReturn', 't']) next.searchParams.delete(key);
   next.hash = '';
   return next.href;
 }
@@ -47,7 +47,7 @@ export function memoryConnectHref(currentHref: string, address: string): string 
  * explicit history filters, including a person's date range and item limit. */
 export function historyConnectHref(currentHref: string): string {
   const next = new URL(currentHref);
-  for (const key of ['memory', 'story', 'token', 'apiKey', 'code', 'state', 'xrReturn', 't']) {
+  for (const key of ['memory', 'story', 'token', 'apiKey', 'code', 'state', 'xrVisit', 'xrReturn', 't']) {
     next.searchParams.delete(key);
   }
   if (next.searchParams.get('view') !== 'ar') next.searchParams.delete('view');

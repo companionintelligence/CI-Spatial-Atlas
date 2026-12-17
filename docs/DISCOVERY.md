@@ -72,7 +72,19 @@ A Memory server found through the Hub gets only the access token this tab holds 
 
 `useStory()` returns the discovery result as `companion`: the Hub, whether it named a Memory server, and the LLM it named. Atlas records the Hub model information without sending it prompts. The scrapbook's **Curate** action uses a local template (`curateJourney` in `packages/story-schema`).
 
-The optional **Polish with on-device AI** button in a caption editor uses an already available browser language model. It sends the text in the editor to that local model only after a click. The feature does not request a model download. Users can review or undo the result before saving it to their local scrapbook.
+### Caption models
+
+Atlas drafts a caption from the visit and any selected weather and nearby place. A saved caption belongs to the scrapbook on this device. Opening the editor does not send a prompt or start a download. A browser with an available language model can offer **Polish with on-device AI**.
+
+**Polish with local AI** and **Describe photo with local AI** require a running local Ollama server and installed model on the viewing device. For example, use `gemma3:1b` for editing and `gemma4:e4b` for images. Use only installed local weights. A phone or headset cannot use a desktop server through its own loopback address. Without model support you can still draft, edit, save and view captions, including in VR.
+
+To opt in on a computer with those models installed, configure the origin for the site you use. For the hosted site, start Ollama with the following environment if no instance is already bound to that port.
+
+```sh
+OLLAMA_HOST=127.0.0.1:11434 OLLAMA_ORIGINS=https://atlas.ci.computer OLLAMA_NO_CLOUD=1 ollama serve
+```
+
+Allow local network access in your browser if prompted. Use the exact trusted origin and keep the service on loopback. The editor checks the installed models only after an explicit action. Text editing passes the note or a set of candidate phrasings. Photo description passes a scaled JPEG re-encoded from pixels, without the signed URL, EXIF or account credentials. Review AI suggestions against the photo and undo any mistakes before saving.
 
 The Hub URL is a build setting, so an embedding page cannot change it. Like `VITE_MEMORY_URL`, it applies in embed mode too. An embed cannot use the browser's saved Memory address.
 

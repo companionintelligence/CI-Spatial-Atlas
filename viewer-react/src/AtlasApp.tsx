@@ -66,7 +66,7 @@ import { isFramableBounds, type GeoPlace } from './memory/geocode.js';
 import { useFileDrop } from './interop/useFileDrop.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
-import { adjacentMemory, canLocate, latestLocated, readView, rememberView, resumeKey } from './story/resume.js';
+import { adjacentMemory, canLocate, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
 import { cameraFromPose, poseFromCamera } from './authoring/camera.js';
 import { useScenes, withAuthoredScenes } from './scenes/index.js';
 import { SceneList } from './scenes/SceneList.js';
@@ -129,6 +129,14 @@ export function AtlasApp() {
   const chrome = useMemo(() => atlasChrome(window.location.search), []);
   /** The camera and moment a shared or embedded link asked to open at. */
   const opened = useMemo(() => restoredView(window.location.search), []);
+  const returnedVisit = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.has('xrReturn') ? params.get('xrVisit') : null;
+  }, []);
+  // XR's back link is a one-time seek. An explicit shared link still owns
+  // its camera and time, but a VR return must let the next visit resume.
+  const fromXR = useMemo(() => !chrome.embedded && !opened.camera &&
+    new URLSearchParams(window.location.search).get('xrReturn') === 'map', [chrome.embedded, opened]);
   // Offered only where the device can start AR, and never in embeds, which have
   // no top bar. See renderers/useViewInAR.ts.
   const directViewInAR = useViewInAR(chrome.topBar);
@@ -966,9 +974,9 @@ export function AtlasApp() {
     });
   }, [viewer, travel, follow]);
 
-  const settleScrub = useCallback((ms: number) => {
+  const settleScrub = useCallback((ms: number, visit?: string | null) => {
     if (!model) return;
-    const active = activeMemoryAt(model.memories, ms, playbackRate < 0);
+    const active = xrVisit(model.memories, ms, visit) ?? activeMemoryAt(model.memories, ms, playbackRate < 0);
     if (!active) return;
     setFocusedPlace(null);
     setFocusedNote(null);
@@ -1010,6 +1018,7 @@ export function AtlasApp() {
       setJourney(saved);
       const url = new URL(location.href);
       url.searchParams.delete('xrReturn');
+      url.searchParams.delete('xrVisit');
       window.history.replaceState(window.history.state, '', url);
     }).catch(() => { if (live) setHandoffError('Could not reopen the local scrapbook.'); });
     return () => { live = false; };
@@ -1022,6 +1031,13 @@ export function AtlasApp() {
     const { startMs, stopMs } = model.timeline;
     if (!Number.isFinite(startMs) || !Number.isFinite(stopMs)) return;
     introDone.current = true;
+    if (fromXR) {
+      const url = new URL(location.href);
+      url.searchParams.delete('xrReturn');
+      url.searchParams.delete('xrVisit');
+      url.searchParams.delete('t');
+      window.history.replaceState(window.history.state, '', url);
+    }
     const explicit = !openedDone.current && (opened.camera || opened.timeMs != null);
     openedDone.current = true;
     if (journey) {
@@ -1032,7 +1048,7 @@ export function AtlasApp() {
       scrub(ms);
       if (restored != null || stopMs <= startMs || storyStops(model.memories.map(m => m.timeMs)).length <= 1) {
         pause();
-        settleScrub(ms);
+        settleScrub(ms, restored != null ? returnedVisit : null);
       } else {
         if (follow && travel?.length) showTravelPosition(viewer, travel, ms);
         play();
@@ -1046,7 +1062,8 @@ export function AtlasApp() {
       : saved?.timeMs ?? (displaySample ? startMs : newest?.timeMs ?? startMs)));
     scrub(ms);
     setPlaybackRate(saved?.rate ?? (ms >= stopMs && ms > startMs ? -1 : 1));
-    const active = activeMemoryAt(model.memories, ms);
+    const active = (explicit && ms === opened.timeMs ? xrVisit(model.memories, ms, returnedVisit) : null)
+      ?? activeMemoryAt(model.memories, ms);
     flownToRef.current = active?.id ?? null;
     const pose = poseFromCamera(explicit ? opened.camera : saved?.camera);
     if (!explicit && offlinePack && !saved) {
@@ -1089,11 +1106,11 @@ export function AtlasApp() {
       if (destination) { setFocusedId(destination.id); flyTo(destination); }
       else frameAll();
     }
-  }, [viewer, model, journey, positionKey, displaySample, offlinePack, opened, scrub, pause, play, flyTo, frameAll, follow, travel, settleScrub]);
+  }, [viewer, model, journey, positionKey, displaySample, offlinePack, opened, fromXR, returnedVisit, scrub, pause, play, flyTo, frameAll, follow, travel, settleScrub]);
 
   useEffect(() => {
     if (!viewer || viewer.isDestroyed() || !model || !positionKey || presenting || !introDone.current ||
-      opened.camera || opened.timeMs != null || !Number.isFinite(currentMs)) return;
+      opened.camera || (!fromXR && opened.timeMs != null) || !Number.isFinite(currentMs)) return;
     const anchor = focused ?? activeMemoryAt(model.memories, currentMs);
     if (!anchor) return;
     const save = () => {
@@ -1111,7 +1128,7 @@ export function AtlasApp() {
     window.addEventListener('pagehide', save);
     const timer = window.setTimeout(save, 950);
     return () => { clearTimeout(timer); remove(); window.removeEventListener('pagehide', save); };
-  }, [viewer, model, positionKey, currentMs, sceneMode, focused, focusedId, playbackRate, presenting, viewContext, opened]);
+  }, [viewer, model, positionKey, currentMs, sceneMode, focused, focusedId, playbackRate, presenting, viewContext, opened, fromXR]);
 
   // ————— the scrapbook loop: collect → curate → play → save —————
 
@@ -1685,6 +1702,7 @@ export function AtlasApp() {
         const url = new URL(window.location.href);
         url.searchParams.set('renderer', 'xr');
         if (Number.isFinite(currentMs)) url.searchParams.set('t', String(Math.round(currentMs)));
+        setXRVisit(url.searchParams, memoriesNamed, focusedId);
         if (url.searchParams.get('view') === 'ar') url.searchParams.delete('view');
         window.location.assign(url.toString());
       }); }

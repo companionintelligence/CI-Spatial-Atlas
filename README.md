@@ -75,13 +75,16 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
   The sample includes [archived weather](docs/HISTORICAL-WEATHER.md) for
   all 300 stops. Some hours have a temperature but no sky report.
 - At a personal memory you can request a station archive or find nearby
-  places. The first lookup sends a station ID and year to Meteostat. The
+  places. The first lookup sends up to two nearby station IDs and the year to Meteostat. The
   second sends coordinates rounded to three decimals to Wikipedia. Neither
   lookup runs automatically. Nearby results are suggestions.
-- **Draft a scrapbook caption** starts with the details of the visit. Browsers
-  with an available local language model can also edit the draft on device.
-  Review it before saving. The caption goes into your local scrapbook and
-  stories made from it. Your original memory stays intact.
+- **Draft a scrapbook caption** starts with the details of the visit.
+  [Local AI options](docs/DISCOVERY.md#caption-models) can edit the text or
+  describe a photo if the device has a compatible model. Check suggestions
+  before saving them. Your original memory stays intact.
+- In the headset browser, **Details** opens the weather, place and caption
+  tools before entering VR. The selected photo and saved caption appear on
+  the globe. Requested place results and weather follow you in the same tab.
 
 - **Memories** lets you jump to a chapter or filter by title, place and date.
   Choose **Media** for photos and videos, then **Show on map** to visit the

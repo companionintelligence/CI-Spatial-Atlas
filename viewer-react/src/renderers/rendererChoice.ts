@@ -79,7 +79,7 @@ export function withARView(href: string): string {
 export function mapFromXR(href: string): URL {
   const url = new URL(href);
   if (parseRendererRequest(url.searchParams).wantsAR) url.searchParams.delete('view');
-  for (const key of ['xremu', 'emulate', 'xrReturn']) url.searchParams.delete(key);
+  for (const key of ['xremu', 'emulate', 'xrVisit', 'xrReturn']) url.searchParams.delete(key);
   url.searchParams.set('renderer', 'cesium');
   return url;
 }

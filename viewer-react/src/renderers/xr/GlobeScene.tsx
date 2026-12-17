@@ -22,6 +22,7 @@ import { weatherScenePreset } from '../historicalAtmosphere.js';
 import { ComfortField } from './ComfortField.js';
 import { ComfortPanel } from './ComfortPanel.js';
 import { ImageryGlobe } from './ImageryGlobe.js';
+import { clockWeather, type PlaceNote } from './visitNote.js';
 import { MemoryPins } from './MemoryPins.js';
 import { Celestials } from './Celestials.js';
 import { InfoPanel, Starfield } from './SceneFurniture.js';
@@ -105,6 +106,8 @@ export interface GlobeSceneProps {
   onTime: (ms: number | null) => void;
   onPlaying: (playing: boolean) => void;
   dataLabel?: string;
+  caption?: string;
+  note?: PlaceNote | null;
   focusedId: string | null;
   onFocus: (memory: AtlasMemory) => void;
   onClearFocus: () => void;
@@ -146,6 +149,8 @@ export function GlobeScene({
   onTime,
   onPlaying,
   dataLabel,
+  caption,
+  note,
   focusedId,
   onFocus,
   onClearFocus,
@@ -625,11 +630,7 @@ export function GlobeScene({
       heading: when.whenDate,
       lines: [
         activeMemory ? `${when.whenTime} solar · ${when.tod}` : `${when.whenTime} UTC`,
-        ...(weather ? [
-          `${Math.round(weather.tempC)}°C` + (weather.code < 0 ? '' : ' · ' + weather.label),
-          ...(weather.illustrative ? ['Illustrative weather'] : []),
-          ...(weather.day ? ['Meteostat · CC BY 4.0'] : weather.attribution ? ['Open-Meteo estimate'] : []),
-        ] : []),
+        ...clockWeather(weather),
         timeCountLabel(timeFiltered, windowed.length, memories.length, days),
       ],
     };
@@ -694,6 +695,7 @@ export function GlobeScene({
           world={world}
           memories={windowed}
           focusedId={focusedId}
+          caption={caption}
           onPick={travel}
           maxLabels={!session && window.innerWidth < 600 && !focusedId ? 0 : 1}
         />
@@ -736,6 +738,9 @@ export function GlobeScene({
             centre stays available for routes, pins and the place itself. */}
         {session &&
           <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.56, 0.46, -1.22]} height={0.22} />}
+        {session && note && !showHelp && !showComfort &&
+          <InfoPanel world={world} heading={note.heading} lines={note.lines} position={[-0.56, 0.12, -1.22]}
+            height={0.15 + (note.lines.length - 2) * 0.034} />}
         {session && legLabel && !showHelp &&
           <InfoPanel world={world} heading={legLabel} lines={[metrics]} position={[0, -0.445, -1.24]} height={0.14} />}
         {/* The clock stays beside the globe in the same arrival frame. */}

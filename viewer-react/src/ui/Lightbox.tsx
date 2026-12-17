@@ -1,3 +1,4 @@
+import { displayPlaceName } from '../model/browse.js';
 import { NextIcon, PrevIcon, PinIcon } from './icons.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
@@ -72,7 +73,7 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
         <figcaption className="lb-cap">
           <b>{memory.title}</b>
           {memory.narrative && <p>{memory.narrative}</p>}
-          <span>{memory.place ? `${memory.place} · ` : ''}{memory.whenDate} · {memory.whenTime}</span>
+          <span>{memory.place ? `${displayPlaceName(memory.place)} · ` : ''}{memory.whenDate} · {memory.whenTime}</span>
         </figcaption>
         {(onMap || (onSelect && group.length > 1)) && <div className="lb-actions">
           {onSelect && index >= 0 && group.length > 1 && <>
