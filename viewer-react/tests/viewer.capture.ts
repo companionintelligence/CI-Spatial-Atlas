@@ -6,7 +6,7 @@ test('resium viewer — 4D story on Cesium (real imagery + timeline)', async ({ 
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/?renderer=cesium&story=/stories/sample-pacific-journey.json');
+  await page.goto('/?renderer=cesium&story=/stories/world-postcards.json');
   await page.waitForSelector('canvas', { timeout: 40_000 });
   await page.waitForTimeout(10_000); // Cesium init + imagery + CZML entities + clock
   console.log(`[resium] canvas rendered; console errors: ${errors.length}`);

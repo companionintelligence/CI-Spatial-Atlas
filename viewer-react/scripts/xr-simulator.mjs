@@ -1,4 +1,4 @@
-/** Run against a local dev server with `node scripts/xr-simulator.mjs 4297 [output] [--record]`.
+/** Run against a local dev server with `node scripts/xr-simulator.mjs 4297 [output] [--record] [--world] [--headless]`.
  * IWER's Quest 3 controller profile drives the actual WebXR input sources.
  * This never connects to a headset or opens a signed-in browser profile.
  */
@@ -11,10 +11,12 @@ import { Quaternion, Vector3 } from 'three';
 const port = Number(process.argv[2] ?? 5173);
 assert(Number.isInteger(port) && port >= 1 && port <= 65535);
 const output = resolve(process.argv[3] ?? 'test-results/xr-simulator');
-const story = JSON.parse(await readFile(new URL('../public/stories/sample-pacific-journey.json', import.meta.url), 'utf8'));
+const vacation = process.argv.includes('--world');
+const sample = vacation ? 'world-postcards' : 'sample-pacific-journey';
+const story = JSON.parse(await readFile(new URL('../public/stories/' + sample + '.json', import.meta.url), 'utf8'));
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
-  channel: 'chrome', headless: false,
+  channel: 'chrome', headless: process.argv.includes('--headless'),
   args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
 });
 const record = process.argv.includes('--record');
@@ -97,8 +99,46 @@ const capture = async name => {
   if (record) await page.waitForTimeout(name === 'reset' || name === 'zoom' ? 500 : 1750);
   return snapshot;
 };
-try {
+async function exerciseVacation() {
+  // No explicit story URL. A clean browser should start on the first postcard.
   await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=esri', {waitUntil: 'domcontentloaded'});
+  await until(() => !!window.__atlasXRDevice && !!window.__atlasXR);
+  assert.equal(story.scenes.length, 300);
+  assert.deepEqual(await page.evaluate(() => window.__atlasXR.memories.map(m => m.id)), story.scenes.map(s => s.id));
+  await photo();
+  const opening = await capture('opening');
+  assert.equal(opening.epoch, Date.parse(story.scenes[0].time));
+  await page.getByRole('button', {name:'Enter VR', exact: true}).click();
+  await until(() => window.__atlasXR.three.gl.xr.isPresenting);
+  await page.evaluate(() => { window.__atlasXRDevice.stereoEnabled = true; });
+  await frame(8);
+  const stereo = await capture('stereo');
+  assert.equal(stereo.eyes, 2);
+  assert(stereo.photo);
+  await tap('left', 'thumbstick');
+  await until(() => window.__atlasXR.playing());
+  await frame(8);
+  await tap('left', 'thumbstick');
+  await until(() => !window.__atlasXR.playing());
+  const paused = await capture('paused');
+  assert(paused.epoch > opening.epoch);
+  await tap('right', 'b-button');
+  const next = await capture('next');
+  assert(next.epoch > paused.epoch);
+  await tap('left', 'y-button');
+  const previous = await capture('previous');
+  assert(previous.epoch < next.epoch);
+  await page.evaluate(() => window.__atlasXR.three.gl.xr.getSession().end());
+  await until(() => !window.__atlasXR.three.gl.xr.isPresenting);
+  const sound = await page.evaluate(() => window.finishDemoAudio());
+  results.sound = { outputTimes: sound.outputTimes };
+  if (record && sound.data) await writeFile(resolve(output, 'effects.webm'), Buffer.from(sound.data, 'base64'));
+}
+
+async function exerciseThreeCoasts() {
+  // This camera regression needs a bare globe followed by three distant
+  // photo arrivals. The default vacation now opens at the first postcard.
+  await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=esri&story=/stories/sample-pacific-journey.json', {waitUntil: 'domcontentloaded'});
   await until(() => !!window.__atlasXRDevice && !!window.__atlasXR && !!window.__atlasTiles);
   assert.deepEqual(await page.evaluate(() => window.__atlasXR.memories.map(m => m.title)), story.scenes.map(s => s.title));
   await until(() => window.__atlasTiles?.stats().detail === 'ready');
@@ -204,6 +244,11 @@ try {
   assert.equal(restored.epoch, last.epoch);
   assert(restored.radius < 1);
   assert(await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth));
+}
+
+try {
+  if (vacation) await exerciseVacation();
+  else await exerciseThreeCoasts();
   assert.deepEqual(errors, []);
   console.log('Simulator session ended cleanly');
 } catch (error) {

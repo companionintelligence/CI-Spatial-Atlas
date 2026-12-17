@@ -42,7 +42,7 @@ export function WelcomeCard({ onTour, onConnect }: { onTour: () => void; onConne
           <span className="atlas-welcome-mobile-title">Demo</span>
         </strong>
         <span className="atlas-welcome-description">
-          Follow three moments across the globe, or connect Companion Memory to explore your own history.
+          Follow a fictional vacation around the world, or connect Companion Memory to explore your own history.
         </span>
       </div>
       <div className="atlas-welcome-actions">

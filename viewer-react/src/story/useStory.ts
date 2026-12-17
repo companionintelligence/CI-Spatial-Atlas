@@ -13,7 +13,9 @@ const env = (import.meta as unknown as { env: Record<string, string | undefined>
 
 /** The Companion Hub this build discovers from, or null. Set with VITE_COMPANION_HUB_URL. */
 const COMPANION_HUB = companionHubFromEnv(env);
-export const SAMPLE_STORY_URL = '/stories/sample-pacific-journey.json';
+export const SAMPLE_STORY_URL = '/stories/world-postcards.json';
+// Keep shared links to the original three-photo story identified as demos.
+const LEGACY_SAMPLE_URL = '/stories/sample-pacific-journey.json';
 const DEFAULT_APPROVED_HISTORY_LIMIT = 200;
 
 /** An explicit demo URL must still be labelled as demo in the viewer and XR. */
@@ -21,7 +23,8 @@ export function isBundledSampleStory(explicit: string | null, origin: string): b
   if (!explicit) return true;
   try {
     const url = new URL(explicit, origin);
-    return url.origin === origin && url.pathname === SAMPLE_STORY_URL && !url.search && !url.hash;
+    return url.origin === origin && (url.pathname === SAMPLE_STORY_URL || url.pathname === LEGACY_SAMPLE_URL)
+      && !url.search && !url.hash;
   } catch {
     return false;
   }
