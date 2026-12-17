@@ -1,18 +1,31 @@
 # Historical sky and weather
 
-Atlas places the sun and moon from the Story clock. For a focused, located
-memory, it first reads weather attached to the Story; then it requests an hourly
-estimate from [Open-Meteo's Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
-to fill missing fields. The archive is **modeled reanalysis**, not a recording
-of the exact clouds over a street. Its historical coverage begins in 1940;
-resolution and model choice vary by place and year. Recent dates can lag the
-archive. If neither source has a valid reading, Atlas leaves the weather effect
-off rather than inventing conditions.
+Atlas places the sun and moon using the story clock. Weather in the inspector
+and in both renderers comes from the same reading. Station reports describe a
+region and can include model estimates. A weather effect is an interpretation
+of those conditions.
 
-## Story data takes priority
+## The sample journey
 
-Put a weather object in `media[].exif.weather` for a located media item, or in
-an item's `source.weather`. Atlas recognizes explicit Celsius and metric fields:
+The vacation and its journal are fictional. The viewer includes an hourly
+[Meteostat station archive](https://meteostat.net/docs/data/timeseries/hourly)
+for the local dates visited by the 20 chapters. Several chapters use airport
+stations. The station name and distance appear in the expanded weather panel.
+The archive supplies temperatures for all 300 stops. Where the station has
+no sky report, Atlas leaves the condition unknown. The story's illustrative
+weather metadata is a fallback for an unavailable archive hour.
+
+The viewer does not request an external weather service to play the sample.
+To regenerate the example subset and local station index, run
+`python3 viewer-react/scripts/weather-stations.py` with Python 3.9+ and
+the IANA timezone database. An optional directory argument caches the
+downloaded source files outside the checkout. Review the generated diff
+before committing updates. A revised archive can change historical values.
+
+## Personal memories
+
+For an attached reading, use a weather object in `media[].exif.weather` or
+an item's `source.weather`. Atlas recognizes explicit Celsius and metric fields.
 
 ```json
 {
@@ -26,35 +39,42 @@ an item's `source.weather`. Atlas recognizes explicit Celsius and metric fields:
 }
 ```
 
-`tempC` and `code` are needed to show a local weather reading by itself.
-An attached reading appears immediately and remains available offline. If some
-fields are absent, the archive can fill them; attached fields always win. The
-weather result identifies its source as `embedded`, `open-meteo-reanalysis`, or
-`mixed`, so the interface can distinguish a supplied record from an estimate.
+`tempC` and WMO `code` identify a complete reading. Atlas keeps attached
+fields at the memory hour and can show them offline. A manual station lookup
+can supply missing fields and daily statistics. The daily range and total
+always describe the station series, even when the memory has its own reading.
 
-## Archive lookup and visuals
+Opening or playing a personal memory never starts an external weather request.
+Choose **Look up weather** to check a nearby station. Atlas selects a candidate
+within 50 km using a local station index and the year of the visit. The
+Meteostat request contains the station ID and UTC year, with cookies and the
+referrer omitted. As with any direct request, the provider can see the
+requesting IP address. The selected station and year can reveal an approximate
+region and time. The weather service receives no memory title, media link,
+account identifier, coordinates, exact date or sign-in credential.
 
-The browser asks for one UTC day using epoch timestamps. It selects the exact
-hour for the memory and caches that day's rows in memory, so memories at the
-same place share a request. The request includes temperature, WMO weather code,
-cloud cover, precipitation, snowfall, wind speed and shortwave radiation.
-[Open-Meteo's variable definitions](https://open-meteo.com/en/docs/historical-weather-api)
-say precipitation and snowfall are totals for the preceding hour, while cloud
-cover and wind are instantaneous at the indicated hour. The archive does not
-list a historical visibility field, so Atlas does not infer visibility.
+The current tab can reuse up to four station years from memory without new
+requests. There is no saved permission to retrieve another archive. Unavailable
+reports, estimated timestamps, missing coordinates and maps in offline mode
+can limit the lookup. A missing hour never becomes a zero reading. Calendar
+days are grouped in the station's timezone, including 23- and 25-hour days.
+The station hour can differ from Atlas's approximate solar time. The daily
+high, low and precipitation total each require complete hourly coverage for
+that metric. A missing neighboring UTC year can leave New Year's Day incomplete.
 
-`weatherScenePreset()` turns a reading into restrained sky brightness,
-saturation, visual fog, cloud, precipitation and directional sunlight settings.
-It never changes Cesium's terrain tile-culling fog density. A `null` reading
-means restore the renderer's normal settings. The preset is an interpretation
-of weather data for a navigable map, not a claim of photoreal reconstruction.
+The existing `fetchMemoryWeather` Open-Meteo adapter remains available for
+noncommercial integrations. The viewer no longer automatically calls this
+service. The [Open-Meteo free API](https://open-meteo.com/en/terms) is for
+noncommercial use. A paid provider key belongs on a server and must never
+be included in a public browser bundle.
 
-## Access and credit
+## Source and license
 
-The [free Open-Meteo API](https://open-meteo.com/en/terms) is keyless for
-noncommercial use, with daily, hourly and minute rate limits. Open-Meteo's
-[pricing page](https://open-meteo.com/en/pricing) says a commercial historical
-API deployment needs a Professional plan or higher and a customer API key.
-The API data requires [CC BY 4.0 attribution](https://open-meteo.com/en/pricing).
-Any commercial key belongs on a server or proxy, never in a public `VITE_*`
-bundle. Attached Story weather needs no external account or API request.
+Adapted from [Meteostat](https://meteostat.net/docs/license) and its data
+providers under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The example series includes NOAA GHCN, METAR, Deutscher Wetterdienst
+(DWD and MOSMIX) and MET Norway. The source files record the original
+provider of each variable. Atlas retains the contributing provider IDs,
+selects the relevant days and variables, converts cloud cover from oktas,
+maps Meteostat condition numbers to WMO classes for rendering, and calculates
+the displayed daily statistics from hourly rows.
