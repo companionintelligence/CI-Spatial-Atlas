@@ -66,6 +66,7 @@
   box-sizing: border-box;
   pointer-events: auto;
 }
+.xr-preview-footer :is(button, input):disabled { opacity: .5; cursor: wait; }
 .xr-preview-footer button { background: transparent; padding: 0 9px; flex-shrink: 0; }
 .xr-journey {
   width: min(448px, 100%);

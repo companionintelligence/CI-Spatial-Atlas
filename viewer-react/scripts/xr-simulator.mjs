@@ -100,6 +100,27 @@ const capture = async name => {
   return snapshot;
 };
 async function exerciseVacation() {
+  if (!record) {
+    // Dispatch as soon as Play is enabled. A normal Playwright click waits
+    // for a stable layout and can miss a race with the first R3F commit.
+    await page.addInitScript(() => {
+      if (location.hash !== '#first-play') return;
+      const observer = new MutationObserver(() => {
+        const button = document.querySelector('.xr-journey button:enabled');
+        if (!button) return;
+        observer.disconnect();
+        button.click();
+      });
+      observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    });
+    await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=esri#first-play', { waitUntil: 'domcontentloaded' });
+    await until(() => window.__atlasXR?.playing() && Number(document.querySelector('.xr-journey input')?.value) > 0);
+    await page.getByRole('button', { name: 'Pause journey' }).click();
+    await until(() => !window.__atlasXR.playing());
+    console.log('XR first Play advanced the journey');
+    // A hash-only change would retain the running scene.
+    await page.goto('about:blank');
+  }
   // No explicit story URL. A clean browser should start on the first postcard.
   await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=esri', {waitUntil: 'domcontentloaded'});
   await until(() => !!window.__atlasXRDevice && !!window.__atlasXR);
