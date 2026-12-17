@@ -1,3 +1,5 @@
+import { historyDraftScope } from '../auth/historyGrant.js';
+import { resumeKey } from '../story/resume.js';
 import { embeddedFields, labelFor, weatherFromMetadata, type MemoryWeather, type WeatherDay } from './weather.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import trip from './weatherTrip.json';
@@ -9,7 +11,7 @@ type Hour = [epochHour: number, temperature: number | null, condition: number | 
   oktas: number | null, windKmh: number | null, precipitation: number | null];
 type Series = { station: Station; providers: string[]; hours: Hour[] };
 type IndexRow = [...Station, startYear: number, endYear: number | null];
-type Point = Pick<AtlasMemory, 'id' | 'timeMs' | 'lat' | 'lon' | 'weather' | 'timeEstimated'>;
+type Point = Pick<AtlasMemory, 'id' | 'timeMs' | 'lat' | 'lon' | 'weather' | 'timeEstimated' | 'media' | 'itemType'>;
 const HOUR = 3_600_000;
 const samples = trip.series as unknown as Record<string, Series>;
 const credit = {
@@ -121,6 +123,10 @@ function remember(key: string, data: Series) {
   if (archive.has(key)) return;
   if (archive.size >= 4) archive.delete(archive.keys().next().value!);
   archive.set(key, data);
+  notifyObservers();
+}
+
+function notifyObservers() {
   revision++;
   for (const notify of watchers) notify();
 }
@@ -140,6 +146,77 @@ export function subscribeWeather(redraw: () => void) {
 const located = (point: Point): point is Point & { lat: number; lon: number } =>
   point.lat != null && point.lon != null && Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180;
 
+// An EXIF clock can be missing a timezone. Do not guess one. A photo can
+// opt into a different station hour without changing its timestamp or any
+// other visit. Use the same opaque approval scope as the scrapbook.
+const photoHoursKey = 'atlas.photo-weather.v1';
+type HourChoice = { station: string; index: number };
+let choices: Map<string, HourChoice> | undefined;
+function photoChoices() {
+  if (choices) return choices;
+  choices = new Map<string, HourChoice>();
+  try {
+    const rows = JSON.parse(sessionStorage.getItem(photoHoursKey) ?? '[]');
+    if (Array.isArray(rows)) for (const row of rows.slice(-32)) {
+      if (!Array.isArray(row)) continue;
+      const [key, choice] = row;
+      if (typeof key === 'string' && key.length < 64 && /^[A-Z0-9]{5}$/.test(choice?.station) &&
+          Number.isInteger(choice.index) && choice.index >= 0 && choice.index < 25) choices.set(key, choice);
+    }
+  } catch { /* A malformed or unavailable session cache can be ignored. */ }
+  return choices;
+}
+
+function photoKey(point: Point) {
+  if (point.timeEstimated || !point.id.startsWith('mem:') ||
+      (point.media?.kind !== 'image' && point.itemType !== 'photo')) return null;
+  const scope = historyDraftScope();
+  return scope ? resumeKey(scope, JSON.stringify([point.id, point.timeMs])) : null;
+}
+
+export function canChoosePhotoWeather(point: Point) {
+  return !!photoKey(point);
+}
+
+/** Only accept hours already present in this photo's station day. No requests. */
+export function choosePhotoWeather(point: Point, index: number | null) {
+  const key = photoKey(point);
+  if (!key) return false;
+  const map = photoChoices();
+  if (index == null) {
+    map.delete(key);
+  } else {
+    const day = weatherAt(point)?.day;
+    if (!day || !Number.isInteger(index) || day.hours[index]?.tempC == null) return false;
+    const series = [...archive.values()].find(data => data.station[0] === day.stationId &&
+      rowsByHour(data).has(day.hours[index]!.epochHour));
+    if (!series) return false;
+    // The day may have come from a previous lookup in the same UTC year.
+    saveRequestedDay(series, day);
+    map.delete(key);
+    map.set(key, { station: day.stationId, index });
+    if (map.size > 32) map.delete(map.keys().next().value!);
+  }
+  try { sessionStorage.setItem(photoHoursKey, JSON.stringify([...map])); } catch { /* In-memory only. */ }
+  notifyObservers();
+  return true;
+}
+
+function chosenWeather(data: Series, visit: number, km: number, choice: HourChoice): MemoryWeather | null {
+  const day = reading(data, visit, km)?.day;
+  const hour = day?.hours[choice.index];
+  if (!day || !hour || hour.tempC == null || hour.epochHour * HOUR === day.instant) return null;
+  // The selected station reading must not inherit the original photo's
+  // attached weather. Retain every recorded field for the reset action.
+  const weather = reading(data, hour.epochHour * HOUR, km);
+  if (!weather) return null;
+  weather.overrideClock = new Intl.DateTimeFormat('en-US', {
+    timeZone: day.zone, month: 'short', day: 'numeric', hour: 'numeric',
+    minute: '2-digit', timeZoneName: 'short',
+  }).format(hour.epochHour * HOUR).replace(/\s+/g, ' ').replace(':00 ', ' ');
+  return weather;
+}
+
 export function weatherAt(point: Point, instant = point.timeMs): MemoryWeather | null {
   const sameHour = Math.floor(point.timeMs / HOUR) === Math.floor(instant / HOUR);
   const attached = weatherFromMetadata(point.weather);
@@ -153,10 +230,16 @@ export function weatherAt(point: Point, instant = point.timeMs): MemoryWeather |
     if (data && km <= 80) return reading(data, instant, km) ?? local;
     return local;
   }
+  const key = sameHour && archive.size ? photoKey(point) : null;
+  const choice = key ? photoChoices().get(key) : undefined;
   let best: MemoryWeather | null = null;
   let nearest = 50;
   for (const data of archive.values()) {
     const km = distance(data.station, point.lat, point.lon);
+    if (choice && data.station[0] === choice.station && km < 50) {
+      const chosen = chosenWeather(data, point.timeMs, km, choice);
+      if (chosen) return chosen;
+    }
     if (km >= nearest) continue;
     // A nearby archive may cover the year but have a gap at this hour.
     // Don't let that mask a valid observation from a second station.

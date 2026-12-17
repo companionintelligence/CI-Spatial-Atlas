@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { lookUpWeather, weatherAt } from '../memory/stationWeather.js';
+import { canChoosePhotoWeather, choosePhotoWeather, lookUpWeather, weatherAt } from '../memory/stationWeather.js';
 import type { MemoryWeather, WeatherDay } from '../memory/weather.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { CloudIcon, SunIcon } from './icons.js';
@@ -11,7 +11,9 @@ const credit: Record<string, string> = {
   ghcnh: 'NOAA GHCN', metar: 'METAR', dwd_poi: 'DWD', dwd_mosmix: 'DWD MOSMIX', metno_forecast: 'MET Norway',
 };
 
-function HourlyWeather({ day }: { day: WeatherDay }) {
+function HourlyWeather({ day, memory, chosen }: {
+  day: WeatherDay; memory: AtlasMemory; chosen: boolean;
+}) {
   const clock = new Intl.DateTimeFormat('en-US', { timeZone: day.zone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
   const zoneClock = new Intl.DateTimeFormat('en-US', { timeZone: day.zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
   const values = day.hours.map(h => h.tempC).filter(t => t !== null);
@@ -21,6 +23,12 @@ function HourlyWeather({ day }: { day: WeatherDay }) {
   const index = Math.max(0, Math.min(day.hours.length - 1, selection ?? current));
   const selected = day.hours[index]!;
   const time = selected.epochHour * HOUR;
+  const personal = canChoosePhotoWeather(memory);
+  const recorded = day.hours.findIndex(h => h.epochHour === Math.floor(memory.timeMs / HOUR));
+  const original = Math.max(0, recorded); // first report for a fractional-zone midnight
+  const apply = (next: number | null) => {
+    if (choosePhotoWeather(memory, next)) setSelection(undefined);
+  };
   const detail = selected.tempC == null ? 'No reading' :
     value(selected.tempC) + '°C · ' + selected.label + (selected.precipitationMm != null ? ' · ' + value(selected.precipitationMm) + ' mm' : '');
   return <>
@@ -46,12 +54,19 @@ function HourlyWeather({ day }: { day: WeatherDay }) {
         <span key={i}>{clock.format(day.hours[Math.round(i * (day.hours.length - 1) / 3)]!.epochHour * HOUR)}</span>
       ))}
     </div>
+    {personal && <div className="weather-choice">
+      <p role="status">Recorded hour · {zoneClock.format(day.hours[original]!.epochHour * HOUR)}.
+        {chosen ? ' Only the weather uses your chosen hour.' : ' Slide to choose a different hour for this photo.'}</p>
+      {index !== current && index !== original && selected.tempC != null &&
+        <button type="button" onClick={() => apply(index)}>Use this hour for weather</button>}
+      {chosen && <button type="button" onClick={() => apply(null)}>Reset to recorded hour</button>}
+    </div>}
     <p>Station time · {day.zone.replaceAll('_', ' ')}. Includes estimates where reports were missing.</p>
     <p>Hourly selection and converted conditions from {day.providers.map(p => credit[p] || p).join(', ') || 'weather stations'} via Meteostat.</p>
   </>;
 }
 
-function WeatherCard({ weather }: { weather: MemoryWeather }) {
+function WeatherCard({ weather, memory }: { weather: MemoryWeather; memory: AtlasMemory }) {
   const { day } = weather;
   const caption = day ? new Intl.DateTimeFormat('en-US', {
     timeZone: day.zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -72,9 +87,9 @@ function WeatherCard({ weather }: { weather: MemoryWeather }) {
   </>;
   return <>
     <details>
-      <summary aria-label={`Weather, ${value(weather.tempC)}°C, ${weather.label}. Hourly details for ${caption}`}>
+      <summary aria-label={`Weather, ${value(weather.tempC)}°C, ${weather.label}. ${weather.overrideClock ? 'Chosen hour' : 'Hourly details for'} ${caption}`}>
         {condition}
-        <span className="weather-date">{weather.source === 'mixed' ? 'Saved + station' : 'Station'} · {caption}</span>
+        <span className="weather-date">{weather.overrideClock ? 'Chosen hour' : weather.source === 'mixed' ? 'Saved + station' : 'Station'} · {caption}</span>
         <span className="weather-range">
           {day.highC != null && day.lowC != null ?
             <span>High <b>{Math.round(day.highC)}°</b> · Low <b>{Math.round(day.lowC)}°</b></span> :
@@ -83,7 +98,7 @@ function WeatherCard({ weather }: { weather: MemoryWeather }) {
             weather.windSpeedKmh != null && <span>Wind {Math.round(weather.windSpeedKmh)} km/h</span>}
         </span>
       </summary>
-      <HourlyWeather key={day.stationId + day.date} day={day}/>
+      <HourlyWeather key={day.stationId + day.date} day={day} memory={memory} chosen={!!weather.overrideClock}/>
     </details>
     <small>Adapted from <a href="https://meteostat.net/docs/license" target="_blank" rel="noopener noreferrer">Meteostat</a>
       {' · '}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></small>
@@ -122,7 +137,7 @@ export function DayWeather({ memory, weather, offline = false }: {
     Number.isFinite(memory.timeMs) && memory.timeMs <= Date.now();
   if (!reading && !canRequest) return null;
   return <section key={memory.id} className="day-weather" aria-label="Weather on this day">
-    {reading && <WeatherCard weather={reading}/>}
+    {reading && <WeatherCard weather={reading} memory={memory}/>}
     {canRequest && (reading ? <details className="weather-more">
       <summary>Weather for the full day</summary><RequestWeather memory={memory}/>
     </details> : <RequestWeather memory={memory}/>)}

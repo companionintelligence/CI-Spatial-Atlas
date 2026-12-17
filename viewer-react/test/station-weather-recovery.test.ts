@@ -96,3 +96,59 @@ describe('personal station weather', () => {
     expect(await lookUpWeather({ ...visit, timeMs: visit.timeMs + 5 * 86400000 })).toBe(true);
   });
 });
+
+describe('photo weather hour', () => {
+  const photo = { ...visit, id: 'mem:test-one', itemType: 'photo', media: { kind: 'image' } as const };
+
+  it('only offers a choice for personal photos under an active history approval', async () => {
+    const { canChoosePhotoWeather, choosePhotoWeather } = await import('../src/memory/stationWeather.js');
+    expect(canChoosePhotoWeather(photo)).toBe(false);
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => JSON.stringify({ accessToken: 'fixture', refreshToken: 'fixture', expiresAt: 9999999999999, draftScope: 'fixture' }),
+    });
+    expect(canChoosePhotoWeather(photo)).toBe(true);
+    expect(canChoosePhotoWeather({ ...photo, id: 'sb-postcard-025' })).toBe(false);
+    expect(canChoosePhotoWeather({ ...photo, timeEstimated: true })).toBe(false);
+    expect(canChoosePhotoWeather({ ...photo, itemType: 'video', media: { kind: 'video' } })).toBe(false);
+    expect(choosePhotoWeather(photo, 1)).toBe(false);
+  });
+
+  it('switches the weather without touching the photo, timeline, other visits or other approvals', async () => {
+    const store = new Map<string, string>();
+    const approve = (draftScope: string) => store.set('atlas.history.grant', JSON.stringify({
+      accessToken: 'fixture', refreshToken: 'fixture', expiresAt: 9999999999999, draftScope,
+    }));
+    approve('test-approval-a');
+    vi.stubGlobal('sessionStorage', { getItem: (key: string) => store.get(key), setItem: (key: string, text: string) => store.set(key, text) });
+    const fetch = vi.fn(async (url: string) => url === '/weather-stations.json' ? Response.json(stationList)
+      : new Response(reports + '\n2024,7,18,15,26,1,0,ghcnh'));
+    vi.stubGlobal('fetch', fetch);
+    const web = await import('../src/memory/stationWeather.js');
+    const stop = Object.freeze({ ...photo, weather: { tempC: 15, code: 3 } });
+    expect(await web.lookUpWeather(stop)).toBe(true);
+    expect(web.weatherAt(stop)).toMatchObject({ tempC: 15, code: 3 });
+    fetch.mockClear();
+    expect(web.choosePhotoWeather(stop, 12)).toBe(false); // no report
+    expect(web.choosePhotoWeather(stop, 10)).toBe(true);
+    expect(web.weatherAt(stop)).toMatchObject({ tempC: 26, code: 0, overrideClock: 'Jul 18, 10 AM CDT' });
+    expect(web.weatherAt({ ...stop, id: 'mem:test-two' })?.overrideClock).toBeUndefined();
+    expect(web.weatherAt(stop, Date.UTC(2024, 6, 18, 15))?.overrideClock).toBeUndefined();
+    expect(stop.timeMs).toBe(visit.timeMs);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(store.get('atlas.photo-weather.v1')).not.toMatch(/test-approval-a|fixture|mem:test-one|2024-07|30\.012345/);
+    approve('test-approval-b');
+    expect(web.weatherAt(stop)?.overrideClock).toBeUndefined();
+    approve('test-approval-a');
+    vi.resetModules();
+    const xr = await import('../src/memory/stationWeather.js');
+    const redraw = vi.fn();
+    const unsubscribe = xr.subscribeWeather(redraw);
+    await vi.waitFor(() => expect(redraw).toHaveBeenCalledOnce());
+    expect(xr.weatherAt(stop)).toMatchObject({ tempC: 26, overrideClock: 'Jul 18, 10 AM CDT' });
+    expect(xr.choosePhotoWeather(stop, null)).toBe(true);
+    expect(xr.weatherAt(stop)).toMatchObject({ tempC: 15, code: 3 });
+    expect(xr.weatherAt(stop)?.overrideClock).toBeUndefined();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/weather-stations.json']);
+    unsubscribe();
+  });
+});

@@ -12,7 +12,7 @@
 }
 .day-weather details[open] > summary::after { transform: rotate(225deg); top: 9px; }
 .day-weather summary:focus-visible, .day-weather button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-.day-weather .weather-condition, .day-weather .weather-request button {
+.day-weather .weather-condition, .day-weather :is(.weather-request, .weather-choice) button {
   display: flex; gap: 7px; align-items: center; color: var(--primary);
 }
 .day-weather .weather-condition { padding-right: 20px; }
@@ -41,12 +41,12 @@
   display: flex; justify-content: space-between; margin-top: 4px;
   color: var(--muted-foreground); font: 500 11px/1.4 var(--font-sans);
 }
-.day-weather .weather-request button {
+.day-weather :is(.weather-request, .weather-choice) button {
   padding: 0 12px; margin-top: 7px; border: 1px solid var(--atlas-line-2); border-radius: 10px;
   min-height: 44px; cursor: pointer; background: var(--card); font: 650 13px/1.3 var(--font-sans);
 }
 .day-weather .weather-request button:disabled { opacity: .65; cursor: progress; }
-.day-weather .weather-request button:hover { background: var(--popover); }
+.day-weather :is(.weather-request, .weather-choice) button:hover { background: var(--popover); }
 .day-weather .weather-request p { margin-top: 0; }
 .day-weather .weather-request [role=status]:not(:empty) { margin-top: 6px; color: var(--foreground); }
 .day-weather .weather-more summary { color: var(--primary); padding: 10px 24px 10px 0; }
