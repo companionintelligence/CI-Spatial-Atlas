@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import {
-  adjacentMemory, latestLocated, readView, rememberView, resumeKey, type ResumePoint,
+  adjacentMemory, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit, type ResumePoint,
 } from '../src/story/resume.js';
 
 function memory(id: string, timeMs: number, lat = 35.6895, lon = 139.6917): AtlasMemory {
@@ -13,6 +13,25 @@ const duplicate = memory('same instant', 3000, 48.8566, 2.3522);
 const outside = memory('invalid coordinates', 4000, 100, -193);
 
 describe('navigating located history', () => {
+  it('keeps either photo in a burst across XR handoffs without exposing an ID', () => {
+    const params = new URLSearchParams('t=3000');
+    for (const shot of [last, duplicate]) {
+      setXRVisit(params, [first, last, duplicate], shot.id);
+      expect(params.toString()).toMatch(/^t=3000&xrVisit=[01]$/);
+      expect(xrVisit([duplicate, last], 3000, params.get('xrVisit'))).toBe(shot);
+    }
+    setXRVisit(params, [last, first], first.id);
+    expect(params.has('xrVisit')).toBe(false);
+  });
+
+  it('ignores stale or malformed XR selections', () => {
+    for (const raw of ['-1', '0.1', '01', '2', '', null, 'last']) {
+      expect(xrVisit([last, duplicate], 3000, raw)).toBeUndefined();
+    }
+    expect(xrVisit([last], 3000, '0')).toBeUndefined();
+    expect(xrVisit([last, duplicate], 3001, '0')).toBeUndefined();
+  });
+
   it('opens at the most recent valid location regardless of server order, taking the last tie', () => {
     const unlocated = { ...memory('unknown', 5000), lon: undefined };
     const broken = [outside, unlocated, memory('no time', NaN)];

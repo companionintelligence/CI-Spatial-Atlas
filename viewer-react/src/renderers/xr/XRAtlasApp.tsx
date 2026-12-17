@@ -52,7 +52,8 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
       return story?.id === 'world-postcards'
         ? openingMoment(model.memories, model.timeline, model.timeline.startMs) : null;
     }
-    return openingMoment(model.memories, model.timeline, time);
+    return openingMoment(model.memories, model.timeline, time,
+      new URLSearchParams(window.location.search).get('xrVisit'));
   }, [model, isSample, localStory, story]);
 
   if (loading || (loadedStory && localLoading)) {

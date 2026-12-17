@@ -15,6 +15,7 @@ import { deriveModel, type AtlasMemory } from '../model/atlasModel.js';
 import { GlobeScene, type JourneyControls } from './xr/GlobeScene.js';
 import { StreetViewDialog } from '../ui/StreetViewDialog.js';
 import { InstallAtlas } from '../ui/InstallAtlas.js';
+import { setXRVisit } from '../story/resume.js';
 import { mapFromXR } from './rendererChoice.js';
 import { streetViewAvailable, streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
 import { GlobeIcon, CameraIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from '../ui/icons.js';
@@ -150,6 +151,7 @@ export function XRStoryScene({
   if (instant !== null) back.searchParams.set('t', String(Math.round(instant)));
   else if (current) back.searchParams.set('t', String(current.timeMs));
   else back.searchParams.delete('t');
+  setXRVisit(back.searchParams, stops, current?.id);
   const arSupported = useXRSessionModeSupported('immersive-ar');
 
   useEffect(() => {
