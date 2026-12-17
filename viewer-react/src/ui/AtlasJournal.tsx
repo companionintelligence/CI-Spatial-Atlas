@@ -1,30 +1,60 @@
+import type { Story } from '@companion-atlas/story';
+import { ChapterPicker } from './ChapterPicker.js';
 import { useMemo, useState } from 'react';
-import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
+import { mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
+import { matchesMemory, terms } from '../model/browse.js';
 import { canLocate, latestLocated } from '../story/resume.js';
-import { ClockIcon, PlayIcon, PinIcon } from './icons.js';
+import { ClockIcon, PlayIcon, PinIcon, CameraIcon } from './icons.js';
 
-/** A compact table of contents that works even for a story without photos. */
-export function AtlasJournal({ memories, selected, onSelect, onClose, onPlay, sample }: {
+type View = 'Moments' | 'Media' | 'Places';
+function Thumbnail({ memory }: { memory: AtlasMemory }) {
+  const src = mediaThumb(memory);
+  const [failed, setFailed] = useState<string>();
+  if (src && failed !== src) return <img src={src} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+    onError={() => setFailed(src)} alt=""/>;
+  return mediaVideo(memory) ? <PlayIcon/> : src ? <CameraIcon/> : <PinIcon/>;
+}
+
+export function AtlasJournal({ memories, selected, onSelect, onClose, onPlay, onMedia, sample, story }: {
+  story: Story;
   memories: AtlasMemory[];
   selected: string | null;
   onSelect: (memory: AtlasMemory) => void;
+  onMedia: (memory: AtlasMemory, group: AtlasMemory[]) => void;
   onClose: () => void;
   onPlay: () => void;
   sample: boolean;
 }) {
   const [filter, setFilter] = useState('');
-  const [limit, setLimit] = useState(40);
+  const [view, setView] = useState<View>('Moments');
+  const [site, setSite] = useState<string | null>(null);
+  const [limit, setLimit] = useState(36);
   const ordered = useMemo(() => memories.filter(canLocate).sort((a, b) =>
     sample ? a.timeMs - b.timeMs : b.timeMs - a.timeMs), [memories, sample]);
   const rows = useMemo(() => {
-    const query = filter.trim().toLocaleLowerCase();
-    return query ? ordered.filter(m =>
-      [m.title, m.place, m.whenDate, m.category].join(' ').toLocaleLowerCase().includes(query)) : ordered;
+    const query = terms(filter);
+    return ordered.filter(m => matchesMemory(m, query));
   }, [ordered, filter]);
+  const groups = useMemo(() => {
+    const groups = new Map<string, AtlasMemory[]>();
+    for (const m of rows) {
+      const key = m.placeId || m.place || [m.lat?.toFixed(3), m.lon?.toFixed(3)].join(', ');
+      const bucket = groups.get(key);
+      if (bucket) bucket.push(m);
+      else groups.set(key, [m]);
+    }
+    return groups;
+  }, [rows]);
+  const selectedGroup = site && groups.get(site) || null;
+  const entries = selectedGroup ?? rows;
+  const media = entries.filter(m => mediaThumb(m) || mediaVideo(m));
   const latest = latestLocated(ordered);
+  const grouping = view === 'Places' && !selectedGroup;
+  const count = grouping ? groups.size : view === 'Media' ? media.length : entries.length;
+  const reset = () => { setSite(null); setLimit(36); };
   return (
     <section className="atlas-journal" aria-label="Memory index" onKeyDown={e => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+      if (e.key === 'Escape') { e.stopPropagation(); if (site) reset(); else onClose(); }
     }}>
       <div className="atlas-menu-head"><strong>Memories</strong>
         <button type="button" aria-label="Close memories" onClick={onClose}>×</button>
@@ -33,19 +63,39 @@ export function AtlasJournal({ memories, selected, onSelect, onClose, onPlay, sa
         {latest && <button onClick={() => onSelect(latest)}><ClockIcon/>Latest</button>}
         {ordered.length > 0 && <button onClick={onPlay}><PlayIcon/>Guided journey</button>}
       </div>
-      {ordered.length > 5 && <input type="search" value={filter} placeholder="Filter by place, date or title"
-        aria-label="Filter memories" onChange={e => { setFilter(e.target.value); setLimit(40); }}/>}
-      <div className="index-list">
-        {rows.length === 0 && <p>{ordered.length ? 'No matches. Try a place or year.' : 'No moments with a location in this view.'}</p>}
-        {rows.slice(0, limit).map(m => {
-          const image = mediaThumb(m);
-          return <button key={m.id} aria-current={m.id === selected ? 'true' : undefined} onClick={() => onSelect(m)}>
-            {image ? <img src={image} loading="lazy" alt=""/> : <PinIcon/>}
-            <span><b>{m.place || m.title}</b><span>{m.whenDate} · {m.whenTime} solar</span></span>
-          </button>;
-        })}
-        {limit < rows.length && <button onClick={() => setLimit(limit + 40)}>Show more</button>}
+      <ChapterPicker story={story} memories={memories} onSelect={onSelect} />
+      <input type="search" value={filter} placeholder="Filter by place, date or title"
+        aria-label="Filter memories" onChange={e => { setFilter(e.target.value); reset(); }}/>
+      <div className="browse-switch" role="group" aria-label="Browse memories">
+        {(['Moments', 'Media', 'Places'] as const).map(mode =>
+          <button key={mode} aria-pressed={view === mode} onClick={() => { setView(mode); reset(); }}>
+            {mode}{mode === 'Media' && !site ? ' · ' + media.length : ''}
+          </button>)}
       </div>
+      {selectedGroup && <button className="journal-back" onClick={reset}>‹ All places · {entries[0]?.place || site}</button>}
+      {view === 'Media' ? <div className="journal-gallery">
+        {media.slice(0, limit).map(m => <button key={m.id} type="button"
+          aria-label={'Open ' + m.title + ', ' + m.whenDate} onClick={() => onMedia(m, media)}>
+          <Thumbnail memory={m}/><span>{m.place?.split(',')[0] || m.title}</span>
+          {mediaVideo(m) && <i aria-hidden="true"><PlayIcon/></i>}
+        </button>)}
+      </div> : <div className="index-list">
+        {grouping ? [...groups].slice(0, limit).map(([id, group]) => {
+          const cover = group.find(m => mediaThumb(m)) ?? group[0]!;
+          const total = group.filter(m => mediaThumb(m) || mediaVideo(m)).length;
+          return <button key={id} onClick={() => { setSite(id); setLimit(36); }}>
+            <Thumbnail memory={cover}/>
+            <span><b>{cover.place || cover.title}</b><span>{group.length} {group.length === 1 ? 'moment' : 'moments'} · {total} with media</span></span>
+          </button>;
+        }) : entries.slice(0, limit).map(m =>
+          <button key={m.id} aria-current={m.id === selected ? 'true' : undefined} onClick={() => onSelect(m)}>
+            <Thumbnail memory={m}/>
+            <span><b>{m.title}</b><span>{m.place && m.place !== m.title ? m.place.split(',')[0] + ' · ' : ''}{m.whenDate}</span></span>
+          </button>)}
+      </div>}
+      {!count && <p className="sb-empty">{!ordered.length ? 'No moments with a location in this view.' :
+        view === 'Media' ? 'No photos or videos match this view.' : 'No matches. Try a place or year.'}</p>}
+      {limit < count && <button className="journal-more" onClick={() => setLimit(limit + 36)}>Show more · {count - limit} left</button>}
       {sample && <a className="photo-credit" href="/stories/credits.html" target="_blank" rel="noopener">About the sample photographs ↗</a>}
     </section>
   );

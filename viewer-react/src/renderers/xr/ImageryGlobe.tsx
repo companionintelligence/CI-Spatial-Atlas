@@ -1,3 +1,5 @@
+import { LocalPrecipitation } from './LocalPrecipitation.js';
+import type { HistoricalAtmospherePreset } from '../historicalAtmosphere.js';
 /** Stream satellite imagery at orbital scale and Google photorealistic
  * tiles near a selected place. Both paths supply in-scene credits. */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -37,7 +39,7 @@ export interface ImageryGlobeProps {
   source: TileSource;
   timeMs: () => number;
   conditionsAt: { lat: number; lon: number } | null;
-  cloudCover?: number;
+  weatherPreset?: HistoricalAtmospherePreset | null;
   /** Base screen-space error in pixels, refined locally at city scale. */
   errorTarget?: number;
   onAttributions?: (lines: string[]) => void;
@@ -233,7 +235,7 @@ function useAttributions(tiles: TilesRendererImpl | null, onAttributions: ((line
 
 const _drawingSize = new Vector2();
 
-export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onDetail, world, sky, timeMs, conditionsAt, cloudCover }: ImageryGlobeProps) {
+export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onDetail, world, sky, timeMs, conditionsAt, weatherPreset }: ImageryGlobeProps) {
   const google = isPhotorealSource(source);
   const lighting = useMemo(rasterLighting, []);
   const supported = useThree(state => state.gl.capabilities.getMaxAnisotropy());
@@ -353,7 +355,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     lighting.uniforms.uAtlasHeight.value = playerHeight(transform, head);
     lighting.uniforms.uAtlasMeters.value = 1 / transform.scale;
     lighting.uniforms.uAtlasDrift.value = (ms / 86400000 % 32) * 0.03125;
-    uAtlasCloud.value = conditionsAt ? cloudCover ?? 0 : 0;
+    uAtlasCloud.value = conditionsAt ? weatherPreset?.cloudCover ?? 0 : 0;
     if (conditionsAt) {
       const lat = conditionsAt.lat * Math.PI / 180;
       const lon = conditionsAt.lon * Math.PI / 180;
@@ -396,6 +398,9 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       {tiles && <primitive object={tiles.group} />}
       <Atmosphere uniforms={lighting.uniforms} />
       <WeatherSky uniforms={lighting.uniforms} sky={sky} />
+      {sky && weatherPreset && weatherPreset.precipitation.intensity > 0 &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        <LocalPrecipitation uniforms={lighting.uniforms} preset={weatherPreset} />}
     </>
   );
 }

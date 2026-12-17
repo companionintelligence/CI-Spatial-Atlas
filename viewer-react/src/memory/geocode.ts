@@ -91,7 +91,7 @@ export interface GeoPlace {
   bounds?: GeoBounds;
   /** OSM-ish class: "city", "restaurant", "administrative". For an icon or a filter. */
   kind?: string;
-  source: GeocoderProvider;
+  source: GeocoderProvider | 'coordinates';
 }
 
 /**

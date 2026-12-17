@@ -63,9 +63,9 @@ export function infoCardHeight(rows: number): number {
   return INFO_CARD_METRICS.pad * 2 + INFO_CARD_METRICS.heading + rows * INFO_CARD_METRICS.row;
 }
 
-const INK = '#fff5df';
-const MUTED = '#d4d7df';
-const BACKING = 'rgba(15, 22, 33, 0.94)';
+const INK = '#e8f2f4';
+const MUTED = '#a3babf';
+const BACKING = 'rgba(4, 22, 32, 0.96)';
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, maxLines: number): string[] {
   const words = text.split(/\s+/).filter(Boolean);
@@ -108,7 +108,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
  * `dispose()` it — these are per-memory and a globe full of them would
  * otherwise leak a canvas each.
  */
-export function drawLabelCard({ title, when, place, accent = '#ffca7b', photo }: LabelContent): LabelCard {
+export function drawLabelCard({ title, when, place, accent = '#c5e8dc', photo }: LabelContent): LabelCard {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
 
@@ -216,11 +216,11 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
   ctx.fillStyle = BACKING;
   roundRect(ctx, 0, 0, width, height, 12);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 236, 202, 0.22)';
+  ctx.strokeStyle = 'rgba(197, 232, 220, 0.22)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.fillStyle = '#ffca7b';
+  ctx.fillStyle = '#c5e8dc';
   ctx.font = `600 ${TITLE_SIZE - 4}px ${FONT}`;
   ctx.fillText(heading, PAD, PAD + TITLE_SIZE - 6);
 
@@ -242,7 +242,7 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
         ctx.fill();
       }
       const note = suffix || (action === 'none' || memory ? '' : '›');
-      ctx.fillStyle = '#ffca7b';
+      ctx.fillStyle = '#c5e8dc';
       ctx.font = `600 ${META_SIZE - 2}px ${FONT}`;
       const noteWidth = ctx.measureText(note).width;
       ctx.fillText(note, width - PAD - noteWidth, y);

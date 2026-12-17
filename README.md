@@ -61,6 +61,29 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
   (`@companion-atlas/story`, Zod source of truth → generated JSON Schema),
   mirrored in [`server/src/schema.ts`](server/src/schema.ts) (runtime).
 
+## Explore the sample trip
+
+Open the viewer and choose **Play journey** to follow *The long way home*.
+The fictional trip follows a traveler collecting sounds for a sister back
+home in San Francisco. The route spans 20 chapters. It includes 300 dated locations, 61 credited
+photographs and illustrative weather. It stays separate from your Memory data.
+
+- **Memories** lets you jump to a chapter or filter by title, place and date.
+  Choose **Media** for photos and videos, then **Show on map** to visit the
+  spot. **Places** groups repeated visits. [Photo credits](viewer-react/public/stories/credits.html)
+  list the image authors, licenses and source links.
+- **Search** accepts place names or decimal coordinates. Use the **Memories**
+  filter to keep a search local. Coordinates are parsed in the viewer.
+- Select the date in the bottom bar to pick a day, move between days with
+  memories or jump to the first or last stop. Solar time is an approximation
+  from longitude. Switch to UTC to use the same clock across cities.
+- **Map** controls terrain, imagery and weather. **Street View** and
+  **Rooftop** target a selection or the map center. Sites without a configured
+  3D provider offer **Aerial**. Google panoramas and 3D imagery show the
+  available coverage and may have been captured on a different date.
+- In the headset browser, choose a chapter in **Controls** before entering VR.
+  B and Y move between stops. Click the left stick to play or pause.
+
 ## Feature set
 
 | Feature | What it provides |
@@ -83,9 +106,10 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
   or tree, and keeps an aerial view where no height is available. Turn off
   the layer under **Map → 3D buildings**. **Street View** opens an interactive
   panorama inside Atlas where current Google coverage is available.
-- **Live Companion Memory integration** — point the viewer at a CI-Server with
-  `?memory=<url>` (`&token=`) and it renders your located photos and videos as
-  a 4D story, with people, places, weather, and Street View peeks.
+- **Companion Memory** — choose **Connect memories** and approve history
+  access in Companion. An interruption keeps the pending approval usable
+  until it expires. A manually entered server is a separate connection and
+  never receives the Companion history grant.
 - **Spatial scrapbook** — collect memories into a draft, let the Companion
   curate it, and save it back to memory as a shareable story.
 - **Timeline playback** — scrub or play the journey in time order, with

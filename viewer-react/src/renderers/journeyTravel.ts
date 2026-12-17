@@ -17,7 +17,7 @@ const TRACE_HEIGHT = 30;
 /** One dashed polyline per uninterrupted run. A missing location, a time
  * jump or an explicit skip must split geometry, even on a round trip. */
 export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[]) {
-  const amber = Cesium.Color.fromCssColorString('#ffca7b');
+  const amber = Cesium.Color.fromCssColorString('#c5e8dc');
   const at = (m: AtlasMemory) => Cesium.Cartesian3.fromDegrees(m.lon!, m.lat!, TRACE_HEIGHT);
   let last: AtlasMemory | undefined;
   let positions: Cesium.Cartesian3[] = [];

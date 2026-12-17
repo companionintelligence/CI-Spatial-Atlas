@@ -1,7 +1,7 @@
 /*
  * Companion Atlas theme entry — Companion Intelligence canonical tokens.
  *
- * Consumes @companionintelligence/tokens v0.3 (phthalo-mist palette, Manrope).
+ * Consumes @companionintelligence/tokens (phthalo-mist palette, Manrope).
  * Manrope is loaded self-hosted via @fontsource. `--primary` canon is enforced
  * by `npm run lint:canon` at the repo root.
  */

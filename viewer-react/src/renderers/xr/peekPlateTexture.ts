@@ -18,8 +18,8 @@ import type { LabelCard } from './labelCard.js';
 // The same palette and face as `labelCard`, kept local so the two immersive
 // surfaces can be restyled independently of each other.
 const FONT = "'Manrope', system-ui, -apple-system, sans-serif";
-const INK = '#fff5df';
-const MUTED = '#d4d7df';
+const INK = '#e8f2f4';
+const MUTED = '#a3babf';
 const BACKING = 'rgba(15, 22, 33, 0.95)';
 const EDGE = 'rgba(255, 236, 202, 0.26)';
 
@@ -120,7 +120,7 @@ export function drawPeekPlate({ image, title, place, when, credit, absence, acti
     ctx.fillStyle = MUTED;
     if (credit) ctx.fillText(credit, PAD, y);
     if (action) {
-      ctx.fillStyle = '#ffca7b';
+      ctx.fillStyle = '#c5e8dc';
       ctx.textAlign = 'right';
       ctx.fillText(action, WIDTH - PAD, y);
     }

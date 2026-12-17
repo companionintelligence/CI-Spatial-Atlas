@@ -1,3 +1,4 @@
+import { mediaTitle } from './browse.js';
 /**
  * Derive the redesign shell's view-model from a loaded Story. The Story is the
  * same 4D unit CI-Server Memory produces (docs/REDESIGN.md); here we shape it
@@ -297,6 +298,10 @@ export function deriveModel(story: Story): AtlasModel {
       weather: x.weather,
       durationMinutes: x.durationMinutes,
     }));
+  }
+
+  for (const m of memories) {
+    if (m.media) m.title = mediaTitle(m.title, m.place, m.media.kind === 'video');
   }
 
   // Count distinct places by the server's place identity where it resolved one,

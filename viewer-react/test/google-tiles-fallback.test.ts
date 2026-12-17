@@ -56,14 +56,17 @@ describe('Google 3D Tiles surface fallback', () => {
   it('keeps the globe visible until the first view has real tiles, then restores it on removal', () => {
     const { scene, viewer, tileset, render, creditDisplay } = setup();
     const unavailable = vi.fn();
-    const detach = attachPhotorealisticTiles(viewer, tileset, unavailable, 1000);
+    const ready = vi.fn();
+    const detach = attachPhotorealisticTiles(viewer, tileset, unavailable, 1000, ready);
     expect(scene.globe.show).toBe(true);
     render(true, false);
     expect(scene.globe.show).toBe(true);
     render(false, true);
     expect(scene.globe.show).toBe(true);
     expect(creditDisplay.addStaticCredit).not.toHaveBeenCalled();
+    expect(ready).not.toHaveBeenCalled();
     render(true, true);
+    expect(ready).toHaveBeenCalledOnce();
     expect(scene.globe.show).toBe(false);
     expect(scene.postRender.numberOfListeners).toBe(0);
     expect(tileset.tileLoad.numberOfListeners).toBe(0);

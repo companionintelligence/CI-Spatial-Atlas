@@ -1,0 +1,36 @@
+import type { AtlasMemory } from './atlasModel.js';
+import type { GeoPlace } from '../memory/geocode.js';
+
+/** Search the same terms in the journal and the map. Keep names in their original script. */
+export function terms(value: string): string[] {
+  return value.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/ø/g, 'o')
+    .replace(/ß/g, 'ss').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+export function matchesMemory(m: AtlasMemory, words: string[]): boolean {
+  if (!words.length) return true;
+  const day = Number.isFinite(m.timeMs) ? new Date(m.timeMs).toISOString().slice(0, 10) : '';
+  const text = terms([m.title, m.place, m.narrative, m.whenDate, day, m.category, m.tags?.join(' ')].join(' ')).join(' ');
+  return words.every(word => text.includes(word));
+}
+
+/** A pasted map position should never leave the browser for geocoding. */
+export function coordinatePlace(query: string): GeoPlace | null {
+  const match = /^\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*([ns])?(?:\s*[,;]\s*|\s+)([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*([ew])?\s*$/i.exec(query);
+  if (!match) return null;
+  const [, y, ns, x, ew] = match;
+  if ((ns && /^[+-]/.test(y!)) || (ew && /^[+-]/.test(x!))) return null;
+  const lat = Number(y) * (ns?.toUpperCase() === 'S' ? -1 : 1);
+  const lon = Number(x) * (ew?.toUpperCase() === 'W' ? -1 : 1);
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const label = [lat, lon].map(n => n.toFixed(5)).join(', ');
+  return { id: 'location-' + label, source: 'coordinates', lat, lon, name: label, label, detail: 'Latitude, longitude' };
+}
+
+export function mediaTitle(title: string, place: string | undefined, video: boolean): string {
+  // Keep authored captions and source files intact. Hide machine names in the viewer only.
+  if (!/^(?:[a-f0-9-]{24,}|(?:img|dsc|pxl|vid|mov)[-_]?\d{4,}(?:[-_]\d+)*)(?:\.(?:jpe?g|heic|webp|png|avif|mov|mp4|webm))?$/i.test(title.trim())) return title;
+  const site = place?.split(',')[0]?.trim();
+  const kind = video ? 'Video' : 'Photo';
+  return site ? kind + ' · ' + site : kind;
+}

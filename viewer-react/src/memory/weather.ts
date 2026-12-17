@@ -14,6 +14,7 @@
  */
 
 export interface MemoryWeather {
+  illustrative?: boolean;
   /** Celsius at the memory's hour. */
   tempC: number;
   /** WMO weather code. */
@@ -132,7 +133,8 @@ function embeddedFields(raw: unknown): EmbeddedFields {
 export function weatherFromMetadata(raw: unknown): MemoryWeather | null {
   const fields = embeddedFields(raw);
   if (fields.tempC === undefined || fields.code === undefined) return null;
-  return { ...fields, tempC: fields.tempC, code: fields.code, label: labelFor(fields.code), source: 'embedded' };
+  const illustrated = !!raw && typeof raw === 'object' && 'illustrative' in raw && raw.illustrative === true;
+  return { ...fields, ...(illustrated ? { illustrative: true } : {}), tempC: fields.tempC, code: fields.code, label: labelFor(fields.code), source: 'embedded' };
 }
 
 export async function fetchMemoryWeather(

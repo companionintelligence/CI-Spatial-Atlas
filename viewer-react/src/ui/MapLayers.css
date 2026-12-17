@@ -1,0 +1,57 @@
+/* Four tabs share the width of the popover, even with a two-digit count. */
+.atlas-app .atlas-layers-pop .laym-tabs {
+  grid-auto-columns: minmax(0, auto);
+  gap: 2px;
+  padding: 3px;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.atlas-app .atlas-layers-pop .laym-tab {
+  min-width: 0;
+  padding: 5px 2px;
+  gap: 3px;
+  font: 600 12px/1.3 var(--font-sans);
+  letter-spacing: 0;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+}
+.atlas-app .atlas-layers-pop .laym-tab[aria-selected=true] {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sm);
+}
+.atlas-layers-pop .laym-tabs .laym-count {
+  padding: 2px 4px;
+  min-width: 0;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.atlas-app .atlas-layers-pop .lay-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.atlas-app .atlas-layers-pop .lay-opt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.atlas-app .atlas-layers-pop :is(.lay-opt, .lay-row).active {
+  color: var(--foreground);
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.atlas-app .atlas-layers-pop .lay-row.active::after { color: var(--primary); }
+.atlas-app .atlas-layers-pop .lay-row:disabled { cursor: default; }
+.atlas-layers-pop .lay-switch-note {
+  color: var(--muted-foreground);
+  margin: 0 0 8px;
+  font: 500 12px/1.4 var(--font-sans);
+}
+.atlas-app .atlas-layers-pop .lay-hint { font-size: 11.5px; }
+.atlas-app .atlas-layers-pop .laym-cat-row.is-added .laym-add {
+  color: var(--foreground);
+  background: var(--secondary);
+  border: 1px solid var(--border);
+}
+@media (max-width: 350px) {
+  .atlas-app .atlas-layers-pop .laym-tab { font-size: 11px; }
+}

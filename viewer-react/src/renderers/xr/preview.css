@@ -2,7 +2,7 @@
   position: absolute;
   inset: 0;
   background: #0e141e;
-  color: #fff6e4;
+  color: var(--foreground);
   font: 600 14px/1.4 Manrope, sans-serif;
 }
 .xr-preview-header, .xr-preview-footer {
@@ -34,18 +34,18 @@
   border-radius: 12px;
   font: inherit;
   color: inherit;
-  background: #141c29;
+  background: var(--card);
   text-decoration: none;
   cursor: pointer;
 }
 .xr-preview :is(a, button):is(:hover, [aria-expanded=true]) { background: #2f3c4e; }
-.xr-preview :is(a, button):focus-visible { outline: 2px solid #ffce84; outline-offset: 2px; }
+.xr-preview :is(a, button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .xr-preview-header a { font-size: 17px; font-weight: 800; }
 .xr-preview svg { width: 20px; height: 20px; flex: none; }
-.xr-preview-header a svg { color: #ffca82; }
+.xr-preview-header a svg { color: var(--primary); }
 .xr-preview-header > span { margin-right: auto; font-size: 12px; text-shadow: 0 1px 4px #080f1d; }
-.xr-preview button.xr-enter { color: #201b18; background: #ffca82; }
-.xr-preview button.xr-enter:hover { background: #ffddad; }
+.xr-preview button.xr-enter { color: var(--primary-foreground); background: var(--primary); }
+.xr-preview button.xr-enter:hover { background: var(--foreground); }
 .xr-preview-footer {
   bottom: 0;
   padding-bottom: max(8px, env(safe-area-inset-bottom));
@@ -54,8 +54,8 @@
 .xr-preview-footer nav, .xr-journey, #atlas-xr-flat-controls, .xr-alert {
   border: 1px solid #e5e1ce42;
   border-radius: 16px;
-  background: #101821f5;
-  color: #fff6e4;
+  background: var(--atlas-glass);
+  color: var(--foreground);
 }
 .xr-preview-footer nav, .xr-journey {
   display: flex;
@@ -82,8 +82,8 @@
   width: min(448px, 100%);
 }
 .xr-journey > div { flex: 1; min-width: 0; }
-.xr-journey button { color: #211a0e; background: #ffca82; border-radius: 50%; }
-.xr-preview .xr-journey button:hover { background: #ffddad; }
+.xr-journey button { color: var(--primary-foreground); background: var(--primary); border-radius: 50%; }
+.xr-preview .xr-journey button:hover { background: var(--foreground); }
 .xr-journey-caption {
   display: flex;
   gap: 8px;
@@ -92,7 +92,7 @@
   font-size: 13px;
   white-space: nowrap;
 }
-.xr-journey-caption strong { color: #ffca82; overflow: hidden; text-overflow: ellipsis; }
+.xr-journey-caption strong { color: var(--primary); overflow: hidden; text-overflow: ellipsis; }
 .xr-journey-caption span { font-size: 12px; font-variant-numeric: tabular-nums; }
 .xr-journey input {
   display: block;
@@ -100,7 +100,7 @@
   height: 24px;
   margin: 0;
   cursor: pointer;
-  accent-color: #ffca82;
+  accent-color: var(--primary);
 }
 @media (max-width: 425px) {
   .xr-journey-caption { display: block; }
@@ -112,7 +112,7 @@
   flex: 1 1 240px;
   flex-direction: column;
   gap: 1px;
-  color: #ffca82;
+  color: var(--primary);
 }
 .xr-destination :is(strong, span) {
   display: block;
@@ -141,7 +141,7 @@
   max-height: calc(100dvh - 190px);
   overflow: auto;
 }
-#atlas-xr-flat-controls strong { color: #ffca82; }
+#atlas-xr-flat-controls strong { color: var(--primary); }
 #atlas-xr-flat-controls p { margin: 6px 0 16px; }
 #atlas-xr-flat-controls p:last-child { margin-bottom: 0; }
 @media (max-width: 460px) {

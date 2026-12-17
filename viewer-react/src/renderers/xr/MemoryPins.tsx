@@ -33,8 +33,8 @@ import { paintPhoto, photoSource } from './memoryPhoto.js';
 import { advancePinTrigger, pinOnRay, type PinTriggerState, type RayPin } from './pinRayPick.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
-const AMBER = new Color('#ffca7b');
-const IVORY = new Color('#fff1c9');
+const AMBER = new Color('#c5e8dc');
+const IVORY = new Color('#e8f2f4');
 
 /** Pin radius as a fraction of its distance from the head (≈1° across). */
 const PIN_ANGLE = 0.011;
@@ -300,7 +300,7 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
         const card = drawLabelCard({
           title, when, photo,
           place: place && place !== title ? place : undefined,
-          accent: focused ? '#fff1c9' : '#ffca7b',
+          accent: focused ? '#e8f2f4' : '#c5e8dc',
         });
         made.push(card);
         setLabel({ memory, focused, card });

@@ -1,3 +1,5 @@
+import { ChapterPicker } from '../ui/ChapterPicker.js';
+import { ConnectMemorySheet } from '../ui/ConnectMemorySheet.js';
 import { coversPlace } from '../offline/maps.js';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
@@ -97,6 +99,7 @@ export function XRStoryScene({
   const [street, setStreet] = useState<{ memory: AtlasMemory; panorama: string; resume?: XREntry } | null>(null);
   const leaving = useRef(false);
   const [entryError, setEntryError] = useState<string | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
   const [showFlatTools, setShowFlatTools] = useState(false);
   const [sounds, setSounds] = useState(soundEnabled);
   const controls = useRef<JourneyControls | null>(null);
@@ -236,6 +239,7 @@ export function XRStoryScene({
         </XR>
       </Canvas>
 
+      {connectOpen && <ConnectMemorySheet onClose={() => setConnectOpen(false)} />}
       {street && <StreetViewDialog memory={street.memory} panorama={street.panorama}
         dismiss={() => setStreet(null)} resume={street.resume && {
           label: street.resume === 'ar' ? 'Return to AR' : 'Return to VR',
@@ -257,6 +261,9 @@ export function XRStoryScene({
         <aside id="atlas-xr-flat-controls" aria-label="Globe controls" onKeyDown={event => {
           if (event.key === 'Escape') setShowFlatTools(false);
         }}>
+          {!fromMemory && <button type="button" onClick={() => {
+            setShowFlatTools(false); setConnectOpen(true);
+          }}>Connect memories</button>}
           <strong>Explore Earth</strong>
           <p>Drag to turn Earth. Pinch or scroll to zoom. Pick a pin to fly closer. Select Atlas to return to the map.</p>
           <strong>In a headset</strong>
@@ -264,6 +271,10 @@ export function XRStoryScene({
           <p>{hasRoute && !(journey && stops.length > 1) ? 'B or Y frames your route.' : 'Y goes back one stop. B goes forward.'} A or X recenters the globe.</p>
           <p>{times ? 'Click the left stick to play or pause and the right stick for comfort settings. Drag the sky with the trigger to change the time.' : 'Click the stick for comfort settings.'}</p>
           {times && <p>The dashed path and moving blue dot estimate travel between observations. Gaps stay unconnected.</p>}
+          <ChapterPicker story={story} memories={stops} onSelect={m => {
+            controls.current?.travel(m);
+            setShowFlatTools(false);
+          }}/>
           <button type="button" aria-pressed={sounds} onClick={() => {
             setSoundEnabled(!sounds);
             setSounds(!sounds);

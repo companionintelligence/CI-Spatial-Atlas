@@ -54,12 +54,12 @@ function embedKey() {
 
 export const streetViewEmbedAvailable = (): boolean => Boolean(embedKey());
 
-export function streetViewEmbedUrl(lat?: number, lon?: number, key = embedKey()): string | null {
+export function streetViewEmbedUrl(lat?: number, lon?: number, key = embedKey(), radius: 120 | 1000 = 120): string | null {
   if (!key?.trim() || !streetViewPanoramaUrl(lat, lon) || lat == null || lon == null) return null;
   const url = new URL('https://www.google.com/maps/embed/v1/streetview');
   url.search = new URLSearchParams({
     key: key.trim(), location: `${lat.toFixed(5)},${lon.toFixed(5)}`,
-    radius: '120', fov: '85',
+    radius: String(radius), fov: '85',
   }).toString();
   return url.href;
 }

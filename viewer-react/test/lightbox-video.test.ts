@@ -22,6 +22,16 @@ describe('full media view', () => {
     expect(html).not.toContain('<img');
   });
 
+  it('offers navigation and a map target when opened from a gallery', () => {
+    const html = renderToStaticMarkup(createElement(Lightbox, {
+      memory, group: [memory, { ...memory, id: 'video-2' }], onSelect: () => {}, onMap: () => {}, onClose: () => {},
+    }));
+    expect(html).toContain('Previous media');
+    expect(html).toContain('Next media');
+    expect(html).toContain('1 / 2');
+    expect(html).toContain('Show on map');
+  });
+
   it('offers a video opener even when a playable memory has no thumbnail', () => {
     const withoutThumbnail = { ...memory, media: { kind: 'video' as const, url: memory.media!.url } };
     const html = renderToStaticMarkup(createElement(MemoryInspector, {

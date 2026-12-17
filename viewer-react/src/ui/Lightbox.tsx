@@ -1,23 +1,34 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { NextIcon, PrevIcon, PinIcon } from './icons.js';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
 
 /** Full-bleed media view for a memory. Shows a real image or playable video when
  *  the story carries a loadable URL, otherwise the memory's tint hero. Focus is
  *  moved into the dialog on open, trapped, and restored to the trigger on close. */
-export function Lightbox({ memory, onClose }: { memory: AtlasMemory | null; onClose: () => void }) {
+export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
+  memory: AtlasMemory | null;
+  group?: AtlasMemory[];
+  onSelect?: (m: AtlasMemory) => void;
+  onMap?: (m: AtlasMemory) => void;
+  onClose: () => void;
+}) {
+  const [broken, setBroken] = useState<string>();
+  const index = group.findIndex(m => m.id === memory?.id);
+  const step = (delta: number) => { const next = group[index + delta]; if (index >= 0 && next) onSelect?.(next); };
+  const visible = !!memory;
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
-    if (memory) {
+    if (visible) {
       restoreRef.current = document.activeElement as HTMLElement | null;
       closeRef.current?.focus();
     } else if (restoreRef.current) {
       restoreRef.current.focus?.();
       restoreRef.current = null;
     }
-  }, [memory]);
+  }, [visible]);
 
   // Escape at the document level: clicking the photo blurs the close button, and
   // a dialog-scoped handler would go dead once focus falls back to <body>.
@@ -39,23 +50,38 @@ export function Lightbox({ memory, onClose }: { memory: AtlasMemory | null; onCl
   const url = mediaFull(memory);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+    if (e.target instanceof HTMLVideoElement) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      step(e.key === 'ArrowLeft' ? -1 : 1);
+    }
   };
 
   return (
     <div ref={dialogRef} className="atlas-lightbox" onClick={onClose} role="dialog" aria-modal="true" aria-label={memory.title} onKeyDown={onKeyDown}>
       <button ref={closeRef} className="lb-close" aria-label="Close" onClick={onClose}>✕</button>
       <figure className="lb-figure" onClick={(e) => e.stopPropagation()}>
-        {videoUrl
-          ? <video src={videoUrl} poster={mediaThumb(memory)} className="lb-media" controls autoPlay playsInline preload="metadata" tabIndex={0} aria-label={memory.title} />
+        {broken === (videoUrl || url) && (videoUrl || url)
+          ? <p role="status">This file could not load. Reopen the map to refresh a private link.</p>
+          : videoUrl
+          ? <video key={memory.id} src={videoUrl} onError={() => setBroken(videoUrl)} poster={mediaThumb(memory)} className="lb-media" controls autoPlay playsInline preload="metadata" tabIndex={0} aria-label={memory.title} />
           : url
-          ? <img src={url} alt={memory.title} className="lb-media" />
+          ? <img src={url} referrerPolicy="no-referrer" onError={() => setBroken(url)} alt={memory.title} className="lb-media" />
           : <div className="lb-media lb-tint" style={{ background: memory.gradient }} aria-hidden="true" />}
         <figcaption className="lb-cap">
           <b>{memory.title}</b>
           {memory.narrative && <p>{memory.narrative}</p>}
           <span>{memory.place ? `${memory.place} · ` : ''}{memory.whenDate} · {memory.whenTime}</span>
         </figcaption>
+        {(onMap || (onSelect && group.length > 1)) && <div className="lb-actions">
+          {onSelect && index >= 0 && group.length > 1 && <>
+            <button aria-label="Previous media" disabled={!index} onClick={() => step(-1)}><PrevIcon/></button>
+            <span aria-live="polite">{index + 1} / {group.length}</span>
+            <button aria-label="Next media" disabled={index === group.length - 1} onClick={() => step(1)}><NextIcon/></button>
+          </>}
+          {onMap && <button onClick={() => onMap(memory)}><PinIcon/>Show on map</button>}
+        </div>}
       </figure>
     </div>
   );

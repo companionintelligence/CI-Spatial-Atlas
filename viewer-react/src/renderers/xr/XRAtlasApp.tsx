@@ -43,9 +43,14 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
   const opening = useMemo(() => {
     if (!model) return null;
     const time = restoredView(window.location.search).timeMs;
-    if (time === null && isSample && !localStory) return null;
+    if (time === null && isSample && !localStory) {
+      // Start the vacation at its first postcard. A saved date still wins,
+      // and the legacy demo keeps its original globe overview.
+      return story?.id === 'world-postcards'
+        ? openingMoment(model.memories, model.timeline, model.timeline.startMs) : null;
+    }
     return openingMoment(model.memories, model.timeline, time);
-  }, [model, isSample, localStory]);
+  }, [model, isSample, localStory, story]);
 
   if (loading || (loadedStory && localLoading)) {
     return (
