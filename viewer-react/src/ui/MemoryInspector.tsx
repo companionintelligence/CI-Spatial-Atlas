@@ -1,7 +1,11 @@
+import { DayWeather } from './DayWeather.js';
+import { PlaceContext } from './PlaceContext.js';
+import { CaptionEditor } from './CaptionEditor.js';
+import { samplePlaceContext } from '../story/samplePlaces.js';
 import { coversPlace, type MapPack } from '../offline/maps.js';
-import { useEffect, useId, useState } from 'react';
+import { useLayoutEffect, useRef, useId, useState } from 'react';
 import { ExternalArrow, StreetViewDialog } from './StreetViewDialog.js';
-import { PinIcon, ClockIcon, CameraIcon, SunIcon, MoonIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
+import { PinIcon, ClockIcon, CameraIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
 import { mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
@@ -10,43 +14,11 @@ import './MemoryInspector.css';
 const fmtDate = (ms: number) =>
   new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
-/** "2 years 4 months" — how long this place has been part of the person's life. */
-function spanLabel(firstMs: number, lastMs: number): string {
-  const days = Math.max(0, Math.round((lastMs - firstMs) / 86_400_000));
-  if (days < 1) return 'same day';
-  if (days < 31) return `over ${days} day${days === 1 ? '' : 's'}`;
-  const months = Math.round(days / 30.44);
-  if (months < 24) return `over ${months} month${months === 1 ? '' : 's'}`;
-  const years = Math.floor(months / 12);
-  const rem = months % 12;
-  return `over ${years} year${years === 1 ? '' : 's'}${rem ? ` ${rem} mo` : ''}`;
-}
-
 function formatDuration(mins: number): string {
   if (mins < 60) return `${Math.round(mins)} min`;
   const h = Math.floor(mins / 60);
   const m = Math.round(mins % 60);
   return m ? `${h}h ${m}m` : `${h}h`;
-}
-
-const TOD_LABEL: Record<AtlasMemory['tod'], string> = { dawn: 'Dawn', day: 'Daylight', dusk: 'Dusk', night: 'Night' };
-
-/**
- * The moment badge: time of day, wall clock, and available weather context.
- * Archive values are modeled estimates, not observations at this exact place.
- */
-function MomentBadge({ memory, weather }: { memory: AtlasMemory; weather?: MemoryWeather | null }) {
-  return (
-    <div className="now">
-      {memory.tod === 'night' ? <MoonIcon /> : <SunIcon />}{TOD_LABEL[memory.tod]} · {memory.whenTime} solar
-      {/* No weather is the common case — the archive has gaps and lags real time
-          by days — so it drops out silently rather than leaving an empty chip. */}
-      {weather && <span className="wx">
-        {weather.illustrative ? 'Sample · ' : weather.source === 'embedded' ? '' : 'Est. '}{Math.round(weather.tempC)}°C · {weather.label}
-        {weather.attribution && <>{' · '}<a href={weather.attribution.url} target="_blank" rel="noopener noreferrer" title={weather.attribution.text} aria-label={`${weather.attribution.text}, ${weather.attribution.licence}`}>Open-Meteo · {weather.attribution.licence}</a></>}
-      </span>}
-    </div>
-  );
 }
 
 interface AerialAction {
@@ -95,152 +67,194 @@ function PlaceViews({ memory, panorama, onRooftop, rooftop3D, rooftopBusy }: Aer
   );
 }
 
-export function MemoryInspector({ serverMap, memory, related, place, weather, onRooftop, rooftop3D, rooftopBusy, onDismiss, onFly, onExpand, collected, onCollect }: AerialAction & {
+interface InspectorProps extends AerialAction {
   serverMap?: MapPack | null;
   memory: AtlasMemory | null;
   related: AtlasMemory[];
-  /** Everything else that happened at this memory's place, for the visit history. */
   place?: AtlasPlaceSummary | null;
-  /** Weather metadata or a modeled archive estimate for this place and hour. */
+  placeDescription?: string;
   weather?: MemoryWeather | null;
+  sample?: boolean;
   onDismiss?: () => void;
+  onRead?: () => void;
   onFly: (m: AtlasMemory) => void;
   onExpand: () => void;
-  /** Whether this memory is already in the scrapbook draft. */
   collected: boolean;
-  /** Omitted when collecting is off — an embedded reader's scrapbook is
-   *  per-browser state they can never save, curate or open, so the button would
-   *  appear to work and go nowhere. */
   onCollect?: () => void;
+  caption?: string;
+  onCaption?: (text: string) => void;
+}
+
+function VisitList({ title, items, selected, choose }: {
+  title: string;
+  items: AtlasMemory[];
+  selected: string;
+  choose: (m: AtlasMemory) => void;
 }) {
-  const [mobileExpanded, setMobileExpanded] = useState(false);
-  useEffect(() => { setMobileExpanded(false); }, [memory?.id]);
+  const [start, setStart] = useState(() => Math.max(0, items.findIndex(m => m.id === selected) - 15));
+  const [limit, setLimit] = useState(start + 30);
+  return <section className="memory-stops">
+    <h3>{title}</h3>
+    {start > 0 && <button className="info-text-action" onClick={() => setStart(Math.max(0, start - 30))}>Show previous</button>}
+    {items.slice(start, limit).map(m => {
+      const photo = mediaThumb(m);
+      return <button type="button" key={m.id} className="visit-row"
+        aria-current={m.id === selected ? 'true' : undefined} onClick={() => choose(m)}>
+        {photo ? <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <PinIcon/>}
+        <span><b>{m.title}</b><small>{m.whenDate} · {m.whenTime}</small></span>
+        {m.id === selected && <span className="current-stop">Here</span>}
+      </button>;
+    })}
+    {limit < items.length && <button className="info-text-action" onClick={() => setLimit(limit + 30)}>Show more</button>}
+  </section>;
+}
+
+export function MemoryInspector(props: InspectorProps) {
+  const { memory } = props;
+  const [expanded, setExpanded] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const [failedImage, setFailedImage] = useState<string>();
+  const scroll = useRef<HTMLDivElement>(null);
+  const comingFromList = useRef(false);
+  const previous = useRef(memory?.id);
+  // Reading a visit list shouldn't move the map or leave the next title
+  // scrolled off-screen. The card is a single scroll surface below the toolbar.
+  useLayoutEffect(() => {
+    const pane = scroll.current;
+    if (pane) {
+      const here = browsing && pane.querySelector<HTMLElement>('.visit-row[aria-current=true]');
+      pane.scrollTop = here
+        ? pane.scrollTop + here.getBoundingClientRect().top - pane.getBoundingClientRect().top - (pane.clientHeight - here.offsetHeight) / 2
+        : 0;
+    }
+    if (memory?.id !== previous.current) {
+      if (!comingFromList.current) setExpanded(false);
+      setBrowsing(false);
+      setFailedImage(undefined);
+      previous.current = memory?.id;
+      comingFromList.current = false;
+    }
+  }, [memory?.id, browsing, expanded]);
+
   if (!memory) return null;
+  const { place, placeDescription, related, weather, onRead, onDismiss, onCollect, collected,
+    serverMap, onRooftop, rooftop3D, rooftopBusy, onFly, onExpand, sample, caption, onCaption } = props;
   const panorama = streetViewPanoramaUrl(memory.lat, memory.lon);
-  const coord = panorama && memory.lat != null && memory.lon != null
-    ? `${Math.abs(memory.lat).toFixed(2)}°${memory.lat >= 0 ? 'N' : 'S'} ${Math.abs(memory.lon).toFixed(2)}°${memory.lon >= 0 ? 'E' : 'W'}`
-    : '—';
-  const hero = mediaThumb(memory);
+  const src = mediaThumb(memory);
+  const hero = src === failedImage ? undefined : src;
   const videoUrl = mediaVideo(memory);
-  const tags = memory.tags?.length ? memory.tags : [];
-  const mediaLabel = memory.media?.kind === 'video' ? 'Video' : memory.media ? 'Photo'
-    : memory.sourceKind === 'import' && memory.itemType === 'marker' ? 'Imported waypoint'
-    : memory.sourceKind === 'ci-memory' ? 'Companion Memory'
-    : 'Place';
+  const visits = place?.memories ?? [];
+  const others = related.filter(m => !visits.some(v => v.id === m.id));
+  const showList = visits.length > 1 || related.length > 0;
+  const context = sample ? samplePlaceContext(memory.id) : undefined;
+  const site = memory.place || place?.name;
+  const city = site?.split(',')[0];
+  const time = memory.timeEstimated ? 'Time estimated' : memory.whenTime + (memory.lon == null ? ' UTC' : ' solar');
   const peekWeather = weather
-    ? `${weather.illustrative ? 'Sample · ' : weather.source === 'embedded' ? '' : 'Est. '}${Math.round(weather.tempC)}°C · ${weather.label}`
-    : null;
-  return (
-    <aside className={`atlas-inspector${mobileExpanded ? ' mobile-expanded' : ' mobile-peek'}`} aria-label="Memory detail">
-      {onDismiss && <button className="dismiss-memory" type="button" aria-label="Close memory" onClick={onDismiss}>×</button>}
-      <button
-        type="button"
-        className="atlas-insp-peek"
-        aria-expanded={mobileExpanded}
-        aria-label={`${mobileExpanded ? 'Collapse' : 'Expand'} details for ${memory.title}${peekWeather ? `, ${peekWeather}` : ''}`}
-        onClick={() => setMobileExpanded((open) => !open)}
-      >
+    ? [weather.illustrative ? 'Sample' : null, Math.round(weather.tempC) + '°C', weather.code >= 0 ? weather.label : null]
+      .filter(Boolean).join(' · ') : null;
+  const onVisit = (m: AtlasMemory) => {
+    comingFromList.current = memory.id !== m.id;
+    setBrowsing(false);
+    onFly(m);
+    scroll.current?.focus({ preventScroll: true });
+  };
+  const closeMobile = () => { setExpanded(false); setBrowsing(false); };
+  return <aside className={'atlas-inspector memory-detail ' + (expanded ? 'mobile-expanded' : 'mobile-peek')}
+    aria-label="Memory detail" onPointerDown={onRead} onWheel={onRead} onKeyDown={event => {
+      if (event.key === 'Escape' && event.target instanceof HTMLTextAreaElement) {
+        event.stopPropagation();
+        event.currentTarget.querySelector<HTMLElement>('.memory-scroll')?.focus({ preventScroll: true });
+        return;
+      }
+      if (event.key === 'Escape' && (browsing || expanded)) {
+        event.stopPropagation();
+        if (browsing) setBrowsing(false);
+        else closeMobile();
+      }
+      onRead?.();
+    }}>
+    <div className="memory-head">
+      <button type="button" className="atlas-insp-peek" aria-expanded={expanded}
+        aria-label={'Expand details for ' + memory.title} onClick={() => setExpanded(true)}>
         {hero && <img key={hero} className="peek-thumbnail" src={hero} alt="" referrerPolicy="no-referrer"
-          onError={event => { event.currentTarget.hidden = true; }}/>}
+          onError={() => setFailedImage(hero)}/>}
         <span className="atlas-insp-peek-main">
           <span className="atlas-insp-peek-title">{memory.title}</span>
-          {peekWeather && <span className="atlas-insp-peek-weather">{peekWeather}</span>}
+          <span className="atlas-insp-peek-weather">{peekWeather || site || time}</span>
         </span>
         <span className="atlas-insp-peek-date">{memory.whenDate}</span>
-        <span className="atlas-insp-peek-arrow" aria-hidden="true">{mobileExpanded ? '⌄' : '⌃'}</span>
+        <span className="atlas-insp-peek-arrow" aria-hidden="true">⌃</span>
       </button>
-      {/* A hero only when there is a real image. This used to paint
-          `memory.gradient` — an invented colour wash — into a photo frame for
-          every memory, and a personal archive's located events are almost all
-          calendar entries, rides and orders with no media at all. A frame full
-          of fake photos is what made the app read as a mockup; when there is
-          nothing to show, the panel leads with the place instead. */}
-      {hero || videoUrl ? (
-        <button className="atlas-insp-hero" onClick={onExpand} aria-label={videoUrl ? 'Play full video' : 'Open full image'}>
-          {hero ? <img className="hero-media" src={hero} alt="" /> : <span className="hero-media hero-video-placeholder">Play video</span>}
-          <div className="tint" />
-          <span className={`expand-hint${videoUrl ? ' is-video' : ''}`}>{videoUrl ? '▶' : '⤢'}</span>
-        </button>
-      ) : null}
-      <div className="atlas-insp-body">
-        <div className="atlas-insp-plainhead"><MomentBadge memory={memory} weather={weather} /></div>
-        <div className="atlas-insp-title">{memory.title}</div>
-        {memory.narrative && <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: 'var(--atlas-fg-dim)' }}>{memory.narrative}</p>}
-        <div className="atlas-insp-actions">
-          <button className="atlas-btn primary" onClick={() => onFly(memory)}><PlaneIcon />Fly here</button>
-          {onCollect && (
-            <button
-              className={`atlas-btn${collected ? ' collected' : ''}`}
-              onClick={onCollect}
-              aria-pressed={collected}
-              title={collected ? 'Remove from your scrapbook' : 'Save to your scrapbook'}
-            >
-              <SaveIcon />{collected ? 'Saved' : 'Save'}
-            </button>
-          )}
-        </div>
-        {serverMap && <div className="atlas-meta-row"><PinIcon />
-          {coversPlace(serverMap, memory.lat, memory.lon) ? 'Saved map' : 'Outside the saved area'}
-        </div>}
-        {!serverMap && panorama && (
-          <PlaceViews key={JSON.stringify([memory.id, memory.lat, memory.lon])} memory={memory} panorama={panorama}
-            rooftop3D={rooftop3D}
-            onRooftop={onRooftop && (m => { setMobileExpanded(false); onRooftop(m); })} rooftopBusy={rooftopBusy} />
-        )}
-        <div className="atlas-meta-row"><PinIcon />{memory.place ?? 'Unknown place'} <span className="m">{coord}</span></div>
-        <div className="atlas-meta-row"><ClockIcon />{memory.whenDate} <span className="m">{memory.whenTime}</span></div>
-        {memory.durationMinutes != null && memory.durationMinutes > 0 && (
-          <div className="atlas-meta-row"><ClockIcon />Lasted <span className="m">{formatDuration(memory.durationMinutes)}</span></div>
-        )}
-        <div className="atlas-meta-row"><CameraIcon />{mediaLabel}{memory.category ? <span className="m">{memory.category}</span> : null}</div>
-        {tags.length > 0 && <div className="atlas-tags">
-          {tags.map((t) => <span className="atlas-tag" key={t}>{t}</span>)}
-        </div>}
-        {place && place.visits > 1 && (
-          <>
-            <div className="atlas-divider" />
-            <div className="atlas-insp-label">Your history here</div>
-            <div className="atlas-visits">
-              <div className="v-count"><b>{place.visits}</b><span>visit{place.visits === 1 ? '' : 's'}</span></div>
-              <div className="v-span">
-                {fmtDate(place.firstMs)} → {fmtDate(place.lastMs)}
-                <small>{spanLabel(place.firstMs, place.lastMs)}</small>
-              </div>
-            </div>
-            <div className="atlas-visit-list">
-              {place.memories
-                .filter((m) => m.id !== memory.id)
-                .sort((a, b) => b.timeMs - a.timeMs)
-                .slice(0, 5)
-                .map((m) => (
-                  <button key={m.id} className="visit-row" onClick={() => onFly(m)} title={m.title}>
-                    <span className="vr-date">{fmtDate(m.timeMs)}</span>
-                    <span className="vr-title">{m.title}</span>
-                  </button>
-                ))}
-            </div>
-          </>
-        )}
-        {related.length > 0 && (
-          <>
-            <div className="atlas-divider" />
-            <div className="atlas-insp-label">Around this time</div>
-            <div className="atlas-related">
-              {related.slice(0, 4).map((m) => {
-                const t = mediaThumb(m);
-                return (
-                  <button key={m.id} className="atlas-rel" onClick={() => onFly(m)} style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer' }} aria-label={m.title}>
-                    {t
-                      ? <img className="ph" src={t} alt="" loading="lazy" />
-                      : <span className="ph ph-text">{m.title}</span>}
-                    <small>{m.whenDate === memory.whenDate ? m.whenTime : m.whenDate}</small>
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
+      <div className="memory-tabs" role="group" aria-label="Memory views">
+        <button type="button" aria-pressed={!browsing} onClick={() => setBrowsing(false)}>Overview</button>
+        {showList && <button type="button" aria-pressed={browsing} onClick={() => setBrowsing(true)}>
+          {visits.length > 1 ? (sample && city && city.length < 15 ? 'In ' + city : 'At this place') + ' · ' + visits.length : 'Around this time'}</button>}
       </div>
-    </aside>
-  );
+      <button className="memory-collapse" type="button" aria-label="Collapse details" onClick={closeMobile}>
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 7L9 12L14 7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
+      </button>
+      {onDismiss && <button className="dismiss-memory" type="button" aria-label="Close memory" onClick={onDismiss}>×</button>}
+    </div>
+    <div className="memory-scroll" ref={scroll} tabIndex={0} role="region" aria-label={memory.title}>
+      {browsing && showList && <div className="memory-history">
+        {visits.length > 1 && <VisitList key={memory.id} title={site || 'Moments at this place'} items={visits}
+          selected={memory.id} choose={onVisit}/>}
+        {others.length > 0 && <VisitList title="Around this time" items={others} selected={memory.id} choose={onVisit}/>}
+      </div>}
+      <div hidden={browsing && showList}>
+        {hero || videoUrl ? (
+          <button className="atlas-insp-hero" onClick={onExpand} aria-label={videoUrl ? 'Play full video' : 'Open full image'}>
+            {hero ? <img className="hero-media" src={hero} alt="" referrerPolicy="no-referrer" onError={() => setFailedImage(hero)}/>
+              : <span className="hero-media hero-video-placeholder">Play video</span>}
+            <span className={'expand-hint' + (videoUrl ? ' is-video' : '')}>{videoUrl ? '▶' : '⤢'}</span>
+          </button>
+        ) : null}
+        <div className="atlas-insp-body" key={memory.id}>
+          <header className="memory-heading">
+            <div className="memory-time"><ClockIcon/>{memory.whenDate} · {time}</div>
+            <h2 className="atlas-insp-title">{memory.title}</h2>
+            <div className="memory-location">
+              {site && <div className="memory-city"><PinIcon/><span>{site}</span></div>}
+              {peekWeather && <button className="weather-jump" type="button" onClick={() => {
+                const panel = scroll.current?.querySelector<HTMLElement>('.day-weather');
+                if (!panel || !scroll.current) return;
+                const target = panel.querySelector<HTMLElement>('summary,button');
+                target?.focus({ preventScroll: true });
+                scroll.current.scrollTop += panel.getBoundingClientRect().top - scroll.current.getBoundingClientRect().top - 12;
+              }}>{peekWeather} ↓</button>}
+            </div>
+          </header>
+          {memory.narrative && <p className="memory-story">{memory.narrative}</p>}
+          <div className="memory-tools">
+            <div className="atlas-insp-actions">
+              <button className="atlas-btn primary" onClick={() => { closeMobile(); onFly(memory); }}><PlaneIcon/>Fly here</button>
+              {onCollect && <button className={'atlas-btn' + (collected ? ' collected' : '')} aria-pressed={collected}
+                title={collected ? 'Remove from your scrapbook' : 'Save to your scrapbook'} onClick={onCollect}>
+                <SaveIcon/>{collected ? 'Saved' : 'Save'}
+              </button>}
+            </div>
+            {serverMap && <div className="atlas-meta-row"><PinIcon/>
+              {coversPlace(serverMap, memory.lat, memory.lon) ? 'Saved map' : 'Outside the saved area'}
+            </div>}
+            {!serverMap && panorama && <PlaceViews memory={memory} panorama={panorama}
+              rooftop3D={rooftop3D} rooftopBusy={rooftopBusy}
+              onRooftop={onRooftop && (m => { closeMobile(); onRooftop(m); })}/>}
+          </div>
+          <DayWeather memory={memory} weather={weather} offline={!!serverMap}/>
+          <PlaceContext context={context} description={placeDescription} placeName={city}
+            lat={memory.lat} lon={memory.lon} offline={!!serverMap}/>
+          {onCaption && <CaptionEditor memory={memory} weather={weather} saved={caption} onSave={onCaption}/>}
+          <details className="memory-details">
+            <summary>Location and details</summary>
+            {panorama && <p>{memory.lat!.toFixed(5)}, {memory.lon!.toFixed(5)}</p>}
+            {memory.durationMinutes != null && memory.durationMinutes > 0 && <p>Duration · {formatDuration(memory.durationMinutes)}</p>}
+            {memory.category && <p>{memory.category}</p>}
+            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'} · {fmtDate(place.firstMs)} – {fmtDate(place.lastMs)}</p>}
+            {!!memory.tags?.length && <div className="atlas-tags">{memory.tags.map(t => <span className="atlas-tag" key={t}>{t}</span>)}</div>}
+          </details>
+        </div>
+      </div>
+    </div>
+  </aside>;
 }

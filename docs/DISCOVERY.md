@@ -70,7 +70,9 @@ The first match wins:
 
 A Memory server found through the Hub gets only the access token this tab holds for that exact server. It never gets the build's `VITE_MEMORY_TOKEN` or `VITE_MEMORY_API_KEY`. A Memory server named in the build keeps those build credentials, as before. A production build refuses `VITE_MEMORY_TOKEN` and `VITE_MEMORY_API_KEY` unless `ATLAS_BUNDLE_MEMORY_CREDENTIALS=1` is set, because the bundle is public (`viewer-react/vite.config.ts`).
 
-`useStory()` returns the discovery result as `companion`: the Hub, whether it named a Memory server, and the LLM it named. **The LLM is recorded only. Nothing calls it.** "Curate" in the scrapbook is a local template (`curateJourney` in `packages/story-schema`), not an LLM.
+`useStory()` returns the discovery result as `companion`: the Hub, whether it named a Memory server, and the LLM it named. Atlas records the Hub model information without sending it prompts. The scrapbook's **Curate** action uses a local template (`curateJourney` in `packages/story-schema`).
+
+The optional **Polish with on-device AI** button in a caption editor uses an already available browser language model. It sends the text in the editor to that local model only after a click. The feature does not request a model download. Users can review or undo the result before saving it to their local scrapbook.
 
 The Hub URL is a build setting, so an embedding page cannot change it. Like `VITE_MEMORY_URL`, it applies in embed mode too. An embed cannot use the browser's saved Memory address.
 

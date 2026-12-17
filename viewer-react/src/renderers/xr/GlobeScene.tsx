@@ -333,7 +333,7 @@ export function GlobeScene({
     if (focusedStop?.timeMs === activeMs) return focusedStop;
     return journey ? activeMemoryAt(windowed, activeMs) : nearestMemory(windowed, activeMs);
   }, [windowed, focusedStop, activeMs, timeFiltered, journey]);
-  const weather = useWeather(offline ? null : activeMemory, activeMs);
+  const weather = useWeather(activeMemory, activeMs);
   const weatherPreset = useMemo(() => weatherScenePreset(weather), [weather]);
 
   // Arrive looking at the person's own memories. Once, when they first land: a
@@ -626,9 +626,9 @@ export function GlobeScene({
       lines: [
         activeMemory ? `${when.whenTime} solar · ${when.tod}` : `${when.whenTime} UTC`,
         ...(weather ? [
-          `${Math.round(weather.tempC)}°C · ${weather.label}`,
+          `${Math.round(weather.tempC)}°C` + (weather.code < 0 ? '' : ' · ' + weather.label),
           ...(weather.illustrative ? ['Illustrative weather'] : []),
-          ...(weather.attribution ? ['Open-Meteo estimate'] : []),
+          ...(weather.day ? ['Meteostat · CC BY 4.0'] : weather.attribution ? ['Open-Meteo estimate'] : []),
         ] : []),
         timeCountLabel(timeFiltered, windowed.length, memories.length, days),
       ],
