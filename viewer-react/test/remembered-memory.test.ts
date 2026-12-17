@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  confirmMemoryUrl,
+  pendingMemoryUrl,
   forgetMemoryUrl,
   memoryAddress,
   rememberMemoryUrl,
@@ -70,5 +72,32 @@ describe('remembered Memory address for a PWA launch', () => {
     expect(rememberedMemoryUrl(blocked)).toBeNull();
     expect(rememberMemoryUrl('https://memory.example', blocked)).toBe(false);
     expect(forgetMemoryUrl(blocked)).toBe(false);
+  });
+});
+
+describe('direct server confirmation', () => {
+  it('keeps a working saved address until an explicitly entered replacement loads', () => {
+    const tab = storage();
+    const local = storage();
+    rememberMemoryUrl('https://old.example/api', local);
+    pendingMemoryUrl('https://new.example/api', tab);
+    expect(rememberedMemoryUrl(local)).toBe('https://old.example/api');
+    confirmMemoryUrl('https://shared.example/api', tab, local);
+    expect(rememberedMemoryUrl(local)).toBe('https://old.example/api');
+    pendingMemoryUrl('https://new.example/api', tab);
+    confirmMemoryUrl('https://new.example/api', tab, local);
+    expect(rememberedMemoryUrl(local)).toBe('https://new.example/api');
+    expect(tab.values.size).toBe(0);
+  });
+
+  it('does not remember credentials or a canceled attempt', () => {
+    const tab = storage();
+    const local = storage();
+    pendingMemoryUrl('https://new.example/api?token=unsafe', tab);
+    expect(tab.values.size).toBe(0);
+    pendingMemoryUrl('https://new.example/api', tab);
+    pendingMemoryUrl(null, tab);
+    confirmMemoryUrl('https://new.example/api', tab, local);
+    expect(rememberedMemoryUrl(local)).toBeNull();
   });
 });

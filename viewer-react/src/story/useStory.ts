@@ -7,13 +7,13 @@ import { memoryCredentialsAllowed } from '../embed/index.js';
 import { companionHubFromEnv, discoverCompanionResources, type CompanionLlm, type CompanionResources } from '../discovery/companion.js';
 import { finishPortalSignIn } from '../auth/portalReturn.js';
 import { approvedHistoryMemory, hasHistoryGrant } from '../auth/historyGrant.js';
-import { rememberedMemoryUrl, selectedBrowserMemory, type BrowserMemoryChoice } from './rememberedMemory.js';
+import { confirmMemoryUrl, rememberedMemoryUrl, selectedBrowserMemory, type BrowserMemoryChoice } from './rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 
 /** The Companion Hub this build discovers from, or null. Set with VITE_COMPANION_HUB_URL. */
 const COMPANION_HUB = companionHubFromEnv(env);
-const SAMPLE_STORY_URL = '/stories/sample-pacific-journey.json';
+export const SAMPLE_STORY_URL = '/stories/sample-pacific-journey.json';
 const DEFAULT_APPROVED_HISTORY_LIMIT = 200;
 
 /** An explicit demo URL must still be labelled as demo in the viewer and XR. */
@@ -212,6 +212,7 @@ export function useStory(): {
           // tried: the load screen offers sign-in for that server.
           if (!cancelled) setResolved({ source: 'memory', memory: { url: target, token, apiKey } });
           s = await fetchMemoryStory({ url: target, token, apiKey, ...memoryScopeFromSearch(window.location.search) });
+          if (!cancelled && browserChoice.source === 'address-bar') confirmMemoryUrl(target);
         } else {
           const url = explicit ?? SAMPLE_STORY_URL;
           const res = await fetch(url);

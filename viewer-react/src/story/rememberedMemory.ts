@@ -80,3 +80,28 @@ export function selectedBrowserMemory(
   if (allowBrowserMemory && rememberedUrl) return { url: rememberedUrl, source: 'saved' };
   return { url: null, source: null };
 }
+
+// Remember a typed server across launches only once it has served a real
+// response. A typo, failed login or unreachable host must never replace the
+// current address, and following a shared ?memory= link is not consent.
+const PENDING_KEY = KEY + '.pending';
+function tabStorage(): AddressStorage | null {
+  try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; }
+  catch { return null; }
+}
+export function pendingMemoryUrl(address: string | null, tab = tabStorage()): void {
+  try {
+    const safe = memoryAddress(address);
+    if (safe) tab?.setItem(PENDING_KEY, safe);
+    else tab?.removeItem(PENDING_KEY);
+  } catch { /* Tab storage is optional for direct connections. */ }
+}
+
+export function confirmMemoryUrl(address: string, tab = tabStorage(), local = browserStorage()): void {
+  try {
+    const pending = tab?.getItem(PENDING_KEY);
+    if (!pending) return;
+    tab?.removeItem(PENDING_KEY);
+    if (pending === memoryAddress(address)) rememberMemoryUrl(pending, local);
+  } catch { /* Reading works even if a browser blocks persistence. */ }
+}
