@@ -1,8 +1,9 @@
 import { clearLocalHandoff } from '../story/localHandoff.js';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 
 import { connectionUrlError, forgetMemoryConnection, signInToMemory } from '../memory/auth.js';
-import { memoryAddressFromInput } from './memoryConnectHref.js';
+import { MemoryDialog } from './ConnectMemorySheet.js';
+import { historyConnectHref, memoryAddressFromInput, memoryHost } from './memoryConnectHref.js';
 import { forgetHistoryGrant } from '../auth/historyGrant.js';
 
 /**
@@ -18,33 +19,6 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const addressField = useRef<HTMLInputElement>(null);
-  const dialogRef = useRef<HTMLDivElement | HTMLFormElement | null>(null);
-  const firstButtonRef = useRef<HTMLButtonElement>(null);
-  const busyRef = useRef(busy);
-  const closeRef = useRef(onClose);
-  busyRef.current = busy;
-  closeRef.current = onClose;
-
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    (historyScope ? firstButtonRef.current : addressField.current)?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busyRef.current) { event.preventDefault(); closeRef.current(); }
-      if (event.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]'))
-        .filter((element) => element.getClientRects().length > 0);
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      if (!dialogRef.current.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
-      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); previous?.focus(); };
-  }, [historyScope]);
-
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const memoryUrl = memoryAddressFromInput(window.location.href, address);
@@ -63,8 +37,10 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
 
     try {
       await signInToMemory({ memoryUrl, email, password });
-      // signInToMemory has saved the connection to the Keychain. Reloading starts the viewer on it.
-      window.location.reload();
+      // The Keychain now owns the connection. A sample link, old Memory
+      // address or XR handoff would otherwise hide it after a reload.
+      clearLocalHandoff();
+      window.location.replace(historyConnectHref(window.location.href));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
       setBusy(false);
@@ -84,49 +60,36 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
       return;
     }
     clearLocalHandoff();
-    await forgetMemoryConnection();
-    window.location.reload();
+    try {
+      await forgetMemoryConnection();
+      window.location.replace(historyConnectHref(window.location.href));
+    } catch {
+      setError('Couldn’t remove the saved connection from your device. Try again.');
+      setBusy(false);
+    }
   };
 
   if (historyScope) {
     return (
-      <div className="atlas-connect-scrim" onClick={() => { if (!busy) onClose(); }}>
-        <div ref={(node) => { dialogRef.current = node; }} className="atlas-auth-form atlas-connect" role="dialog" aria-modal="true" aria-labelledby="atlas-connect-title" onClick={(event) => event.stopPropagation()}>
-          <h2 id="atlas-connect-title">Companion Memory</h2>
-          <span className="atlas-auth-note">Located history approved through Companion Portal for this browser tab.</span>
-          <span className="atlas-auth-note">This connection can read located history. Saving to Memory needs a separate connection.</span>
-          {error && <span className="atlas-auth-error" role="alert">{error}</span>}
-          <div className="atlas-auth-actions">
-            <button ref={firstButtonRef} className="atlas-btn ghost" type="button" onClick={onClose} disabled={busy}>Close</button>
-            <button className="atlas-btn ghost" type="button" onClick={() => void disconnect()} disabled={busy}>Disconnect</button>
-          </div>
+      <MemoryDialog title="Companion Memory" onClose={onClose} busy={busy}>
+        <div className="mc-flow">
+          <p>Connected to <b>{connectedUrl ? memoryHost(connectedUrl) : 'Companion'}</b>.</p>
+          <p className="mc-muted">This tab can read photos and places. Saving to Memory requires a separate sign-in.</p>
+          {error && <p role="alert">{error}</p>}
+          <button className="mc-primary" type="button" onClick={() => window.location.reload()} disabled={busy}>Refresh memories</button>
+          <button className="mc-secondary" type="button" onClick={() => void disconnect()} disabled={busy}>Disconnect</button>
         </div>
-      </div>
+      </MemoryDialog>
     );
   }
 
   return (
-    <div
-      className="atlas-connect-scrim"
-      onClick={() => { if (!busy) onClose(); }}
-    >
-      <form
-        ref={(node) => { dialogRef.current = node; }}
-        className="atlas-auth-form atlas-connect"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="atlas-connect-title"
-        onClick={(event) => event.stopPropagation()}
-        onSubmit={submit}
-      >
-        <h2 id="atlas-connect-title">Connect to Companion Memory</h2>
-        <span className="atlas-auth-note">
-          {connectedUrl ? 'Connected to Companion Memory.' : 'Your memories load from your Companion Memory server.'}
-        </span>
+    <MemoryDialog title="Companion Memory" onClose={onClose} busy={busy}>
+      <form className="mc-flow" onSubmit={submit}>
+        {connectedUrl && <p>Connected to <b>{memoryHost(connectedUrl)}</b>.</p>}
         <label>
           Server address
           <input
-            ref={addressField}
             type="url"
             inputMode="url"
             autoComplete="url"
@@ -159,23 +122,23 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
           />
         </label>
         {error && <span className="atlas-auth-error" role="alert">{error}</span>}
-        <div className="atlas-auth-actions">
-          <button className="atlas-btn primary" type="submit" disabled={busy}>
+        <div className="mc-row">
+          <button className="mc-primary" type="submit" disabled={busy}>
             {busy ? 'Connecting…' : 'Connect'}
           </button>
-          <button className="atlas-btn ghost" type="button" onClick={onClose} disabled={busy}>
+          <button className="mc-secondary" type="button" onClick={onClose} disabled={busy}>
             Cancel
           </button>
         </div>
         {connectedUrl && (
-          <button className="atlas-btn ghost" type="button" onClick={disconnect} disabled={busy}>
+          <button className="mc-secondary" type="button" onClick={disconnect} disabled={busy}>
             Disconnect
           </button>
         )}
-        <span className="atlas-auth-note">
-          Your password goes only to this server. Atlas keeps a short-lived access token in the Keychain, not your password.
+        <span className="mc-muted">
+          Only this server receives your password. Atlas keeps the access token in your device’s Keychain.
         </span>
       </form>
-    </div>
+    </MemoryDialog>
   );
 }

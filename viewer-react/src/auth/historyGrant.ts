@@ -57,8 +57,10 @@ export function forgetHistoryGrant(expectedMemoryUrl?: string): boolean {
   const stored = readGrant();
   if (!stored) return false;
   if (expectedMemoryUrl && stored.approvedMemoryUrl !== expectedMemoryUrl) return false;
-  storage()?.removeItem(STORAGE_KEY);
-  return true;
+  try {
+    storage()?.removeItem(STORAGE_KEY);
+    return !readGrant();
+  } catch { return false; }
 }
 
 function validResponseTokens(value: unknown): StoredGrant {
@@ -77,20 +79,31 @@ function validResponseTokens(value: unknown): StoredGrant {
   };
 }
 
-function safeVerificationUrl(raw: unknown): string | null {
+function safeVerificationUrl(raw: unknown, userCode: unknown): string | null {
   if (typeof raw !== 'string') return null;
   try {
     const url = new URL(raw);
-    return url.origin === PORTAL && url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+    if (url.origin !== PORTAL || url.username || url.password ||
+      url.pathname !== '/device' || typeof userCode !== 'string' ||
+      url.searchParams.get('user_code') !== userCode) return null;
+    // Only the human-readable code belongs on the approval page.
+    return `${PORTAL}/device?user_code=${encodeURIComponent(userCode)}`;
   } catch { return null; }
 }
 
 /** Request a user code. No account secret or Memory URL is sent in this step. */
-export async function beginHistoryGrant(fetchImpl: typeof fetch = fetch): Promise<HistoryDeviceCode> {
+export async function beginHistoryGrant(fetchImpl: typeof fetch = fetch, signal?: AbortSignal): Promise<HistoryDeviceCode> {
+  // Fail before asking someone to sign in when we cannot keep the result.
+  try {
+    const store = storage();
+    if (!store) throw new Error();
+    store.setItem(STORAGE_KEY + '.probe', '1');
+    store.removeItem(STORAGE_KEY + '.probe');
+  } catch { throw new Error('Allow session storage for Atlas in this browser, then try again.'); }
   let res: Response;
   try {
     res = await fetchImpl(`${PORTAL}/api/auth/device/code`, {
-      method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' },
+      method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, signal,
       body: JSON.stringify({
         client_id: HISTORY_CLIENT_ID, scope: 'openid profile email',
         device_name: 'Atlas browser', device_platform: 'Web',
@@ -98,9 +111,9 @@ export async function beginHistoryGrant(fetchImpl: typeof fetch = fetch): Promis
     });
   } catch { throw new Error('Couldn’t reach Companion approval. Check the connection and try again.'); }
   if (!res.ok) throw new Error(`Companion approval is unavailable (HTTP ${res.status}).`);
-  const doc = await res.json() as Record<string, unknown>;
-  const verificationUrl = safeVerificationUrl(doc.verification_uri_complete);
-  if (typeof doc.device_code !== 'string' || !doc.device_code ||
+  const doc = await res.json().catch(() => null) as Record<string, unknown> | null;
+  const verificationUrl = safeVerificationUrl(doc?.verification_uri_complete, doc?.user_code);
+  if (!doc || typeof doc.device_code !== 'string' || !doc.device_code ||
     typeof doc.user_code !== 'string' || !doc.user_code || !verificationUrl ||
     typeof doc.expires_in !== 'number' || !Number.isFinite(doc.expires_in) || doc.expires_in <= 0 ||
     typeof doc.interval !== 'number' || !Number.isFinite(doc.interval) || doc.interval < 1) {
@@ -126,10 +139,17 @@ export async function awaitHistoryGrant(
   code: HistoryDeviceCode,
   signal?: AbortSignal,
   fetchImpl: typeof fetch = fetch,
+  onRetry?: (retrying: boolean) => void,
 ): Promise<void> {
   let interval = code.intervalSeconds;
+  let failures = 0;
   while (Date.now() < code.expiresAt) {
-    await wait(interval * 1000, signal);
+    // Tabs can be suspended outside Atlas. Check the deadline again after the
+    // timer fires, without violating the minimum poll interval on return.
+    const delay = interval * 1000 * 2 ** Math.min(failures, 2);
+    await wait(Math.min(delay, code.expiresAt - Date.now()), signal);
+    if (Date.now() >= code.expiresAt) break;
+    signal?.throwIfAborted();
     let res: Response;
     try {
       res = await fetchImpl(`${PORTAL}/api/auth/device/token`, {
@@ -141,9 +161,21 @@ export async function awaitHistoryGrant(
       });
     } catch (error) {
       if ((error as { name?: string })?.name === 'AbortError') throw error;
-      throw new Error('Couldn’t check Companion approval. Check the connection and try again.');
+      // A phone may lose its connection while switching to Portal. Keep
+      // the same code and back off, rather than discarding a valid approval.
+      failures++;
+      onRetry?.(true);
+      continue;
+    }
+    if (res.status >= 500 || res.status === 429) {
+      failures++;
+      onRetry?.(true);
+      continue;
     }
     const doc = await res.json().catch(() => null) as Record<string, unknown> | null;
+    // Cancellation also wins if the response was already being decoded.
+    signal?.throwIfAborted();
+    if (failures) { failures = 0; onRetry?.(false); }
     if (res.ok) { writeGrant(validResponseTokens(doc)); return; }
     if (doc?.error === 'authorization_pending') continue;
     if (doc?.error === 'slow_down') { interval += 5; continue; }
@@ -174,6 +206,11 @@ async function refreshGrant(fetchImpl: typeof fetch): Promise<StoredGrant> {
       } catch { throw new Error('Couldn’t renew Companion history approval. Check the connection and try again.'); }
       if (!res.ok) throw new Error('Companion history approval expired. Connect again.');
       const renewed = validResponseTokens(await res.json());
+      // A disconnect or a new approval while the network was slow takes
+      // precedence over a late refresh. Do not resurrect the old session.
+      if (readGrant()?.refreshToken !== current.refreshToken) {
+        throw new Error('Your Memory connection changed. Reload Atlas to continue.');
+      }
       writeGrant({ ...renewed, approvedMemoryUrl: current.approvedMemoryUrl, draftScope: current.draftScope });
       return renewed;
     })().finally(() => { refreshing = null; });
@@ -220,6 +257,9 @@ export async function approvedHistoryMemory(fetchImpl: typeof fetch = fetch): Pr
     ? approvedMemoryApiUrl(app.url) : null;
   if (!url) throw new Error('Companion returned an invalid approved Memory address.');
   const current = readGrant();
-  if (current && current.accessToken === grant.accessToken) writeGrant({ ...current, approvedMemoryUrl: url });
+  if (current?.accessToken !== grant.accessToken) {
+    throw new Error('Your Memory connection changed. Reload Atlas to continue.');
+  }
+  writeGrant({ ...current, approvedMemoryUrl: url });
   return { url, token: grant.accessToken, historyScope: true };
 }

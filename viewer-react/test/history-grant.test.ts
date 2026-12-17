@@ -128,3 +128,79 @@ describe('addressed Companion history approval', () => {
     expect(vi.mocked(fetchImpl).mock.calls[0][1]?.credentials).toBe('omit');
   });
 });
+
+describe('approval recovery', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('accepts just the matching Portal device page and strips unrelated query data', async () => {
+    const offer = (url: string) => beginHistoryGrant(vi.fn(async () => json({
+      device_code: 'device-test', user_code: 'ABCD-1234',
+      verification_uri_complete: url, expires_in: 300, interval: 5,
+    })) as typeof fetch);
+    const valid = 'https://hub.ci.computer/device?user_code=ABCD-1234';
+    expect((await offer(valid + '&extra=unused#fragment')).verificationUrl).toBe(valid);
+    for (const raw of [valid.replace('hub.', 'other.'), valid.replace('/device', '/account'),
+      valid.replace('1234', '4321'), valid.replace('https:', 'http:')]) {
+      await expect(offer(raw)).rejects.toThrow(/invalid approval code/);
+    }
+  });
+
+  it('reports blocked storage before asking the person to approve', async () => {
+    const blocked = new TabStorage();
+    blocked.setItem = () => { throw new Error('No storage'); };
+    vi.stubGlobal('sessionStorage', blocked);
+    const send = vi.fn();
+    await expect(beginHistoryGrant(send)).rejects.toThrow(/storage/);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('recovers from an interrupted request and a transient outage using the same code', async () => {
+    vi.useFakeTimers();
+    const retry = vi.fn();
+    const send = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(json({}, 503)).mockResolvedValueOnce(json(tokens()));
+    const pending = awaitHistoryGrant({ ...code(), intervalSeconds: 5, expiresAt: Date.now() + 60_000 },
+      undefined, send, retry);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_001);
+    await pending;
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(retry).toHaveBeenLastCalledWith(false);
+    expect(hasHistoryGrant()).toBe(true);
+    for (const [, init] of send.mock.calls) {
+      expect(JSON.parse(String(init?.body)).device_code).toBe('device-test');
+      expect(init?.credentials).toBe('omit');
+    }
+  });
+
+  it('honors slow_down, stops precisely at expiry and never polls a stale code', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(json({ error: 'slow_down' }, 400))
+      .mockResolvedValueOnce(json({ error: 'authorization_pending' }, 400));
+    const pending = expect(awaitHistoryGrant({ ...code(), intervalSeconds: 5, expiresAt: Date.now() + 18_000 },
+      undefined, send)).rejects.toThrow(/expired/);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3001);
+    await pending;
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(hasHistoryGrant()).toBe(false);
+  });
+
+  it('does not save a grant that completed after its dialog closed', async () => {
+    const controller = new AbortController();
+    const send = vi.fn(async () => { controller.abort(); return json(tokens()); });
+    await expect(awaitHistoryGrant(code(), controller.signal, send)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(hasHistoryGrant()).toBe(false);
+  });
+
+  it('cannot resurrect a disconnected grant during a slow refresh', async () => {
+    sessionStorage.setItem('atlas.history.grant', JSON.stringify({ accessToken: 'expired',
+      refreshToken: 'old-refresh', expiresAt: Date.now() - 1 }));
+    const send = vi.fn(async () => { forgetHistoryGrant(); return json(tokens()); });
+    await expect(approvedHistoryMemory(send)).rejects.toThrow(/changed/);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(hasHistoryGrant()).toBe(false);
+  });
+});

@@ -1,115 +1,105 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-import { memoryAddressFromInput, memoryConnectHref } from './memoryConnectHref.js';
+import { memoryAddressFromInput, memoryConnectHref, memoryHost } from './memoryConnectHref.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
-import { clearMemoryTokenForUrl } from '../memory/auth.js';
-import { forgetMemoryUrl, memoryAddress, rememberMemoryUrl, rememberedMemoryUrl } from '../story/rememberedMemory.js';
+import { clearMemoryTokenForUrl, nativeMemoryUrl } from '../memory/auth.js';
+import { forgetMemoryUrl, memoryAddress, pendingMemoryUrl, rememberedMemoryUrl } from '../story/rememberedMemory.js';
+import { clearLocalHandoff } from '../story/localHandoff.js';
+import { CloudIcon } from './icons.js';
 
-/**
- * Connect this viewer to a Companion Memory. The address is where the memories live. Signing
- * in to that account happens next, in this tab, when the server asks for it.
- */
-export function ConnectMemorySheet({ onClose }: { onClose: () => void }) {
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  const savedAddress = rememberedMemoryUrl();
-  const [address, setAddress] = useState(
-    () => new URL(window.location.href).searchParams.get('memory') ?? savedAddress ?? '',
-  );
-  const [error, setError] = useState<string | null>(null);
-
+/** Native top layer keeps the globe and XR preview inert and handles focus
+ * restoration and keyboard traversal even as the available actions change. */
+export function MemoryDialog({ title, onClose, children, busy = false }: {
+  title: string; onClose: () => void; children: ReactNode; busy?: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); onCloseRef.current(); }
-      if (event.key === 'Tab' && dialogRef.current) {
-        const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), summary, a[href]'))
-          .filter((element) => element.getClientRects().length > 0);
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!dialogRef.current.contains(document.activeElement) && first && last) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus();
-        } else if (event.shiftKey && document.activeElement === first && last) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus(); }
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); previous?.focus(); };
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
   }, []);
+
+  return (
+    <dialog className="mc-dialog" ref={dialog} aria-labelledby="atlas-connect-title"
+      onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
+      onClick={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
+      <div className="mc-body">
+        <header>
+          <h2 id="atlas-connect-title"><CloudIcon aria-hidden="true"/>{title}</h2>
+          <button type="button" className="mc-close" aria-label="Close connection" disabled={busy} onClick={onClose}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"/>
+            </svg>
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+export function ConnectMemorySheet({ onClose, connectedUrl }: { onClose: () => void; connectedUrl?: string }) {
+  const saved = rememberedMemoryUrl();
+  const current = memoryAddress(new URL(window.location.href).searchParams.get('memory'));
+  const [address, setAddress] = useState(() => current ?? memoryAddress(connectedUrl) ?? saved ?? '');
+  const [error, setError] = useState('');
+  // A configured or native Memory takes precedence on startup. Don't offer
+  // an approval that would silently reload the previously configured server.
+  const directOnly = Boolean(nativeMemoryUrl() || (import.meta as unknown as { env: Record<string, string> }).env.VITE_MEMORY_URL);
+  const [direct, setDirect] = useState(directOnly || !!connectedUrl);
+  const goDirect = (enabled: boolean) => {
+    setError('');
+    setDirect(enabled);
+  };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-
     const normalized = memoryAddressFromInput(window.location.href, address);
-    const next = normalized ? memoryConnectHref(window.location.href, normalized) : null;
-
+    const next = normalized && memoryConnectHref(window.location.href, normalized);
     if (!normalized || !next) {
-      setError('Enter an HTTPS Memory page or API address without account details.');
+      setError('Enter an HTTPS Memory page or API address without a password or token.');
       return;
     }
-
-    rememberMemoryUrl(normalized);
+    pendingMemoryUrl(normalized);
+    clearLocalHandoff();
     window.location.assign(next);
   };
 
   const forget = () => {
-    if (!forgetMemoryUrl()) {
-      setError('This browser could not forget the saved address. Check site storage settings.');
+    const target = current ?? saved;
+    if (saved && target === saved && !forgetMemoryUrl()) {
+      setError('Check site storage settings to forget this address.');
       return;
     }
+    pendingMemoryUrl(null);
+    if (target) clearMemoryTokenForUrl(target);
+    clearLocalHandoff();
     const next = new URL(window.location.href);
-    const currentMemory = memoryAddress(next.searchParams.get('memory'));
-    if (savedAddress) clearMemoryTokenForUrl(savedAddress);
-    if (!currentMemory || currentMemory === savedAddress) {
-      next.searchParams.delete('memory');
-      next.searchParams.delete('token');
-      next.searchParams.delete('apiKey');
-    }
-    window.location.assign(next.href);
+    for (const key of ['memory', 'token', 'apiKey', 'xrReturn']) next.searchParams.delete(key);
+    window.location.replace(next.href);
   };
 
   return (
-    <div className="atlas-connect-scrim" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={dialogRef} className="atlas-connect-card" role="dialog" aria-modal="true" aria-labelledby="atlas-connect-title">
-        <div className="atlas-connect-head">
-          <div>
-            <h2 id="atlas-connect-title">Bring in your history</h2>
-            <p className="atlas-connect-lede">Choose a Companion Memory to place your moments on the globe.</p>
-          </div>
-          <button ref={closeRef} type="button" className="atlas-connect-close" aria-label="Close connection" onClick={onClose}>×</button>
-        </div>
-        <HistoryGrantConnect />
-        <details className="atlas-direct-connect" open={address ? true : undefined}>
-          <summary>Use a Memory address instead</summary>
-          <form className="atlas-auth-form" onSubmit={submit}>
-            <p className="atlas-auth-note">Use this if you already have a Memory address and want a direct connection.</p>
-            <label>
-              Companion Memory address
-              <input
-                type="url"
-                inputMode="url"
-                autoComplete="url"
-                placeholder="https://memory.example.com"
-                value={address}
-                onChange={(event) => {
-                  setAddress(event.target.value);
-                  setError(null);
-                }}
-                required
-              />
-            </label>
-            {error && <span className="atlas-auth-error" role="alert">{error}</span>}
-            <div className="atlas-auth-actions">
-              <button className="atlas-btn" type="submit">Connect directly</button>
-              {savedAddress && <button className="atlas-btn ghost" type="button" onClick={forget}>Forget address</button>}
-            </div>
-          </form>
-        </details>
-      </div>
-    </div>
+    <MemoryDialog title={direct && connectedUrl ? 'Companion Memory' : 'Connect your memories'} onClose={onClose}>
+      {direct ? (
+        <form className="mc-flow" onSubmit={submit}>
+          {connectedUrl && <p>Connected to <b>{memoryHost(connectedUrl)}</b>.</p>}
+          <label htmlFor="mc-address">Memory address</label>
+          <input id="mc-address" type="url" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false}
+            placeholder="https://memory.example.com/memory" value={address} required aria-invalid={!!error}
+            aria-describedby={error ? 'mc-address-error' : 'mc-address-hint'}
+            onChange={event => { setAddress(event.target.value); setError(''); }}/>
+          <p className="mc-muted" id="mc-address-hint">Paste the link from your Memory page. Sign in if prompted. Atlas remembers the address after it connects.</p>
+          {error && <p id="mc-address-error" role="alert">{error}</p>}
+          <button type="submit" className="mc-primary">Connect directly</button>
+          {(saved || current) && <button className="mc-secondary" type="button" onClick={forget}>
+            {current ? 'Disconnect from this server' : 'Forget saved address'}
+          </button>}
+        </form>
+      ) : <HistoryGrantConnect />}
+      {!directOnly && <button type="button" className="mc-alternative" onClick={() => goDirect(!direct)}>
+        {direct ? 'Use Companion approval instead' : 'Use a Memory address instead'}
+      </button>}
+    </MemoryDialog>
   );
 }

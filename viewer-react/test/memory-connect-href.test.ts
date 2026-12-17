@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { memoryConnectHref } from '../src/ui/memoryConnectHref.js';
+import { historyConnectHref, memoryConnectHref } from '../src/ui/memoryConnectHref.js';
 
 const PAGE = 'https://atlas.example/?view=abc&memory=https%3A%2F%2Fold.example';
 
@@ -36,6 +36,18 @@ describe('memoryConnectHref', () => {
     )).toBe('https://atlas.ci.computer/?memory=https%3A%2F%2Fci-memory-ci-marketplace-core-2-aa.ci0.pw%2Fapi');
   });
 
+  it('routes a Marketplace Memory root to its API and leaves standalone roots alone', () => {
+    for (const [address, expected] of [
+      ['https://ci-memory-ci-marketplace-core-2-aa.ci0.pw', 'https://ci-memory-ci-marketplace-core-2-aa.ci0.pw/api'],
+      ['https://ci-memory.example', 'https://ci-memory.example/'],
+      ['https://other.ci0.pw', 'https://other.ci0.pw/'],
+    ]) {
+      const clean = new URL(memoryConnectHref('https://atlas.example/?code=a&state=b&xrReturn=1&t=123#old', address)!);
+      expect([...clean.searchParams]).toEqual([['memory', expected]]);
+      expect(clean.hash).toBe('');
+    }
+  });
+
   it('drops old server credentials and a story when selecting a new Memory', () => {
     const page = 'https://atlas.example/?story=https%3A%2F%2Fpublic.example%2Fstory.json&memory=https%3A%2F%2Fold.example&token=old-secret&apiKey=old-key&view=abc';
     expect(memoryConnectHref(page, 'https://new.example')).toBe(
@@ -53,5 +65,16 @@ describe('memoryConnectHref', () => {
     expect(memoryConnectHref(PAGE, 'https://memory.example.com/memory?token=secret')).toBeNull();
     expect(memoryConnectHref(PAGE, 'https://memory.example.com/#token')).toBeNull();
     expect(memoryConnectHref(PAGE, 'https://memory.example.com/?token=secret')).toBeNull();
+  });
+});
+
+describe('return from history approval', () => {
+  it('resets old sources and handoffs while preserving the chosen day and headset', () => {
+    const next = historyConnectHref(PAGE + '&memoryStart=2026-01-03&renderer=xr&t=10&xrReturn=1&story=sample&token=old&code=secret#other');
+    expect(next).toBe('https://atlas.example/?memoryStart=2026-01-03&renderer=xr');
+  });
+
+  it('keeps the requested AR mode', () => {
+    expect(historyConnectHref('https://atlas.example/?view=ar&apiKey=old')).toBe('https://atlas.example/?view=ar');
   });
 });

@@ -4,6 +4,10 @@ import { isMemoryAuthError, signInToMemory } from '../memory/auth.js';
 import { portalSignInAvailable, startPortalSignIn } from '../auth/portalReturn.js';
 import { DeleteMemoryAccount } from './DeleteMemoryAccount.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
+import { ConnectMemorySheet } from './ConnectMemorySheet.js';
+import { historyConnectHref, memoryHost } from './memoryConnectHref.js';
+import { SAMPLE_STORY_URL } from '../story/useStory.js';
+import { pendingMemoryUrl } from '../story/rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 
@@ -20,6 +24,7 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
   error: string | null; memoryUrl?: string; historyScope?: boolean;
 }) {
   const authError = Boolean(memoryUrl) && isMemoryAuthError(error);
+  const [change, setChange] = useState(false);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [email, setEmail] = useState('');
@@ -59,53 +64,59 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
     }
   };
 
+  const sample = new URL(historyConnectHref(window.location.href));
+  sample.searchParams.set('story', SAMPLE_STORY_URL);
+  const trySample = <a className="mc-sample" href={sample.href} onClick={() => pendingMemoryUrl(null)}>Explore the sample trip</a>;
+  const networkIssue = /couldn.?t reach|network|cors/i.test(error ?? '');
+
   if (historyScope) {
+    const expired = isMemoryAuthError(error) || /expired|connect again/i.test(error ?? '');
     return (
-      <div className="atlas-boot">
-        <div className="msg" role="alert">
-          <strong>Couldn’t load your approved Memory.</strong>
-          <span>{error ?? 'The approved Memory could not be reached.'}</span>
-          <HistoryGrantConnect />
-          <button className="atlas-btn" type="button" onClick={retry}>Try again</button>
-        </div>
-      </div>
+      <main className="mc-recovery">
+        <section className="mc-body">
+          <h1>{expired ? 'Reconnect your Memory' : 'Memory is unavailable'}</h1>
+          <p role="alert">{expired ? 'Your approval needs to be renewed. Choose your Memory in Companion and return here.'
+            : networkIssue ? 'Check your connection. If the server is online, ask its owner to allow this Atlas address in the Memory app settings.'
+            : error ?? 'Check your connection and try again.'}</p>
+          {!expired && <button className="mc-primary" type="button" onClick={retry}>Try again</button>}
+          {expired ? <HistoryGrantConnect renewal /> :
+            <button className="mc-secondary" type="button" onClick={() => setChange(true)}>Change connection</button>}
+          {trySample}
+        </section>
+        {change && <ConnectMemorySheet onClose={() => setChange(false)} />}
+      </main>
     );
   }
 
   return (
-    <div className="atlas-boot">
-      <div className="msg" role={authError ? 'alert' : undefined}>
-        <strong>{authError ? 'Sign in to load your memories' : 'Couldn’t load a story.'}</strong>
-        <span>
-          {authError
-            ? 'Your Companion Memory session is missing or expired. Sign in here to reconnect this tab.'
-            : error ?? 'Append ?story=&lt;url&gt; to view one.'}
-        </span>
-        <div className="atlas-auth-actions">
-          {authError && !open && !deleting && portal && memoryUrl && (
-            <button className="atlas-btn primary" type="button" onClick={() => void beginPortalSignIn()}>
+    <main className="mc-recovery">
+      <section className="mc-body">
+        <h1>{authError ? 'Sign in to Memory' : memoryUrl ? 'Couldn’t reach Memory' : 'Couldn’t load this story'}</h1>
+        {memoryUrl && <p>Server <b>{memoryHost(memoryUrl)}</b></p>}
+        {!deleting && !open && (
+          <div className="mc-flow">
+            <p role="alert">{authError
+              ? 'Sign in to this server, or change the connection to use Companion approval.'
+              : memoryUrl && networkIssue ? 'Check the server address and connection. The server must allow access from this Atlas app.'
+              : error ?? 'Check the link and try again.'}</p>
+            {authError && portal && <button className="mc-primary" type="button" onClick={() => void beginPortalSignIn()}>
               Sign in with Companion
-            </button>
-          )}
-          {authError && !open && !deleting && (
-            <button className={portal ? 'atlas-btn ghost' : 'atlas-btn primary'} type="button" onClick={() => setOpen(true)}>
+            </button>}
+            {authError && <button className={portal ? 'mc-secondary' : 'mc-primary'} type="button" onClick={() => setOpen(true)}>
               Sign in to Companion Memory
-            </button>
-          )}
-          {authError && !open && !deleting && signInError && (
-            <span className="atlas-auth-error" role="alert">{signInError}</span>
-          )}
-          {authError && !open && !deleting && memoryUrl && (
-            <button className="atlas-btn ghost danger" type="button" onClick={() => setDeleting(true)}>
-              Delete my account
-            </button>
-          )}
-          <button className="atlas-btn" type="button" onClick={retry} disabled={busy}>
-            Try again
-          </button>
-        </div>
+            </button>}
+            {signInError && <p role="alert">{signInError}</p>}
+            <button className={authError ? 'mc-secondary' : 'mc-primary'} type="button" onClick={retry}>Try again</button>
+            {memoryUrl && <button className="mc-secondary" type="button" onClick={() => setChange(true)}>Change connection</button>}
+            {trySample}
+            {authError && memoryUrl && <details>
+              <summary>Account options</summary>
+              <button className="mc-secondary" type="button" onClick={() => setDeleting(true)}>Delete my account</button>
+            </details>}
+          </div>
+        )}
         {authError && open && (
-          <form className="atlas-auth-form" onSubmit={submit}>
+          <form className="mc-flow" onSubmit={submit}>
             <label>
               Email
               <input
@@ -127,21 +138,22 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
               />
             </label>
             {signInError && <span className="atlas-auth-error" role="alert">{signInError}</span>}
-            <div className="atlas-auth-actions">
-              <button className="atlas-btn primary" type="submit" disabled={busy}>
+            <div className="mc-row">
+              <button className="mc-primary" type="submit" disabled={busy}>
                 {busy ? 'Signing in…' : 'Sign in'}
               </button>
-              <button className="atlas-btn ghost" type="button" onClick={() => setOpen(false)} disabled={busy}>
+              <button className="mc-secondary" type="button" onClick={() => setOpen(false)} disabled={busy}>
                 Cancel
               </button>
             </div>
-            <span className="atlas-auth-note">Your access token stays in this browser tab and is never added to the URL.</span>
+            <span className="mc-muted">Your access token stays in this browser tab and is never added to the URL.</span>
           </form>
         )}
         {authError && deleting && memoryUrl && (
           <DeleteMemoryAccount memoryUrl={memoryUrl} onClose={() => setDeleting(false)} />
         )}
-      </div>
-    </div>
+      </section>
+      {change && <ConnectMemorySheet onClose={() => setChange(false)} />}
+    </main>
   );
 }

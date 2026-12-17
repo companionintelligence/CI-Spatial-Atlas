@@ -1,74 +1,168 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  approvedHistoryMemory, awaitHistoryGrant, beginHistoryGrant, hasHistoryGrant,
-  type HistoryDeviceCode,
+  awaitHistoryGrant, beginHistoryGrant, forgetHistoryGrant, hasHistoryGrant, type HistoryDeviceCode,
 } from '../auth/historyGrant.js';
+import { clearLocalHandoff } from '../story/localHandoff.js';
+import { pendingMemoryUrl } from '../story/rememberedMemory.js';
+import { historyConnectHref } from './memoryConnectHref.js';
+import { ClockIcon, LockIcon } from './icons.js';
+import './MemoryConnection.css';
 
-/** Start a separate, person-approved history connection without asking for a server address. */
-export function HistoryGrantConnect() {
+type Step = 'ready' | 'request' | 'approval' | 'loading' | 'expired' | 'failed';
+
+/** Portal issues one short-lived code per explicit request. No timer, opener
+ * or navigation may keep using the previous code after cancellation. */
+export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) {
+  const [step, setStep] = useState<Step>('ready');
   const [code, setCode] = useState<HistoryDeviceCode | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [networkRetry, setNetworkRetry] = useState(false);
+  const [error, setError] = useState('');
+  const [seconds, setSeconds] = useState(0);
   const controller = useRef<AbortController | null>(null);
+  const approvalLink = useRef<HTMLAnchorElement>(null);
+  const primary = useRef<HTMLButtonElement>(null);
 
   useEffect(() => () => controller.current?.abort(), []);
 
-  const finish = async () => {
-    await approvedHistoryMemory();
-    // This approval chooses the Memory in Portal. A prior pasted URL or story
-    // must not override that choice when the viewer reloads.
-    const next = new URL(window.location.href);
-    for (const key of ['memory', 'story', 'token', 'apiKey']) next.searchParams.delete(key);
-    window.location.assign(next.href);
+  useEffect(() => {
+    if (step !== 'approval' || !code) {
+      if (step === 'failed' || step === 'expired') primary.current?.focus();
+      return;
+    }
+    approvalLink.current?.focus();
+    const pending = controller.current;
+    const update = () => {
+      if (!pending || pending.signal.aborted || pending !== controller.current) return;
+      const remaining = Math.ceil((code.expiresAt - Date.now()) / 1000);
+      if (remaining <= 0) {
+        pending.abort();
+        setStep('expired');
+        setCode(null);
+      } else setSeconds(remaining);
+    };
+    // A mobile browser often freezes the timer while Portal is in front.
+    const timer = window.setInterval(update, 1000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [code, step]);
+
+  const openHistory = () => {
+    setStep('loading');
+    pendingMemoryUrl(null);
+    clearLocalHandoff();
+    // useStory resolves the approved server exactly once, on load. The origin
+    // can never come from a pasted address or a previously remembered URL.
+    window.location.assign(historyConnectHref(window.location.href));
+  };
+
+  const disconnect = () => {
+    if (!forgetHistoryGrant()) {
+      setError('Atlas couldn’t disconnect this tab. Check the browser’s storage settings.');
+      setStep('failed');
+      return;
+    }
+    pendingMemoryUrl(null);
+    clearLocalHandoff();
+    window.location.replace(historyConnectHref(window.location.href));
   };
 
   const start = async () => {
     controller.current?.abort();
-    const signal = new AbortController();
-    controller.current = signal;
-    setBusy(true);
-    setError(null);
+    const current = new AbortController();
+    controller.current = current;
+    const { signal } = current;
+    setStep('request');
+    setError('');
     setCode(null);
+    setNetworkRetry(false);
+    const timeout = window.setTimeout(() => {
+      if (signal.aborted) return;
+      current.abort();
+      setError('Companion took too long to respond. Check your connection and try again.');
+      setStep('failed');
+    }, 20_000);
     try {
-      const pending = await beginHistoryGrant();
-      if (signal.signal.aborted) return;
+      const pending = await beginHistoryGrant(fetch, signal);
+      window.clearTimeout(timeout);
+      if (signal.aborted) return;
+      setSeconds(Math.ceil((pending.expiresAt - Date.now()) / 1000));
       setCode(pending);
-      await awaitHistoryGrant(pending, signal.signal);
-      if (signal.signal.aborted) return;
-      await finish();
+      setStep('approval');
+      // Open the prefilled page when the browser still counts this as a
+      // user gesture. The same link stays available if a popup is blocked.
+      if (navigator.userActivation?.isActive) {
+        try { window.open(pending.verificationUrl, '_blank', 'noopener,noreferrer'); }
+        catch { /* The person can still follow the approval link below. */ }
+      }
+      await awaitHistoryGrant(pending, signal, fetch, setNetworkRetry);
+      if (!signal.aborted) openHistory();
     } catch (caught) {
-      if (!signal.signal.aborted) setError(caught instanceof Error ? caught.message : 'Companion approval failed.');
+      if (signal.aborted) return;
+      const message = caught instanceof Error ? caught.message : 'Companion approval failed.';
+      setCode(null);
+      setError(message);
+      setStep(message.includes('expired') ? 'expired' : 'failed');
     } finally {
-      if (!signal.signal.aborted) setBusy(false);
+      window.clearTimeout(timeout);
     }
   };
 
-  const retry = async () => {
-    setBusy(true);
-    setError(null);
-    try { await finish(); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : 'Couldn’t load the approved Memory.'); }
-    finally { setBusy(false); }
+  const cancel = () => {
+    controller.current?.abort();
+    setCode(null);
+    setStep('ready');
+    requestAnimationFrame(() => primary.current?.focus());
   };
 
+  if (step === 'request' || step === 'loading') return (
+    <div className="mc-flow">
+      <p role="status">{step === 'request' ? 'Requesting a secure code…' : 'Approved. Loading your memories…'}</p>
+      {step === 'request' && <button className="mc-secondary" type="button" onClick={cancel}>Cancel</button>}
+    </div>
+  );
+
+  if (step === 'approval' && code) return (
+    <section className="mc-flow" aria-label="Companion history approval">
+      <p>Match the code, pick your Memory and choose <b>Connect this device</b>. Then return to Atlas.</p>
+      <div className="mc-code">
+        <strong>{code.userCode}</strong>
+        <span role="timer"><ClockIcon aria-hidden="true"/> {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} left</span>
+      </div>
+      <a ref={approvalLink} className="mc-primary" href={code.verificationUrl} target="_blank" rel="noopener noreferrer">
+        Open Companion approval <span aria-hidden="true">↗</span>
+      </a>
+      <p className="mc-muted" role="status">{networkRetry
+        ? 'Connection interrupted. Atlas will keep checking this code.'
+        : 'Waiting for approval. Leave this tab open.'}</p>
+      <div className="mc-row">
+        <button type="button" onClick={cancel}>Cancel</button>
+        <button type="button" onClick={() => void start()}>Get a new code</button>
+      </div>
+    </section>
+  );
+
+  const canResume = !renewal && step === 'ready' && hasHistoryGrant();
   return (
-    <section aria-label="Companion history approval">
-      <p className="atlas-auth-note">Choose one Companion Memory in Portal to show its located history here.</p>
-      <button className="atlas-btn primary" type="button" disabled={busy} onClick={() => void start()}>
-        {busy ? 'Waiting for approval…' : 'Connect with Companion'}
+    <section className="mc-flow" aria-label="Companion history approval">
+      {step === 'ready' && !renewal && <>
+        <p>{canResume ? 'This tab already has approval. Resume your Memory or choose a different one in Companion.'
+          : 'See your photos and places on the globe. Choose one Memory in Companion, then return to Atlas.'}</p>
+        <p className="mc-muted mc-privacy"><LockIcon aria-hidden="true"/>Read-only access in this tab. Your messages stay private.</p>
+      </>}
+      {step === 'expired' && <p role="alert">This code expired. Get a new code and close the old approval page.</p>}
+      {step === 'failed' && <p role="alert">{error}</p>}
+      {canResume && <button className="mc-primary" type="button" onClick={openHistory}>Resume approved Memory</button>}
+      <button ref={primary} className={canResume ? 'mc-secondary' : 'mc-primary'} type="button" onClick={() => void start()}>
+        {step === 'failed' || step === 'expired' ? 'Get a new code' : renewal ? 'Renew approval' :
+          canResume ? 'Choose another Memory' : 'Connect with Companion'}
       </button>
-      {code && busy && (
-        <p className="atlas-auth-note" role="status">
-          <a href={code.verificationUrl} target="_blank" rel="noopener noreferrer">Open Companion approval</a>
-          {' '}and enter code <strong>{code.userCode}</strong>. Select the Memory you want Atlas to read.
-        </p>
-      )}
-      {hasHistoryGrant() && !busy && (
-        <button className="atlas-btn ghost" type="button" onClick={() => void retry()}>
-          Retry approved Memory
-        </button>
-      )}
-      {error && <span className="atlas-auth-error" role="alert">{error}</span>}
+      {step === 'ready' && !renewal && <p className="mc-notice">Opens Companion in a new tab.</p>}
+      {renewal && hasHistoryGrant() && <button className="mc-secondary" type="button" onClick={disconnect}>Disconnect this tab</button>}
+      {step === 'failed' && window.location.origin !== 'https://atlas.ci.computer' &&
+        <a className="mc-secondary" href="https://atlas.ci.computer/" target="_blank" rel="noopener noreferrer">Open hosted Atlas ↗</a>}
     </section>
   );
 }
