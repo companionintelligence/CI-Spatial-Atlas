@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
+import { pinVisible } from '../renderers/pinVisibility.js';
 import { PinIcon, ImagesIcon, ClockIcon } from './icons.js';
 import { mediaThumb, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
 
@@ -83,7 +84,6 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
       if (viewer.isDestroyed()) return;
       const located = memoriesRef.current.filter((m) => m.lat != null && m.lon != null);
       const next: { m: AtlasMemory; x: number; y: number; below: boolean }[] = [];
-      const camera = scene.camera.positionWC;
       const width = scene.canvas.clientWidth;
       const height = scene.canvas.clientHeight;
       const compact = width <= 760 || height <= 590;
@@ -91,13 +91,7 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
       const cardH = compact ? 74 : 102;
       for (const m of located) {
         const carto = Cesium.Cartesian3.fromDegrees(m.lon!, m.lat!);
-        // Cull the far side of the globe — without this, cards for places
-        // behind the Earth still project to valid screen coords and float over
-        // the front face. Horizon test: the outward surface normal at the point
-        // must face the camera, i.e. the camera sits in that point's hemisphere.
-        const normal = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(carto, new Cesium.Cartesian3());
-        const toCamera = Cesium.Cartesian3.subtract(camera, carto, new Cesium.Cartesian3());
-        if (scene.mode === Cesium.SceneMode.SCENE3D && normal && Cesium.Cartesian3.dot(normal, toCamera) <= 0) continue;
+        if (!pinVisible(scene, carto)) continue;
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, carto);
         if (!win || win.x < 0 || win.x > width || win.y < 0 || win.y > height) continue;
 

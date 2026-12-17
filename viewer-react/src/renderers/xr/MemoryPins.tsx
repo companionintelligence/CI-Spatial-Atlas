@@ -27,7 +27,8 @@ import { useFrame } from '@react-three/fiber';
 import { Color, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { AtlasMemory } from '../../model/atlasModel.js';
-import { earthToPlayer, geodeticToEarth, type WorldTransform } from './worldTransform.js';
+import { aboveHorizon } from '../horizon.js';
+import { earthToPlayer, playerToEarth, geodeticToEarth, type WorldTransform } from './worldTransform.js';
 import { drawLabelCard, labelFontReady, type LabelCard } from './labelCard.js';
 import { paintPhoto, photoSource } from './memoryPhoto.js';
 import { advancePinTrigger, pinOnRay, type PinTriggerState, type RayPin } from './pinRayPick.js';
@@ -43,7 +44,7 @@ const CARD_ANGLE = 0.108;
 
 const _p = new Vector3();
 const _n = new Vector3();
-const _toHead = new Vector3();
+const _eye = new Vector3();
 const _m = new Matrix4();
 const _q = new Quaternion();
 const _scale = new Vector3();
@@ -63,15 +64,10 @@ interface PinPoint {
 
 /** Place a pin in player space; returns its distance from the head, or -1 if it
  *  is over the horizon. */
-function locate(t: WorldTransform, head: Vector3, point: PinPoint, target: Vector3): number {
+function locate(t: WorldTransform, head: Vector3, eye: Vector3, point: PinPoint, target: Vector3): number {
+  if (!aboveHorizon(eye, point.earth)) return -1;
   earthToPlayer(t, point.earth, target);
-  // Horizon test: the viewer must be on the outward side of the tangent plane
-  // at the pin. The normal is an Earth-space direction, so it comes across into
-  // player space with the world's rotation.
-  _n.copy(point.earth).normalize().applyQuaternion(t.quaternion);
-  _toHead.copy(head).sub(target);
-  if (_toHead.dot(_n) <= 0) return -1;
-  return _toHead.length();
+  return head.distanceTo(target);
 }
 
 /**
@@ -161,6 +157,7 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
     if (!mesh) return;
     const t = world.transform;
     const head = world.head;
+    playerToEarth(t, head, _eye);
 
     const rank = state.clock.elapsedTime > nextRank.current;
     if (rank) {
@@ -175,8 +172,8 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
 
     for (let i = 0; i < points.length; i++) {
       const point = points[i]!;
-      const distance = locate(t, head, point, _p);
-      point.position.copy(_p);
+      const distance = locate(t, head, _eye, point, _p);
+      if (distance >= 0) point.position.copy(_p);
       point.visible = distance >= 0;
       rayPins[i]!.visible = point.visible;
       if (distance < 0) {
@@ -238,7 +235,7 @@ export function MemoryPins({ world, memories, focusedId, onPick, maxLabels = 6 }
   const pick = onPick
     ? (event: ThreeEvent<MouseEvent>) => {
         const index = event.instanceId;
-        if (index == null) return;
+        if (index == null || !points[index]?.visible) return;
         event.stopPropagation();
         // A drag that happens to finish over a pin still fires a click; the
         // person was spinning the globe, not choosing this memory.
@@ -318,7 +315,8 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
   useFrame((state, _delta, frame) => {
     const node = mesh.current;
     if (!node || !card) return;
-    const distance = locate(world.transform, world.head, point, _p);
+    playerToEarth(world.transform, world.head, _eye);
+    const distance = locate(world.transform, world.head, _eye, point, _p);
     node.visible = distance > 0;
     if (distance < 0) return;
 
@@ -330,7 +328,7 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
     node.quaternion.copy(_cameraQuat);
     const immersive = state.gl.xr.isPresenting;
     const height = card.hasPhoto
-      ? distance * (immersive ? 0.52 : 0.39) / card.aspect
+      ? distance * (immersive ? 0.48 : 0.39) / card.aspect
       : distance * CARD_ANGLE * (focused && immersive ? 1.36 : 1);
     node.scale.set(height * card.aspect, height, 1);
     // Sit the card above the pin along the *screen's* up axis, so it never
@@ -353,7 +351,7 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
 
   if (!card) return null;
   return (
-    <mesh name={card.hasPhoto ? 'memory-photo' : 'memory-label'} ref={mesh} renderOrder={21} frustumCulled={false}>
+    <mesh name={card.hasPhoto ? 'memory-photo' : 'memory-label'} ref={mesh} renderOrder={23} frustumCulled={false}>
       <planeGeometry args={[1, 1]} />
       <meshBasicMaterial map={card.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>

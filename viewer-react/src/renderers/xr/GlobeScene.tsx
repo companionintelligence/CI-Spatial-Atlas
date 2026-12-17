@@ -333,7 +333,7 @@ export function GlobeScene({
     if (focusedStop?.timeMs === activeMs) return focusedStop;
     return journey ? activeMemoryAt(windowed, activeMs) : nearestMemory(windowed, activeMs);
   }, [windowed, focusedStop, activeMs, timeFiltered, journey]);
-  const weather = useWeather(offline ? null : activeMemory, activeMs);
+  const weather = useWeather(activeMemory, activeMs);
   const weatherPreset = useMemo(() => weatherScenePreset(weather), [weather]);
 
   // Arrive looking at the person's own memories. Once, when they first land: a
@@ -626,9 +626,9 @@ export function GlobeScene({
       lines: [
         activeMemory ? `${when.whenTime} solar · ${when.tod}` : `${when.whenTime} UTC`,
         ...(weather ? [
-          `${Math.round(weather.tempC)}°C · ${weather.label}`,
+          `${Math.round(weather.tempC)}°C` + (weather.code < 0 ? '' : ' · ' + weather.label),
           ...(weather.illustrative ? ['Illustrative weather'] : []),
-          ...(weather.attribution ? ['Open-Meteo estimate'] : []),
+          ...(weather.day ? ['Meteostat · CC BY 4.0'] : weather.attribution ? ['Open-Meteo estimate'] : []),
         ] : []),
         timeCountLabel(timeFiltered, windowed.length, memories.length, days),
       ],
@@ -735,12 +735,12 @@ export function GlobeScene({
         {/* Keep the persistent cards outside the planet's silhouette. The
             centre stays available for routes, pins and the place itself. */}
         {session &&
-          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.52, 0.46, -1.22]} height={0.22} />}
+          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.56, 0.46, -1.22]} height={0.22} />}
         {session && legLabel && !showHelp &&
           <InfoPanel world={world} heading={legLabel} lines={[metrics]} position={[0, -0.445, -1.24]} height={0.14} />}
         {/* The clock stays beside the globe in the same arrival frame. */}
         {clock && session ? (
-          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.52, 0.46, -1.22]} height={0.16 + (clock.lines.length - 2) * 0.036} />
+          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.56, 0.46, -1.22]} height={0.16 + (clock.lines.length - 2) * 0.036} />
         ) : null}
         {session && credits.length > 0 &&
           <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1 + (credits.length - 1) * 0.026} />}

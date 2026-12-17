@@ -437,10 +437,16 @@ export function AtlasApp() {
   // playing a journey built from it.
   const sbEntries = useMemo(() => {
     if (!baseModel) return [];
+    const captions = new Map(sb.draft.captions?.map(c => [c.id, c.text]));
+    const originals = new Map(baseModel.memories.map(m => [m.id, m]));
     return sb.draft.memoryIds
-      .map((id) => baseModel.memories.find((m) => m.id === id))
+      .map(id => {
+        const original = originals.get(id);
+        const narrative = captions.get(id);
+        return original && narrative ? { ...original, narrative } : original;
+      })
       .filter((m): m is AtlasMemory => !!m);
-  }, [baseModel, sb.draft.memoryIds]);
+  }, [baseModel, sb.draft.memoryIds, sb.draft.captions]);
 
   const peopleGroups = useMemo(() => (baseModel ? groupByPerson(baseModel.memories) : []), [baseModel]);
 
@@ -486,9 +492,11 @@ export function AtlasApp() {
     () => (focusedId && focused ? focused : model ? activeMemoryAt(model.memories, currentMs) : null),
     [model, currentMs, focusedId, focused],
   );
-  // The scene follows the playhead even when its detail card is closed. Archive
-  // weather is a modeled estimate; the inspector only shows it for that place.
-  const weather = useWeather(offlinePack || searchedPlace || viewContext !== 'memory' ? null : currentPlace, Number.isFinite(currentMs) ? currentMs : undefined);
+  // The sky follows the playhead even when the detail card is closed.
+  const weather = useWeather(searchedPlace || viewContext !== 'memory' ? null : currentPlace, Number.isFinite(currentMs) ? currentMs : undefined);
+  // The card describes the stop's timestamp, even while the sky follows
+  // a playhead that is travelling towards the next memory.
+  const visitWeather = useWeather(focused);
 
   // Sync React state from the Cesium clock (throttled) so the Time Machine + the
   // "sky follows the moment" readout track playback.
@@ -1266,7 +1274,9 @@ export function AtlasApp() {
   // every shape twice, z-fighting two coincident surfaces and giving each two
   // pick targets.
   const draw = useAuthoring(viewer, {
-    story: loadedStory,
+    // Sample waypoints already have a selectable scene pin. Adopting them as
+    // drawings creates a second hit target and leaks sample pins into exports.
+    story: isSample ? null : loadedStory,
     enabled: drawing,
     allowGeocoding: !buildings,
     // Drawn shapes now survive a reload. Same bucket rule as the layer stack —
@@ -1439,11 +1449,12 @@ export function AtlasApp() {
         if (cleanView) { setCleanView(false); return; }
         if (journalOpen) { setJournalOpen(false); return; }
         if (document.querySelector('.time-jump, .atlas-more[open]')) return;
+        if (focusedId) pause();
         setFocusedId(null);
         return;
       }
       const target = e.target;
-      if (target instanceof HTMLElement && target.closest('input, textarea, select, button, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, button, a, summary, .memory-detail, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       switch (e.key.toLowerCase()) {
         case '/': e.preventDefault(); setPaletteOpen(true); break;
         case 'o': e.preventDefault(); if (viewContext === 'overview') setViewContext('free'); setSceneMode((mode) => mode === '3d' ? '2d' : '3d'); break;
@@ -1458,7 +1469,7 @@ export function AtlasApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, [chrome.topBar, presenting, paletteOpen, connectOpen, memoryOpen,
       shareOpen, lightbox, openDrawer, layersOpen, journalOpen, cleanView, sceneMode, viewContext,
-      pointNorth, frameAll, togglePlay, step]);
+      pointNorth, frameAll, togglePlay, step, pause, focusedId]);
 
   // Opens the share panel rather than copying straight to the clipboard. The
   // old handler copied `location.href`, which does not contain the view its
@@ -1484,7 +1495,7 @@ export function AtlasApp() {
 
   // A "Saved" banner must not outlive the thing it described: editing the draft
   // (or clearing it) invalidates the confirmation.
-  useEffect(() => { setSaveState({ s: 'idle' }); }, [sb.draft.memoryIds, sb.draft.title, sb.draft.visibility]);
+  useEffect(() => { setSaveState({ s: 'idle' }); }, [sb.draft.memoryIds, sb.draft.title, sb.draft.visibility, sb.draft.captions]);
 
   const playPersonJourney = useCallback((g: PersonGroup) => {
     const s = curateJourney(g.memories.map(toEntry), { title: `${g.label} — shared memories`, visibility: 'private' });
@@ -1940,13 +1951,19 @@ export function AtlasApp() {
           <MemoryInspector
             serverMap={offlinePack}
             memory={focused}
-            onDismiss={() => setFocusedId(null)}
+            sample={displaySample && story.id === 'world-postcards'}
+            placeDescription={focused?.placeId ? places.find(p => p.id === focused.placeId)?.description : undefined}
+            onRead={playing ? pause : undefined}
+            caption={focused ? sb.draft.captions?.find(c => c.id === toBaseId(focused.id))?.text : undefined}
+            onCaption={chrome.collect && chrome.scrapbook && focused && canCollect(focused)
+              ? text => sb.setCaption(toBaseId(focused.id), text) : undefined}
+            onDismiss={() => { pause(); setFocusedId(null); }}
             onRooftop={sceneMode === '3d' ? approachPlace : undefined}
             rooftop3D={rooftop3D}
             rooftopBusy={approach}
             related={related}
             place={focused ? placeIndex.get(focused.placeId ?? `name:${focused.place ?? ''}`) ?? null : null}
-            weather={focused?.id === currentPlace?.id ? weather : null}
+            weather={visitWeather}
             onFly={inspect}
             onExpand={() => {
               if (!focused) return;

@@ -1,3 +1,4 @@
+import { readCaptions, maxCaptionLength, type Caption } from './captions.js';
 import { isTravelEdit, type TravelEdit, type TravelChoice } from '../story/travelDisplay.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { Visibility } from '@companion-atlas/story';
@@ -10,6 +11,7 @@ export interface ScrapbookDraft {
    *  whenever the set changes, since the curation was written for the old one. */
   curated: boolean;
   travel?: TravelEdit[];
+  captions?: Caption[];
 }
 
 const PREFIX = 'atlas.scrapbook.v1';
@@ -23,10 +25,11 @@ function read(scope: string | null): ScrapbookDraft {
     if (raw) {
       const p = JSON.parse(raw) as Partial<ScrapbookDraft>;
       // Tolerate hand-edited / older drafts without trusting their shape.
+      const memoryIds = Array.isArray(p.memoryIds) ? p.memoryIds.filter((x): x is string => typeof x === 'string') : [];
       return {
         title: typeof p.title === 'string' ? p.title : '',
         visibility: p.visibility === 'unlisted' || p.visibility === 'public' ? p.visibility : 'private',
-        memoryIds: Array.isArray(p.memoryIds) ? p.memoryIds.filter((x): x is string => typeof x === 'string') : [],
+        memoryIds, captions: readCaptions(p.captions, memoryIds),
         curated: p.curated === true,
         travel: Array.isArray(p.travel) ? p.travel.filter(isTravelEdit) : [],
       };
@@ -47,12 +50,14 @@ function read(scope: string | null): ScrapbookDraft {
  * Companion Memory. Scoping keeps each story's draft intact and the count honest.
  */
 export function useScrapbook(scope: string | null) {
-  const [draft, setDraft] = useState<ScrapbookDraft>(EMPTY);
-
-  // The story id arrives after the async load, so (re)hydrate when scope resolves.
-  useEffect(() => {
-    setDraft(read(scope));
-  }, [scope]);
+  const [owner, setOwner] = useState(scope);
+  const [draft, setDraft] = useState<ScrapbookDraft>(() => scope ? read(scope) : EMPTY);
+  // Reset before committing a new account, so the persistence effect never
+  // writes the old story's notes into the next account's local draft.
+  if (owner !== scope) {
+    setOwner(scope);
+    setDraft(scope ? read(scope) : EMPTY);
+  }
 
   useEffect(() => {
     if (!scope) return; // don't persist against the unscoped key
@@ -65,7 +70,17 @@ export function useScrapbook(scope: string | null) {
   }, []);
   const remove = useCallback((id: string) => {
     setDraft((d) => ({ ...d, memoryIds: d.memoryIds.filter((x) => x !== id),
+      captions: d.captions?.filter(c => c.id !== id),
       travel: d.travel?.filter(e => e.fromId !== id && e.toId !== id), curated: false }));
+  }, []);
+  const setCaption = useCallback((id: string, value: string) => {
+    const text = value.trim().slice(0, maxCaptionLength);
+    setDraft(d => {
+      const captions = (d.captions ?? []).filter(c => c.id !== id);
+      if (text) captions.push({ id, text });
+      const memoryIds = !text || d.memoryIds.includes(id) ? d.memoryIds : [...d.memoryIds, id];
+      return { ...d, captions, memoryIds, curated: false };
+    });
   }, []);
   const setTravel = useCallback((fromId: string, toId: string, mode: TravelChoice) => {
     setDraft(d => ({
@@ -82,7 +97,7 @@ export function useScrapbook(scope: string | null) {
   const has = useCallback((id: string) => draft.memoryIds.includes(id), [draft.memoryIds]);
 
   return {
-    draft, add, remove, clear, setTravel, setTitle, setVisibility, setCurated, has,
+    draft, add, remove, clear, setTravel, setCaption, setTitle, setVisibility, setCurated, has,
     count: draft.memoryIds.length,
   };
 }

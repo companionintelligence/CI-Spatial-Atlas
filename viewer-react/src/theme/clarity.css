@@ -344,8 +344,6 @@
     max-width: 420px; max-height: min(60dvh, var(--available)); display: flex;
   }
   .atlas-app .atlas-inspector.mobile-peek { max-height: 80px; }
-  .atlas-app .atlas-inspector.mobile-peek > :not(.atlas-insp-peek, .dismiss-memory) { display: none; }
-  .atlas-app .atlas-inspector:is(.mobile-peek,.mobile-expanded) > .dismiss-memory { display: flex; }
   .atlas-app .atlas-inspector .atlas-insp-peek { padding: 8px 53px 8px 14px; min-height: 52px; background: var(--atlas-card); display: flex; }
   .atlas-app .atlas-inspector .atlas-insp-peek-arrow { color: var(--atlas-amber); }
   .atlas-app .atlas-menu-head button, .atlas-app .laym-tab, .atlas-app .sb-actions .atlas-btn { min-height: 44px; }
@@ -394,11 +392,6 @@
 .atlas-app .lay-row:disabled { opacity: .63; cursor: default; }
 .atlas-app .lay-row:disabled::after { content: none; }
 .atlas-app .lay-row .lay-label { padding-right: 28px; }
-@media (max-width: 760px) {
-  .atlas-app .atlas-inspector .dismiss-memory { top: 5px; right: 5px; width: 42px; height: 42px; }
-  .atlas-app .atlas-inspector.mobile-expanded .atlas-insp-peek { position: sticky; top: 0; z-index: 2; }
-  .atlas-app .atlas-inspector.mobile-expanded .dismiss-memory { position: sticky; top: 5px; margin: 5px 5px -47px auto; flex-shrink: 0; }
-}
 
 .atlas-presenter .pr-card .pr-title { font: 700 23px/1.2 var(--font-sans); letter-spacing: -.025em; }
 .atlas-presenter .pr-bar { bottom: max(28px, calc(env(safe-area-inset-bottom, 0px) + 24px)); }
@@ -540,9 +533,6 @@
 
 @media (max-width: 760px), (max-height: 590px) {
   .atlas-app:has(.atlas-inspector.mobile-expanded) :is(.atlas-projection, .atlas-globe-controls) { visibility: hidden; }
-  .atlas-app .atlas-inspector.mobile-expanded .atlas-insp-peek { position: sticky; top: 0; z-index: 1; }
-  .atlas-app .atlas-inspector.mobile-expanded .atlas-insp-peek-weather { display: none; }
-  .atlas-app .atlas-inspector.mobile-expanded .dismiss-memory { z-index: 2; }
 }
 
 .atlas-presenter .pr-step.pr-auto { background: var(--primary); color: var(--primary-foreground); }

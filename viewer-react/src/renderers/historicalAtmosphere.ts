@@ -28,6 +28,7 @@ export interface HistoricalAtmospherePreset {
 const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n));
 
 function codeCloudCover(code: number): number {
+  if (code < 0) return 0; // A temperature-only report has no cloud signal.
   if (code === 0) return 0.05;
   if (code === 1) return 0.25;
   if (code === 2) return 0.55;

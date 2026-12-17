@@ -1,0 +1,102 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { MemoryInspector } from '../src/ui/MemoryInspector.js';
+import { nearbyPages, nearbyUrl } from '../src/memory/nearbyPlaces.js';
+import { captionSeed, maxCaptionLength, polishCaption, readCaptions } from '../src/scrapbook/captions.js';
+import type { AtlasMemory } from '../src/model/atlasModel.js';
+import type { MemoryWeather } from '../src/memory/weather.js';
+
+const visit: AtlasMemory = {
+  id: 'sb-postcard-025', title: 'Brooklyn Bridge on foot', timeMs: Date.UTC(2026, 2, 5, 14, 5),
+  gradient: '', place: 'New York, United States', lat: 40.70611, lon: -73.99688,
+  whenDate: 'Mar 5, 2026', whenTime: '9:09 AM', tod: 'day', narrative: 'I heard footsteps.',
+};
+const weather: MemoryWeather = { tempC: 5.6, code: 61, label: 'Rain', source: 'meteostat' };
+
+describe('place details and discovery', () => {
+  const render = (sample: boolean) => renderToStaticMarkup(createElement(MemoryInspector, {
+    memory: visit, related: [{ ...visit, id: 'next' }], sample,
+    onFly() {}, onExpand() {}, onCaption() {}, onDismiss() {}, collected: false,
+  }));
+
+  it('separates the travel narrative, the cited description and optional caption', () => {
+    const html = render(true);
+    expect(html).toContain(visit.narrative);
+    expect(html).toContain('NYC Department of Transportation');
+    expect(html).toContain('1883');
+    expect(html).toContain('Draft a scrapbook caption');
+    expect(html).toContain('Close memory');
+    expect(html).toContain('Around this time');
+    expect(html).not.toContain('Find nearby places on Wikipedia');
+  });
+
+  it('does not interpret personal IDs as sample locations or disclose them on render', () => {
+    const html = render(false);
+    expect(html).not.toContain('NYC Department of Transportation');
+    expect(html).toContain('Find nearby places on Wikipedia');
+    expect(html).not.toContain('en.wikipedia.org/w/api.php');
+    expect(html).toContain('Look up weather');
+  });
+
+  it('bounds and rounds the optional search, including at zero longitude', () => {
+    expect(nearbyUrl(91, 0)).toBeNull();
+    expect(nearbyUrl(NaN, 0)).toBeNull();
+    const url = new URL(nearbyUrl(40.70611, -73.99688)!);
+    expect(url.searchParams.get('ggscoord')).toEqual('40.706|-73.997');
+    expect(nearbyUrl(0, 0)).not.toBeNull();
+  });
+
+  it('orders nearby pages across the date line and excludes ambiguous or distant results', () => {
+    const article = { pageid: 123, title: 'Harbour', extract: 'The harbour opened in 1900. Other text.',
+      coordinates: [{ lat: 0, lon: -179.999 }] };
+    const items = nearbyPages([
+      article, { ...article, title: 'Pier', pageid: 23, coordinates: [{ lat: 0, lon: 179.999 }] },
+      { ...article, pageprops: { disambiguation: '' } }, { ...article, extract: '' },
+      { ...article, coordinates: [{ lat: 0, lon: 0 }] },
+    ], 0, 179.999);
+    expect(items.map(item => item.title)).toEqual(['Pier', 'Harbour']);
+    expect(items[1]).toMatchObject({ distanceM: 222, excerpt: 'The harbour opened in 1900.',
+      url: 'https://en.wikipedia.org/?curid=123' });
+  });
+});
+
+describe('personal scrapbook captions', () => {
+  it('uses visit facts, excludes invented weather, and preserves estimated times', () => {
+    expect(captionSeed(visit, weather)).toContain('6°C, rain');
+    expect(captionSeed(visit, weather)).toContain(visit.title);
+    expect(captionSeed(visit, { ...weather, illustrative: true })).not.toContain('rain');
+    expect(captionSeed({ ...visit, timeEstimated: true })).not.toContain('9:09');
+    expect(captionSeed(visit)).not.toContain('40.706');
+  });
+
+  it('only reads one caption per saved memory, with bounded plain text', () => {
+    const saved = { id: visit.id, text: 'X'.repeat(maxCaptionLength + 90) };
+    expect(readCaptions([null, { id: 'other', text: 'Private' }, saved, saved], [visit.id]))
+      .toEqual([{ id: visit.id, text: 'X'.repeat(maxCaptionLength) }]);
+  });
+
+  it('refuses a model download and respects cancellation before creating a session', async () => {
+    const controller = new AbortController();
+    const create = vi.fn();
+    await expect(polishCaption('note', controller.signal, { create, availability: async () => 'downloadable' }))
+      .rejects.toThrow('No local model');
+    controller.abort();
+    await expect(polishCaption('note', controller.signal, { create, availability: async () => 'available' }))
+      .rejects.toThrow();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('only gives the reviewed text to the local model and cleans up on malformed output', async () => {
+    const signal = new AbortController().signal;
+    const destroy = vi.fn();
+    const prompt = vi.fn(async (_text: string) => 'I heard footsteps.');
+    const model = { availability: async () => 'available', create: async () => ({ prompt, destroy }) };
+    expect(await polishCaption('footsteps', signal, model)).toBe('I heard footsteps.');
+    expect(prompt.mock.calls[0]![0]).toContain('"footsteps"');
+    expect(prompt.mock.calls[0]![0]).not.toContain(visit.place);
+    prompt.mockResolvedValueOnce('Visit https://example.org/');
+    await expect(polishCaption('footsteps', signal, model)).rejects.toThrow('Unusable caption');
+    expect(destroy).toHaveBeenCalledTimes(2);
+  });
+});

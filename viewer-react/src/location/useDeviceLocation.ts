@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
+import { bindPinVisibility } from '../renderers/pinVisibility.js';
 import {
   locationNote,
   nearbyMemories,
@@ -187,6 +188,8 @@ export function useDeviceLocation({
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
       },
     });
+    source.show = false;
+    bindPinVisibility(source, viewer.scene);
     marker.current = { source, dot };
     // dataSources.add resolves on a microtask while remove() is synchronous, so
     // the removal waits for the add, as the memory layer does.
@@ -204,12 +207,12 @@ export function useDeviceLocation({
     if (!current || !viewer || viewer.isDestroyed()) return;
     const { dot } = current;
     if (!position) {
-      dot.show = false;
+      current.source.show = false;
     } else {
       dot.position = new Cesium.ConstantPositionProperty(
         Cesium.Cartesian3.fromDegrees(position.lon, position.lat),
       );
-      dot.show = true;
+      current.source.show = true;
       const ring = dot.ellipse;
       if (ring) {
         const radius = Math.max(position.accuracyMetres ?? 0, 5);

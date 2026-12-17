@@ -8,7 +8,8 @@ import { activeLeg } from '../../story/travel.js';
 import { estimatedPosition } from '../../story/travelDisplay.js';
 import type { JourneyPlayback } from './journeyPlayback.js';
 import { journeyHeight, storyPaths } from './pathData.js';
-import { earthToPlayer, geodeticToEarth } from './worldTransform.js';
+import { aboveHorizon } from '../horizon.js';
+import { earthToPlayer, geodeticToEarth, playerToEarth } from './worldTransform.js';
 import { PathInstances } from './pathInstances.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
@@ -36,7 +37,9 @@ export function StoryPaths({ story, memories, world, journey, instant }: StoryPa
 
   if (paths.capacity === 0) return null;
   return <>
-    <instancedMesh ref={mesh} args={[undefined, undefined, paths.capacity]} frustumCulled={false} renderOrder={22}>
+    {/* All of these materials skip the depth buffer. Render paths (19) behind
+        pins (20), then the moving traveler (21–22), then the memory card (23). */}
+    <instancedMesh ref={mesh} name="story-paths" args={[undefined, undefined, paths.capacity]} frustumCulled={false} renderOrder={19}>
       <cylinderGeometry args={[1, 1, 1, 6]} />
       <meshBasicMaterial transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </instancedMesh>
@@ -46,8 +49,7 @@ export function StoryPaths({ story, memories, world, journey, instant }: StoryPa
 }
 
 const earth = new Vector3();
-const toHead = new Vector3();
-const outward = new Vector3();
+const eye = new Vector3();
 
 /** Use the same instant and inferred arc as the clock and line. A gap,
  * hidden connection or stop has no moving point, even during a seek. */
@@ -65,20 +67,19 @@ function Traveler({ world, journey, instant }: Pick<StoryPathsProps, 'world'> & 
     if (!leg || !point) return;
     const fraction = (ms - leg.startMs) / (leg.endMs - leg.startMs);
     geodeticToEarth(point.lat, point.lon, 30 + journeyHeight(leg, fraction), earth);
+    playerToEarth(world.transform, world.head, eye);
+    if (!aboveHorizon(eye, earth)) return;
     earthToPlayer(world.transform, earth, node.position);
-    toHead.subVectors(world.head, node.position);
-    outward.subVectors(node.position, world.transform.position);
-    if (outward.dot(toHead) <= 0) return;
-    node.scale.setScalar(toHead.length() * 0.011);
+    node.scale.setScalar(world.head.distanceTo(node.position) * 0.011);
     node.visible = true;
   });
 
   return <group ref={marker} name="estimated-position" visible={false}>
-    <mesh renderOrder={23}>
+    <mesh renderOrder={21}>
       <sphereGeometry args={[1.5, 16, 12]} />
       <meshBasicMaterial transparent color="#18273a" depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>
-    <mesh renderOrder={24}>
+    <mesh renderOrder={22}>
       <sphereGeometry args={[1, 16, 12]} />
       <meshBasicMaterial transparent color="#74efff" depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>

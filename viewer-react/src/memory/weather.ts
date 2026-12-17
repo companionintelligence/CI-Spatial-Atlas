@@ -1,6 +1,6 @@
 /**
- * Historical weather for a memory, from embedded Story facts and Open-Meteo's
- * archive API. Archive values are modeled reanalysis, not an observation of a
+ * Shared weather types and the Open-Meteo adapter for noncommercial clients.
+ * Atlas uses the local data in stationWeather by default. Archive values are modeled reanalysis, not an observation of a
  * person's exact street or a photograph of that day's sky.
  *
  * Open-Meteo's free, noncommercial archive endpoint is keyless and allows
@@ -13,11 +13,27 @@
  * "unknown" rather than an error.
  */
 
+export interface WeatherDay {
+  stationId: string;
+  stationName: string;
+  distanceKm: number;
+  providers: string[];
+  zone: string;
+  /** Calendar day and Unix instant at this station. */
+  date: string;
+  instant: number;
+  highC?: number;
+  lowC?: number;
+  precipitationMm?: number;
+  hours: { epochHour: number; tempC: number | null; label: string; precipitationMm: number | null }[];
+}
+
 export interface MemoryWeather {
+  day?: WeatherDay;
   illustrative?: boolean;
   /** Celsius at the memory's hour. */
   tempC: number;
-  /** WMO weather code. */
+  /** WMO weather code, or -1 when no condition was reported. */
   code: number;
   label: string;
   /** Open-Meteo's hourly cloud fraction, 0..100. */
@@ -31,8 +47,8 @@ export interface MemoryWeather {
   /** Mean shortwave radiation during the preceding hour, in W/m². */
   shortwaveRadiationWm2?: number;
   /** Distinguish Story-supplied metadata from a modeled archive estimate. */
-  source: 'embedded' | 'open-meteo-reanalysis' | 'mixed';
-  /** Required when any Open-Meteo data is shown. */
+  source: 'embedded' | 'open-meteo-reanalysis' | 'mixed' | 'meteostat';
+  /** Required for archived weather. */
   attribution?: { text: string; url: string; licence: 'CC BY 4.0' };
 }
 
@@ -43,7 +59,8 @@ export const OPEN_METEO_ATTRIBUTION = {
 } as const;
 
 /** WMO 4677 weather codes, grouped to the distinctions a person would notice. */
-function labelFor(code: number): string {
+export function labelFor(code: number): string {
+  if (code < 0) return 'Sky unknown';
   if (code === 0) return 'Clear';
   if (code <= 2) return 'Partly cloudy';
   if (code === 3) return 'Overcast';
@@ -114,7 +131,7 @@ function weatherCode(value: unknown): number | undefined {
 
 /** Recognised fields in a Story's `media[].exif.weather` or item provenance.
  * Explicit units only: an unqualified "temperature" may be Fahrenheit. */
-function embeddedFields(raw: unknown): EmbeddedFields {
+export function embeddedFields(raw: unknown): EmbeddedFields {
   const outer = record(raw);
   const data = record(outer?.weather) ?? outer;
   if (!data) return {};
