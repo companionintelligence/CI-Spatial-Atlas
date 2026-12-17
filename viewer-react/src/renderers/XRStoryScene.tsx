@@ -115,6 +115,7 @@ export function XRStoryScene({
   const scrapbook = useScrapbook(draftScope);
   const [sounds, setSounds] = useState(soundEnabled);
   const controls = useRef<JourneyControls | null>(null);
+  const [controlsReady, setControlsReady] = useState(false);
   const [detail, setDetail] = useState<DetailState>('loading');
   const stops = useMemo(() => locatedStops(model), [model]);
   const journey = useMemo(() => playbackFor(story, model, fromMemory), [story, model, fromMemory]);
@@ -255,6 +256,7 @@ export function XRStoryScene({
             note={note}
             onFocus={focus}
             controls={controls}
+            onControlsReady={setControlsReady}
             onClearFocus={clearFocus}
             onOpenStreet={!offline && !streetViewAvailable() && streetViewEmbedAvailable() ? openStreet : undefined}
             onDetail={setDetail}
@@ -308,10 +310,10 @@ export function XRStoryScene({
           <p>{hasRoute && !(journey && stops.length > 1) ? 'B or Y frames your route.' : 'Y goes back one stop. B goes forward.'} A or X recenters the globe.</p>
           <p>{times ? 'Click the left stick to play or pause and the right stick for comfort settings. Drag the sky with the trigger to change the time.' : 'Click the stick for comfort settings.'}</p>
           {times && <p>The dashed path and moving blue dot estimate travel between observations. Gaps stay unconnected.</p>}
-          <ChapterPicker story={story} memories={stops} onSelect={m => {
+          {controlsReady && <ChapterPicker story={story} memories={stops} onSelect={m => {
             controls.current?.travel(m);
             setPanel(null);
-          }}/>
+          }}/>}
           <button type="button" aria-pressed={sounds} onClick={() => {
             setSoundEnabled(!sounds);
             setSounds(!sounds);
@@ -325,7 +327,7 @@ export function XRStoryScene({
           {outside ? 'Outside the saved area' : detail === 'loading' ? 'Loading imagery…' : detail === 'limited' ? 'Limited map detail' : 'Refining imagery…'}
         </div>}
         {times && <div className="xr-journey">
-          <button type="button" aria-label={action + ' journey'} title={action + ' journey'}
+          <button type="button" disabled={!controlsReady} aria-label={action + ' journey'} title={action + ' journey'}
             onClick={() => controls.current?.togglePlayback()}>
             {playing ? <PauseIcon /> : <PlayIcon />}
           </button>
@@ -334,23 +336,23 @@ export function XRStoryScene({
               <strong>{labels[0] ?? story.title}</strong>
               {labels[1] && <span>{labels[1]}</span>}
             </div>
-            <input type="range" min="0" max="1" step="any" aria-label="Journey progress"
+            <input type="range" disabled={!controlsReady} min="0" max="1" step="any" aria-label="Journey progress"
               aria-valuetext={Math.round(position * 100) + '%'}
               value={position} onChange={e => controls.current?.seek(storyTimeAt(times, e.currentTarget.valueAsNumber))} />
           </div>
         </div>}
         <nav aria-label="Explore memories">
-          <button type="button" aria-label="All places" title="All places" onClick={() => controls.current?.reset()}>
+          <button type="button" disabled={!controlsReady} aria-label="All places" title="All places" onClick={() => controls.current?.reset()}>
             <GlobeIcon />
           </button>
-          {hasRoute && <button type="button" onClick={() => controls.current?.viewRoute()}>Route</button>}
+          {hasRoute && <button type="button" disabled={!controlsReady} onClick={() => controls.current?.viewRoute()}>Route</button>}
           {first && <>
-            <button type="button" aria-label="Previous memory" onClick={() => step(-1)}><PrevIcon /></button>
-            <button type="button" className="xr-destination" title={first.title} onClick={() => controls.current?.travel(first)}>
+            <button type="button" disabled={!controlsReady} aria-label="Previous memory" onClick={() => step(-1)}><PrevIcon /></button>
+            <button type="button" disabled={!controlsReady} className="xr-destination" title={first.title} onClick={() => controls.current?.travel(first)}>
               <strong>{current ? displayPlaceName(current.place) || current.title : 'Visit first memory'}</strong>
               <span>{current ? current.whenDate + ' · ' + (current.timeEstimated ? 'Time estimated' : current.whenTime + ' solar') : displayPlaceName(first.place) || first.title}</span>
             </button>
-            <button type="button" aria-label="Next memory" onClick={() => step(1)}><NextIcon /></button>
+            <button type="button" disabled={!controlsReady} aria-label="Next memory" onClick={() => step(1)}><NextIcon /></button>
           </>}
           {!offline && current && streetViewEmbedAvailable() && streetViewPanoramaUrl(current.lat, current.lon) &&
             <button type="button" aria-label="Street View" title="Street View" aria-haspopup="dialog"

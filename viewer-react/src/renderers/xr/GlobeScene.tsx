@@ -114,6 +114,7 @@ export interface GlobeSceneProps {
   onOpenStreet?: (memory: AtlasMemory) => void;
   onDetail: (detail: DetailState) => void;
   controls: { current: JourneyControls | null };
+  onControlsReady: (ready: boolean) => void;
   source: TileSource;
   onSourceFailed: (source: TileSource, allowIon?: boolean) => void;
   onSourceChange?: (source: TileSource) => void;
@@ -156,6 +157,7 @@ export function GlobeScene({
   onClearFocus,
   onOpenStreet,
   controls,
+  onControlsReady,
   onDetail,
   source,
   onSourceFailed,
@@ -478,13 +480,22 @@ export function GlobeScene({
     }
   }, -102);
 
-  useEffect(() => {
+  // The HTML preview mounts before the R3F tree. Only enable actions
+  // once the globe can handle them, independently of map tile loading.
+  useLayoutEffect(() => {
     controls.current = {
       travel, reset, viewRoute, togglePlayback, pause, seek,
       leave: () => { pause(); world.releaseImagery?.(); },
     };
     return () => { controls.current = null; };
   }, [controls, travel, reset, viewRoute, togglePlayback, pause, seek, world]);
+
+  // Handler closures change during playback. Readiness follows the lifetime
+  // of the scene instead, so refreshing them never disables a focused input.
+  useLayoutEffect(() => {
+    onControlsReady(true);
+    return () => onControlsReady(false);
+  }, [onControlsReady]);
 
   useFrame((state, _delta, frame) => {
     const current = state.gl.xr.getSession?.() ?? null;
