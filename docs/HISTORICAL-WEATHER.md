@@ -46,17 +46,27 @@ always describe the station series, even when the memory has its own reading.
 
 Opening or playing a personal memory never starts an external weather request.
 Choose **Look up weather** to check a nearby station. Atlas selects a candidate
-within 50 km using a local station index and the year of the visit. The
-Meteostat request contains the station ID and UTC year, with cookies and the
-referrer omitted. As with any direct request, the provider can see the
-requesting IP address. The selected station and year can reveal an approximate
-region and time. The weather service receives no memory title, media link,
-account identifier, coordinates, exact date or sign-in credential.
+within 50 km using a local station index and the year of the visit. If that
+station has no report for the hour, Atlas tries the next closest station
+within the same radius, up to two station IDs in total. A connection error
+stops the lookup. Each Meteostat request contains the station ID and UTC
+year, with cookies and the referrer omitted. As with any direct request,
+the provider can see the requesting IP address. The selected station and
+year can reveal an approximate region and time. The weather service receives
+no memory title, media link, account identifier, coordinates, exact date or
+sign-in credential.
 
-The current tab can reuse up to four station years from memory without new
-requests. There is no saved permission to retrieve another archive. Unavailable
-reports, estimated timestamps, missing coordinates and maps in offline mode
-can limit the lookup. A missing hour never becomes a zero reading. Calendar
+The current document can reuse up to four station years from memory. A
+same-tab transition to XR or a reload can restore up to four requested
+station days from session storage. These entries contain only public
+station IDs, dates, hourly records and source codes. They can indicate an
+approximate region and date. The app reloads its own station index to locate
+them. No external weather lookup is made on restore. Browser storage denial
+leaves the original document's in-memory reports available. There is no
+saved permission to retrieve another archive.
+
+Unavailable reports, estimated timestamps, missing coordinates and maps in
+offline mode can limit the lookup. A missing hour never becomes a zero reading. Calendar
 days are grouped in the station's timezone, including 23- and 25-hour days.
 The station hour can differ from Atlas's approximate solar time. The daily
 high, low and precipitation total each require complete hourly coverage for

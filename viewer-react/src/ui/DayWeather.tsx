@@ -98,10 +98,10 @@ function RequestWeather({ memory }: { memory: AtlasMemory }) {
       setState(await lookUpWeather(memory) ? 'ready' : 'missing');
     } catch { setState('error'); }
   };
-  return <div className="weather-request">
-    <p>Meteostat receives a nearby station ID and year. Your exact location and date stay here.</p>
-    <div role="status">{state === 'missing' ? 'No hourly record nearby for this time.' :
-      state === 'error' ? 'Station archive unavailable.' : null}</div>
+  return <div className="weather-request" aria-busy={state === 'pending'}>
+    <p>Meteostat receives a nearby station ID and year. If the hour is missing, Atlas checks one more station. Your exact location and date stay here.</p>
+    <div role="status">{state === 'missing' ? 'No nearby station reported this hour.' :
+      state === 'error' ? 'Couldn’t reach the station archive. Check your connection.' : null}</div>
     <button type="button" disabled={state === 'pending'} onClick={() => void load()}>
       <CloudIcon aria-hidden="true"/>
       {state === 'pending' ? 'Checking station…' : state === 'ready' ? 'Look up weather' : 'Try again'}
@@ -118,7 +118,8 @@ export function DayWeather({ memory, weather, offline = false }: {
 }) {
   const reading = weather ?? weatherAt(memory);
   const canRequest = !offline && !reading?.day && !reading?.illustrative && !memory.timeEstimated &&
-    memory.lat != null && memory.lon != null && memory.timeMs <= Date.now();
+    memory.lat != null && memory.lon != null && Math.abs(memory.lat) <= 90 && Math.abs(memory.lon) <= 180 &&
+    Number.isFinite(memory.timeMs) && memory.timeMs <= Date.now();
   if (!reading && !canRequest) return null;
   return <section key={memory.id} className="day-weather" aria-label="Weather on this day">
     {reading && <WeatherCard weather={reading}/>}

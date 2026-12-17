@@ -43,10 +43,11 @@
 }
 .day-weather .weather-request button {
   padding: 0 12px; margin-top: 7px; border: 1px solid var(--atlas-line-2); border-radius: 10px;
-  min-height: 42px; cursor: pointer; background: var(--card); font: 650 13px/1.3 var(--font-sans);
+  min-height: 44px; cursor: pointer; background: var(--card); font: 650 13px/1.3 var(--font-sans);
 }
 .day-weather .weather-request button:disabled { opacity: .65; cursor: progress; }
 .day-weather .weather-request button:hover { background: var(--popover); }
 .day-weather .weather-request p { margin-top: 0; }
+.day-weather .weather-request [role=status]:not(:empty) { margin-top: 6px; color: var(--foreground); }
 .day-weather .weather-more summary { color: var(--primary); padding: 10px 24px 10px 0; }
 .day-weather .weather-more summary::after { margin-top: 10px; }
