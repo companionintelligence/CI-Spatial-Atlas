@@ -1,0 +1,48 @@
+import type { NearbyPlace } from '../../memory/nearbyPlaces.js';
+import { displayPlaceName } from '../../model/browse.js';
+import type { AtlasMemory } from '../../model/atlasModel.js';
+import type { SamplePlaceContext } from '../../story/samplePlaces.js';
+import { useWeather } from '../../story/useWeather.js';
+import { CaptionEditor } from '../../ui/CaptionEditor.js';
+import { DayWeather } from '../../ui/DayWeather.js';
+import { PlaceContext } from '../../ui/PlaceContext.js';
+import '../../ui/MemoryInspector.css';
+
+/** The DOM is only available before entering the immersive session. Keep
+ * external lookups and editing explicit, then draw the result in the scene. */
+export function VisitDetails({ memory, offline, context, description, caption, nearby, onSave, onDismiss }: {
+  memory: AtlasMemory;
+  offline: boolean;
+  context?: SamplePlaceContext;
+  description?: string;
+  caption?: string;
+  nearby?: NearbyPlace[] | null;
+  onSave?: (text: string) => void;
+  onDismiss: () => void;
+}) {
+  const weather = useWeather(memory);
+  const place = displayPlaceName(memory.place);
+  return <aside id="xr-visit-details" className="memory-detail" aria-label="Memory details"
+    onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        if (event.target instanceof HTMLTextAreaElement) event.target.blur();
+        else onDismiss();
+      }
+    }}>
+    <header>
+      <h2>{memory.title}</h2>
+      <button type="button" aria-label="Close details" onClick={onDismiss}>×</button>
+    </header>
+    <div className="xr-visit-body">
+      <div className="xr-visit-when">{memory.whenDate} · {memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' solar'}
+        {place && place !== memory.title && <div>{place}</div>}
+      </div>
+      {memory.narrative && memory.narrative !== memory.title && <p>{memory.narrative}</p>}
+      <DayWeather memory={memory} weather={weather} offline={offline}/>
+      <PlaceContext context={context} description={description} placeName={place}
+        lat={memory.lat} lon={memory.lon} offline={offline}/>
+      {onSave && <CaptionEditor memory={memory} weather={weather} nearby={nearby} saved={caption} onSave={onSave}/>}
+    </div>
+  </aside>;
+}

@@ -1,12 +1,15 @@
-import { mediaThumb, type AtlasMemory } from '../../model/atlasModel.js';
+import { mediaFull, mediaThumb, type AtlasMemory } from '../../model/atlasModel.js';
 import { isInlinePhoto, safeMediaUrl } from '../../ui/safeUrl.js';
 
 /** One eligible still, requested only for a visible, selected pin. Never
  * derive a third-party thumbnail URL from a private media URL or a location. */
 export function photoSource(memory: AtlasMemory, origin: string): string | null {
-  const thumb = mediaThumb(memory);
-  if (thumb && isInlinePhoto(thumb)) return thumb;
-  const src = safeMediaUrl(thumb);
+  return readableStill(mediaThumb(memory), origin);
+}
+
+function readableStill(raw: string | undefined, origin: string): string | null {
+  if (raw && isInlinePhoto(raw)) return raw;
+  const src = safeMediaUrl(raw);
   if (!src) return null;
   try {
     const url = new URL(src, origin);
@@ -19,6 +22,25 @@ export function photoSource(memory: AtlasMemory, origin: string): string | null 
 }
 
 const MAX_BYTES = 8 * 1024 * 1024;
+
+// The server can stream a photo without a Content-Length, or gzip it. Enforce
+// the same budget before handing any bytes to the headset's image decoder.
+async function readStill(response: Response, type: string, signal: AbortSignal) {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const chunks: BlobPart[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(chunks, { type });
+    size += value.byteLength;
+    if (signal.aborted || size > MAX_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value.slice());
+  }
+}
 
 /** An unreadable, expired, blocked or oversized image leaves the existing
  * text card in place. The CPU bitmap lives only until the canvas copies it. */
@@ -36,9 +58,9 @@ export async function paintPhoto(
       await response.body?.cancel();
       return;
     }
-    const blob = await response.blob();
-    if (signal.aborted || !blob.size || blob.size > MAX_BYTES) return;
-    image = await createImageBitmap(blob, { resizeWidth: 560, resizeQuality: 'high' });
+    const blob = await readStill(response, type, signal);
+    if (signal.aborted || !blob?.size) return;
+    image = await createImageBitmap(blob, { resizeWidth: 880, resizeQuality: 'high' });
     if (!signal.aborted && image.width && image.height) paint(image);
   } catch {
     // CORS and decode failures are expected for imported memories. Avoid
@@ -46,4 +68,19 @@ export async function paintPhoto(
   } finally {
     image?.close();
   }
+}
+
+/** A selected still may have a tiny preview. Draw it immediately, then
+ * sharpen it from the supplied original when both are on the same host.
+ * A failed or oversized second request leaves the preview in place. */
+export async function paintVisitPhoto(
+  memory: AtlasMemory, origin: string, signal: AbortSignal, paint: (image: ImageBitmap) => void,
+) {
+  const preview = photoSource(memory, origin);
+  if (!preview || signal.aborted) return;
+  await paintPhoto(preview, signal, paint);
+  if (signal.aborted || memory.media?.kind !== 'image' || isInlinePhoto(preview)) return;
+  const original = readableStill(mediaFull(memory), origin);
+  if (!original || original === preview || new URL(original).origin !== new URL(preview).origin) return;
+  await paintPhoto(original, signal, paint);
 }

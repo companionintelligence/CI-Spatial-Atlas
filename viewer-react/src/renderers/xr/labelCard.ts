@@ -35,6 +35,7 @@ export interface LabelContent {
   title: string;
   when?: string;
   place?: string;
+  caption?: string;
   accent?: string;
   photo?: ImageBitmap;
 }
@@ -68,29 +69,23 @@ const MUTED = '#a3babf';
 const BACKING = 'rgba(4, 22, 32, 0.96)';
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, maxLines: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
+  const words = text.trim().split(/\s+/);
   const lines: string[] = [];
-  let line = '';
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (ctx.measureText(next).width <= max || !line) {
-      line = next;
-      continue;
+  let index = 0;
+  while (index < words.length && lines.length < maxLines) {
+    let line = words[index++]!;
+    while (index < words.length && ctx.measureText(line + ' ' + words[index]).width <= max) {
+      line += ' ' + words[index++];
+    }
+    if ((index < words.length && lines.length + 1 === maxLines) || ctx.measureText(line).width > max) {
+      // Avoid horizontally squeezing long names or filenames until unreadable.
+      const chars = Array.from(line.slice(0, 100));
+      while (chars.length && ctx.measureText(chars.join('') + '…').width > max) chars.pop();
+      line = chars.join('') + '…';
     }
     lines.push(line);
-    line = word;
-    if (lines.length === maxLines) break;
   }
-  if (lines.length < maxLines && line) lines.push(line);
-  if (lines.length === maxLines && words.length) {
-    // Ellipsise the last line rather than letting it run under the card edge.
-    let last = lines[maxLines - 1]!;
-    if (ctx.measureText(last).width > max) {
-      while (last.length > 1 && ctx.measureText(`${last}…`).width > max) last = last.slice(0, -1);
-      lines[maxLines - 1] = `${last}…`;
-    }
-  }
-  return lines.length ? lines : [''];
+  return lines;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -108,7 +103,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
  * `dispose()` it — these are per-memory and a globe full of them would
  * otherwise leak a canvas each.
  */
-export function drawLabelCard({ title, when, place, accent = '#c5e8dc', photo }: LabelContent): LabelCard {
+export function drawLabelCard({ title, when, place, caption, accent = '#c5e8dc', photo }: LabelContent): LabelCard {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
 
@@ -121,9 +116,10 @@ export function drawLabelCard({ title, when, place, accent = '#c5e8dc', photo }:
   width = Math.min(Math.max(width, 140), MAX_WIDTH) + PAD * 2 + 10;
 
   const metaLines = (when ? 1 : 0) + (place ? 1 : 0);
-  if (photo) width = Math.max(380, width);
+  if (photo || caption) width = Math.max(380, width);
+  const captionLines = caption ? wrap(ctx, caption, width - PAD * 2 - 10, 2) : [];
   const photoHeight = photo ? Math.round(width * 0.56) : 0;
-  const height = photoHeight + PAD * 2 + titleLines.length * LINE + metaLines * (META_SIZE + 8);
+  const height = photoHeight + PAD * 2 + titleLines.length * LINE + (metaLines + captionLines.length) * (META_SIZE + 8);
 
   canvas.width = Math.ceil(width * SCALE);
   canvas.height = Math.ceil(height * SCALE);
@@ -140,7 +136,9 @@ export function drawLabelCard({ title, when, place, accent = '#c5e8dc', photo }:
   if (photo) {
     const w = width - 16;
     const h = photoHeight - 8;
-    const scale = Math.max(w / photo.width, h / photo.height);
+    // Keep portrait photos and panoramas intact instead of slicing through
+    // faces or cutting off the edges of a landscape.
+    const scale = Math.min(w / photo.width, h / photo.height);
     ctx.save();
     roundRect(ctx, 8, 8, w, h, 7);
     ctx.clip();
@@ -172,7 +170,13 @@ export function drawLabelCard({ title, when, place, accent = '#c5e8dc', photo }:
   }
   if (place) {
     ctx.fillStyle = MUTED;
-    ctx.fillText(place, left, y, width - left - PAD);
+    ctx.fillText(wrap(ctx, place, width - left - PAD, 1)[0], left, y, width - left - PAD);
+    y += META_SIZE + 8;
+  }
+  ctx.fillStyle = INK;
+  for (const line of captionLines) {
+    ctx.fillText(line, left, y, width - left - PAD);
+    y += META_SIZE + 8;
   }
 
   const texture = new CanvasTexture(canvas);
