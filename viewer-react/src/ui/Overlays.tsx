@@ -125,7 +125,7 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
       setPlaced((prev) => {
         if (prev.length === next.length && prev.every((p, i) => {
           const n = next[i]!;
-          return p.m.id === n.m.id && p.below === n.below && Math.abs(p.x - n.x) < 0.5 && Math.abs(p.y - n.y) < 0.5;
+          return p.m === n.m && p.below === n.below && Math.abs(p.x - n.x) < 0.5 && Math.abs(p.y - n.y) < 0.5;
         })) return prev;
         return next;
       });
@@ -153,7 +153,7 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
               left: `clamp(calc(var(--paper-w) / 2 + 6px - ${x}px), 0px, calc(100vw - ${x}px - var(--paper-w) / 2 - 6px))`,
               rotate: `${[-5, 4, -3][i % 3]}deg`,
             }}>
-              {thumb && <img src={thumb} alt="" />}
+              {thumb && <img src={thumb} referrerPolicy="no-referrer" alt="" onError={e => { e.currentTarget.hidden = true; }}/>}
               <span>{m.place?.split(',')[0] || m.title}</span>
             </span>
           </button>

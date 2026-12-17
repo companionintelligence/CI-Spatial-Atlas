@@ -42,7 +42,7 @@ function MomentBadge({ memory, weather }: { memory: AtlasMemory; weather?: Memor
       {/* No weather is the common case — the archive has gaps and lags real time
           by days — so it drops out silently rather than leaving an empty chip. */}
       {weather && <span className="wx">
-        {weather.source === 'embedded' ? '' : 'Est. '}{Math.round(weather.tempC)}°C · {weather.label}
+        {weather.illustrative ? 'Sample · ' : weather.source === 'embedded' ? '' : 'Est. '}{Math.round(weather.tempC)}°C · {weather.label}
         {weather.attribution && <>{' · '}<a href={weather.attribution.url} target="_blank" rel="noopener noreferrer" title={weather.attribution.text} aria-label={`${weather.attribution.text}, ${weather.attribution.licence}`}>Open-Meteo · {weather.attribution.licence}</a></>}
       </span>}
     </div>
@@ -128,7 +128,7 @@ export function MemoryInspector({ serverMap, memory, related, place, weather, on
     : memory.sourceKind === 'ci-memory' ? 'Companion Memory'
     : 'Place';
   const peekWeather = weather
-    ? `${weather.source === 'embedded' ? '' : 'Est. '}${Math.round(weather.tempC)}°C · ${weather.label}`
+    ? `${weather.illustrative ? 'Sample · ' : weather.source === 'embedded' ? '' : 'Est. '}${Math.round(weather.tempC)}°C · ${weather.label}`
     : null;
   return (
     <aside className={`atlas-inspector${mobileExpanded ? ' mobile-expanded' : ' mobile-peek'}`} aria-label="Memory detail">
@@ -140,6 +140,8 @@ export function MemoryInspector({ serverMap, memory, related, place, weather, on
         aria-label={`${mobileExpanded ? 'Collapse' : 'Expand'} details for ${memory.title}${peekWeather ? `, ${peekWeather}` : ''}`}
         onClick={() => setMobileExpanded((open) => !open)}
       >
+        {hero && <img key={hero} className="peek-thumbnail" src={hero} alt="" referrerPolicy="no-referrer"
+          onError={event => { event.currentTarget.hidden = true; }}/>}
         <span className="atlas-insp-peek-main">
           <span className="atlas-insp-peek-title">{memory.title}</span>
           {peekWeather && <span className="atlas-insp-peek-weather">{peekWeather}</span>}

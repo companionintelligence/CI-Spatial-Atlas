@@ -1,0 +1,26 @@
+import type { AtlasMemory } from './atlasModel.js';
+
+export const clockStamp = (ms: number, shift: number) => new Date(ms + shift).toISOString().slice(0, 16);
+
+/** The displayed solar clock uses longitude, independent of the browser zone.
+ * Keep that reference fixed while the picker is open, even across a flight. */
+export const solarShift = (lon?: number) => Math.round((lon ?? 0) * 240_000);
+
+export function clockTarget(stamp: string, shift: number, start: number, end: number): number | null {
+  const ms = Date.parse(stamp + 'Z') - shift;
+  if (!Number.isFinite(ms) || clockStamp(ms, shift) !== stamp ||
+      stamp < clockStamp(start, shift) || stamp > clockStamp(end, shift)) return null;
+  return Math.min(end, Math.max(start, ms));
+}
+
+export function daysWithMemories(stops: AtlasMemory[], shift: number) {
+  const days = new Map<string, AtlasMemory[]>();
+  for (const stop of stops) {
+    if (!Number.isFinite(stop.timeMs)) continue;
+    const label = clockStamp(stop.timeMs, shift).slice(0, 10);
+    const group = days.get(label);
+    if (group) group.push(stop);
+    else days.set(label, [stop]);
+  }
+  return days;
+}

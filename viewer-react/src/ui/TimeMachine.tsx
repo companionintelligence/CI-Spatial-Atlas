@@ -1,3 +1,4 @@
+import { clockStamp, clockTarget, daysWithMemories, solarShift } from '../model/clockPicker.js';
 import { storyFraction, storyTimeAt } from '../model/storyClock.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
@@ -25,58 +26,93 @@ interface Props {
 }
 
 const position = (fraction: number) => `${100 * fraction}%`;
-const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16);
 
-function DateJump({ id, start, stop, ms, stops, onChoose, onClose }: {
+function DateJump({ id, start, stop, ms, lon, stops, onChoose, onClose }: {
   id: string;
   start: number;
   stop: number;
   ms: number;
+  lon?: number;
   stops: AtlasMemory[];
   onChoose: (ms: number, memory?: AtlasMemory) => void;
   onClose: () => void;
 }) {
-  // Use UTC throughout the picker. Applying the current longitude here would
-  // shift the target when the time change crosses a different place.
-  const [value, setValue] = useState(() => stamp(ms));
-  const destination = Date.parse(value + 'Z');
-  const valid = Number.isFinite(destination) && value >= stamp(start) && value <= stamp(stop);
-  const closest = nearestStop(stops, valid ? destination : ms);
-  const offset = Math.max(0, Math.min(closest - 1, stops.length - 3));
+  const [offset] = useState(() => solarShift(lon));
+  const [shift, setShift] = useState(offset);
+  const [value, setValue] = useState(() => clockStamp(ms, offset));
+  const date = value.split('T')[0] ?? '';
+  const time = value.split('T')[1] ?? '';
+  const destination = clockTarget(value, shift, start, stop);
+  const days = useMemo(() => daysWithMemories(stops, shift), [stops, shift]);
+  const dates = Array.from(days.keys());
+  const previous = dates.filter(day => day < date).at(-1);
+  const next = dates.find(day => day > date);
+  const group = days.get(date) ?? [];
+  const closest = nearestStop(group, destination ?? ms);
   const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
-
+  useEffect(() => {
+    const el = list.current;
+    const row = el?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (el && row) el.scrollTop = Math.max(0, row.offsetTop - el.clientHeight / 2);
+  }, [date, closest]);
+  const chooseDay = (day?: string) => {
+    const entry = day && days.get(day)?.[0];
+    if (entry) setValue(clockStamp(entry.timeMs, shift));
+    else setValue((day || '') + 'T' + (time || '12:00'));
+  };
+  const zone = shift ? 'solar' : 'UTC';
   return (
     <div className="time-jump" id={id} role="dialog" aria-label="Jump to date and time">
       <div className="time-jump-heading">
         <h2 tabIndex={-1} ref={heading}>Jump to date and time</h2>
-        <button type="button" onClick={onClose} aria-label="Close date picker">
-          <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+        <button type="button" onClick={onClose} aria-label="Close date picker">×</button>
+      </div>
+      <div className="jump-range">
+        <button type="button" aria-label="First moment" onClick={() => onChoose(start, stops[0]?.timeMs === start ? stops[0] : undefined)}>
+          {clockStamp(start, shift).slice(0, 10)}
+        </button>
+        <span>→</span>
+        <button type="button" aria-label="Last moment" onClick={() => onChoose(stop, stops.at(-1)?.timeMs === stop ? stops.at(-1) : undefined)}>
+          {clockStamp(stop, shift).slice(0, 10)}
         </button>
       </div>
       <form onSubmit={event => {
         event.preventDefault();
-        if (valid) onChoose(Math.max(start, destination));
+        if (destination !== null) onChoose(destination);
       }}>
-        <label htmlFor={id + '-time'}>Story clock · UTC</label>
-        <input type="datetime-local" required id={id + '-time'} value={value}
-          min={stamp(start)} max={stamp(stop)} onChange={event => setValue(event.target.value)} />
-        <button type="submit">Go</button>
+        <label htmlFor={id + '-day'}>Date</label>
+        <label htmlFor={id + '-time'}>Time · {zone}</label>
+        <input type="date" id={id + '-day'} value={date} required
+          min={clockStamp(start, shift).slice(0, 10)} max={clockStamp(stop, shift).slice(0, 10)}
+          onChange={event => chooseDay(event.target.value)} />
+        <input type="time" required id={id + '-time'} value={time}
+          onChange={event => setValue(date + 'T' + event.target.value)} />
+        <button type="submit" disabled={destination === null}>Go</button>
       </form>
-      {stops.length > 0 && (
-        <div className="time-jump-stops">
-          <h3>Nearby memories</h3>
-          {stops.slice(offset, offset + 3).map(memory => {
-            const when = solarLocal(memory.timeMs);
-            return (
-              <button key={memory.id} type="button" onClick={() => onChoose(memory.timeMs, memory)}>
-                <span>{[memory.place?.split(',')[0], memory.title].filter(Boolean).join(' · ')}</span>
-                <time dateTime={new Date(memory.timeMs).toISOString()}>{when.whenDate} · {when.whenTime} UTC</time>
-              </button>
-            );
-          })}
+      {destination === null && <p role="status">Choose a time within this journey.</p>}
+      {offset !== 0 && <button className="jump-zone" onClick={() => {
+        const newShift = shift ? 0 : offset;
+        setShift(newShift);
+        setValue(clockStamp(destination ?? ms, newShift));
+      }}>{shift ? 'Approx. solar time here · Switch to UTC' : 'UTC · Switch to solar time here'}</button>}
+      {stops.length > 0 && <div className="time-jump-stops">
+        <div className="jump-days">
+          <button type="button" aria-label="Previous day with memories" disabled={!previous} onClick={() => chooseDay(previous)}><PrevIcon/></button>
+          <strong aria-live="polite">{group.length} {group.length === 1 ? 'moment' : 'moments'} this day</strong>
+          <button type="button" aria-label="Next day with memories" disabled={!next} onClick={() => chooseDay(next)}><NextIcon/></button>
         </div>
-      )}
+        <div className="jump-list" ref={list}>
+          {group.map((memory, i) => (
+            <button key={memory.id} type="button" aria-current={i === closest}
+              onClick={() => onChoose(memory.timeMs, memory)}>
+              <span>{memory.title}</span>
+              <time dateTime={new Date(memory.timeMs).toISOString()}>{clockStamp(memory.timeMs, shift).slice(11)} · {memory.place || memory.whenDate}</time>
+            </button>
+          ))}
+        </div>
+      </div>}
     </div>
   );
 }
@@ -243,7 +279,7 @@ export function TimeMachine({
           fill="none" strokeWidth="1.5" strokeLinecap="round"><path d="m4 10 4-4 4 4" /></svg>
       </button>
       {jumpOpen && (
-        <DateJump id={pickerId} ms={ms} start={start} stop={stop} stops={stops} onChoose={jump} onClose={closePicker} />
+        <DateJump id={pickerId} lon={lon} ms={ms} start={start} stop={stop} stops={stops} onChoose={jump} onClose={closePicker} />
       )}
       <div className="time-transport">
         <button type="button" title="Previous memory" aria-label="Previous memory" disabled={!prev} onClick={() => onStep(-1)}>
@@ -275,7 +311,7 @@ export function TimeMachine({
             {dots.map(dot => (
               <span key={dot.fraction} className="time-stop" style={{
                 left: position(dot.fraction),
-                height: Math.min(22, 8 + 3 * Math.log2(dot.count)),
+                height: Math.min(16, 6 + 2 * Math.log2(dot.count)),
               }}/>
             ))}
             <span className="time-cursor" style={{ left: position(progress) }} />

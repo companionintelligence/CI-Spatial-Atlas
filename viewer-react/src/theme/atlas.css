@@ -6,7 +6,7 @@
 :root {
   /* Shared overlay roles. The editorial shell supplies the rest of the palette. */
   --atlas-bg: var(--teal-950);
-  --atlas-teal-600: #ad7c42;
+  --atlas-teal-600: var(--chart-2);
   --atlas-mint: #95dbbe;
   --atlas-dusk: #ffb27a;         --atlas-coral: #ff8d6e;    --atlas-violet: #b79cff;
   --atlas-radius: 0.625rem;
@@ -227,7 +227,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-insp-hero .expand-hint { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: rgba(4,18,26,.55); border: 1px solid var(--atlas-line-2); color: var(--atlas-teal); font-size: 13px; opacity: 0; transition: opacity .15s; }
 .atlas-insp-hero:hover .expand-hint, .atlas-insp-hero:focus-visible .expand-hint { opacity: 1; }
 .atlas-insp-hero .tint { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(9,32,43,.9)); }
-.atlas-insp-hero .now { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; background: rgba(4,18,26,.55); border: 1px solid rgba(255,178,122,.4); font-size: 10.5px; color: var(--atlas-dusk); backdrop-filter: blur(6px); }
+.atlas-insp-hero .now { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; background: rgba(4,18,26,.55); border: 1px solid rgba(255,178,122,.4); font-size: 11px; color: var(--primary); backdrop-filter: blur(6px); }
 .atlas-insp-hero .now svg { width: 13px; height: 13px; }
 .atlas-insp-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 13px; overflow: auto; }
 .atlas-insp-title { font-size: 16px; font-weight: 700; color: var(--atlas-fg-hi); line-height: 1.2; text-wrap: balance; }
@@ -1121,7 +1121,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   }
   .atlas-insp-peek-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .atlas-insp-peek-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
-  .atlas-insp-peek-weather { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--atlas-dusk); }
+  .atlas-insp-peek-weather { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--primary); }
   .atlas-insp-peek-date { flex: none; font-size: 10px; color: var(--atlas-fg-dim); }
   .atlas-insp-peek-arrow { flex: none; font-size: 20px; line-height: 1; color: var(--atlas-aqua); }
 

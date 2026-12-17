@@ -1,3 +1,5 @@
+import { coordinatePlace, matchesMemory, terms } from '../model/browse.js';
+import { mediaThumb } from '../model/atlasModel.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GlobeIcon, PinIcon, SearchIcon } from './icons.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
@@ -56,11 +58,9 @@ export function paletteItems(
   places: readonly GeoPlace[],
   query: string,
 ): PaletteItem[] {
-  const q = query.trim().toLowerCase();
+  const words = terms(query);
   const items: PaletteItem[] = memories
-    .filter((m) => !q || `${m.title} ${m.place ?? ''} ${m.narrative ?? ''} ${m.whenDate} ${
-      Number.isFinite(m.timeMs) ? new Date(m.timeMs).toISOString().slice(0, 10) : ''
-    }`.toLowerCase().includes(q))
+    .filter(m => matchesMemory(m, words))
     .map((m) => ({
       kind: 'memory',
       id: `m:${m.id}`,
@@ -290,6 +290,7 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
    */
   near?: NearBias;
 }) {
+  const [scope, setScope] = useState<'both' | 'memory' | 'place'>('both');
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [places, setPlaces] = useState<GeoPlace[]>([]);
@@ -314,6 +315,7 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
     heldNearRef.current = holdNear(heldNearRef.current, open, near);
     if (open) {
       restoreRef.current = document.activeElement as HTMLElement | null;
+      setScope('both');
       setQuery('');
       setActive(0);
       setPlaces([]);
@@ -366,7 +368,14 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
   useEffect(() => {
     const searcher = searchRef.current;
     if (!open || !searcher) return;
-    if (query.trim().length < MIN_QUERY_LENGTH) {
+    const coords = coordinatePlace(query);
+    if (scope !== 'memory' && coords) {
+      searcher.cancel();
+      setPlaces([coords]);
+      setPlaceState('ready');
+      return;
+    }
+    if (scope === 'memory' || query.trim().length < MIN_QUERY_LENGTH || /^[0-9.,;°+\sNSEW-]+$/i.test(query) && /[0-9]/.test(query)) {
       // Retire whatever is outstanding *first*. Clearing the list without it
       // only clears the list: the search started for the longer query is still
       // running, and when it lands `applyPlaceResults` sees a non-null answer
@@ -383,6 +392,7 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
       setPlaceState('idle');
       return;
     }
+    setPlaces([]);
     setPlaceState('searching');
     void searcher.search(query).then((found) => {
       // `navigator.onLine` is only trustworthy in one direction — false really
@@ -399,14 +409,21 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
     // searcher; now that the bias is frozen for the open palette there is
     // nothing to re-issue, and keeping it would restart the debounce on every
     // step of the playback fly-through.
-  }, [open, query, placesEnabled]);
+  }, [open, query, placesEnabled, scope]);
 
   const items = useMemo<PaletteItem[]>(
-    () => paletteItems(memories, places, query),
-    [query, memories, places],
+    () => {
+      if (!open) return [];
+      const local = scope === 'place' ? [] : paletteItems(memories, [], query);
+      const remote = scope === 'memory' ? [] : paletteItems([], places, query);
+      return [...(scope === 'both' && placesEnabled ? local.slice(0, 6) : local), ...remote];
+    },
+    [open, scope, query, memories, places, placesEnabled],
   );
   const groups = useMemo(() => paletteGroups(items), [items]);
-  const status = paletteStatus(items, placeState);
+  const status = !query.trim() && scope === 'place' ? 'Try a city, street address or latitude and longitude.'
+    : scope === 'both' && placesEnabled && !query.trim() ? 'Choose Memories to search the full journal on this device.'
+    : paletteStatus(items, placeState);
 
   if (!open) return null;
 
@@ -418,6 +435,14 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
 
   // Handled on the dialog so it works regardless of which descendant has focus.
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Tab') {
+      const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('input,button'));
+      const offset = controls.indexOf(document.activeElement as HTMLElement) + (e.shiftKey ? -1 : 1);
+      e.preventDefault();
+      controls[(offset + controls.length) % controls.length]?.focus();
+      return;
+    }
+    if (e.target instanceof HTMLButtonElement && e.key !== 'Escape') return;
     const action = paletteKey(e.key, active, items);
     if (action.type === 'ignore') return;
     e.preventDefault();
@@ -445,7 +470,7 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
           <input
             ref={inputRef}
             value={query}
-            placeholder="Jump to a place, date, memory…"
+            placeholder={scope === 'place' ? 'City, address or coordinates' : scope === 'memory' ? 'Search your journal' : 'Find a place or memory'}
             aria-label="Search memories and places"
             role="combobox"
             aria-expanded="true"
@@ -461,8 +486,15 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
               setActive(0);
             }}
           />
-          <span className="kbd">esc</span>
+          <button type="button" className="cmdk-close" aria-label="Close search" onClick={onClose}>×</button>
         </div>
+        {placesEnabled && <div className="browse-switch" role="group" aria-label="Search in">
+          {(['both', 'memory', 'place'] as const).map((filter, index) =>
+            <button type="button" key={filter} aria-pressed={scope === filter}
+              onClick={() => { setScope(filter); setActive(0); inputRef.current?.focus(); }}>
+              {['All', 'Memories', 'Places'][index]}
+            </button>)}
+        </div>}
         <ul className="cmdk-list" id={LIST_ID} role="listbox" aria-label="Results">
           {groups.map((g) => (
             // role="group" rather than a bare header row: a listbox owns options
@@ -494,7 +526,9 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
                     onMouseEnter={() => setActive(index)}
                     onClick={() => run(item)}
                   >
-                    <span className="cmdk-ico">{item.kind === 'place' ? <GlobeIcon /> : <PinIcon />}</span>
+                    {item.kind === 'memory' && mediaThumb(item.memory) ?
+                      <img loading="lazy" referrerPolicy="no-referrer" className="cmdk-photo" alt="" src={mediaThumb(item.memory)}/>
+                      : <span className="cmdk-ico">{item.kind === 'place' ? <GlobeIcon /> : <PinIcon />}</span>}
                     <span className="cmdk-label">{item.label}</span>
                     <span className="cmdk-sub">{item.sub}</span>
                   </li>

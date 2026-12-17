@@ -491,7 +491,7 @@ export function WristMenu({ world, memories, onTravel, dominant = 'right', flatV
       <mesh ref={highlight} renderOrder={31} frustumCulled={false} visible={false}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial
-          color="#ffca7b"
+          color="#c5e8dc"
           transparent
           opacity={HIGHLIGHT_OPACITY}
           depthTest={false}

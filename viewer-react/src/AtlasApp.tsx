@@ -14,7 +14,7 @@ import { framePoints, importedOverlayIds } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera } from './renderers/fitAllCamera.js';
-import { activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
+import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
 import { Rail, TopBar } from './ui/Shell.js';
 import { MapLayers } from './ui/MapLayers.js';
 import { VisibilityToggles, type AuthoredCategory } from './ui/VisibilityToggles.js';
@@ -66,7 +66,7 @@ import { isFramableBounds, type GeoPlace } from './memory/geocode.js';
 import { useFileDrop } from './interop/useFileDrop.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
-import { adjacentMemory, latestLocated, readView, rememberView, resumeKey } from './story/resume.js';
+import { adjacentMemory, canLocate, latestLocated, readView, rememberView, resumeKey } from './story/resume.js';
 import { cameraFromPose, poseFromCamera } from './authoring/camera.js';
 import { useScenes, withAuthoredScenes } from './scenes/index.js';
 import { SceneList } from './scenes/SceneList.js';
@@ -332,6 +332,7 @@ export function AtlasApp() {
   // on its own before anyone has read what they are looking at.
   const [playing, setPlaying] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [gallery, setGallery] = useState<AtlasMemory[]>([]);
   const [lightbox, setLightbox] = useState<AtlasMemory | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -369,10 +370,11 @@ export function AtlasApp() {
   const [shareOpen, setShareOpen] = useState(false);
   const [shareCamera, setShareCamera] = useState<Camera | null>(null);
   const [presenting, setPresenting] = useState(false);
+  const [guided, setGuided] = useState(false);
   const follow = followTravel && showTrail && !reduceMotion && sceneMode === '3d' && !presenting;
 
   // A presentation takes the stage: the drawers close, so the authoring panel is not left over the slides.
-  const startPresent = useCallback(() => { setSearchedPlace(null); setOpenDrawer(null); setJournalOpen(false); setPresenting(true); }, []);
+  const startPresent = useCallback((advance = false) => { setGuided(advance); setSearchedPlace(null); setOpenDrawer(null); setJournalOpen(false); setPresenting(true); }, []);
   const [drawing, setDrawing] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ s: 'idle' });
   const lastSync = useRef(0);
@@ -463,10 +465,19 @@ export function AtlasApp() {
   // Overlays that follow the clock: the scrapbook shows the memories nearest the
   // playhead and the place chip names the current place, so scrubbing/playing
   // repopulates them.
-  const scrapbook = useMemo(
-    () => memoriesAround(memoriesNamed, currentMs, 12),
-    [memoriesNamed, currentMs],
-  );
+  const photographs = useMemo(() => memoriesNamed.filter(m => mediaThumb(m) && canLocate(m)), [memoriesNamed]);
+  const scrapbook = useMemo(() => {
+    // In the world view spread postcards over cities. Nearby, show the
+    // actual photos around this part of the story, including repeat visits.
+    if (viewContext !== 'overview') return memoriesAround(photographs, currentMs, 12);
+    const sites = new Map<string, AtlasMemory>();
+    for (const m of photographs) {
+      const key = m.place || m.placeId || m.id;
+      const previous = sites.get(key);
+      if (!previous || Math.abs(m.timeMs - currentMs) < Math.abs(previous.timeMs - currentMs)) sites.set(key, m);
+    }
+    return memoriesAround([...sites.values()], currentMs, 36);
+  }, [photographs, currentMs, viewContext]);
   // The chip names the place the user is actually looking at. It used to track
   // only the clock playhead, so clicking a pin left it naming a different
   // memory than the inspector — two competing "current" labels on screen at
@@ -589,6 +600,7 @@ export function AtlasApp() {
   const flyToGeoPlace = useCallback((gp: GeoPlace) => {
     if (!viewer || viewer.isDestroyed()) return;
     const b = gp.bounds;
+    const terrain = viewer.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(gp.lon, gp.lat)) ?? 0;
     // `isFramableBounds` rather than a truthiness check: a box being *present*
     // says nothing about it being worth flying to. Nominatim attaches a
     // boundingbox to every row including house numbers, so a street address
@@ -599,7 +611,7 @@ export function AtlasApp() {
     void viewer.camera.flyTo({
       destination: b && isFramableBounds(b)
         ? Cesium.Rectangle.fromDegrees(b.west, b.south, b.east, b.north)
-        : Cesium.Cartesian3.fromDegrees(gp.lon, gp.lat, 120_000),
+        : Cesium.Cartesian3.fromDegrees(gp.lon, gp.lat, /^(city|town|administrative|region|state|country)$/.test(gp.kind ?? '') ? 28_000 : 2_400 + Math.max(0, terrain)),
       duration: reduceMotion ? 0 : 1.6,
     });
   }, [viewer, reduceMotion]);
@@ -686,12 +698,14 @@ export function AtlasApp() {
 
   // Only offer to enable the layer where the reader can also switch it off.
   const rooftop3D = !offlinePack && buildingsAvailable && chrome.topBar && !chrome.embedded;
-  const approachPlace = (location: AtlasMemory) => {
+  const approachPlace = (location: { id?: string; lat?: number; lon?: number }) => {
     if (!viewer || viewer.isDestroyed()) return;
     stopMotion();
     reachedEnd.current = false;
-    flownToRef.current = location.id;
-    setViewContext('memory');
+    if (location.id) {
+      flownToRef.current = location.id;
+      setViewContext('memory');
+    }
     cue('fly');
     // The explicit 3D action starts both operations. The flight waits for
     // the mesh, even if the layer was off at the time of the click. Cancel
@@ -1479,7 +1493,7 @@ export function AtlasApp() {
 
   // Stable close handlers so overlay effects (e.g. Lightbox's Escape listener)
   // don't re-subscribe on every ~240ms clock-driven re-render.
-  const closeLightbox = useCallback(() => setLightbox(null), []);
+  const closeLightbox = useCallback(() => { setLightbox(null); setGallery([]); }, []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeScrapbook = useCallback(() => closeDrawer('scrapbook'), [closeDrawer]);
   const closePeople = useCallback(() => closeDrawer('people'), [closeDrawer]);
@@ -1670,7 +1684,7 @@ export function AtlasApp() {
   // renderer this component owns.
   const presentScene = useCallback(
     (slide: DeckSlide) => {
-      pause(); // a presentation is stepped, not played
+      pause(); // The presenter owns the clock between chapters.
       if (slide.timeMs != null) scrub(slide.timeMs);
       setFocusedId(slide.id);
       // Claim the fly so the playback fly-through doesn't re-fly this scene
@@ -1732,13 +1746,13 @@ export function AtlasApp() {
         // Count what the drawer can actually show, so the badge can never claim
         // memories this story can't resolve.
         scrapbookCount={sbEntries.length}
-        onPresent={startPresent}
+        onPresent={() => startPresent()}
         onScenes={() => toggleDrawer('scenes')}
         scenesOpen={scenesOpen}
         sceneCount={sceneControl.count}
         onInterop={() => toggleDrawer('interop')}
         interopOpen={interopOpen}
-        onMemory={isNativeShell() || memory?.historyScope ? () => setMemoryOpen((open) => !open) : undefined}
+        onMemory={isNativeShell() || memory?.historyScope ? () => setMemoryOpen((open) => !open) : () => setConnectOpen(true)}
         memoryConnected={source === 'memory'}
         memoryOpen={memoryOpen}
         // `memoryToStory` returns `scenes: []`, so gating on scenes hid Present
@@ -1773,7 +1787,13 @@ export function AtlasApp() {
             offline={serverMaps ? { viewer, active: offlinePack, select: selectArea } : undefined}
             buildingsAvailable={!offlinePack && buildingsAvailable}
             buildingsError={offlinePack ? 'Select an online basemap first' : buildingsError}
-            onBasemap={map => chooseMap(map)}
+            onBasemap={map => {
+              cancelRooftop.current();
+              setRooftop(null);
+              setBuildingsError(null);
+              setBuildings(false);
+              chooseMap(map);
+            }}
             weatherEffects={weatherEffects}
             onWeather={offlinePack ? undefined : () => setWeatherEffects(v => !v)}
             display={<>
@@ -1827,8 +1847,7 @@ export function AtlasApp() {
           buildings={buildings}
           onBuildingSource={setBuildingsError}
           onBuildingsUnavailable={(reason) => {
-            cancelRooftop.current();
-            setRooftop({ phase: 'unavailable', surface: 'aerial', message: reason });
+            if (!approach) setRooftop({ phase: 'unavailable', surface: 'aerial', message: reason });
             setBuildings(false);
             setBuildingsError(reason);
           }}
@@ -1848,6 +1867,12 @@ export function AtlasApp() {
           showImages={!hiddenCategories.has('photo')}
         />
         <GlobeControls
+          explore={chrome.topBar && !chrome.embedded && !drawing ? {
+            viewer, memory: viewContext === 'memory' ? (focused ?? currentPlace) : null,
+            search: searchedPlace, place: focusedPlace, onPause: stopMotion,
+            onRooftop: sceneMode === '3d' ? approachPlace : undefined,
+            busy: approach, model3D: rooftop3D, offline: !!offlinePack,
+          } : undefined}
           onZoomIn={() => zoomGlobe(1)}
           onZoomOut={() => zoomGlobe(-1)}
           onTilt={tiltGlobe}
@@ -1874,11 +1899,11 @@ export function AtlasApp() {
               <p>No memories with a location yet.</p>
               {chrome.interop && <button className="start-journey" onClick={() => toggleDrawer('interop')}>Import memories</button>}
             </>}
-            <h1>{displaySample ? 'Three coasts' : story.title}</h1>
+            <h1>{story.title}</h1>
             <button className="browse-moments" onClick={() => setJournalOpen(true)}><ImagesIcon/>
               {model.stats.memories.toLocaleString()} {model.stats.memories === 1 ? 'memory' : 'memories'} · {model.stats.places} {model.stats.places === 1 ? 'place' : 'places'} <b>›</b>
             </button>
-            {model.memories.length > 0 && <button className="start-journey" onClick={startPresent}><PlayIcon/>Play journey</button>}
+            {model.memories.length > 0 && <button className="start-journey" onClick={() => startPresent(true)}><PlayIcon/>Play journey</button>}
           </section>
         )}
         {rooftop && <div className="rooftop-status" role="status">{rooftop.message}
@@ -1923,7 +1948,14 @@ export function AtlasApp() {
             place={focused ? placeIndex.get(focused.placeId ?? `name:${focused.place ?? ''}`) ?? null : null}
             weather={focused?.id === currentPlace?.id ? weather : null}
             onFly={inspect}
-            onExpand={() => focused && setLightbox(focused)}
+            onExpand={() => {
+              if (!focused) return;
+              const media = memoriesNamed.filter(m => mediaThumb(m) || mediaVideo(m));
+              const nearby = media.filter(m => m.id === focused.id || (focused.placeId ? m.placeId === focused.placeId :
+                !!focused.place && m.place === focused.place));
+              setGallery(nearby.length > 1 ? nearby : media);
+              setLightbox(focused);
+            }}
             collected={focused ? collected(focused) : false}
             // Offered when the embed policy allows collecting at all, AND
             // (it is already collected — so un-collecting always works — or
@@ -1987,23 +2019,26 @@ export function AtlasApp() {
         <PeoplePanel open={peopleOpen} groups={peopleGroups} onClose={closePeople} onPlayPerson={playPersonJourney} />
       )}
       {journalOpen && !presenting && chrome.topBar &&
-        <AtlasJournal memories={memoriesNamed} selected={focusedId} onClose={() => setJournalOpen(false)}
-          sample={displaySample} onSelect={inspect} onPlay={startPresent} />}
-      {connectOpen && <ConnectMemorySheet onClose={() => setConnectOpen(false)} />}
+        <AtlasJournal story={story} memories={memoriesNamed} selected={focusedId} onClose={() => setJournalOpen(false)}
+          sample={displaySample} onSelect={inspect} onPlay={() => startPresent(true)}
+          onMedia={(m, group) => { setGallery(group); setLightbox(m); }} />}
+      {connectOpen && <ConnectMemorySheet connectedUrl={memory?.url} onClose={() => setConnectOpen(false)} />}
       {memoryOpen && (
         <ConnectToMemory connectedUrl={memory?.url} historyScope={memory?.historyScope} onClose={() => setMemoryOpen(false)} />
       )}
       {chrome.commandPalette && (
       <CommandPalette
         open={paletteOpen}
-        memories={model.memories}
+        memories={memoriesNamed}
         onClose={closePalette}
         onSelect={(m) => { inspect(m); closePalette(); }}
         // pause() first, for the same reason `inspect` does: the playback
         // fly-through would otherwise yank the camera straight back off the
         // place the user just picked.
-        onSelectPlace={buildings ? undefined : (gp) => {
-          pause();
+        onSelectPlace={(gp) => {
+          stopMotion();
+          setBuildings(false);
+          setBuildingsError(null);
           setFocusedId(null);
           setFocusedPlace(null);
           setFocusedNote(null);
@@ -2020,7 +2055,8 @@ export function AtlasApp() {
           : undefined}
       />
       )}
-      <Lightbox memory={lightbox} onClose={closeLightbox} />
+      <Lightbox memory={lightbox} group={gallery} onSelect={setLightbox} onClose={closeLightbox}
+        onMap={m => { closeLightbox(); inspect(m); }} />
       {chrome.drawing && (
         <AuthoringToolbar
           {...draw.toolbarProps}
@@ -2104,6 +2140,7 @@ export function AtlasApp() {
       <Presenter
         story={story}
         open={presenting}
+        autoAdvance={guided}
         onExit={exitPresent}
         onSceneEnter={presentScene}
         // The authored deck, reconciled for export. Kept out of `story` on
@@ -2112,7 +2149,7 @@ export function AtlasApp() {
         // Without these the presenter opens empty on any Memory story: the deck
         // is built from scenes, and a Memory archive has none.
         memories={model.memories}
-        initialSceneId={null}
+        initialSceneId={guided ? focusedId : null}
         reduceMotion={reduceMotion}
       />
       {chrome.interop && <DropOverlay visible={dragging} />}
@@ -2145,7 +2182,7 @@ export function AtlasApp() {
           // because a Present button that opens an empty deck is the failure
           // this bar exists to avoid.
           canPresent={(story.scenes?.length ?? 0) > 0 || model.memories.length > 0}
-          onPresent={startPresent}
+          onPresent={() => startPresent()}
           presenting={presenting}
           href={window.location.href}
         />

@@ -65,6 +65,7 @@ export interface PresenterProps {
    *  free of a conditional and keeps this component's state alive across a
    *  close/open cycle only where it should be (it resets on open). */
   open: boolean;
+  autoAdvance?: boolean;
   onExit: () => void;
   /**
    * A scene became current — on open, on step, and on a jump from the contents
@@ -141,6 +142,7 @@ function AudioControl({ status, onPlay, onPause }: {
 export function Presenter({
   story,
   open,
+  autoAdvance = false,
   onExit,
   onSceneEnter,
   onSceneLeave,
@@ -164,6 +166,7 @@ export function Presenter({
    *  being enough once the deck became editable. */
   const [cursor, setCursor] = useState<DeckCursor>({ index: 0, id: null });
   const index = cursor.index;
+  const [advancing, setAdvancing] = useState(autoAdvance);
   const [contentsOpen, setContentsOpen] = useState(false);
   const [audioState, setAudioState] = useState<SceneAudioState>({ url: null, status: 'none' });
 
@@ -223,7 +226,7 @@ export function Presenter({
     // double-invokes render, and a ref mutated on the first pass makes the
     // second pass take a different branch — the exact non-idempotence
     // StrictMode exists to surface.
-    if (open !== wasOpen) setWasOpen(open);
+    if (open !== wasOpen) { setWasOpen(open); setAdvancing(open && autoAdvance); }
     if (deckKey !== seenKey) setSeenKey(deckKey);
     // Opening resolves from `initialSceneId`; a deck edited under a live
     // presentation keeps the reader on the scene they are reading rather than
@@ -306,6 +309,25 @@ export function Presenter({
     [deck, count],
   );
   const exit = useCallback(() => exitRef.current(), []);
+
+  // Keep narration under its own controls. Pause the clock while reading
+  // the contents or away from this tab, and leave the final card on screen.
+  const guided = open && advancing && !!current && !current.audioUrl && index < count - 1;
+  const dwell = Math.max(7000, (current?.summary.length ?? 0) * 70 + (current?.transition.durationMs ?? 0));
+  useEffect(() => {
+    if (!guided || contentsOpen) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(() => step(1), dwell);
+    };
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [guided, contentsOpen, index, dwell, step]);
 
   const toggleAudio = useCallback(() => {
     if (audio.state().status === 'playing') audio.pause();
@@ -411,6 +433,7 @@ export function Presenter({
           className={`pr-contents-btn${contentsOpen ? ' active' : ''}`}
           aria-expanded={contentsOpen}
           aria-controls="pr-contents"
+          aria-label="Contents"
           title="Contents (C)"
           onClick={() => setContentsOpen((o) => !o)}
         >
@@ -428,6 +451,16 @@ export function Presenter({
         >
           <PrevIcon />
         </button>
+
+        {count > 1 && !current.audioUrl && <button type="button" className="pr-step pr-auto"
+          aria-label={guided ? 'Pause journey' : index === count - 1 ? 'Replay journey' : 'Play journey'}
+          onClick={() => {
+            if (index === count - 1) go(0);
+            setAdvancing(!guided);
+            setContentsOpen(false);
+          }}>
+          {guided ? <PauseIcon/> : <PlayIcon/>}
+        </button>}
 
         <p className="pr-position">
           {/* The visible form is a fraction; the announced form is a sentence. */}

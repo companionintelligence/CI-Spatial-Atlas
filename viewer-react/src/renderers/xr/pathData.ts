@@ -39,7 +39,7 @@ export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory
     const points = sampled(raw);
     const needed = points.length - 1 + Number(closed);
     if (segments + needed > MAX_SEGMENTS) return;
-    result.push({ id, title: title || 'Imported route', color: color && HEX.test(color) ? color : '#fff1c9', points, closed, width });
+    result.push({ id, title: title || 'Imported route', color: color && HEX.test(color) ? color : '#e8f2f4', points, closed, width });
     segments += needed;
   };
 
@@ -138,7 +138,7 @@ export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false
       });
     }
     const title = leg ? travelLabel(leg) : 'Approximate journey between memories';
-    result.push({ id: `journey:${i}`, title, color: '#ffca7b', points, closed: false, width: 3, inferred: true });
+    result.push({ id: `journey:${i}`, title, color: '#c5e8dc', points, closed: false, width: 3, inferred: true });
   }
   return result;
 }

@@ -593,13 +593,13 @@ export function GlobeScene({
   );
 
   const stepHint = routeShortcut ? 'B / Y   View route' : 'Y   Previous  ·  B   Next';
-  const playHint = canPlay ? 'Left stick click   Play / Pause' : null;
+  const playHint = canPlay ? 'Left stick · Play / pause' : null;
   const outside = offline && focusedStop && !coversPlace(source, focusedStop.lat, focusedStop.lon);
   const status = useMemo(() => [
     ...(playHint ? [playHint] : []),
     stepHint,
-    'A / X   Return to Earth',
-    `Look at your ${DOMINANT_HAND === 'left' ? 'right' : 'left'} hand for the list`,
+    'A / X   Recenter',
+    `Look at ${DOMINANT_HAND === 'left' ? 'right' : 'left'} hand · List`,
     ...(outside ? ['Outside the saved area'] : detail === 'ready' ? [] : [detail === 'limited' ? 'Limited map detail' : detail === 'loading' ? 'Loading imagery…' : 'Refining imagery…']),
   ], [outside, detail, stepHint, playHint]);
 
@@ -625,7 +625,11 @@ export function GlobeScene({
       heading: when.whenDate,
       lines: [
         activeMemory ? `${when.whenTime} solar · ${when.tod}` : `${when.whenTime} UTC`,
-        ...(weather ? [`${Math.round(weather.tempC)}°C · ${weather.label}`, ...(weather.attribution ? ['Open-Meteo estimate'] : [])] : []),
+        ...(weather ? [
+          `${Math.round(weather.tempC)}°C · ${weather.label}`,
+          ...(weather.illustrative ? ['Illustrative weather'] : []),
+          ...(weather.attribution ? ['Open-Meteo estimate'] : []),
+        ] : []),
         timeCountLabel(timeFiltered, windowed.length, memories.length, days),
       ],
     };
@@ -675,7 +679,7 @@ export function GlobeScene({
           timeMs={getLiveMs}
           conditionsAt={activeMemory?.lat != null && activeMemory.lon != null
             ? { lat: activeMemory.lat, lon: activeMemory.lon } : null}
-          cloudCover={weatherPreset?.cloudCover}
+          weatherPreset={weatherPreset}
           onFailed={onSourceFailed}
           onAttributions={takeAttributions}
           onDetail={takeDetail}
@@ -731,12 +735,12 @@ export function GlobeScene({
         {/* Keep the persistent cards outside the planet's silhouette. The
             centre stays available for routes, pins and the place itself. */}
         {session &&
-          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.82, 0.28, -1.18]} height={0.22} />}
+          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.52, 0.46, -1.22]} height={0.22} />}
         {session && legLabel && !showHelp &&
           <InfoPanel world={world} heading={legLabel} lines={[metrics]} position={[0, -0.445, -1.24]} height={0.14} />}
         {/* The clock stays beside the globe in the same arrival frame. */}
         {clock && session ? (
-          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.82, 0.28, -1.18]} height={0.16 + (clock.lines.length - 2) * 0.036} />
+          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.52, 0.46, -1.22]} height={0.16 + (clock.lines.length - 2) * 0.036} />
         ) : null}
         {session && credits.length > 0 &&
           <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1 + (credits.length - 1) * 0.026} />}

@@ -83,12 +83,12 @@ export const NextIcon = (p: P) => <svg {...S({ ...p, fill: 'currentColor', strok
 /** The Atlas globe: the same drawing as the app icon (public/icons/icon.svg). */
 export function BrandMark({ gradientId = 'atlas-bm', ...props }: P & { gradientId?: string }) {
   return (
-    <svg viewBox="0 0 100 100" {...props} role="img" aria-label="Companion Intelligence">
-      <g transform="rotate(-26 50 50)" stroke="#ffbd65" strokeWidth="4.4" fill="none">
+    <svg viewBox="0 0 100 100" {...props} role="img" aria-label="Companion Atlas">
+      <g transform="rotate(-26 50 50)" stroke="currentColor" strokeWidth="4.4" fill="none">
         <circle cx="50" cy="50" r="36" />
         <ellipse cx="50" cy="50" rx="16" ry="36"/>
         <ellipse cx="50" cy="50" rx="48" ry="12" strokeWidth="3"/>
-        <circle cx="93" cy="45" r="6" fill="#ffbd65" stroke="none"/>
+        <circle cx="93" cy="45" r="6" fill="currentColor" stroke="none"/>
       </g>
     </svg>
   );

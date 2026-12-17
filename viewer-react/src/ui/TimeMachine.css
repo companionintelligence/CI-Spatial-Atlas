@@ -2,11 +2,11 @@
 .atlas-app { --atlas-deck-height: 80px; }
 
 .atlas-timemachine.time-deck {
-  --deck-accent: var(--atlas-amber, #ffbd65);
-  --deck-face: #151a22;
-  --deck-type: #faf6ed;
-  --deck-muted: #c1c4cc;
-  --deck-hairline: rgb(236 229 213 / 19%);
+  --deck-accent: var(--atlas-amber, var(--primary));
+  --deck-face: var(--background);
+  --deck-type: var(--foreground);
+  --deck-muted: var(--muted-foreground);
+  --deck-hairline: var(--atlas-line);
   position: absolute;
   grid-area: stage;
   inset: auto 26px var(--atlas-deck-bottom, 24px);
@@ -25,7 +25,7 @@
   border-radius: 20px;
   border: 1px solid var(--deck-hairline);
   color: var(--deck-type);
-  background: rgb(21 26 34 / 97%);
+  background: var(--atlas-glass);
   backdrop-filter: none;
   box-shadow: 0 8px 28px rgb(6 9 16 / 28%);
   font-variant-numeric: tabular-nums;
@@ -53,9 +53,9 @@
   outline: 2px solid var(--deck-accent);
   outline-offset: 2px;
 }
-.time-deck button:enabled:active { background: rgb(250 246 237 / 13%); }
+.time-deck button:enabled:active { background: var(--tint); }
 @media (hover: hover) {
-  .time-deck button:enabled:hover, .time-rate:hover { background: rgb(250 246 237 / 8%); }
+  .time-deck button:enabled:hover, .time-rate:hover { background: var(--tint); }
 }
 
 .time-deck .time-date {
@@ -139,8 +139,8 @@
 }
 .time-deck .time-sun[aria-pressed=true] {
   color: var(--deck-accent);
-  border-color: rgb(255 189 101 / 32%);
-  background: rgb(255 189 101 / 10%);
+  border-color: var(--atlas-line-2);
+  background: var(--tint);
 }
 
 /* The ruler stays in UTC when crossing time zones. Its handle, ink dots and
@@ -162,7 +162,7 @@
   top: 17px;
   inset-inline: 0;
   height: 2px;
-  background: rgb(240 239 232 / 30%);
+  background: var(--atlas-line-2);
 }
 .time-line::before {
   content: "";
@@ -220,7 +220,7 @@
   left: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  width: min(346px, 100%);
+  width: min(392px, 100%);
   max-height: calc(100dvh - var(--atlas-deck-height) - var(--atlas-deck-bottom, 24px) - 78px);
   box-shadow: 0 8px 28px rgb(6 9 16 / 35%);
   border: 1px solid var(--deck-hairline);
@@ -244,7 +244,7 @@
   font: 600 14px/1.3 Manrope, sans-serif;
 }
 .time-jump form button { background: var(--deck-accent); color: var(--deck-face); font-weight: 700; }
-.time-jump form button:enabled:is(:hover, :active) { background: #ffd294; }
+.time-jump form button:enabled:is(:hover, :active) { background: var(--foreground); }
 .time-jump h3, .time-jump label { grid-column: 1 / -1; margin: 0; color: var(--deck-muted); font-size: 12px; font-weight: 600; }
 .time-jump-stops { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--deck-hairline); }
 .time-jump-stops button {
@@ -305,4 +305,25 @@
   .time-line { background: GrayText; }
   .time-stop { background: ButtonText; }
   .time-cursor, .time-fill { background: Highlight; }
+}
+
+.time-deck .time-jump-heading button { font: 500 24px var(--font-sans); }
+.time-deck .time-jump form { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 44px; gap: 6px; }
+.time-deck .time-jump form label { grid-column: auto; }
+.time-deck .time-jump input { min-width: 0; height: 44px; padding-inline: 6px; font-size: 14px; }
+.time-deck .time-jump input[type=date] { grid-column: 1; }
+.time-deck .jump-zone, .time-deck .jump-range button {
+  min-height: 36px; color: var(--primary); font-size: 12px; font-weight: 600;
+}
+.jump-range, .jump-days { display: flex; align-items: center; justify-content: space-between; }
+.jump-range { color: var(--muted-foreground); margin-bottom: 8px; }
+.time-deck .jump-days button { width: 44px; padding: 0; align-items: center; justify-content: center; }
+.jump-days strong { font-size: 13px; }
+.time-deck .time-jump-stops { margin-top: 3px; padding-top: 3px; }
+.jump-list { position: relative; max-height: min(25dvh, 214px); overflow-y: auto; overscroll-behavior: contain; }
+.jump-list button[aria-current=true] { background: var(--tint); color: var(--primary); }
+.jump-list time { max-width: 100%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.time-jump p { font-size: 12px; color: var(--muted-foreground); }
+@media (max-width: 390px) {
+  .time-deck .time-jump input { font-size: 12px; padding-inline: 2px; }
 }
