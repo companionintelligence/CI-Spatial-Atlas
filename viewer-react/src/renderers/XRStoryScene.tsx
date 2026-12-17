@@ -108,6 +108,8 @@ export function XRStoryScene({
   const [vrSupported, setVrSupported] = useState<boolean | null>(null);
   const [street, setStreet] = useState<{ memory: AtlasMemory; panorama: string; resume?: XREntry } | null>(null);
   const leaving = useRef(false);
+  const requesting = useRef(false);
+  const [pendingEntry, setPendingEntry] = useState<XREntry | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [panel, setPanel] = useState<'controls' | 'details' | null>(null);
@@ -211,14 +213,22 @@ export function XRStoryScene({
   }, [offline]);
 
   const enter = useCallback(async (mode: XREntry) => {
-    unlockSound();
+    // Guardian can leave the browser request outstanding across a sleep/
+    // wake cycle. A second request fails even if the first is still valid.
+    if (requesting.current || xrStore.getState().session) return;
+    requesting.current = true;
+    setPendingEntry(mode);
     setEntryError(null);
     try {
+      unlockSound();
       if (mode === 'vr') await xrStore.enterVR();
       else await xrStore.enterAR();
       cue('open');
     } catch {
       setEntryError(`Could not start ${mode.toUpperCase()}. Check headset permissions and try again.`);
+    } finally {
+      requesting.current = false;
+      setPendingEntry(null);
     }
   }, []);
 
@@ -289,8 +299,14 @@ export function XRStoryScene({
           }}>Details</button>}
         <button type="button" aria-controls="atlas-xr-flat-controls" aria-expanded={panel === 'controls'}
           onClick={() => setPanel(panel === 'controls' ? null : 'controls')}>Controls</button>
-        {vrSupported && <button type="button" className="xr-enter" onClick={() => void enter('vr')}>Enter VR</button>}
-        {entry === 'ar' && arSupported && <button type="button" className="xr-enter" onClick={() => void enter('ar')}>Enter AR</button>}
+        {vrSupported && <button type="button" className="xr-enter" disabled={!controlsReady || !!pendingEntry}
+          aria-busy={pendingEntry === 'vr'} onClick={() => void enter('vr')}>
+          {pendingEntry === 'vr' ? 'Opening…' : 'Enter VR'}
+        </button>}
+        {entry === 'ar' && arSupported && <button type="button" className="xr-enter" disabled={!controlsReady || !!pendingEntry}
+          aria-busy={pendingEntry === 'ar'} onClick={() => void enter('ar')}>
+          {pendingEntry === 'ar' ? 'Opening…' : 'Enter AR'}
+        </button>}
       </header>
       {panel === 'details' && current && <VisitDetails key={current.id} memory={current} offline={offline}
         description={description} context={context} caption={caption} nearby={nearby}
@@ -321,6 +337,7 @@ export function XRStoryScene({
           <InstallAtlas />
         </aside>
       )}
+      {pendingEntry && <div className="xr-alert" role="status">Waiting for the headset. Check for a boundary or permission prompt.</div>}
       {entryError && <div className="xr-alert" role="alert">{entryError}</div>}
       <footer className="xr-preview-footer">
         {(outside || detail !== 'ready') && <div className="xr-detail" role="status">

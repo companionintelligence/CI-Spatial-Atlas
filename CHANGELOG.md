@@ -7,6 +7,19 @@ git tag `vX.Y.Z` (`v0.1.0` and `v0.1.1` predate this policy) and sets the same
 version in every `package.json`, in `viewer-react/desktop` and in
 `viewer-react/mobile/ios/version.xcconfig`.
 
+## 0.3.2 — 2026-12-17
+
+### Added
+- Explore a 300-stop trip around the world with a calendar, photo search and sourced place descriptions.
+- Check hourly station reports for a visit and draft a caption from the photo and place details. Personal weather and nearby place lookups are optional.
+- In connected Memory history, use **Adjust time** to preview a camera clock correction for one photo or a day. The original records stay unchanged.
+
+### Fixed
+- Keep the map zoomed in when stepping between nearby photos at the same scale in XR. Recenter without losing the current visit, and show when the headset is waiting for permission.
+- Show the historical local time at each stop and keep sunlight and weather aligned with the photo across the map, scrapbook and WebXR.
+- Restore the selected photo when returning from VR, even when two photos share a timestamp. Enable playback once the globe is ready.
+- Hide pins behind the globe and keep visit controls within reach on smaller screens.
+
 ## 0.3.1 — 2026-12-16
 
 ### Added

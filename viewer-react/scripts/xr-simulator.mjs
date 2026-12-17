@@ -129,7 +129,33 @@ async function exerciseVacation() {
   await photo();
   const opening = await capture('opening');
   assert.equal(opening.epoch, Date.parse(story.scenes[0].time));
-  await page.getByRole('button', {name:'Enter VR', exact: true}).click();
+  const enter = page.getByRole('button', {name:'Enter VR', exact: true});
+  if (!record) {
+    // A headset permission prompt can outlive a second tap. Hold one
+    // simulated request open, decline it, and retry through IWER normally.
+    await page.evaluate(() => {
+      const xr = navigator.xr;
+      const request = xr.requestSession.bind(xr);
+      window.pendingCalls = 0;
+      xr.requestSession = () => new Promise((_, reject) => {
+        window.pendingCalls++;
+        window.denyEntry = () => {
+          xr.requestSession = request;
+          reject(new DOMException('Declined', 'NotAllowedError'));
+        };
+      });
+    });
+    await enter.click();
+    await until(() => window.pendingCalls === 1);
+    const pending = page.locator('.xr-enter[aria-busy="true"]');
+    assert(await pending.isDisabled());
+    await pending.evaluate(button => button.click());
+    assert.equal(await page.evaluate(() => window.pendingCalls), 1);
+    await page.evaluate(() => window.denyEntry());
+    await page.getByRole('alert').waitFor();
+    assert(await enter.isEnabled());
+  }
+  await enter.click();
   await until(() => window.__atlasXR.three.gl.xr.isPresenting);
   await page.evaluate(() => { window.__atlasXRDevice.stereoEnabled = true; });
   await frame(8);
@@ -146,6 +172,10 @@ async function exerciseVacation() {
   await tap('right', 'b-button');
   const next = await capture('next');
   assert(next.epoch > paused.epoch);
+  await tap('right', 'a-button');
+  const anchored = await capture('recentered');
+  assert(anchored.recenter > next.recenter && anchored.radius < 1);
+  assert.equal(anchored.epoch, next.epoch, 'A must not rewind the scrapbook');
   await tap('left', 'y-button');
   const previous = await capture('previous');
   assert(previous.epoch < next.epoch);
@@ -183,6 +213,7 @@ async function exerciseThreeCoasts() {
   await tap('right', 'a-button');
   const reset = await capture('reset');
   assert(reset.radius < 1 && reset.recenter > overview.recenter);
+  assert.equal(reset.epoch, city.epoch);
   await page.evaluate(() => { window.__atlasXRDevice.stereoEnabled = true; });
   await frame(12);
   const stereo = await capture('stereo');
@@ -246,6 +277,7 @@ async function exerciseThreeCoasts() {
   await photo();
   await tap('left', 'x-button');
   await until(() => window.__atlasXR.world.transform.scale * 6378137 < 1);
+  assert.equal(await page.evaluate(() => window.__atlasXR.time()), previous.epoch, 'X must preserve the selected visit');
   await page.evaluate(() => window.__atlasXR.three.gl.xr.getSession().end());
   await until(() => !window.__atlasXR.three.gl.xr.isPresenting);
   await page.setViewportSize({ width: 390, height: 844 });

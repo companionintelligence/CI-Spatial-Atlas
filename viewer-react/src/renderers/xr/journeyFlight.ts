@@ -46,6 +46,14 @@ function orbit(t: WorldTransform, head: Vector3, aim?: Vector3) {
 export function planJourney(
   from: WorldTransform, to: WorldTransform, head: Vector3, turnSeconds: number, aim?: Vector3,
 ): Leg[] {
+  // At the same scale a short walk should stay on the map. Bound
+  // translation plus the arc swept by any surface point in player metres.
+  // Longer moves, a change of scale or a large head turn still use orbit.
+  const radius = from.scale * EARTH_RADIUS_M;
+  if (radius >= 2 && from.scale === to.scale) {
+    const travel = from.position.distanceTo(to.position) + radius * from.quaternion.angleTo(to.quaternion);
+    if (travel < 0.8) return [{ from, to, seconds: Math.min(turnSeconds, 0.45 + travel) }];
+  }
   const first = orbit(from, head);
   const last = orbit(to, head, aim);
   const legs: Leg[] = [];
