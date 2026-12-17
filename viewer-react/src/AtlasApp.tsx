@@ -1,4 +1,5 @@
 import { advanceStoryTime, storyPlaybackDuration, storyStops } from './model/storyClock.js';
+import { linkPhotoWeather } from './memory/stationWeather.js';
 import { isScrapbook } from './story/travelDisplay.js';
 import { activeLeg, travelLegs } from './story/travel.js';
 import { applyTravelEdits, canTrace } from './story/travelDisplay.js';
@@ -174,6 +175,11 @@ export function AtlasApp() {
     [memImport, loadedStory, isSample, imported],
   );
   const displaySample = isSample && !memImport && !hasLocalFiles;
+  // The scrapbook collects against the *base* story. If that stayed
+  // `loadedStory` after an import, every collected id would resolve against a
+  // story no longer on screen and the draft would silently empty.
+  const baseModel = useMemo(() => baseStory ? deriveModel(baseStory) : null, [baseStory]);
+
   // A journey contains just its selected stops. Do not reattach unselected
   // local tracks, photos or waypoints to a private scrapbook or XR handoff.
   const story = journey ?? baseStory;
@@ -184,8 +190,11 @@ export function AtlasApp() {
     if (journey) for (const memory of model.memories) {
       memory.media ??= journeyMedia.current.get(memory.id);
     }
+    if (journey && baseModel && historyGrantActive && !memImport) {
+      linkPhotoWeather(model.memories, baseModel.memories);
+    }
     return model;
-  }, [story, journey]);
+  }, [story, journey, baseModel, historyGrantActive, memImport]);
   const travel = useMemo(() => scrapbookPlan(story, model?.memories ?? [], !!journey), [model, story, journey]);
   // Compress long diary gaps only in a scrapbook. Preserve the normal
   // linear clock for archives, recorded tracks and authored timelines.
@@ -196,11 +205,6 @@ export function AtlasApp() {
       .filter(ms => ms > startMs && ms < stopMs), stopMs]);
     return times.length > 1 ? times : undefined;
   }, [model, story, travel]);
-
-  // The scrapbook collects against the *base* story. If that stayed
-  // `loadedStory` after an import, every collected id would resolve against a
-  // story no longer on screen and the draft would silently empty.
-  const baseModel = useMemo(() => baseStory ? deriveModel(baseStory) : null, [baseStory]);
 
   // Reduced-motion gates the app's dominant motion (time autoplay + camera
   // flights), not just the starfield.

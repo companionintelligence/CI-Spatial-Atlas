@@ -41,6 +41,8 @@ export interface AtlasMemory {
   /** The entity's provenance and type, so an imported waypoint is not called a Memory. */
   sourceKind?: string;
   itemType?: string;
+  /** Runtime-only reference for a selected photo in a local history journey. */
+  weatherPhotoId?: string;
   /** Weather attached to the original Story/media, preferred over reanalysis. */
   weather?: unknown;
   /** Minutes, when the source knew how long it lasted. */

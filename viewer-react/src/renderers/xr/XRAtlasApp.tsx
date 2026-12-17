@@ -10,6 +10,8 @@
  * the flat app: a blank sky in a headset is indistinguishable from a crash.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { linkPhotoWeather } from '../../memory/stationWeather.js';
+import { isScrapbook } from '../../story/travelDisplay.js';
 import { useStory } from '../../story/useStory.js';
 import { usePlaces } from '../../story/usePlaces.js';
 import { localHandoffScope, readLocalHandoff } from '../../story/localHandoff.js';
@@ -40,7 +42,14 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     return () => { live = false; };
   }, [loadedStory, source, loading, error, memory]);
   const story = localStory ?? loadedStory;
-  const model = useMemo(() => (story ? deriveModel(story) : null), [story]);
+  const model = useMemo(() => {
+    if (!story) return null;
+    const view = deriveModel(story);
+    if (localStory && loadedStory && historyGrantActive && isScrapbook(localStory)) {
+      linkPhotoWeather(view.memories, deriveModel(loadedStory).memories);
+    }
+    return view;
+  }, [story, localStory, loadedStory, historyGrantActive]);
   const { places } = usePlaces(!localStory && !localLoading && source === 'memory' ? memory : null);
   const named = useMemo(() => model ? nameUnplacedMemories(model.memories, places) : [], [model, places]);
   const opening = useMemo(() => {
