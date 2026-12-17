@@ -13,7 +13,10 @@ export function pinVisible(scene: View, position: Cesium.Cartesian3): boolean {
  * when the photorealistic tileset replaces the globe's depth buffer.
  * Memory and place layers rebuild as a unit. Only rescan their fixed anchors
  * when the eye moves. Drawing and device layers edit positions in place. */
-export function bindPinVisibility(source: Cesium.CustomDataSource, scene: View, fixedLayer = false) {
+export function bindPinVisibility(
+  source: Cesium.CustomDataSource, scene: View, fixedLayer = false,
+  layout?: (time: Cesium.JulianDate) => void,
+) {
   const eye = new Cesium.Cartesian3();
   const scratch = new Cesium.Cartesian3();
   let mode: Cesium.SceneMode | undefined;
@@ -37,6 +40,71 @@ export function bindPinVisibility(source: Cesium.CustomDataSource, scene: View, 
       const position = traveler.position?.getValue(time, scratch);
       traveler.show = (!route || route.show) && !!position && pinVisible(scene, position);
     }
+    layout?.(time);
     return true;
+  };
+}
+
+export const MEMORY_LABEL_FONT = '600 13px Manrope, sans-serif';
+const labelOffsets = [-18, 42, -44, 68]; // Bottom-aligned, nearest above/below first.
+
+/** A depth-independent point can paint over the selected title. Find a clear
+ * slot beside the pin, retaining every other memory as a visible pick target.
+ * Only the focused label ever needs layout, and only as the view changes. */
+export function memoryLabelLayout(
+  source: Cesium.CustomDataSource, scene: Cesium.Scene, focusedId: () => string | null,
+) {
+  const view = new Cesium.Matrix4();
+  const projection = new Cesium.Matrix4();
+  const world = new Cesium.Cartesian3();
+  const anchor = new Cesium.Cartesian2(), screen = new Cesium.Cartesian2();
+  const hits = labelOffsets.map(() => 0);
+  let previous: Cesium.Entity | undefined;
+  let width = 0, height = 0, halfWidth = 0;
+  let measure: CanvasRenderingContext2D | null = null;
+  return (time: Cesium.JulianDate) => {
+    const id = focusedId();
+    const pin = id && source.entities.getById(`mem:${id}`);
+    if (!pin || !pin.isShowing || !pin.label) { previous = undefined; return; }
+    const { camera, canvas } = scene;
+    const matrix = camera.frustum.projectionMatrix;
+    if (previous === pin && width === canvas.clientWidth && height === canvas.clientHeight &&
+      Cesium.Matrix4.equals(view, camera.viewMatrix) && Cesium.Matrix4.equals(projection, matrix)) return;
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    Cesium.Matrix4.clone(camera.viewMatrix, view);
+    Cesium.Matrix4.clone(matrix, projection);
+    if (previous !== pin) {
+      measure ??= document.createElement('canvas').getContext('2d');
+      if (!measure) return;
+      previous = pin;
+      measure.font = MEMORY_LABEL_FONT;
+      halfWidth = Math.ceil(measure.measureText(pin.label.text?.getValue(time) ?? '').width / 2) + 10;
+    }
+    const position = pin.position?.getValue(time, world);
+    if (!position) return;
+    const distance = Cesium.Cartesian3.distance(camera.positionWC, position);
+    if (scene.mode === Cesium.SceneMode.SCENE3D && (distance < 800 || distance > 600_000)) return;
+    if (!scene.cartesianToCanvasCoordinates(position, anchor) ||
+      anchor.x < 0 || anchor.x > width || anchor.y < 0 || anchor.y > height) return;
+    // The 13 px single-line title and background occupy about 24 px.
+    // Reserve another 10 px for the edge of a neighbouring outlined pin.
+    const inset = Math.min(halfWidth + 5, width / 2);
+    const x = Math.round(Cesium.Math.clamp(anchor.x, inset, width - inset) - anchor.x);
+    for (let i = 0; i < hits.length; i++) {
+      const bottom = anchor.y + labelOffsets[i];
+      hits[i] = bottom < 26 || bottom > height - 4 ? Infinity : 0;
+    }
+    for (const other of source.entities.values) {
+      if (other === pin || !other.isShowing || !other.point || !other.position?.getValue(time, world)) continue;
+      if (!scene.cartesianToCanvasCoordinates(world, screen) || Math.abs(screen.x - anchor.x - x) > halfWidth + 9) continue;
+      for (let i = 0; i < hits.length; i++) {
+        if (Math.abs(screen.y - anchor.y - labelOffsets[i] + 12) < 22) hits[i]++;
+      }
+    }
+    const y = labelOffsets[hits.indexOf(Math.min(...hits))];
+    const offset = pin.label.pixelOffset as Cesium.ConstantProperty;
+    offset.getValue(time, screen);
+    if (screen.x !== x || screen.y !== y) offset.setValue(Cesium.Cartesian2.fromElements(x, y, screen));
   };
 }

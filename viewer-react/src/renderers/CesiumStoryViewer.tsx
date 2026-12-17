@@ -1,4 +1,4 @@
-import { bindPinVisibility, pinVisible } from './pinVisibility.js';
+import { bindPinVisibility, pinVisible, memoryLabelLayout, MEMORY_LABEL_FONT } from './pinVisibility.js';
 import { addTravelLayer } from './journeyTravel.js';
 import type { TravelLeg } from '../story/travel.js';
 import { packImagery } from '../offline/imagery.js';
@@ -740,7 +740,7 @@ export function CesiumStoryViewer({
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
     const ds = buildMemoryLayer(memories, focusedIdRef.current, !hideJourneyRoute, journeyLegs);
-    bindPinVisibility(ds, viewer.scene, true);
+    bindPinVisibility(ds, viewer.scene, true, memoryLabelLayout(ds, viewer.scene, () => focusedIdRef.current));
     memLayerRef.current = ds;
     // The layer is rebuilt from scratch, so the pin the highlight was last
     // applied to no longer exists. Forget it, or the next focus change would
@@ -1178,7 +1178,7 @@ export function buildMemoryLayer(
         text: m.title,
         show: m.id === focusedId,
         heightReference: m.id === focusedId ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
-        font: '600 13px Manrope, sans-serif',
+        font: MEMORY_LABEL_FONT,
         fillColor: PIN_IVORY,
         showBackground: true,
         backgroundColor: dark.withAlpha(0.86),

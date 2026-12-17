@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
 import { Vector3 } from 'three';
 import { aboveHorizon } from '../src/renderers/horizon.js';
-import { bindPinVisibility } from '../src/renderers/pinVisibility.js';
+import { bindPinVisibility, memoryLabelLayout } from '../src/renderers/pinVisibility.js';
 import { buildMemoryLayer } from '../src/renderers/CesiumStoryViewer.js';
 import { createWorldTransform, earthToPlayer, geodeticToEarth, playerToEarth } from '../src/renderers/xr/worldTransform.js';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
@@ -101,4 +101,34 @@ describe('pin horizon', () => {
     ds.update(instant(0));
     expect([marker, note, dot].map(p => p.isShowing)).toEqual([true, true, true]);
   });
+});
+
+it('moves only the selected label around nearby pins, reusing layout until the view changes', () => {
+  const scene = {
+    ...view(14_000),
+    canvas: { clientWidth: 390, clientHeight: 844 },
+    cartesianToCanvasCoordinates: vi.fn((position: Cesium.Cartesian3, result: Cesium.Cartesian2) =>
+      Cesium.Cartesian2.fromElements(position.y ? 164 : 195, position.y ? 392 : 422, result)),
+  };
+  const matrix = new Cesium.Matrix4();
+  Object.assign(scene.camera, { viewMatrix: matrix, frustum: { projectionMatrix: Cesium.Matrix4.IDENTITY } });
+  const ds = buildMemoryLayer([memory('bridge', 0), memory('park', .001)], 'bridge', false);
+  const bridge = ds.entities.getById('mem:bridge')!;
+  const park = ds.entities.getById('mem:park')!;
+  const time = instant(0);
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ measureText: () => ({ width: 145 }) }) }) });
+  try {
+    const layout = memoryLabelLayout(ds, scene as unknown as Cesium.Scene, () => 'bridge');
+    bindPinVisibility(ds, scene, true, layout);
+    ds.update(time);
+    expect(bridge.label?.pixelOffset?.getValue(time).y).toBe(42);
+    expect(park.isShowing).toBe(true);
+    ds.update(time);
+    expect(scene.cartesianToCanvasCoordinates).toHaveBeenCalledTimes(2);
+    matrix[0] = 1;
+    scene.cartesianToCanvasCoordinates.mockImplementation((position, result) =>
+      Cesium.Cartesian2.fromElements(position.y ? 360 : 195, position.y ? 392 : 422, result));
+    ds.update(time);
+    expect(bridge.label?.pixelOffset?.getValue(time).y).toBe(-18);
+  } finally { vi.unstubAllGlobals(); }
 });
