@@ -1,79 +1,134 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AtlasMemory } from '../model/atlasModel.js';
+import type { NearbyPlace } from '../memory/nearbyPlaces.js';
 import type { MemoryWeather } from '../memory/weather.js';
-import { browserWriter, captionSeed, maxCaptionLength, polishCaption } from '../scrapbook/captions.js';
+import { describePhoto } from '../scrapbook/photoCaption.js';
+import { appendPhotoDescription, browserWriter, captionSeed, maxCaptionLength, polishCaption } from '../scrapbook/captions.js';
 
-export function CaptionEditor({ memory, weather, saved, onSave }: {
+interface CaptionProps {
   memory: AtlasMemory;
   weather?: MemoryWeather | null;
+  nearby?: NearbyPlace[] | null;
   saved?: string;
   onSave: (text: string) => void;
-}) {
+}
+
+export function CaptionEditor(props: CaptionProps) {
+  // A late model response must not replace a newly selected visit's caption.
+  return <VisitEditor key={props.memory.id} {...props}/>;
+}
+
+function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
   const [draft, setDraft] = useState<string | null>(null);
-  const [available, setAvailable] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const [before, setBefore] = useState<string>();
+  const [model, setModel] = useState<'browser' | 'ollama'>();
+  const [working, setWorking] = useState<'photo' | 'text'>();
+  const busy = !!working;
+  const still = memory.media?.kind === 'image';
+  const [message, setMessage] = useState('');
+  const [before, setBefore] = useState<{ text: string; ai: boolean }>();
   const pending = useRef<AbortController>();
+  const input = useRef<HTMLTextAreaElement>(null);
   const editing = draft !== null;
   useEffect(() => {
     let alive = true;
-    const model = browserWriter();
-    if (editing && typeof model?.availability === 'function') {
-      void model.availability().then(status => { if (alive) setAvailable(status === 'available'); }).catch(() => {});
-    }
-    return () => { alive = false; pending.current?.abort(); };
+    // Only check a built-in capability. Never probe loopback on render.
+    if (editing) void (async () => {
+      let ready = false;
+      try { ready = await browserWriter()?.availability() === 'available'; } catch { /* unsupported browser */ }
+      if (alive) setModel(ready ? 'browser' : 'ollama');
+    })();
+    return () => {
+      alive = false;
+      pending.current?.abort();
+      pending.current = undefined;
+    };
   }, [editing]);
-  const improve = async () => {
-    if (!draft || busy) return;
+
+  const improve = async (photo: boolean) => {
+    if (draft === null || busy || !model) return;
     const request = new AbortController();
     pending.current = request;
-    setBusy(true);
-    setError(false);
-    const timer = setTimeout(() => request.abort(), 30_000);
+    setWorking(photo ? 'photo' : 'text');
+    setMessage('');
+    const timer = setTimeout(() => request.abort(), photo ? 75_000 : 45_000);
     try {
-      const result = await polishCaption(draft, request.signal);
-      if (!request.signal.aborted) { setBefore(draft); setDraft(result); }
-    } catch {
-      if (request === pending.current) setError(true);
+      const result = photo
+        ? appendPhotoDescription(draft, await describePhoto(memory, request.signal))
+        : await polishCaption(draft, request.signal, model === 'browser' ? undefined : 'ollama');
+      request.signal.throwIfAborted();
+      if (draft.trim() === result) setMessage('The model suggested no changes.');
+      else {
+        setBefore({ text: draft, ai: true });
+        setDraft(result);
+        input.current?.scrollIntoView({ block: 'nearest' });
+        if (input.current) input.current.scrollTop = 0;
+      }
+    } catch (e) {
+      if (request !== pending.current) return;
+      const reason = e instanceof Error ? e.message : '';
+      setMessage(reason === 'No note' ? 'Write a few words to polish.' :
+        reason === 'Remove links' ? 'Remove links from your note before using AI.' :
+        reason === 'No readable image' ? 'Couldn’t read the photo. Your draft is unchanged.' :
+        reason === 'Not enough room' ? 'Shorten the draft to leave room for a photo description.' :
+        reason === 'No installed model' && photo ? 'No local vision model is available. Photo descriptions need Ollama with a model such as gemma4:e4b.' :
+        reason === 'No installed model' ? 'No local writing model is available. Polishing needs Ollama with a model such as gemma3:1b.' :
+        reason === 'Unusable caption' || reason === 'Incomplete generation' ? 'Couldn’t use that suggestion. Your draft is unchanged.' :
+        model === 'ollama' || photo ? 'AI needs Ollama running on this device with access allowed for this site. You can still edit and save the draft.' :
+        'Couldn’t edit on this device. Your draft is unchanged.');
     } finally {
       clearTimeout(timer);
-      if (request === pending.current) setBusy(false);
+      if (request === pending.current) { setWorking(undefined); pending.current = undefined; }
     }
   };
   const close = () => {
     pending.current?.abort();
     pending.current = undefined;
-    setBusy(false);
-    setError(false);
+    setWorking(undefined);
+    setMessage('');
     setBefore(undefined);
+    setModel(undefined);
     setDraft(null);
   };
+  const brief = editing && captionSeed(memory, weather, nearby, true);
   return <section className="visit-caption" aria-label="Scrapbook caption">
     {draft === null ? <>
       {saved && <><h3>Scrapbook caption</h3><p>{saved}</p></>}
-      <button className="info-text-action" onClick={() => setDraft(saved ?? captionSeed(memory, weather))}>
+      <button type="button" className="info-text-action" onClick={() => setDraft(saved ?? captionSeed(memory, weather, nearby))}>
         {saved ? 'Edit caption' : 'Draft a scrapbook caption'}
       </button>
     </> : <>
       <label>Scrapbook caption
-        <textarea autoFocus value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
-          onChange={event => setDraft(event.target.value)} />
+        <textarea ref={input} autoFocus value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
+          onChange={event => { setDraft(event.target.value); setMessage(''); }} />
       </label>
-      {available && <button className="info-text-action" disabled={busy || !draft.trim()} onClick={improve}>
-        {busy ? 'Editing…' : 'Polish with on-device AI'}
-      </button>}
-      {before != null && <button className="info-text-action" disabled={busy} onClick={() => {
-        setDraft(before); setBefore(undefined);
-      }}>Undo AI edit</button>}
-      {error && <p role="status">Couldn’t edit on this device. Your draft is unchanged.</p>}
-      <p className="info-fine">{before != null ? 'Check the AI edit before saving. ' : ''}
+      {brief && brief !== draft && !before && <button type="button" className="info-text-action" disabled={busy} onClick={() => {
+        setBefore({ text: draft, ai: false }); setDraft(brief); setMessage('');
+      }}>Use a short summary of this visit</button>}
+      {model && <>
+        {(still || model === 'ollama') && <p className="info-fine">
+          {still && 'Describe sends a scaled photo to Ollama on this device. '}
+          {model === 'ollama' && 'Polish sends only the note to local Ollama.'}
+        </p>}
+        {still && <button type="button" className="info-text-action" disabled={busy} onClick={() => void improve(true)}>
+          {working === 'photo' ? 'Describing photo…' : 'Describe photo with local AI'}
+        </button>}
+        <button type="button" className="info-text-action" disabled={busy || !draft.trim()} onClick={() => void improve(false)}>
+          {working === 'text' ? 'Editing…' : model === 'browser' ? 'Polish with on-device AI' : 'Polish with local AI'}
+        </button>
+      </>}
+      {before && <button type="button" className="info-text-action" disabled={busy} onClick={() => {
+        setDraft(before.text); setBefore(undefined); setMessage('');
+      }}>{before.ai ? 'Undo AI edit' : 'Undo summary'}</button>}
+      {message && <p role="status">{message}</p>}
+      <p className="info-fine">{before?.ai ? 'AI can misread details. Review before saving. ' : ''}
         Saving adds this stop to the scrapbook on this device. Your original memory stays intact.</p>
       <div className="atlas-insp-actions">
-        <button className="atlas-btn primary" disabled={busy || !draft.trim()} onClick={() => { onSave(draft.trim()); close(); }}>Save caption</button>
-        <button className="atlas-btn" onClick={close}>Cancel</button>
+        <button type="button" className="atlas-btn primary" disabled={busy || !draft.trim()} onClick={() => { onSave(draft.trim()); close(); }}>Save caption</button>
+        <button type="button" className="atlas-btn" onClick={busy ? () => {
+          pending.current?.abort(); pending.current = undefined; setWorking(undefined);
+        } : close}>{busy ? 'Stop' : 'Cancel'}</button>
       </div>
-      {saved && <button className="info-text-action" onClick={() => { onSave(''); close(); }}>Use original text</button>}
+      {saved && <button type="button" className="info-text-action" onClick={() => { onSave(''); close(); }}>Use original text</button>}
     </>}
   </section>;
 }
