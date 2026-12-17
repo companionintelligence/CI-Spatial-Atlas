@@ -1,5 +1,5 @@
 import { advanceStoryTime, storyPlaybackDuration, storyStops } from './model/storyClock.js';
-import { linkPhotoWeather } from './memory/stationWeather.js';
+import { linkPhotoWeather, retainWeatherDay } from './memory/stationWeather.js';
 import { isScrapbook } from './story/travelDisplay.js';
 import { activeLeg, travelLegs } from './story/travel.js';
 import { applyTravelEdits, canTrace } from './story/travelDisplay.js';
@@ -123,7 +123,7 @@ const toEntry = (m: AtlasMemory): ScrapbookEntry => ({
  * back into Companion Memory (which is what shares it). See docs/REDESIGN.md.
  */
 export function AtlasApp() {
-  const { story: loadedStory, error, loading, source, isSample, memory, historyGrantActive } = useStory();
+  const { story: loadedStory, photoClocks, setPhotoClock, error, loading, source, isSample, memory, historyGrantActive } = useStory();
   // Reading mode. One decision for the whole shell rather than a `&&` per
   // surface — the surface list is an exhaustive union, so adding a panel forces
   // a decision about whether an embed shows it. See embed/embedMode.ts.
@@ -1217,7 +1217,7 @@ export function AtlasApp() {
    * The selected scenes, converted to the same `AtlasMemory` shape a collected
    * memory already has — by actually running them through `deriveModel`,
    * rather than a second, hand-rolled version of its scene→memory mapping
-   * (dates, local solar time, gradient, and the by-location join against real
+   * (dates, local clock time, gradient, and the by-location join against real
    * media all live there once). Spreading the *base* story rather than
    * building a bare stand-in keeps that join meaningful — a scene camera that
    * happens to sit at a real photo's coordinates picks it up the same way a
@@ -1692,11 +1692,12 @@ export function AtlasApp() {
       } else {
         clearLocalHandoff();
       }
+      retainWeatherDay(visitWeather?.day);
       navigate();
     } catch (e) {
       setHandoffError(e instanceof Error ? e.message : 'Could not move local data into VR.');
     }
-  }, [hasUnsavedLocalView, loadedStory, exportStory, source, journey, memory]);
+  }, [hasUnsavedLocalView, loadedStory, exportStory, source, journey, memory, visitWeather]);
 
   const viewInAR = directViewInAR
     ? () => { void handoffToXR(directViewInAR); }
@@ -1971,6 +1972,16 @@ export function AtlasApp() {
           <PlaceCard place={focusedPlace} onFly={flyToPlace} onClose={closePlace} />
         ) : (
           <MemoryInspector
+            photoClock={!journey && !memImport && focused ? photoClocks.get(focused.id) : undefined}
+            onClockChange={(day) => {
+              if (!focused) return false;
+              const option = photoClocks.get(focused.id);
+              if (!option || !setPhotoClock(focused.id, day)) return false;
+              pause();
+              scrub(option.corrected ? option.saved : option.local);
+              setFocusedId(focused.id);
+              return true;
+            }}
             serverMap={offlinePack}
             memory={focused}
             sample={displaySample && story.id === 'world-postcards'}

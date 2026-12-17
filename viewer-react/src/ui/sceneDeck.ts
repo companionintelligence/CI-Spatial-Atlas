@@ -1,3 +1,4 @@
+import { civilTime, photoZone } from '../model/civilTime.js';
 /**
  * The presentation deck: everything about stepping through `story.scenes[]`
  * that is not React.
@@ -379,7 +380,7 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
       backgroundUrl: sceneBackground(story, scene),
       tintClass: `pr-tint-${index % TINTS}`,
       timeMs,
-      when: timeMs == null ? null : whenLabel(timeMs, camera?.lon),
+      when: timeMs == null ? null : whenLabel(timeMs, camera?.lon, camera?.lat),
       camera,
       transition: sceneTransition(scene, opts.reduceMotion),
       audioUrl: safeMediaUrl(scene.audioUrl) ?? undefined,
@@ -387,11 +388,10 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
   });
 }
 
-/** Date/time for a slide's eyebrow, in *local solar* time at the scene's
- *  longitude — the same convention the rest of the shell uses, so a slide and
- *  the time machine never disagree about what hour it was there. */
-export function whenLabel(ms: number, lon?: number): { date: string; time: string } {
-  const s = solarLocal(ms, lon);
+// Use the same civil clock for a presented photo as its map card.
+export function whenLabel(ms: number, lon?: number, lat?: number): { date: string; time: string } {
+  const zone = photoZone(lat, lon);
+  const s = zone ? civilTime(ms, zone) : solarLocal(ms, lon);
   return { date: s.whenDate, time: s.whenTime };
 }
 

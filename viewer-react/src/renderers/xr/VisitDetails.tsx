@@ -35,7 +35,7 @@ export function VisitDetails({ memory, offline, context, description, caption, n
       <button type="button" aria-label="Close details" onClick={onDismiss}>×</button>
     </header>
     <div className="xr-visit-body">
-      <div className="xr-visit-when">{memory.whenDate} · {memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' solar'}
+      <div className="xr-visit-when">{memory.whenDate} · {memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' ' + (memory.zoneLabel ?? 'solar')}
         {place && place !== memory.title && <div>{place}</div>}
       </div>
       {memory.narrative && memory.narrative !== memory.title && <p>{memory.narrative}</p>}

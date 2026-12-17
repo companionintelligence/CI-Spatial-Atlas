@@ -249,13 +249,10 @@ describe('buildDeck', () => {
     expect(deck.map((s) => s.tintClass)).toEqual(['pr-tint-0', 'pr-tint-1', 'pr-tint-2', 'pr-tint-3', 'pr-tint-4']);
   });
 
-  it('labels the time in local solar hours at the scene, not in the reader’s timezone', () => {
-    // 08:00 UTC over Reykjavik (lon -21.94) is 06:32 in the sky the slide shows.
-    // Reading the browser's timezone instead would put a "night" slide over a
-    // sunlit globe, which is the contradiction the rest of the shell avoids.
-    expect(deck[1]!.when).toEqual({ date: 'Mar 14, 2026', time: '6:32 AM' });
-    // 09:10 UTC over Singapore (lon 103.82) is late afternoon.
-    expect(deck[3]!.when).toEqual({ date: 'Mar 14, 2026', time: '4:05 PM' });
+  it('labels slides with historical local clock times at the scene', () => {
+    // Reykjavík uses UTC, Singapore uses UTC+8.
+    expect(deck[1]!.when).toEqual({ date: 'Mar 14, 2026', time: '8:00 AM' });
+    expect(deck[3]!.when).toEqual({ date: 'Mar 14, 2026', time: '5:10 PM' });
     expect(deck[0]!.when).toBeNull(); // the title card has no time
   });
 

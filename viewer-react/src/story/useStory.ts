@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { historyDraftScope } from '../auth/historyGrant.js';
+import { applyPhotoClocks, changePhotoClocks, readPhotoChoices, savePhotoChoices, type PhotoClock } from '../model/photoClock.js';
 import { loadStory, type Story } from '@companion-atlas/story';
 import { fetchMemoryStory, type MemorySource } from '../memory/client.js';
 import { memoryScopeFromSearch } from '../memory/scope.js';
@@ -94,6 +96,8 @@ export interface CompanionState {
  */
 export function useStory(): {
   story: Story | null;
+  photoClocks: Map<string, PhotoClock>;
+  setPhotoClock: (id: string, day: boolean) => boolean;
   error: string | null;
   loading: boolean;
   source: StorySource;
@@ -237,8 +241,20 @@ export function useStory(): {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const [choices, setChoices] = useState(readPhotoChoices);
+  const deviceScope = useHistoryGrant ? historyDraftScope() : undefined;
+  const data = useMemo(() => story && deviceScope
+    ? applyPhotoClocks(story, deviceScope, choices)
+    : { story, clocks: new Map<string, PhotoClock>() }, [story, deviceScope, choices]);
   return {
-    story,
+    story: data.story,
+    photoClocks: data.clocks,
+    setPhotoClock: (id, day) => {
+      const next = changePhotoClocks(data.clocks, id, day, choices);
+      if (!savePhotoChoices(next)) return false;
+      setChoices(next);
+      return true;
+    },
     error,
     loading,
     source: resolved?.source ?? source,

@@ -350,7 +350,7 @@ export function XRStoryScene({
             <button type="button" disabled={!controlsReady} aria-label="Previous memory" onClick={() => step(-1)}><PrevIcon /></button>
             <button type="button" disabled={!controlsReady} className="xr-destination" title={first.title} onClick={() => controls.current?.travel(first)}>
               <strong>{current ? displayPlaceName(current.place) || current.title : 'Visit first memory'}</strong>
-              <span>{current ? current.whenDate + ' · ' + (current.timeEstimated ? 'Time estimated' : current.whenTime + ' solar') : displayPlaceName(first.place) || first.title}</span>
+              <span>{current ? current.whenDate + ' · ' + (current.timeEstimated ? 'Time estimated' : current.whenTime + ' ' + (current.zoneLabel ?? 'solar')) : displayPlaceName(first.place) || first.title}</span>
             </button>
             <button type="button" disabled={!controlsReady} aria-label="Next memory" onClick={() => step(1)}><NextIcon /></button>
           </>}

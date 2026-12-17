@@ -18,6 +18,7 @@
     "3d-tiles-renderer": "^0.4.22",
     "@companion-atlas/story": "*",
     "@fontsource/manrope": "^5.2.8",
+    "@photostructure/tz-lookup": "11.6.0",
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.17.10",
     "@react-three/xr": "^6.6.17",
