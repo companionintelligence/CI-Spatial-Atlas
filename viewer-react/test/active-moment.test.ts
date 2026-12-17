@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Story } from '@companion-atlas/story';
 
-import { activeMemoryAt, deriveModel, solarLocal } from '../src/model/atlasModel.js';
+import { activeMemoryAt, deriveModel } from '../src/model/atlasModel.js';
 import { TimeMachine } from '../src/ui/TimeMachine.js';
 import { PlaceChip } from '../src/ui/Overlays.js';
 
@@ -27,7 +27,7 @@ describe('the active story moment', () => {
     expect(activeMemoryAt(model.memories, model.timeline.startMs, true)?.id).toBe('scene-reykjavik');
   });
 
-  it('labels a stable UTC axis and a place-specific solar readout', () => {
+  it('labels the ruler and active instant in the historical zone at the visit', () => {
     expect(model.timeline.ticks[0]?.label).toBe('8:00 AM UTC');
     const atMs = Date.parse('2026-03-14T08:26:00Z');
     const activeMemory = activeMemoryAt(model.memories, atMs);
@@ -43,13 +43,14 @@ describe('the active story moment', () => {
       onScrubEnd: () => {},
       onStep: () => {},
     }));
-    expect(markup).toContain('8:00 AM UTC');
-    expect(markup).toContain('solar');
+    expect(markup).toContain('8:00 AM GMT');
+    expect(markup).toContain('8:26 AM GMT');
+    expect(markup).not.toContain('solar');
     expect(markup).toContain('Reykjavík');
     expect(markup).not.toContain('over Accra');
   });
 
-  it('shows a searched destination and its solar time instead of the old memory place', () => {
+  it('shows a searched destination and its historical civil time', () => {
     const atMs = Date.parse('2026-03-14T08:26:00Z');
     const activeMemory = activeMemoryAt(model.memories, atMs);
     const searchedPlace = { label: 'Berlin, Germany', lat: 52.52, lon: 13.405 };
@@ -64,7 +65,7 @@ describe('the active story moment', () => {
     expect(chip).toContain('52.5200°N 13.4050°E');
     expect(chip).not.toContain('Reykjavík');
     expect(timeline).toContain('Berlin, Germany');
-    expect(timeline).toContain(solarLocal(atMs, searchedPlace.lon).whenTime);
+    expect(timeline).toContain('9:26 AM GMT+1');
     expect(timeline).not.toContain('Reykjavík');
   });
 });

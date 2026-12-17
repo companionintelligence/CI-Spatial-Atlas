@@ -182,7 +182,7 @@ describe('the candidate pool', () => {
     expect(c!.thumbUrl).toBe('https://cdn.example.com/small.jpg');
   });
 
-  it('always has something to call a tile, and dates it in solar time', () => {
+  it('dates the tile in the local zone even close to midnight', () => {
     const s = story({
       items: [
         photo('p1', { url: 'https://cdn.example.com/a.jpg' }, { title: 'The harbour', placeName: 'Reykjavik', time: '2024-05-01T00:30:00Z' }),
@@ -191,10 +191,7 @@ describe('the candidate pool', () => {
     });
     const [a, b] = sceneMediaCandidates(s);
     expect(a!.label).toBe('The harbour');
-    // Solar local at 21.9° W is an hour and a half behind UTC, which is why
-    // half past midnight UTC is still the previous day *there* — the same
-    // convention the slide's own eyebrow uses, so the two never disagree.
-    expect(a!.detail).toBe('Reykjavik · Apr 30, 2024');
+    expect(a!.detail).toBe('Reykjavik · May 1, 2024');
     // No title, no place: the id is at least addressable. A blank tile is not.
     expect(b!.label).toBe('p2');
     expect(b!.detail).toBeUndefined();

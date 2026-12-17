@@ -136,7 +136,7 @@ export function DayWeather({ memory, weather, offline = false }: {
     memory.lat != null && memory.lon != null && Math.abs(memory.lat) <= 90 && Math.abs(memory.lon) <= 180 &&
     Number.isFinite(memory.timeMs) && memory.timeMs <= Date.now();
   if (!reading && !canRequest) return null;
-  return <section key={memory.id} className="day-weather" aria-label="Weather on this day">
+  return <section key={memory.id + '/' + memory.timeMs} className="day-weather" aria-label="Weather on this day">
     {reading && <WeatherCard weather={reading} memory={memory}/>}
     {canRequest && (reading ? <details className="weather-more">
       <summary>Weather for the full day</summary><RequestWeather memory={memory}/>

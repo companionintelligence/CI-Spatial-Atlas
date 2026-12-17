@@ -55,7 +55,7 @@ export function captionSeed(memory: AtlasMemory, weather?: MemoryWeather | null,
   }
   const subject = parts.join(' · ');
   const when = memory.timeEstimated ? memory.whenDate + ' (estimated)' :
-    memory.whenDate + ' · ' + memory.whenTime + (memory.lon == null ? ' UTC' : ' solar');
+    memory.whenDate + ' · ' + memory.whenTime + ' ' + (memory.zoneLabel ?? (memory.lon == null ? 'UTC' : 'solar'));
   const conditions = !weather || weather.illustrative ? '' :
     ' · ' + (weather.overrideClock ? 'weather at ' + weather.overrideClock + ' · ' : '') +
     (weather.attribution ? 'approx. ' : '') + Math.round(weather.tempC) + '°C' +

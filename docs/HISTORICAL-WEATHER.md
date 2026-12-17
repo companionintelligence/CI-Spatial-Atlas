@@ -58,8 +58,9 @@ sign-in credential.
 
 The current document can reuse up to four station years from memory. A
 same-tab transition to XR or a reload can restore up to four requested
-station days from session storage. These entries contain only public
-station IDs, dates, hourly records and source codes. They can indicate an
+days from session storage. Each entry contains a station ID, date, hourly
+records, source codes and, when different from the station, the time zone
+used to group the reports. These can indicate an
 approximate region and date. The app reloads its own station index to locate
 them. No external weather lookup is made on restore. Browser storage denial
 leaves the original document's in-memory reports available. There is no
@@ -67,10 +68,34 @@ saved permission to retrieve another archive.
 
 Unavailable reports, estimated timestamps, missing coordinates and maps in
 offline mode can limit the lookup. A missing hour never becomes a zero reading. Calendar
-days are grouped in the station's timezone, including 23- and 25-hour days.
-The station hour can differ from Atlas's approximate solar time. The daily
+days use the historical time zone at the photo location, including 23- and
+25-hour days. The station zone is the fallback. Atlas displays the hour
+of the actual report separately from the photo's capture time. The daily
 high, low and precipitation total each require complete hourly coverage for
 that metric. A missing neighboring UTC year can leave New Year's Day incomplete.
+
+### Camera time
+
+Atlas finds the zone from the coordinates on the device. The clock uses
+the offset for the date of the visit, including daylight saving time. The
+sun follows the instant and location. Solar time is an approximation used
+for the clock only when longitude is available without a usable zone.
+
+Some cameras recorded local calendar fields that were later stored as UTC.
+That format also represents genuine UTC instants, so Atlas preserves the
+saved time by default. Open an eligible photo in connected Memory history,
+choose **Adjust time** and compare the proposed date and time with the
+camera clock. Select **Use camera time** for that photo, or include the
+other eligible photos loaded for that camera date and time zone. Check for
+photos from other cameras before choosing the whole day.
+
+This updates the timeline, lighting and station hour in the current tab.
+To undo the change, open **Camera time** and choose **Restore saved time**.
+Only opaque choices for the current approval are saved in tab storage. A
+scrapbook created from the corrected view uses the corrected instants.
+The original Memory records stay unchanged. Atlas skips missing locations,
+estimated times, explicit nonzero offsets, known GPS dates and camera offset
+tags, and local times that occur twice or do not exist during a clock change.
 
 ### Choosing a different hour for one photo
 

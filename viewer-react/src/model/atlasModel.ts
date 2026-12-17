@@ -1,3 +1,4 @@
+import { civilTime, photoZone } from './civilTime.js';
 import { mediaTitle } from './browse.js';
 /**
  * Derive the redesign shell's view-model from a loaded Story. The Story is the
@@ -16,6 +17,8 @@ export interface AtlasMedia {
 }
 
 export interface AtlasMemory {
+  timeZone?: string;
+  zoneLabel?: string;
   id: string;
   title: string;
   narrative?: string;
@@ -25,7 +28,7 @@ export interface AtlasMemory {
   /** Explicit user choice, only valid for the original pair of stops. */
   travelFromPrevious?: TravelFromPrevious;
   whenDate: string; // "Jun 17, 2019"
-  whenTime: string; // "7:41 PM" — local solar time at the memory's place
+  whenTime: string; // "7:41 PM" — historical local time at the memory's place
   tod: TimeOfDay;
   lat?: number;
   lon?: number;
@@ -322,6 +325,14 @@ export function deriveModel(story: Story): AtlasModel {
   // Dedupe once here rather than at each render site.
   const seenIds = new Set<string>();
   memories = memories.filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
+  // Keep the solar day/night cue, but show the historical clock at the
+  // location. Solar time is only a fallback without a known zone.
+  for (const memory of memories) {
+    const zone = photoZone(memory.lat, memory.lon);
+    if (!zone || !Number.isFinite(memory.timeMs)) continue;
+    const { whenDate, whenTime, zoneLabel } = civilTime(memory.timeMs, zone);
+    Object.assign(memory, { timeZone: zone, zoneLabel, whenDate, whenTime });
+  }
   // Check adjacency after sorting and deduplication, without mutating the story.
   memories.forEach((m, i) => {
     if (m.travelFromPrevious && m.travelFromPrevious.fromId !== memories[i - 1]?.id) delete m.travelFromPrevious;
@@ -340,9 +351,8 @@ export function deriveModel(story: Story): AtlasModel {
     const span = stopMs - startMs;
     const HOUR = 3_600_000;
     const DAY = 24 * HOUR;
-    // Axis labels are a fixed UTC scale. The moving readout below the map is
-    // local solar time at the active place; browser-local ticks used to make
-    // those two clocks disagree differently on every visitor's device.
+    // Exports use a fixed UTC scale. The interactive ruler recalculates
+    // its labels in the current visit's historical zone.
     const label = (d: Date): string => {
       if (span < 36 * HOUR) {
         const h = d.getUTCHours();

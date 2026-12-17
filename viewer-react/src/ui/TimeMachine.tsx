@@ -1,3 +1,4 @@
+import { civilTime, photoZone } from '../model/civilTime.js';
 import { clockStamp, clockTarget, daysWithMemories, solarShift } from '../model/clockPicker.js';
 import { storyFraction, storyTimeAt } from '../model/storyClock.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -11,7 +12,7 @@ interface Props {
   model: AtlasModel;
   beats?: readonly number[];
   activeMemory: AtlasMemory | null;
-  searchedPlace?: { label: string; lon: number } | null;
+  searchedPlace?: { label: string; lon: number; lat?: number } | null;
   currentMs: number;
   playing: boolean;
   sunLighting: boolean;
@@ -27,17 +28,18 @@ interface Props {
 
 const position = (fraction: number) => `${100 * fraction}%`;
 
-function DateJump({ id, start, stop, ms, lon, stops, onChoose, onClose }: {
+function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose }: {
   id: string;
   start: number;
   stop: number;
   ms: number;
   lon?: number;
+  timeZone?: string;
   stops: AtlasMemory[];
   onChoose: (ms: number, memory?: AtlasMemory) => void;
   onClose: () => void;
 }) {
-  const [offset] = useState(() => solarShift(lon));
+  const [offset] = useState(() => timeZone ?? solarShift(lon));
   const [shift, setShift] = useState(offset);
   const [value, setValue] = useState(() => clockStamp(ms, offset));
   const date = value.split('T')[0] ?? '';
@@ -62,7 +64,7 @@ function DateJump({ id, start, stop, ms, lon, stops, onChoose, onClose }: {
     if (entry) setValue(clockStamp(entry.timeMs, shift));
     else setValue((day || '') + 'T' + (time || '12:00'));
   };
-  const zone = shift ? 'solar' : 'UTC';
+  const zone = typeof shift === 'string' ? civilTime(destination ?? ms, shift).zoneLabel : shift ? 'solar' : 'UTC';
   return (
     <div className="time-jump" id={id} role="dialog" aria-label="Jump to date and time">
       <div className="time-jump-heading">
@@ -91,12 +93,12 @@ function DateJump({ id, start, stop, ms, lon, stops, onChoose, onClose }: {
           onChange={event => setValue(date + 'T' + event.target.value)} />
         <button type="submit" disabled={destination === null}>Go</button>
       </form>
-      {destination === null && <p role="status">Choose a time within this journey.</p>}
+      {destination === null && <p role="status">{typeof shift === 'string' ? 'Choose a time within this journey. For a skipped or repeated hour, switch to UTC.' : 'Choose a time within this journey.'}</p>}
       {offset !== 0 && <button className="jump-zone" onClick={() => {
         const newShift = shift ? 0 : offset;
         setShift(newShift);
         setValue(clockStamp(destination ?? ms, newShift));
-      }}>{shift ? 'Approx. solar time here · Switch to UTC' : 'UTC · Switch to solar time here'}</button>}
+      }}>{shift ? (timeZone ?? 'Approx. solar time here') + ' · Switch to UTC' : 'Switch to ' + (timeZone ?? 'solar time here')}</button>}
       {stops.length > 0 && <div className="time-jump-stops">
         <div className="jump-days">
           <button type="button" aria-label="Previous day with memories" disabled={!previous} onClick={() => chooseDay(previous)}><PrevIcon/></button>
@@ -135,7 +137,8 @@ export function TimeMachine({
   const [hover, setHover] = useState<{ ms: number; index: number } | null>(null);
   const drag = useRef<{ pointer: number; origin: number; last: number } | null>(null);
   const stops = useMemo(() => timeStops(model.memories.filter(canLocate), start, stop), [model.memories, start, stop]);
-  const marks = useMemo(() => rulerLabels(stops, start, stop, width, beats), [stops, start, stop, width, beats]);
+  const timeZone = searchedPlace ? photoZone(searchedPlace.lat, searchedPlace.lon) : activeMemory?.timeZone;
+  const marks = useMemo(() => rulerLabels(stops, start, stop, width, beats, timeZone), [stops, start, stop, width, beats, timeZone]);
   const dots = useMemo(() => groupStops(stops, start, stop, width, beats), [stops, start, stop, width, beats]);
 
   useEffect(() => {
@@ -169,10 +172,11 @@ export function TimeMachine({
 
   if (!Number.isFinite(ms)) return null;
   const lon = searchedPlace?.lon ?? activeMemory?.lon;
-  const when = solarLocal(ms, lon);
+  const sun = solarLocal(ms, lon);
+  const when = timeZone ? civilTime(ms, timeZone) : { ...sun, zoneLabel: lon != null ? 'solar' : 'UTC' };
   const place = searchedPlace?.label || activeMemory?.place;
-  const zone = lon != null ? 'solar' : 'UTC';
-  const valueText = [when.whenDate, when.whenTime, lon != null ? 'approximate solar time' : 'UTC', place].filter(Boolean).join(' ');
+  const zone = when.zoneLabel;
+  const valueText = [when.whenDate, when.whenTime, zone, place].filter(Boolean).join(' ');
   const reverse = playbackRate < 0;
   const replay = !playing && (reverse ? ms <= start : ms >= stop);
   // Two photographs can share either endpoint. The physical order of these
@@ -248,7 +252,7 @@ export function TimeMachine({
     onScrubEnd(target);
   };
 
-  const preview = hover && solarLocal(hover.ms);
+  const preview = hover && (timeZone ? civilTime(hover.ms, timeZone) : { ...solarLocal(hover.ms), zoneLabel: 'UTC' });
   const marker = hover && stops[hover.index];
 
   return (
@@ -279,7 +283,7 @@ export function TimeMachine({
           fill="none" strokeWidth="1.5" strokeLinecap="round"><path d="m4 10 4-4 4 4" /></svg>
       </button>
       {jumpOpen && (
-        <DateJump id={pickerId} lon={lon} ms={ms} start={start} stop={stop} stops={stops} onChoose={jump} onClose={closePicker} />
+        <DateJump id={pickerId} timeZone={timeZone} lon={lon} ms={ms} start={start} stop={stop} stops={stops} onChoose={jump} onClose={closePicker} />
       )}
       <div className="time-transport">
         <button type="button" title="Previous memory" aria-label="Previous memory" disabled={!prev} onClick={() => onStep(-1)}>
@@ -324,7 +328,7 @@ export function TimeMachine({
           {hover && preview && (
             <div className="time-preview" aria-hidden="true" style={{ left: position(fractionAt(hover.ms)) }}>
               {marker && <strong>{marker.place || marker.title}</strong>}
-              <span>{preview.whenDate} · {preview.whenTime} UTC</span>
+              <span>{preview.whenDate} · {preview.whenTime} {preview.zoneLabel}</span>
             </div>
           )}
         </div>
@@ -342,7 +346,7 @@ export function TimeMachine({
       )}
       <button type="button" className="time-sun" title={sunLighting ? 'Turn off day/night lighting' : 'Light the globe for this moment'}
         aria-label="Day and night lighting" aria-pressed={sunLighting} onClick={onToggleSun}>
-        {when.tod === 'night' && lon != null ? <MoonIcon aria-hidden="true" /> : <SunIcon aria-hidden="true" />}
+        {sun.tod === 'night' && lon != null ? <MoonIcon aria-hidden="true" /> : <SunIcon aria-hidden="true" />}
       </button>
     </div>
   );

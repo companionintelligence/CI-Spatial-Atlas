@@ -1,3 +1,4 @@
+import { photoTimeLabel, type PhotoClock } from '../model/photoClock.js';
 import { displayPlaceName } from '../model/browse.js';
 import { useNearbyPlaces } from '../memory/nearbyPlaces.js';
 import { DayWeather } from './DayWeather.js';
@@ -13,8 +14,8 @@ import type { MemoryWeather } from '../memory/weather.js';
 import { streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
 import './MemoryInspector.css';
 
-const fmtDate = (ms: number) =>
-  new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const fmtDate = (ms: number, timeZone?: string) =>
+  new Date(ms).toLocaleDateString(undefined, { timeZone, month: 'short', day: 'numeric', year: 'numeric' });
 
 function formatDuration(mins: number): string {
   if (mins < 60) return `${Math.round(mins)} min`;
@@ -93,7 +94,29 @@ function VisitPhoto({ memory, preview, upgrade, onError }: {
   </>;
 }
 
+function CameraClock({ info, onChange, children }: {
+  info: PhotoClock; onChange: (day: boolean) => boolean; children: React.ReactNode;
+}) {
+  const [day, setDay] = useState(false);
+  const [error, setError] = useState(false);
+  return <details className="photo-clock">
+    <summary>{children}<span>{info.corrected ? 'Camera time' : 'Adjust time'}</span></summary>
+    <p>{info.corrected ? 'Using the camera clock in ' + info.zone + '.' :
+      'If this camera saved local time without a timezone, use the clock at the photo location.'}</p>
+    <b>{photoTimeLabel(info.corrected ? info.saved : info.local, info.zone)}</b>
+    <label><input type="checkbox" checked={day} onChange={e => setDay(e.target.checked)}/>
+      Include other photos from this camera date and time zone</label>
+    <button className="atlas-btn primary" type="button" onClick={() => setError(!onChange(day))}>
+      {info.corrected ? 'Restore saved time' : 'Use camera time'}
+    </button>
+    <p>Updates the timeline, sunlight and weather in this tab. The original stays in Memory.</p>
+    {error && <p role="status">Enable tab storage to keep this choice when entering VR.</p>}
+  </details>;
+}
+
 interface InspectorProps extends AerialAction {
+  photoClock?: PhotoClock;
+  onClockChange?: (day: boolean) => boolean;
   serverMap?: MapPack | null;
   memory: AtlasMemory | null;
   related: AtlasMemory[];
@@ -176,7 +199,8 @@ export function MemoryInspector(props: InspectorProps) {
   const context = sample ? samplePlaceContext(memory.id) : undefined;
   const site = displayPlaceName(memory.place || place?.name);
   const city = site?.split(',')[0];
-  const time = memory.timeEstimated ? 'Time estimated' : memory.whenTime + (memory.lon == null ? ' UTC' : ' solar');
+  const time = memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' ' + (memory.zoneLabel ?? (memory.lon == null ? 'UTC' : 'solar'));
+  const dateLine = <span className="memory-time"><ClockIcon/>{memory.whenDate} · {time}</span>;
   const peekWeather = weather
     ? [weather.overrideClock ? 'Chosen' : weather.illustrative ? 'Sample' : null, Math.round(weather.tempC) + '°C', weather.code >= 0 ? weather.label : null]
       .filter(Boolean).join(' · ') : null;
@@ -239,7 +263,9 @@ export function MemoryInspector(props: InspectorProps) {
         ) : null}
         <div className="atlas-insp-body" key={memory.id}>
           <header className="memory-heading">
-            <div className="memory-time"><ClockIcon/>{memory.whenDate} · {time}</div>
+            {props.photoClock && props.onClockChange
+              ? <CameraClock key={memory.id + time} info={props.photoClock} onChange={props.onClockChange}>{dateLine}</CameraClock>
+              : dateLine}
             <h2 className="atlas-insp-title">{memory.title}</h2>
             <div className="memory-location">
               {site && <div className="memory-city"><PinIcon/><span>{site}</span></div>}
@@ -278,7 +304,7 @@ export function MemoryInspector(props: InspectorProps) {
             {panorama && <p>{memory.lat!.toFixed(5)}, {memory.lon!.toFixed(5)}</p>}
             {memory.durationMinutes != null && memory.durationMinutes > 0 && <p>Duration · {formatDuration(memory.durationMinutes)}</p>}
             {memory.category && <p>{memory.category}</p>}
-            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'} · {fmtDate(place.firstMs)} – {fmtDate(place.lastMs)}</p>}
+            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'} · {fmtDate(place.firstMs, memory.timeZone)} – {fmtDate(place.lastMs, memory.timeZone)}</p>}
             {!!memory.tags?.length && <div className="atlas-tags">{memory.tags.map(t => <span className="atlas-tag" key={t}>{t}</span>)}</div>}
           </details>
         </div>

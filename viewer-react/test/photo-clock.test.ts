@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { memoryToStory, type MediaItem } from '@companion-atlas/story';
+import { cameraInstant, civilTime, photoZone } from '../src/model/civilTime.js';
+import { applyPhotoClocks, changePhotoClocks, photoClock } from '../src/model/photoClock.js';
+import { clockTarget, daysWithMemories } from '../src/model/clockPicker.js';
+import { deriveModel } from '../src/model/atlasModel.js';
+import { subsolarPoint } from '../src/renderers/xr/skyTime.js';
+
+const west = 'America/Los_Angeles';
+const raw = '2016-04-25T09:54:41.789Z';
+const saved = Date.parse(raw);
+const corrected = Date.parse('2016-04-25T16:54:41.789Z');
+const shot: MediaItem = {
+  id: 'mem:one', sourceMemoryId: 'one', kind: 'image', capturedAt: raw,
+  location: { lat: 37.77, lon: -122.42 }, uri: 'https://example.test/one.jpg',
+};
+const story = memoryToStory({ search: { edges: ['one','two','three'].map((id,i) => ({ node: {
+  __typename: 'EventType', id, mediaContentType: 'image/jpeg', mediaUrl: shot.uri,
+  locationCoordinates: { type: 'Point', coordinates: [-122.42,37.77] },
+  startTime: [raw, '2016-04-25T12:34:59.000Z', '2016-04-26T08:00:00Z'][i],
+} })) } });
+
+describe('historical local time', () => {
+  it('uses the zone at the photo and preserves seconds and milliseconds', () => {
+    expect(photoZone(37.77,-122.42)).toBe(west);
+    expect(cameraInstant(saved,west)).toBe(corrected);
+    expect(civilTime(corrected,west)).toMatchObject({whenTime:'9:54 AM',zoneLabel:'PDT',offset:-7*3600000});
+    expect(civilTime(Date.parse('2016-01-08T17:54Z'),west).zoneLabel).toBe('PST');
+    expect(civilTime(corrected,'Asia/Kathmandu').whenTime).toBe('10:39 PM');
+    expect(Math.abs(subsolarPoint(corrected).lon+122.42)).toBeLessThan(90);
+    expect(Math.abs(subsolarPoint(saved).lon+122.42)).toBeGreaterThan(90);
+  });
+  it('handles changes in offset, fractional zones, and the date line', () => {
+    expect(cameraInstant(Date.parse('2024-03-10T02:20:00Z'),west)).toBeNull();
+    expect(cameraInstant(Date.parse('2024-11-03T01:30:00Z'),west)).toBeNull();
+    expect(cameraInstant(saved,'Asia/Kathmandu')).toBe(saved-345*60000);
+    expect(cameraInstant(saved,'Pacific/Kiritimati')).toBe(saved-14*3600000);
+    expect(clockTarget('2024-06-01T10:00', west, Date.parse('2024-02-01'), Date.parse('2024-12-01'))).toBe(Date.parse('2024-06-01T17:00Z'));
+    expect(photoZone(99,1)).toBeUndefined();
+  });
+  it('leaves absolute timestamps, ungrounded dates and videos alone', () => {
+    for (const item of [{...shot, timeEstimated:true}, {...shot,kind:'video' as const},
+      {...shot,capturedAt:'2016-04-25T09:54:41-07:00'}, {...shot,exif:{OffsetTimeOriginal:'-07:00'}},
+      {...shot,exif:{GPSDateStamp:'2015:03:21'}},{...shot,location:undefined}]) {
+      expect(photoClock(item,'A',new Set())).toBeUndefined();
+    }
+  });
+  it('applies an explicit choice to one selected photo or a loaded date, never another account', () => {
+    const initial = applyPhotoClocks(story,'A',new Set());
+    expect(initial.story).toBe(story);
+    expect(initial.clocks.size).toBe(3);
+    const one = changePhotoClocks(initial.clocks,'mem:one',false,new Set());
+    expect(one.size).toBe(1);
+    const all = changePhotoClocks(initial.clocks,'mem:one',true,one);
+    expect(all.size).toBe(2);
+    expect(applyPhotoClocks(story,'B',all).story).toBe(story);
+    const after = applyPhotoClocks(story,'A',all);
+    const data = deriveModel(after.story);
+    expect(data.timeline.startMs).toBe(corrected);
+    expect(data.timeline.stopMs).toBe(Date.parse('2016-04-26T08:00Z'));
+    expect(data.memories[0]).toMatchObject({whenTime:'9:54 AM',zoneLabel:'PDT',timeMs:corrected});
+    expect(daysWithMemories(data.memories,west).get('2016-04-25')?.length).toBe(2);
+    expect(story.media?.[0]?.capturedAt).toBe(raw);
+    expect(changePhotoClocks(after.clocks,'mem:one',true,all).size).toBe(0);
+  });
+});

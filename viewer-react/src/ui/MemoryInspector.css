@@ -178,3 +178,13 @@
   }
   .memory-detail .weather-jump:hover { text-decoration: underline; }
 }
+
+.photo-clock { font-size: 13px; line-height: 1.5; }
+.photo-clock summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; cursor: pointer; list-style: none; }
+.photo-clock summary::-webkit-details-marker { display: none; }
+.photo-clock summary > span:last-child { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; font-size: 12px; }
+.photo-clock[open] { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.photo-clock label { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
+.photo-clock input { accent-color: var(--primary); width: 16px; height: 16px; flex-shrink: 0; }
+.photo-clock p { margin: 8px 0; color: var(--muted-foreground); }
+.photo-clock button { width: 100%; }

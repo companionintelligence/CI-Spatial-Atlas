@@ -13,6 +13,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Group, Quaternion, Vector3 } from 'three';
 import { useXR, useXRStore } from '@react-three/xr';
 import type { Story } from '@companion-atlas/story';
+import { civilTime } from '../../model/civilTime.js';
 import { activeMemoryAt, nearestMemory, solarLocal, type AtlasMemory } from '../../model/atlasModel.js';
 import { advanceStoryTime } from '../../model/storyClock.js';
 import { centroid, journeyButtons, journeyFrame, locatedStops, playbackLabel, stepStop, type JourneyPlayback } from './journeyPlayback.js';
@@ -631,16 +632,15 @@ export function GlobeScene({
   ], [stepHint, playHint]);
 
   // The date and time, in the scene, because there is nowhere else to put it.
-  // Read as local solar time at the memories being looked at — the same reading
-  // the flat app's Time Machine gives — so the clock agrees with the terminator
-  // rather than with the browser's timezone.
   const clock = useMemo(() => {
-    const when = solarLocal(activeMs, activeMemory?.lon);
+    const sun = solarLocal(activeMs, activeMemory?.lon);
+    const when = activeMemory?.timeZone ? civilTime(activeMs, activeMemory.timeZone)
+      : { ...sun, zoneLabel: activeMemory ? 'solar' : 'UTC' };
     const days = Math.round(MEMORY_WINDOW_MS / 86_400_000);
     return {
       heading: when.whenDate,
       lines: [
-        activeMemory ? `${when.whenTime} solar · ${when.tod}` : `${when.whenTime} UTC`,
+        activeMemory ? `${when.whenTime} ${when.zoneLabel} · ${sun.tod}` : `${when.whenTime} UTC`,
         ...clockWeather(weather),
         timeCountLabel(timeFiltered, windowed.length, memories.length, days),
       ],

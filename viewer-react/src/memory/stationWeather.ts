@@ -11,7 +11,7 @@ type Hour = [epochHour: number, temperature: number | null, condition: number | 
   oktas: number | null, windKmh: number | null, precipitation: number | null];
 type Series = { station: Station; providers: string[]; hours: Hour[] };
 type IndexRow = [...Station, startYear: number, endYear: number | null];
-type Point = Pick<AtlasMemory, 'id' | 'timeMs' | 'lat' | 'lon' | 'weather' | 'timeEstimated' | 'media' | 'itemType' | 'weatherPhotoId'>;
+type Point = Pick<AtlasMemory, 'id' | 'timeMs' | 'lat' | 'lon' | 'weather' | 'timeEstimated' | 'media' | 'itemType' | 'weatherPhotoId' | 'timeZone'>;
 const HOUR = 3_600_000;
 const samples = trip.series as unknown as Record<string, Series>;
 const credit = {
@@ -49,10 +49,10 @@ function dayKey(time: number, zone: string) {
   return formatter.format(time);
 }
 
-/** UTC rows are instants. Match each to its station date instead of assuming
- * every calendar day starts at midnight UTC and contains 24 hours. */
-function summarize(data: Series, instant: number, distanceKm: number, readings: Map<number, Hour>): WeatherDay {
-  const [stationId, stationName, , , zone] = data.station;
+/** Group UTC observations by the photo's local date. A nearby station can
+ * sit across a zone boundary, and a day can contain 23 or 25 reports. */
+function summarize(data: Series, instant: number, distanceKm: number, readings: Map<number, Hour>, zone: string): WeatherDay {
+  const [stationId, stationName] = data.station;
   const date = dayKey(instant, zone);
   const selected = Math.floor(instant / HOUR);
   const hours: WeatherDay['hours'] = [];
@@ -86,12 +86,11 @@ function rowsByHour(data: Series) {
   return rows;
 }
 
-function reading(data: Series, instant: number, distanceKm: number, metadata?: unknown): MemoryWeather | null {
+function reading(data: Series, instant: number, distanceKm: number, metadata?: unknown, zone = data.station[4]): MemoryWeather | null {
   const rows = rowsByHour(data);
   // A half-hour or quarter-hour zone can cross local midnight between two
   // UTC reports. Use the first report inside that day and show its own clock.
   let observedHour = Math.floor(instant / HOUR);
-  const zone = data.station[4];
   if (dayKey(observedHour * HOUR, zone) !== dayKey(instant, zone)) observedHour++;
   const row = rows.get(observedHour);
   if (!row || row[1] == null) return null;
@@ -109,7 +108,7 @@ function reading(data: Series, instant: number, distanceKm: number, metadata?: u
     shortwaveRadiationWm2: local.shortwaveRadiationWm2,
     source: mixed ? 'mixed' : 'meteostat',
     attribution: credit,
-    day: summarize(data, observedHour * HOUR, distanceKm, rows),
+    day: summarize(data, observedHour * HOUR, distanceKm, rows, zone),
   };
 }
 
@@ -222,13 +221,13 @@ export function choosePhotoWeather(point: Point, index: number | null) {
   return true;
 }
 
-function chosenWeather(data: Series, visit: number, km: number, choice: HourChoice): MemoryWeather | null {
-  const day = reading(data, visit, km)?.day;
+function chosenWeather(data: Series, visit: number, km: number, choice: HourChoice, zone?: string): MemoryWeather | null {
+  const day = reading(data, visit, km, undefined, zone)?.day;
   const hour = day?.hours[choice.index];
   if (!day || !hour || hour.tempC == null || hour.epochHour * HOUR === day.instant) return null;
   // The selected station reading must not inherit the original photo's
   // attached weather. Retain every recorded field for the reset action.
-  const weather = reading(data, hour.epochHour * HOUR, km);
+  const weather = reading(data, hour.epochHour * HOUR, km, undefined, zone);
   if (!weather) return null;
   weather.overrideClock = new Intl.DateTimeFormat('en-US', {
     timeZone: day.zone, month: 'short', day: 'numeric', hour: 'numeric',
@@ -247,7 +246,7 @@ export function weatherAt(point: Point, instant = point.timeMs): MemoryWeather |
     const station = trip.chapters[Math.floor((Number(number) - 1) / 15)];
     const data = samples[station];
     const km = data && distance(data.station, point.lat, point.lon);
-    if (data && km <= 80) return reading(data, instant, km) ?? local;
+    if (data && km <= 80) return reading(data, instant, km, undefined, point.timeZone) ?? local;
     return local;
   }
   const key = sameHour && archive.size ? photoKey(point) : null;
@@ -257,13 +256,13 @@ export function weatherAt(point: Point, instant = point.timeMs): MemoryWeather |
   for (const data of archive.values()) {
     const km = distance(data.station, point.lat, point.lon);
     if (choice && data.station[0] === choice.station && km < 50) {
-      const chosen = chosenWeather(data, point.timeMs, km, choice);
+      const chosen = chosenWeather(data, point.timeMs, km, choice, point.timeZone);
       if (chosen) return chosen;
     }
     if (km >= nearest) continue;
     // A nearby archive may cover the year but have a gap at this hour.
     // Don't let that mask a valid observation from a second station.
-    const candidate = reading(data, instant, km, sameHour ? point.weather : undefined);
+    const candidate = reading(data, instant, km, sameHour ? point.weather : undefined, point.timeZone);
     if (candidate) { best = candidate; nearest = km; }
   }
   return best ?? local;
@@ -324,7 +323,7 @@ async function nearbyStations(lat: number, lon: number, year: number) {
 // Navigating to WebXR loads a new document. Only carry public rows from
 // the requested day across that navigation. Keep the user's exact point,
 // selected hour, memory identifiers and attached readings out of storage.
-type SavedDay = { id: string; date: string; providers: string[]; hours: Hour[] };
+type SavedDay = { id: string; date: string; zone?: string; providers: string[]; hours: Hour[] };
 const storageKey = 'atlas.station-days.v1';
 function savedDays(): SavedDay[] {
   const raw = sessionStorage.getItem(storageKey);
@@ -343,10 +342,20 @@ function saveRequestedDay(series: Series, day: WeatherDay) {
   const rows = rowsByHour(series);
   const hours = day.hours.map(h => rows.get(h.epochHour)).filter((row): row is Hour => !!row);
   const record: SavedDay = { id: day.stationId, date: day.date, providers: series.providers, hours };
+  if (day.zone !== series.station[4]) record.zone = day.zone;
   try {
-    const days = savedDays().filter(d => d.id !== record.id || d.date !== record.date);
+    const days = savedDays().filter(d => d.id !== record.id || d.date !== record.date || d.zone !== record.zone);
     sessionStorage.setItem(storageKey, JSON.stringify([...days.slice(-3), record]));
   } catch { /* A private tab can still use the in-memory result. */ }
+}
+
+// A camera correction can cross midnight after the station year has
+// already loaded. Carry the displayed local day into XR without a request.
+export function retainWeatherDay(day?: WeatherDay) {
+  if (!day) return;
+  const data = [...archive.values()].find(series => series.station[0] === day.stationId &&
+    rowsByHour(series).has(Math.floor(day.instant / HOUR)));
+  if (data) saveRequestedDay(data, day);
 }
 
 async function restoreRequestedDays() {
@@ -359,8 +368,12 @@ async function restoreRequestedDays() {
     for (const day of saved) {
       const row = rows.find(r => r[0] === day.id);
       const station = row && stationInfo(row);
-      if (!station || !day.hours.every(h => dayKey(h[0] * HOUR, station[4]) === day.date)) continue;
-      remember(day.id + '/' + day.date, { station, providers: day.providers, hours: day.hours });
+      if (!station) continue;
+      const zone = day.zone ?? station[4];
+      try {
+        if (typeof zone !== 'string' || !day.hours.every(h => dayKey(h[0] * HOUR, zone) === day.date)) continue;
+      } catch { continue; }
+      remember(day.id + '/' + day.date + '/' + zone, { station, providers: day.providers, hours: day.hours });
     }
   } catch { /* Session storage and the local station index are optional. */ }
 }
@@ -434,7 +447,7 @@ export async function lookUpWeather(point: Point): Promise<boolean> {
         remember(key, data);
       } finally { pending.delete(key); }
     }
-    const day = reading(data, point.timeMs, km)?.day;
+    const day = reading(data, point.timeMs, km, undefined, point.timeZone)?.day;
     if (!day) continue;
     saveRequestedDay(data, day);
     return true;

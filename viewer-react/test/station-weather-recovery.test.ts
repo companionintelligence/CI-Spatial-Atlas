@@ -59,6 +59,33 @@ describe('personal station weather', () => {
     expect(weatherAt(point)).toMatchObject({ tempC: 22, day: { zone: 'Africa/Porto-Novo' } });
   });
 
+  it('uses the photo calendar across a station border and carries a corrected day into XR', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', { getItem: (key: string) => store.get(key), setItem: (key: string, text: string) => store.set(key, text) });
+    const fetch = vi.fn(async (url: string) => url === '/weather-stations.json'
+      ? Response.json(stationList)
+      : new Response(header + '2024,7,18,3,18,1,0,metar\n2024,7,18,4,19,2,0,metar'));
+    vi.stubGlobal('fetch', fetch);
+    const web = await import('../src/memory/stationWeather.js');
+    // Midnight in Eastern time is still yesterday at this Central station.
+    const before = { ...visit, timeZone: 'America/New_York', timeMs: Date.UTC(2024, 6, 18, 3, 10) };
+    const after = { ...before, timeMs: Date.UTC(2024, 6, 18, 4, 10) };
+    expect(await web.lookUpWeather(before)).toBe(true);
+    expect(web.weatherAt(before)?.day?.date).toBe('2024-07-17');
+    const reading = web.weatherAt(after);
+    expect(reading).toMatchObject({ tempC: 19, day: { date: '2024-07-18', zone: 'America/New_York' } });
+    expect(reading?.day?.hours[0]?.tempC).toBe(19);
+    web.retainWeatherDay(reading?.day);
+    vi.resetModules();
+    fetch.mockClear();
+    const xr = await import('../src/memory/stationWeather.js');
+    const unsubscribe = xr.subscribeWeather(() => {});
+    await vi.waitFor(() => expect(xr.weatherAt(after)).toMatchObject({ tempC: 19, day: { date: '2024-07-18' } }));
+    unsubscribe();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]![0]).toBe('/weather-stations.json');
+  });
+
   it('restores only the requested station day after XR navigation, without another external request', async () => {
     const data = new Map<string, string>();
     vi.stubGlobal('sessionStorage', { getItem: (key: string) => data.get(key), setItem: (key: string, text: string) => data.set(key, text) });

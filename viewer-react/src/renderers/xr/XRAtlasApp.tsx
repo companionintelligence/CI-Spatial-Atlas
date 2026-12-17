@@ -103,7 +103,7 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
       localHandoff={!!localStory}
       fromMemory={source === 'memory' || story.id === 'companion-memory'}
       entry={entry}
-      dataLabel={localStory && story.provenance?.source === 'companion-atlas' ? 'Scrapbook' : localStory ? 'Local import' : isSample ? 'Demo data' : source === 'memory' ? 'Companion Memory' : 'Published story'}
+      dataLabel={localStory && story.provenance?.source === 'companion-atlas' ? 'Scrapbook' : localStory ? 'Local import' : isSample ? 'Demo data' : source === 'memory' ? 'Companion Memory' : isScrapbook(story) ? 'Scrapbook' : story.visibility === 'private' ? 'Private story' : 'Published story'}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { photoZone } from '../model/civilTime.js';
 import { useEffect } from 'react';
 import { FlagIcon, ClockIcon, PlaneIcon } from './icons.js';
 import type { Place } from '@companion-atlas/story';
@@ -8,10 +9,10 @@ const KIND_LABEL: Record<string, string> = {
   continent: 'Continent', planet: 'Planet', other: 'Place',
 };
 
-function formatVisit(iso?: string): string | null {
+function formatVisit(iso?: string, timeZone = 'UTC'): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { timeZone, year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 /**
@@ -35,7 +36,7 @@ export function PlaceCard({ place, onFly, onClose }: {
   const coord = place.latitude != null && place.longitude != null
     ? `${Math.abs(place.latitude).toFixed(2)}°${place.latitude >= 0 ? 'N' : 'S'} ${Math.abs(place.longitude).toFixed(2)}°${place.longitude >= 0 ? 'E' : 'W'}`
     : '—';
-  const lastVisit = formatVisit(place.visitStats.lastVisitAt);
+  const lastVisit = formatVisit(place.visitStats.lastVisitAt, photoZone(place.latitude ?? undefined, place.longitude ?? undefined));
 
   return (
     <aside className="atlas-inspector" aria-label="Place detail">

@@ -93,8 +93,12 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
 - **Search** accepts place names or decimal coordinates. Use the **Memories**
   filter to keep a search local. Coordinates are parsed in the viewer.
 - Select the date in the bottom bar to pick a day, move between days with
-  memories or jump to the first or last stop. Solar time is an approximation
-  from longitude. Switch to UTC to use the same clock across cities.
+  memories or jump to the first or last stop. The clock uses the historical
+  time zone at the selected location. Switch to UTC to compare cities.
+- If an older camera saved local time as UTC, open the photo in connected
+  Memory history and choose **Adjust time**. Preview the date and hour before
+  choosing **Use camera time**. The correction follows you into VR in this
+  tab. [How camera time works](docs/HISTORICAL-WEATHER.md#camera-time).
 - **Map** controls terrain, imagery and weather. **Street View** and
   **Rooftop** target a selection or the map center. Sites without a configured
   3D provider offer **Aerial**. Google panoramas and 3D imagery show the
