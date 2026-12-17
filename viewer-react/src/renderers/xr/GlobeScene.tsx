@@ -735,12 +735,12 @@ export function GlobeScene({
         {/* Keep the persistent cards outside the planet's silhouette. The
             centre stays available for routes, pins and the place itself. */}
         {session &&
-          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.52, 0.46, -1.22]} height={0.22} />}
+          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.56, 0.46, -1.22]} height={0.22} />}
         {session && legLabel && !showHelp &&
           <InfoPanel world={world} heading={legLabel} lines={[metrics]} position={[0, -0.445, -1.24]} height={0.14} />}
         {/* The clock stays beside the globe in the same arrival frame. */}
         {clock && session ? (
-          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.52, 0.46, -1.22]} height={0.16 + (clock.lines.length - 2) * 0.036} />
+          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.56, 0.46, -1.22]} height={0.16 + (clock.lines.length - 2) * 0.036} />
         ) : null}
         {session && credits.length > 0 &&
           <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1 + (credits.length - 1) * 0.026} />}

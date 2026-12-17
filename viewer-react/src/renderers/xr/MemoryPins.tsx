@@ -328,7 +328,7 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
     node.quaternion.copy(_cameraQuat);
     const immersive = state.gl.xr.isPresenting;
     const height = card.hasPhoto
-      ? distance * (immersive ? 0.52 : 0.39) / card.aspect
+      ? distance * (immersive ? 0.48 : 0.39) / card.aspect
       : distance * CARD_ANGLE * (focused && immersive ? 1.36 : 1);
     node.scale.set(height * card.aspect, height, 1);
     // Sit the card above the pin along the *screen's* up axis, so it never
@@ -351,7 +351,7 @@ function PinLabel({ world, point, focused }: { world: WorldHandle; point: PinPoi
 
   if (!card) return null;
   return (
-    <mesh name={card.hasPhoto ? 'memory-photo' : 'memory-label'} ref={mesh} renderOrder={21} frustumCulled={false}>
+    <mesh name={card.hasPhoto ? 'memory-photo' : 'memory-label'} ref={mesh} renderOrder={23} frustumCulled={false}>
       <planeGeometry args={[1, 1]} />
       <meshBasicMaterial map={card.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>

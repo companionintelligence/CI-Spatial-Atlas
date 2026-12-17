@@ -37,7 +37,9 @@ export function StoryPaths({ story, memories, world, journey, instant }: StoryPa
 
   if (paths.capacity === 0) return null;
   return <>
-    <instancedMesh ref={mesh} args={[undefined, undefined, paths.capacity]} frustumCulled={false} renderOrder={22}>
+    {/* All of these materials skip the depth buffer. Render paths (19) behind
+        pins (20), then the moving traveler (21–22), then the memory card (23). */}
+    <instancedMesh ref={mesh} name="story-paths" args={[undefined, undefined, paths.capacity]} frustumCulled={false} renderOrder={19}>
       <cylinderGeometry args={[1, 1, 1, 6]} />
       <meshBasicMaterial transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </instancedMesh>
@@ -73,11 +75,11 @@ function Traveler({ world, journey, instant }: Pick<StoryPathsProps, 'world'> & 
   });
 
   return <group ref={marker} name="estimated-position" visible={false}>
-    <mesh renderOrder={23}>
+    <mesh renderOrder={21}>
       <sphereGeometry args={[1.5, 16, 12]} />
       <meshBasicMaterial transparent color="#18273a" depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>
-    <mesh renderOrder={24}>
+    <mesh renderOrder={22}>
       <sphereGeometry args={[1, 16, 12]} />
       <meshBasicMaterial transparent color="#74efff" depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>
