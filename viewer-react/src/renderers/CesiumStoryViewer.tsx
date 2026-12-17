@@ -1,3 +1,4 @@
+import { bindPinVisibility, pinVisible } from './pinVisibility.js';
 import { addTravelLayer } from './journeyTravel.js';
 import type { TravelLeg } from '../story/travel.js';
 import { packImagery } from '../offline/imagery.js';
@@ -644,9 +645,13 @@ export function CesiumStoryViewer({
       // it came from, by the `mem:`/`place:` prefix each layer's entities carry.
       handler = new Cesium.ScreenSpaceEventHandler(v.scene.canvas);
       const idAt = (pos: Cesium.Cartesian2): { kind: 'mem' | 'place'; id: string } | null => {
-        const picked = v.scene.pick(pos) as { id?: { id?: unknown } } | undefined;
-        const id = picked?.id?.id;
-        if (typeof id !== 'string') return null;
+        const picked = v.scene.pick(pos) as { id?: Cesium.Entity } | undefined;
+        const pin = picked?.id;
+        const id = pin?.id;
+        if (typeof id !== 'string' || !pin?.isShowing) return null;
+        // An input event can arrive between a camera move and the next tick.
+        const position = pin.position?.getValue(v.clock.currentTime);
+        if (!position || !pinVisible(v.scene, position)) return null;
         if (id.startsWith('mem:')) return { kind: 'mem', id: id.slice(4) };
         if (id.startsWith('place:')) return { kind: 'place', id: id.slice(6) };
         return null;
@@ -735,6 +740,7 @@ export function CesiumStoryViewer({
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
     const ds = buildMemoryLayer(memories, focusedIdRef.current, !hideJourneyRoute, journeyLegs);
+    bindPinVisibility(ds, viewer.scene, true);
     memLayerRef.current = ds;
     // The layer is rebuilt from scratch, so the pin the highlight was last
     // applied to no longer exists. Forget it, or the next focus change would
@@ -744,17 +750,7 @@ export function CesiumStoryViewer({
     // in the add promise's resolution so a fast rebuild/unmount can't leave an
     // orphaned layer that was pushed after cleanup ran.
     const added = viewer.dataSources.add(ds);
-    // The orbital arc is elevated 30 m to clear the Earth. At street scale
-    // this would float across rooftops and offset the traveler from its pin.
-    const route = ds.entities.getById('atlas-route');
-    const traveler = ds.entities.getById('atlas-traveler');
-    const stopDetail = route && traveler ? viewer.scene.preRender.addEventListener(() => {
-      const shown = viewer.scene.mode !== Cesium.SceneMode.SCENE3D ||
-        viewer.camera.positionCartographic.height >= 3_000;
-      if (route.show !== shown) route.show = traveler.show = shown;
-    }) : undefined;
     return () => {
-      stopDetail?.();
       if (memLayerRef.current === ds) memLayerRef.current = null;
       void added.then((d) => { if (!viewer.isDestroyed()) viewer.dataSources.remove(d ?? ds, true); });
     };
@@ -774,6 +770,7 @@ export function CesiumStoryViewer({
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
     const ds = buildPlacesLayer(places);
+    bindPinVisibility(ds, viewer.scene, true);
     const added = viewer.dataSources.add(ds);
     return () => {
       void added.then((d) => { if (!viewer.isDestroyed()) viewer.dataSources.remove(d ?? ds, true); });

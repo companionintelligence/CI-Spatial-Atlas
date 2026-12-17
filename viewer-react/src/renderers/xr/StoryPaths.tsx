@@ -8,7 +8,8 @@ import { activeLeg } from '../../story/travel.js';
 import { estimatedPosition } from '../../story/travelDisplay.js';
 import type { JourneyPlayback } from './journeyPlayback.js';
 import { journeyHeight, storyPaths } from './pathData.js';
-import { earthToPlayer, geodeticToEarth } from './worldTransform.js';
+import { aboveHorizon } from '../horizon.js';
+import { earthToPlayer, geodeticToEarth, playerToEarth } from './worldTransform.js';
 import { PathInstances } from './pathInstances.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
@@ -46,8 +47,7 @@ export function StoryPaths({ story, memories, world, journey, instant }: StoryPa
 }
 
 const earth = new Vector3();
-const toHead = new Vector3();
-const outward = new Vector3();
+const eye = new Vector3();
 
 /** Use the same instant and inferred arc as the clock and line. A gap,
  * hidden connection or stop has no moving point, even during a seek. */
@@ -65,11 +65,10 @@ function Traveler({ world, journey, instant }: Pick<StoryPathsProps, 'world'> & 
     if (!leg || !point) return;
     const fraction = (ms - leg.startMs) / (leg.endMs - leg.startMs);
     geodeticToEarth(point.lat, point.lon, 30 + journeyHeight(leg, fraction), earth);
+    playerToEarth(world.transform, world.head, eye);
+    if (!aboveHorizon(eye, earth)) return;
     earthToPlayer(world.transform, earth, node.position);
-    toHead.subVectors(world.head, node.position);
-    outward.subVectors(node.position, world.transform.position);
-    if (outward.dot(toHead) <= 0) return;
-    node.scale.setScalar(toHead.length() * 0.011);
+    node.scale.setScalar(world.head.distanceTo(node.position) * 0.011);
     node.visible = true;
   });
 

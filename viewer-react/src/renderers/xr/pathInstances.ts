@@ -1,4 +1,5 @@
 import { Color, DynamicDrawUsage, type InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
+import { aboveHorizon } from '../horizon.js';
 import type { StoryPath } from './pathData.js';
 import { copyWorldTransform, createWorldTransform, earthToPlayer, geodeticToEarth, playerToEarth, type WorldTransform } from './worldTransform.js';
 
@@ -59,10 +60,8 @@ export class PathInstances {
     for (let i = 0; i < this.segments.length; i++) {
       const { mid, direction, length, width, color } = this.segments[i]!;
       const height = length * transform.scale;
-      // The old normal was the normalized midpoint. Its dot product has
-      // the same sign in Earth space, before any per-segment transforms.
+      if (height < 1e-8 || !aboveHorizon(_eye, mid)) continue;
       _toHead.subVectors(_eye, mid);
-      if (height < 1e-8 || mid.dot(_toHead) <= 0) continue;
       earthToPlayer(transform, mid, _mid);
       _direction.copy(direction).applyQuaternion(transform.quaternion);
       _quaternion.setFromUnitVectors(UP, _direction);

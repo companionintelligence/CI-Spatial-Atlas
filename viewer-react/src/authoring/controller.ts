@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { bindPinVisibility } from '../renderers/pinVisibility.js';
 import type { Camera, GeoPoint, Item, TimeSpec } from '@companion-atlas/story';
 import {
   addVertex,
@@ -361,6 +362,7 @@ export function createAuthoringController(
   let cameraFlags: { rotate: boolean; translate: boolean; tilt: boolean; look: boolean } | null = null;
 
   const ds = createAuthoringDataSource();
+  bindPinVisibility(ds, viewer.scene);
   const dsAdded = viewer.dataSources.add(ds);
   const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
 
