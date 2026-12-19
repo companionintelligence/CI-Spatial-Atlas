@@ -6,60 +6,92 @@
 
 <p align="center"><strong>Companion Atlas 3D XR Globe to review and plan your travels.</strong></p>
 
-[![release](https://img.shields.io/badge/release-not%20published-757575?style=flat-square)](https://github.com/companionintelligence/CI-Spatial-Atlas/releases)
-[![platform](https://img.shields.io/badge/platform-Web%20%C2%B7%20WebXR-0a6358?style=flat-square)](https://github.com/companionintelligence/CI-Spatial-Atlas)
+[![release](https://img.shields.io/github/v/release/companionintelligence/CI-Spatial-Atlas?include_prereleases&style=flat-square&label=release&color=0a6358)](https://github.com/companionintelligence/CI-Spatial-Atlas/releases)
+[![platform](https://img.shields.io/badge/platform-Web%20%C2%B7%20WebXR%20%C2%B7%20iOS%20%C2%B7%20Android%20%C2%B7%20Desktop-0a6358?style=flat-square)](#apps)
 [![License](https://img.shields.io/badge/license-PolyForm%20NC%201.0-0a6358?style=flat-square)](LICENSE.md)
 [![Discord](https://img.shields.io/badge/chat-Discord-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.com/invite/yQp9hwpzAa)
 
-<p align="center"><a href="#documentation">Documentation</a> · <a href="#license">License</a> · <a href="https://docs.ci.computer/docs/reference/open-source-systems">Systems map</a></p>
+<p align="center"><a href="https://atlas.ci.computer">Open Atlas</a> · <a href="#quickstart">Quickstart</a> · <a href="#documentation">Documentation</a> · <a href="#license">License</a> · <a href="https://docs.ci.computer/docs/reference/open-source-systems">Systems map</a></p>
 
 <p align="center">
-  <a href="#quickstart-local-viewer"><img src="https://img.shields.io/badge/Start%20the%20viewer-Start%20the%20viewer-0a6358?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Start the viewer" height="30"></a>
+  <a href="https://atlas.ci.computer"><img src="https://img.shields.io/badge/Open%20Atlas-atlas.ci.computer-0a6358?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Open Atlas at atlas.ci.computer" height="30"></a>
 </p>
 
-*(formerly Companion Earth; the GitHub repository was renamed from `CI-Earth`
-to `Companion-Atlas`, and is now [`CI-Spatial-Atlas`](https://github.com/companionintelligence/CI-Spatial-Atlas))*
+**Turn photos, videos and location history into a shareable 4D (3D + time)
+scrapbook on a globe.** Companion Atlas is a CesiumJS globe for desktop and
+mobile, a WebXR globe for headsets, and a processing server with an **MCP API**
+so a person or an agent can build the same `Story`. It connects to Companion
+Memory (CI-Server) and is part of the Companion Intelligence suite.
 
-**Turn any image, set of images, or video into a shareable 4D (3D + time)
-scrapbook map.** Companion Atlas is a containerized 3D processing server + web
-viewer, built manually or automatically through an **MCP API**, and wired into
-the Companion Intelligence suite (CI‑Server memory, OpenClaw, Hermes,
-Companion OIDC).
+*(formerly Companion Earth; the repository was renamed from `CI-Earth` to
+`Companion-Atlas`, and is now `CI-Spatial-Atlas`.)*
 
 | | |
 |---|---|
-| **License** | [PolyForm Noncommercial License 1.0.0](LICENSE.md) — free for noncommercial use, including personal, research, and nonprofit; see [§ License](#license) |
-| **Status** | Active reimagining — see [`REIMAGINE.md`](REIMAGINE.md) for the roadmap |
-| **Stack** | TypeScript · React + **Resium/CesiumJS** (desktop + mobile) · React-Three-Fiber + `@react-three/xr` (WebXR) · Fastify + MCP SDK (server) · Docker Compose |
+| **Try it** | [atlas.ci.computer](https://atlas.ci.computer), or a [desktop / Android pre-release](#desktop-and-android-pre-releases) |
+| **Version** | 0.3.2 pre-release (2026-12-17) — see [`CHANGELOG.md`](CHANGELOG.md) |
+| **Stack** | TypeScript · React + **Resium/CesiumJS** (desktop + mobile) · React-Three-Fiber + `@react-three/xr` (WebXR) · Fastify / Hono + MCP SDK (server) · Tauri 2 (desktop) · Capacitor 8 (iOS + Android) · Docker Compose |
+| **License** | [PolyForm Noncommercial 1.0.0](LICENSE.md) — free for personal, research and nonprofit use; see [§ License](#license) |
 
-## Documentation
+## Contents
 
-| Doc | What's in it |
-|---|---|
-| [`REIMAGINE.md`](REIMAGINE.md) | **Start here.** Vision, the open-web-GIS-viewer research behind choosing CesiumJS (now live — see [`docs/architecture.md` §3](docs/architecture.md#3-renderer-selection)), the 4D `Story` data model, architecture, migration roadmap |
-| [`docs/adr/0001-resium-viewer-r3f-xr.md`](docs/adr/0001-resium-viewer-r3f-xr.md) | Why one viewer: Resium/Cesium for desktop + mobile, R3F for WebXR |
-| [`docs/architecture.md`](docs/architecture.md) | Mermaid diagrams of the system and the viewer module map, renderer selection, the `Story` schema, and the processing server, plus reference tables and the known gaps |
-| [`docs/mcp-api.md`](docs/mcp-api.md) | The MCP tool reference for creating and publishing stories, manually or by an agent |
-| [`viewer-react/mobile/README.md`](viewer-react/mobile/README.md) | The Capacitor iOS + Android shell: build commands, build-time configuration, how the native projects differ from a stock `cap add`, and what a store submission still needs |
-| [`server/README.md`](server/README.md) | Running and extending the processing server, and the [Cloudflare Worker deployment](server/README.md#cloudflare-deployment-prod) at atlas.ci.computer |
-| [`CHANGELOG.md`](CHANGELOG.md) | Notable changes by version |
+- [Features](#features)
+- [Explore the sample trip](#explore-the-sample-trip)
+- [How it fits together](#how-it-fits-together)
+- [Quickstart](#quickstart)
+- [Apps](#apps)
+- [Development](#development)
+- [Documentation](#documentation)
+- [License](#license)
 
-## How it fits together
+## Features
 
-```
-media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) ─▶ 3D Tiles
-   MCP / REST  ─▶ Atlas API ─▶ Story (4D doc) ─▶ publish ─▶ share URL ─▶ Viewer
-```
-
-- **Viewer** (`viewer-react/`, this app) — renders a `Story` on a Resium/Cesium
-  globe, or the same `Story` in a headset via React-Three-Fiber. `npm run dev`,
-  then visit `http://127.0.0.1:4174`.
-- **Processing server + MCP API** (`server/`) — see [`server/README.md`](server/README.md).
-- **Containerized stack** — `docker compose up viewer atlas-api minio redis` (stories and jobs persist on the `atlas-data` volume)
-  (add `--profile gpu up worker` for reconstruction). See [`docker-compose.yml`](docker-compose.yml).
-- **4D Story schema** — [`packages/story-schema/`](packages/story-schema)
-  (`@companion-atlas/story`, Zod source of truth → generated JSON Schema),
-  mirrored in [`server/src/schema.ts`](server/src/schema.ts) (runtime).
+- **One viewer, two renderers, one model.** `rendererForDevice()` picks the
+  Resium/Cesium globe on desktop and mobile, and the React-Three-Fiber +
+  `@react-three/xr` globe in a headset (Cesium has no WebXR). Both read the
+  same `Story` from `@companion-atlas/story`, so a feature is added once.
+  Force either with `?renderer=cesium` or `?renderer=xr`.
+- **Many inputs, one `Story`.** Load a URL, a local draft or a Memory query, or
+  import KML, GPX, GeoJSON or an Atlas story file. GPX waypoints, routes and
+  track segments reach both the web and WebXR views. Any
+  `companion.atlas/story@1` document loads via `?story=<url>`; legacy Atlas
+  *and* CI-Earth-2 documents both normalize through `loadStory`.
+- **Imagery, terrain and 3D buildings** from Cesium ion, each degrading on its
+  own. With no ion token the globe falls back to Cesium's bundled offline
+  Natural Earth II raster rather than going blank.
+- **Rooftop and Street View.** 3D buildings load on demand and fly to the
+  selected memory in one click; Atlas keeps an aerial view where no height is
+  available. **Street View** opens an interactive panorama inside Atlas where
+  Google coverage exists.
+- **Companion Memory.** Choose **Connect memories** and approve history access
+  in Companion. An interruption keeps the pending approval usable until it
+  expires. A manually entered server is a separate connection and never
+  receives the Companion history grant. When a Memory advertises ML-DSA-65 on
+  `/api/health`, sign-in asks Portal for a post-quantum token and falls back to
+  Ed25519 if the Memory refuses it ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
+- **Spatial scrapbook.** Collect memories into a draft, let the Companion curate
+  it, and save it back to Memory as a shareable story.
+- **Timeline playback.** Scrub or play the journey in time order with day/night
+  lighting from the clock. Travel between dated stops is estimated and can be
+  corrected or hidden ([`docs/SCRAPBOOK-TRAVEL.md`](docs/SCRAPBOOK-TRAVEL.md)).
+- **Historical time and weather.** The clock uses the historical time zone at
+  each stop. Hourly station reports and sky effects follow the photo's local
+  time ([`docs/HISTORICAL-WEATHER.md`](docs/HISTORICAL-WEATHER.md)).
+- **WebXR.** Grab-to-rotate and squeeze-to-zoom, memory pins, a wrist menu and
+  an immersive Street View photo sphere. Choose a memory, then **Street View ·
+  360°** on the off hand. Push the stick up to follow a street, down for the
+  opposite direction or sideways to turn 30°; B and Y step through linked
+  panoramas, and **B · Find a nearby street** looks for connected imagery
+  within about 72 m. A or X returns to the same place on the globe. Panoramas
+  are monoscopic photos with no invented depth, dated by their capture.
+  Controller triggers select pins and wrist controls. Tracked-hand pinches can
+  grab the globe, but wrist rows and comfort toggles still need a controller.
+- **Offline maps on a Marketplace server.** A server can save satellite imagery
+  for local use in the browser and WebXR ([`docs/OFFLINE-MAPS.md`](docs/OFFLINE-MAPS.md)).
+- **MCP API.** The processing server (`server/`) exposes 11 tools —
+  `atlas_create_story`, `atlas_ingest_media`, `atlas_auto_compose`,
+  `atlas_publish_story`, `atlas_query_memory` and more — over HTTP and stdio
+  ([`docs/mcp-api.md`](docs/mcp-api.md)).
 
 ## Explore the sample trip
 
@@ -75,17 +107,13 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
   The sample includes [archived weather](docs/HISTORICAL-WEATHER.md) for
   all 300 stops. Some hours have a temperature but no sky report.
 - At a personal memory you can request a station archive or find nearby
-  places. The first lookup sends up to two nearby station IDs and the year to Meteostat. The
-  second sends coordinates rounded to three decimals to Wikipedia. Neither
-  lookup runs automatically. Nearby results are suggestions.
+  places. The first lookup sends up to two nearby station IDs and the year to
+  Meteostat. The second sends coordinates rounded to three decimals to
+  Wikipedia. Neither lookup runs automatically. Nearby results are suggestions.
 - **Draft a scrapbook caption** starts with the details of the visit.
   [Local AI options](docs/DISCOVERY.md#caption-models) can edit the text or
   describe a photo if the device has a compatible model. Check suggestions
   before saving them. Your original memory stays intact.
-- In the headset browser, **Details** opens the weather, place and caption
-  tools before entering VR. The selected photo and saved caption appear on
-  the globe. Requested place results and weather follow you in the same tab.
-
 - **Memories** lets you jump to a chapter or filter by title, place and date.
   Choose **Media** for photos and videos, then **Show on map** to visit the
   spot. **Places** groups repeated visits. [Photo credits](viewer-react/public/stories/credits.html)
@@ -93,112 +121,124 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
 - **Search** accepts place names or decimal coordinates. Use the **Memories**
   filter to keep a search local. Coordinates are parsed in the viewer.
 - Select the date in the bottom bar to pick a day, move between days with
-  memories or jump to the first or last stop. The clock uses the historical
-  time zone at the selected location. Switch to UTC to compare cities.
+  memories or jump to the first or last stop. Switch to UTC to compare cities.
 - If an older camera saved local time as UTC, open the photo in connected
   Memory history and choose **Adjust time**. Preview the date and hour before
-  choosing **Use camera time**. The correction follows you into VR in this
-  tab. [How camera time works](docs/HISTORICAL-WEATHER.md#camera-time).
+  choosing **Use camera time**. The original record is unchanged, and the
+  correction follows you into VR in this tab
+  ([how camera time works](docs/HISTORICAL-WEATHER.md#camera-time)).
 - **Map** controls terrain, imagery and weather. **Street View** and
   **Rooftop** target a selection or the map center. Sites without a configured
-  3D provider offer **Aerial**. Google panoramas and 3D imagery show the
-  available coverage and may have been captured on a different date.
-- In the headset browser, choose a chapter in **Controls** before entering VR.
-  B and Y move between stops. Click the left stick to play or pause.
+  3D provider offer **Aerial**. Google panoramas and 3D imagery may have been
+  captured on a different date.
+- In the headset browser, **Details** opens the weather, place and caption
+  tools before entering VR, and **Controls** picks a chapter. In VR, B and Y
+  move between stops and clicking the left stick plays or pauses.
 
-## Feature set
+## How it fits together
 
-| Feature | What it provides |
+```
+media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) ─▶ 3D Tiles
+   MCP / REST  ─▶ Atlas API ─▶ Story (4D doc) ─▶ publish ─▶ share URL ─▶ Viewer
+```
+
+| Path | What it is |
 |---|---|
-| **Shared Story model** | Render Story data as a Cesium globe or an XR scene. |
-| **Multiple inputs** | Load a URL, local draft or Memory query; import KML, GPX, GeoJSON or an Atlas story file. GPX waypoints, routes and track segments enter the shared Story model for both web and WebXR. |
-| **Processing status** | Separate shipped viewer from scaffolded API, worker, store and connectors. |
+| [`viewer-react/`](viewer-react) | The viewer: renders a `Story` on a Resium/Cesium globe, or the same `Story` in a headset via React-Three-Fiber. Also holds the [`desktop/`](viewer-react/desktop) (Tauri) and [`mobile/`](viewer-react/mobile) (Capacitor) shells. |
+| [`packages/story-schema/`](packages/story-schema) | `@companion-atlas/story` — the 4D `Story` schema (Zod source of truth → generated JSON Schema), plus loaders for KML, GPX, GeoJSON and Memory results. |
+| [`server/`](server) | Processing server + MCP API (Fastify for Node and Docker; Hono on Cloudflare Workers + D1 for [atlas.ci.computer](server/README.md#cloudflare-deployment-prod)). Runtime schema in [`server/src/schema.ts`](server/src/schema.ts). |
+| [`hub/`](hub) | CI-Hub app manifest and compose file for installing Atlas on a Companion appliance. |
+| [`docker-compose.yml`](docker-compose.yml) | `viewer`, `atlas-api`, `minio`, `redis`, and the GPU-only reconstruction `worker`. |
+| [`scripts/`](scripts) | Account setup, third-party notice generation and the release helpers under `scripts/ci` (tested by `npm run test:ci`). |
+| [`video/`](video) | Storyboard and capture scripts for the product video. |
 
+Diagrams of the system, the viewer module map and the processing server are in
+[`docs/architecture.md`](docs/architecture.md).
 
-- **One viewer, two renderers, one model.** `rendererForDevice()` picks the
-  Resium/Cesium globe on desktop and mobile, and the React-Three-Fiber +
-  `@react-three/xr` globe on a headset (Cesium has no WebXR). Both read the
-  same `Story` from `@companion-atlas/story`, so a feature is added once.
-  Force either with `?renderer=cesium` or `?renderer=xr`.
-- **Real Cesium ion imagery, terrain, and 3D buildings**, degrading
-  independently — with no ion token the globe falls back to Cesium's bundled
-  offline Natural Earth II raster rather than going blank.
-- **3D rooftop** loads 3D buildings on demand and flies to the selected
-  memory in one click. Atlas samples the local surface, which may be a street
-  or tree, and keeps an aerial view where no height is available. Turn off
-  the layer under **Map → 3D buildings**. **Street View** opens an interactive
-  panorama inside Atlas where current Google coverage is available.
-- **Companion Memory** — choose **Connect memories** and approve history
-  access in Companion. An interruption keeps the pending approval usable
-  until it expires. A manually entered server is a separate connection and
-  never receives the Companion history grant.
-- **Spatial scrapbook** — collect memories into a draft, let the Companion
-  curate it, and save it back to memory as a shareable story.
-- **Timeline playback** — scrub or play the journey in time order, with
-  day/night lighting driven off the clock.
-- **WebXR** — grab-to-rotate and squeeze-to-zoom locomotion, memory pins, a
-  wrist menu and an immersive Street View photo sphere. Choose a memory, then
-  select **Street View · 360°** on the off hand. Look toward a street and push
-  the stick up to follow it, down for the opposite direction or sideways to
-  turn 30°. B and Y also step through linked panoramas. If a standalone photo
-  has no links, use **B · Find a nearby street** to look for connected imagery
-  within about 72 meters. A or X returns to the
-  same place on the globe. The capture date belongs to the panorama. Street
-  imagery is a monoscopic photo viewed in both eyes, with no invented depth.
+## Quickstart
 
-  WebXR controller triggers select pins and wrist controls. Tracked-hand pinches
-  can grab the globe, but selecting wrist rows and comfort toggles with hands
-  remains unsupported; those controls currently require a controller gamepad.
-- Load any `companion.atlas/story@1` document via `?story=<url>` — legacy Atlas
-  *and* CI-Earth-2 documents both normalize through `loadStory`.
-- A containerized processing server (`server/`) exposing the same capability
-  as an **MCP API** — `atlas_create_story`, `atlas_ingest_media`,
-  `atlas_auto_compose`, `atlas_publish_story`, and more (see
-  [`docs/mcp-api.md`](docs/mcp-api.md)).
+### Prerequisites
 
-## Quickstart — local viewer
+- **Node.js 22 or newer** (CI and the container images use Node 22).
+- **A GitHub token with `read:packages`** on `companionintelligence`.
+  `@companionintelligence/tokens` and `@companionintelligence/config` come from
+  GitHub Packages, so `npm install` fails with a 401 without one:
+
+  ```sh
+  export NODE_AUTH_TOKEN=<token with read:packages>
+  # or, if your gh login has the scope:
+  export NODE_AUTH_TOKEN=$(gh auth token)
+  ```
+
+- A browser with WebGL. WebXR needs a headset browser (or the IWER emulator in
+  development).
+
+### Local viewer
 
 ```sh
 npm install
 npm run dev
 ```
 
-Or under [Deno](https://deno.com) (2.9+; `deno.json` mirrors these as tasks,
-resolving `npm run <script>` → `deno task <script>` for every package in the
-repo — root, `server/`, `packages/story-schema/`, `viewer-react/`):
+Visit `http://127.0.0.1:4174`. With no configuration the viewer renders the
+bundled sample journey on offline imagery and labels it as demo data.
+
+Under [Deno](https://deno.com) 2.9+, `deno.json` mirrors every package's npm
+scripts as tasks (root, `server/`, `packages/story-schema/`, `viewer-react/`):
 
 ```sh
 deno install
 deno task dev
 ```
 
-Visit `http://127.0.0.1:4174`. With no configuration the viewer renders a
-bundled demo story on offline imagery, and says so. To go further, put these in
-`.env` (see [`.env.default`](.env.default)):
+### Configuration
+
+Put these in `.env` to go further. [`.env.default`](.env.default) lists every
+variable, including terrain, geocoder, OIDC and alternative imagery providers.
 
 | Variable | Gets you |
 |---|---|
-| `VITE_CESIUM_ION_TOKEN` | Real ion World Imagery, World Terrain, OSM Buildings — free from [ion.cesium.com](https://ion.cesium.com/) |
-| `VITE_GOOGLE_MAPS_API_KEY` | Photorealistic 3D buildings, WebXR Street View Static previews and the web panorama when no separate embed key is set |
-| `VITE_GOOGLE_STREET_TILES_KEY` | Dedicated site-restricted Map Tiles key for immersive VR panoramas. Configure Street View Tiles quotas before enabling. |
-| `VITE_GOOGLE_MAPS_EMBED_KEY` | Optional dedicated Maps Embed API key for interactive Street View. Restrict it to the Atlas website and Maps Embed API. |
+| `VITE_CESIUM_ION_TOKEN` | Real ion World Imagery, World Terrain and OSM Buildings — free from [ion.cesium.com](https://ion.cesium.com/) |
+| `VITE_GOOGLE_MAPS_API_KEY` | Photorealistic 3D buildings, WebXR Street View Static previews, and the web panorama when no separate embed key is set |
+| `VITE_GOOGLE_STREET_TILES_KEY` | Dedicated, site-restricted Map Tiles key for immersive VR panoramas. Configure Street View Tiles quotas first. |
+| `VITE_GOOGLE_MAPS_EMBED_KEY` | Optional dedicated Maps Embed API key for interactive Street View. Restrict it to the Atlas website and the Maps Embed API. |
 | `VITE_MAPBOX_TOKEN` | Sharper satellite basemap |
-| `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN` | Your real located memories from CI-Server |
-| `VITE_COMPANION_HUB_URL` | Your Companion Hub, which names the Memory server when `VITE_MEMORY_URL` is not set ([docs/DISCOVERY.md](docs/DISCOVERY.md)) |
+| `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN` | Your real located memories from CI-Server (development only — see below) |
+| `VITE_COMPANION_HUB_URL` | Your Companion Hub, which names the Memory server when `VITE_MEMORY_URL` is not set ([`docs/DISCOVERY.md`](docs/DISCOVERY.md)) |
+| `VITE_ATLAS_API` | The processing server's API (e.g. `http://localhost:8787/api`), for uploads. `ATLAS_CORS_ORIGINS` on the API must name this viewer's origin. |
 
-The Cloudflare workflow supplies the existing website key to Embed only. Set the dedicated `VITE_GOOGLE_MAPS_EMBED_KEY` secret to override it. Both renderers open Google's 3D tiles through Cesium ion unless a billing-enabled `VITE_GOOGLE_MAPS_DIRECT_KEY` secret is configured for Map Tiles and Street View Static. The separate Street View Tiles key permits VR without enabling direct Google 3D. Selecting the wrist control starts a temporary Google session and requests the location at five decimal places. Each step loads one panorama at up to 4096 × 2048 pixels, with a maximum of 32 tiles. The viewer discards each texture when replaced or closed. It never stores the tiles or puts the panorama IDs in a saved journey. See [Street View Tiles](https://developers.google.com/maps/documentation/tile/streetview) and [Google Maps quotas](https://developers.google.com/maps/documentation/tile/usage-and-billing).
-
-On initial failure, A or X returns to the globe, Y retries and B explicitly leaves VR for the interactive Atlas browser panorama if available. Without a tile key, the browser handoff remains available when configured. AR keeps the room visible.
-
-URL params override all of them per load: `?memory=<url>&token=<jwt>` for live
-memory, `?story=<url>` for a published story, `?renderer=cesium|xr` to force a
+URL parameters override them per load: `?memory=<url>&token=<jwt>` for live
+Memory, `?story=<url>` for a published story, `?renderer=cesium|xr` to force a
 renderer.
 
-> **Note:** `@companionintelligence/tokens` comes from GitHub Packages and is
-> pinned in `package-lock.json`. Set `NODE_AUTH_TOKEN` to a token with package
-> read access before `npm ci`; GitHub Actions uses its scoped `GITHUB_TOKEN`.
+`VITE_*` values are baked into the public bundle. A production build therefore
+**fails** if `VITE_MEMORY_TOKEN` or `VITE_MEMORY_API_KEY` is set, unless
+`ATLAS_BUNDLE_MEMORY_CREDENTIALS=1` says so on purpose.
 
-## Quickstart — processing server + MCP API
+<details>
+<summary><strong>Google 3D tiles and Street View keys</strong></summary>
+
+The Cloudflare workflow supplies the existing website key to Embed only; set
+the dedicated `VITE_GOOGLE_MAPS_EMBED_KEY` secret to override it. Both
+renderers open Google's 3D tiles through Cesium ion unless a billing-enabled
+`VITE_GOOGLE_MAPS_DIRECT_KEY` secret is configured for Map Tiles and Street
+View Static. The separate Street View Tiles key permits VR without enabling
+direct Google 3D.
+
+Selecting the wrist control starts a temporary Google session and requests the
+location at five decimal places. Each step loads one panorama at up to
+4096 × 2048 pixels, with a maximum of 32 tiles. The viewer discards each
+texture when replaced or closed. It never stores the tiles or puts panorama IDs
+in a saved journey. See [Street View Tiles](https://developers.google.com/maps/documentation/tile/streetview)
+and [Google Maps quotas](https://developers.google.com/maps/documentation/tile/usage-and-billing).
+
+If a panorama fails to load, A or X returns to the globe, Y retries, and B
+leaves VR for the browser panorama if one is configured. AR keeps the room
+visible.
+
+</details>
+
+### Processing server + MCP API
 
 ```sh
 cd server
@@ -208,18 +248,11 @@ npm run dev          # REST + MCP-over-HTTP on :8787
 npm run mcp:stdio
 ```
 
-Or under Deno, from the repo root (`server/src` depends on the
-`packages/story-schema` workspace package, so `deno install` needs to run
-where the workspace is declared):
-
-```sh
-deno install
-cd server && deno task dev
-```
-
+Under Deno, run `deno install` from the repo root first (`server/src` depends on
+the `packages/story-schema` workspace package), then `cd server && deno task dev`.
 See [`server/README.md`](server/README.md) and [`docs/mcp-api.md`](docs/mcp-api.md).
 
-## Quickstart — full containerized stack
+### Full containerized stack
 
 ```sh
 docker compose up viewer atlas-api minio redis
@@ -227,13 +260,22 @@ docker compose up viewer atlas-api minio redis
 docker compose --profile gpu up worker
 ```
 
-## Desktop and Android apps
+Stories and jobs persist on the `atlas-data` volume.
 
-Pre-release apps for Windows, macOS, Linux and Android are published on the
-[Releases](https://github.com/companionintelligence/CI-Spatial-Atlas/releases) page by the
-manual [`native-release.yml`](.github/workflows/native-release.yml) workflow. They bundle the
-viewer and need no server, account or map key: they open the sample journey, labelled Demo
-data, and the files you import.
+| Mode | Services | Needs |
+|---|---|---|
+| Viewer only | `viewer` (or `npm run dev`) | A WebGL browser |
+| Processing + MCP | `atlas-api`, `minio`, `redis` | An agent pointed at the MCP endpoint |
+| Reconstruction | Everything above plus `worker` | An NVIDIA GPU with container GPU access |
+
+## Apps
+
+### Desktop and Android pre-releases
+
+Pre-release builds for Windows, macOS, Linux and Android are on the
+[Releases](https://github.com/companionintelligence/CI-Spatial-Atlas/releases)
+page. They bundle the viewer and need no server, account or map key: they open
+the sample journey, labelled Demo data, and the files you import.
 
 | Platform | Download | Before it opens |
 | --- | --- | --- |
@@ -242,33 +284,24 @@ data, and the files you import.
 | Linux x86_64 | `.deb` or `.rpm` | Built on Ubuntu 22.04; installs WebKitGTK 4.1 as a dependency. |
 | Android 7.0 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. |
 
-Windows and macOS files are signed only when the release is run with signing; unsigned ones
-end in `_unsigned`, and each release's notes say what is signed.
+Windows and macOS files are signed only when the release is run with signing;
+unsigned ones end in `_unsigned`, and each release's notes say what is signed.
+Each release includes `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` and
+`SHA256SUMS.txt`.
 
-**The desktop app is demo only for now:** the sample journey and local files, with no
-Companion Memory connection and no sign-in. On Android, Connect to Companion Memory reaches a
-Memory server you run, over HTTPS; it is experimental. These are pre-releases, not store
-builds. Each release includes `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` and `SHA256SUMS.txt`,
-and each app carries the two licence files. The workflow publishes nothing unless asked:
+**The desktop app is demo only for now:** the sample journey and local files,
+with no Companion Memory connection and no sign-in. On Android, **Connect to
+Companion Memory** reaches a Memory server you run, over HTTPS; it is
+experimental. These are pre-releases, not store builds. Details:
+[`viewer-react/desktop/README.md`](viewer-react/desktop/README.md).
 
-```sh
-# Dry run: builds every platform and keeps the files and notes on the run.
-gh workflow run native-release.yml --ref main -f tag=v0.2.2
-# Signed, and published as a pre-release (from main, with a new tag).
-gh workflow run native-release.yml --ref main -f tag=v0.2.2 -f sign=true -f publish=true
-```
+### iOS and Android (Capacitor)
 
-The tag must match the app versions. Store builds (an App Store IPA and a Google Play app
-bundle) come from [`mobile-release.yml`](.github/workflows/mobile-release.yml). Building and
-signing details: [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md) and
-[`viewer-react/mobile/README.md`](viewer-react/mobile/README.md).
-
-## Quickstart — iOS and Android apps
-
-[`viewer-react/mobile/`](viewer-react/mobile) wraps the viewer's production build in a
-[Capacitor](https://capacitorjs.com) shell (`com.companionintelligence.atlas`). There is
-no separate mobile UI: the app ships `viewer-react/dist`. It is a standalone npm
-project, not a root workspace, so the web install and the Docker image are unaffected.
+[`viewer-react/mobile/`](viewer-react/mobile) wraps the viewer's production
+build in a [Capacitor](https://capacitorjs.com) shell
+(`com.companionintelligence.atlas`). There is no separate mobile UI: the app
+ships `viewer-react/dist`. It is a standalone npm project, not a root
+workspace, so the web install and the Docker image are unaffected.
 
 ```sh
 npm install                  # repo root: the web app
@@ -278,139 +311,157 @@ npm run build                # web build, then `cap sync` into ios/ and android/
 npm run open:ios             # Xcode  (or: npm run open:android)
 ```
 
-Unsigned debug builds (Android APK, iOS Simulator `.app`) also run from the manual-dispatch
-[`mobile-build.yml`](.github/workflows/mobile-build.yml) workflow, and store builds from
-[`mobile-release.yml`](.github/workflows/mobile-release.yml). The `VITE_*` settings above
-are baked in when the web bundle is built (there is no `?memory=` inside the app).
-Signing keys and the store privacy answers come from the owner — see
-[`viewer-react/mobile/README.md`](viewer-react/mobile/README.md).
+The `VITE_*` settings are baked in when the web bundle is built (there is no
+`?memory=` inside the app). Toolchain requirements (Xcode 26+, JDK 21,
+Android SDK 36), signing and the store checklist are in
+[`viewer-react/mobile/README.md`](viewer-react/mobile/README.md) and
+[`STORE_SUBMISSION.md`](viewer-react/mobile/STORE_SUBMISSION.md).
 
-## Install as a web app (PWA)
+### Install as a web app (PWA)
 
-The viewer installs as an app with no store review: serve it over HTTPS (or `localhost`) and
-use the browser's install button. It has been checked in desktop Chrome only (with a
-phone-sized window); other Chromium-based browsers should offer install too, but Edge, Quest
-Browser, real Android devices and iOS (Add to Home Screen) have not been tried. An installed
-copy opens in its own window with the canon dark background (`#041620`) behind the globe.
-Browsers offer service workers and installation only on a secure origin, so a plain-`http` LAN
-address stays an ordinary web page; put the appliance behind the Hub's Traefik TLS or a tailnet
-certificate first.
+The viewer installs as an app with no store review: serve it over HTTPS (or
+`localhost`) and use the browser's install button, or choose **Install Atlas**
+from More tools or XR Controls. Install has been checked in desktop Chrome only
+(with a phone-sized window); Edge, Quest Browser, real Android devices and iOS
+(Add to Home Screen) have not been tried. A plain-`http` LAN address stays an
+ordinary web page, so put the appliance behind the Hub's Traefik TLS or a
+tailnet certificate first.
 
 | File | What it is |
 |---|---|
 | `viewer-react/public/manifest.webmanifest` | name, `display: standalone`, `#041620`, 192 / 512 / maskable icons |
-| `viewer-react/public/icons/` | copied byte for byte from `@companionintelligence/assets` 1.5.1 (`icons/png/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon-180.png`) |
+| `viewer-react/public/icons/` | copied byte for byte from `@companionintelligence/assets` 1.5.1 |
 | `viewer-react/public/sw.js` | the service worker |
-| `viewer-react/public/offline/` | the page it shows when a page load cannot reach the network, served at `/offline/` (a folder, not `offline.html`: Cloudflare answers a `.html` URL with a redirect, which a navigation cannot use) |
-| `viewer-react/src/pwa/registerServiceWorker.ts` | registers it from the bundle in production builds; skipped in the Capacitor shells and inside iframes |
+| `viewer-react/public/offline/` | the page shown when a page load cannot reach the network, served at `/offline/` (a folder, because Cloudflare redirects `.html` URLs and a navigation cannot use the redirect) |
+| `viewer-react/src/pwa/registerServiceWorker.ts` | registers the worker in production builds; skipped in the Capacitor shells and inside iframes |
 
-The worker is deliberately small. It never caches the app, Cesium, imagery, stories or
-anything from a Memory server or the API, and it never writes to a cache after install: all of
-that goes straight to the network. Its one job is to show `/offline/` when a page load cannot
+The worker is deliberately small. It never caches the app, Cesium, imagery,
+stories or anything from a Memory server or the API, and never writes to a
+cache after install. Its one job is to show `/offline/` when a page load cannot
 reach the network.
 
-To retire it:
+**An installed Atlas starts at `/`, so it loses URL parameters.** Every launch
+from the home screen drops `?memory=`, `?token=`, `?apiKey=` and `?story=`,
+which is how CI-Hub wires a per-install Memory server into the static bundle
+(see `hub/docker-compose.json`). An Atlas installed from a Hub install therefore
+opens on the demo story unless the bundle was built with `VITE_MEMORY_URL` (a
+build argument in `viewer-react/Dockerfile`). Remembering the Memory URL between
+launches is an open product decision.
 
-1. Copy [`docs/service-worker-kill-switch.js`](docs/service-worker-kill-switch.js) over
-   `viewer-react/public/sw.js`. It has no fetch handler; when a browser installs it, it deletes
-   the `ci-atlas-offline-*` caches and unregisters itself.
-2. Delete the `registerServiceWorker()` call, and its import, from `viewer-react/src/main.tsx`.
-3. Deploy, and leave it deployed for weeks: a browser replaces its worker on a later visit.
+The image's nginx config serves `/sw.js` with `Cache-Control: no-cache` and
+`/manifest.webmanifest` as `application/manifest+json`. To check
+installability, run `npm run build` and `npm run preview -w viewer-react`, then
+open DevTools → Application → Manifest.
 
-A plain revert is not enough: with `/sw.js` gone, a browser's update check gets a 404, the update
-fails, and the old worker stays installed. No test has to be deleted and nothing else has to
-change. The kill switch's first line, `// atlas:service-worker-kill-switch`, is a marker: while
-`viewer-react/public/sw.js` starts with it, `npm run build` (so the image build and the deploy
-workflow too) and the unit tests stop requiring the offline page, the precache list, the cache
-fingerprint and the registration in the bundle.
+<details>
+<summary><strong>Retiring the service worker</strong></summary>
 
-**An installed Atlas starts at `/`, so it loses the URL parameters.** The manifest's
-`start_url` and `scope` are `/`, so every launch from the home screen or the app list opens
-the site root and drops `?memory=`, `?token=`, `?apiKey=` and `?story=`. The viewer reads
-those from the URL on every load (`viewer-react/src/story/useStory.ts`), and CI-Hub wires a
-per-install Companion Memory server into this static bundle through exactly those parameters
-(see the note in `hub/docker-compose.json`). The image is built with an empty `VITE_MEMORY_URL`
-by default, so an Atlas installed from a Hub install opens on the labelled demo story. To have
-an installed copy open on a Memory server, build the bundle with `VITE_MEMORY_URL` set (a build
-argument in `viewer-react/Dockerfile`). Remembering the Memory URL between launches (never the
-token) is the obvious remedy, but it is a product decision that has not been made, and it is
-not part of this change.
+1. Copy [`docs/service-worker-kill-switch.js`](docs/service-worker-kill-switch.js)
+   over `viewer-react/public/sw.js`. It has no fetch handler; when a browser
+   installs it, it deletes the `ci-atlas-offline-*` caches and unregisters
+   itself.
+2. Delete the `registerServiceWorker()` call, and its import, from
+   `viewer-react/src/main.tsx`.
+3. Deploy, and leave it deployed for weeks: a browser replaces its worker on a
+   later visit.
 
-The container image's nginx config (`viewer-react/Dockerfile`) has two exact-match locations
-ahead of the SPA fallback: `/sw.js` is sent with `Cache-Control: no-cache`, so a shared cache
-revalidates it instead of serving a stale copy, and `/manifest.webmanifest` is sent as
-`application/manifest+json`, a type stock nginx has no mapping for.
+A plain revert is not enough: with `/sw.js` gone, the browser's update check
+gets a 404 and the old worker stays installed. While `sw.js` starts with the
+marker line `// atlas:service-worker-kill-switch`, `npm run build` and the unit
+tests stop requiring the offline page, the precache list, the cache fingerprint
+and the registration.
 
-To check installability against a production build, run `npm run build` and
-`npm run preview -w viewer-react`, then open DevTools → Application → Manifest, or call
-`Page.getInstallabilityErrors` over the Chrome DevTools Protocol.
+</details>
 
-## Developing the viewer
+## Development
 
 ```sh
-npm run dev        # schema package + viewer dev server on :4174
-npm test           # Vitest across viewer-react, server, and the schema package
-npm run build      # tsc --noEmit && vite build
+npm run dev          # schema package, then the viewer dev server on :4174
+npm test             # Vitest: story-schema, viewer-react and server
+npm run build        # schema package, then tsc --noEmit && vite build
+npm run typecheck    # schema package, then the server
+npm run test:ci      # node --test for the release helpers in scripts/ci
 ```
 
-`npm test` is the fast gate; `npm run build` is the pre-merge one. See
-[`WORKFLOW.md`](WORKFLOW.md).
+`npm test` is the fast gate and `npm run build` the pre-merge one
+([`WORKFLOW.md`](WORKFLOW.md)).
 
-There is no pixel-diff visual regression suite today — the old one covered the
-removed vanilla-TS viewer's deterministic `?static=1` path, and establishing
-baselines against Resium is open work (see
-[`docs/CONSOLIDATION.md`](docs/CONSOLIDATION.md)).
-`viewer-react/tests/*.capture.ts` are Playwright *capture* scripts for docs and
-review, not assertions:
+There is no pixel-diff visual regression suite today; establishing baselines
+against Resium is open work ([`docs/CONSOLIDATION.md`](docs/CONSOLIDATION.md)).
+`viewer-react/tests/*.capture.ts` are Playwright *capture* scripts for docs
+and review, not assertions:
 
 ```sh
 npx playwright install chromium
 npx playwright test --config=viewer-react/playwright.capture.config.js
 ```
 
-## New account session
+`npm run account:new -- "my-account"` creates a local namespace key for scoping
+scrapbook pins. It is **not** authentication; Companion OIDC replaces it as the
+viewer's sign-in is wired up.
 
-A local namespace key for scoping scrapbook pins — **not** an authentication
-system (Companion OIDC, once wired into the viewer, will replace this; see
-[`REIMAGINE.md`](REIMAGINE.md)).
+### CI and releases
 
-- CLI setup: `npm run account:new -- "my-account"`
+Org CI policy keeps almost every workflow on manual dispatch, and nothing
+publishes unless asked.
 
-## Agent customization files
-
-- `.github/copilot-instructions.md`
-- `.github/instructions/vibe-loop.instructions.md`
-- `.github/agents/vibe-iteration.agent.md`
-- `.github/prompts/vibe-iterate.prompt.md`
-
-These files are configured to support continuous, scoped iterations gated on
-`npm test` and `npm run build`.
-
-`.claude/hooks/session-start.sh` is Claude Code on the web's equivalent: a
-SessionStart hook that runs `npm install` so a cloud session is buildable/testable,
-given a `NODE_AUTH_TOKEN` (GitHub PAT, `read:packages` on
-`companionintelligence`) configured in the environment's settings.
-
-<!-- companion-hub-readme-deep-review -->
-
-## Processing and deployment requirements
-
-| Mode | Services | Additional requirement |
+| Workflow | Runs on | What it does |
 |---|---|---|
-| Local viewer | Web viewer and its configured API | Browser with WebGL support |
-| Processing + MCP | Processing service and MCP API | Local agent configured to the MCP endpoint |
-| Reconstruction | Full stack plus reconstruction worker | NVIDIA GPU and compatible container GPU access |
+| [`critical-recovery.yml`](.github/workflows/critical-recovery.yml) | Pull requests, nightly, manual | Focused story-persistence, Memory import and authorization tests |
+| [`build.yml`](.github/workflows/build.yml) | Manual | Full test suites, viewer build, and both container images (built and booted, not pushed) |
+| [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker; with `deploy=true`, applies D1 migrations and deploys to atlas.ci.computer |
+| [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; pushes with `publish=true` |
+| [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux |
+| [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Unsigned debug APK and iOS Simulator `.app` |
+| [`mobile-release.yml`](.github/workflows/mobile-release.yml) | Manual | App Store IPA and Play app bundle; `mode=sign` signs, `mode=upload` sends to TestFlight and Play internal testing |
+| [`native-release.yml`](.github/workflows/native-release.yml) | Manual | Desktop installers and APK; `sign=true` signs, `publish=true` tags and creates the GitHub pre-release |
 
-```mermaid
-flowchart LR
-  Input[Spatial source data] --> Process[Processing service]
-  Process --> Store[Project and scene artifacts]
-  Store --> Viewer[Web viewer]
-  Agent[Local agent] --> MCP[MCP API]
-  MCP --> Process
+```sh
+# Dry run: builds every platform and keeps the files and notes on the run.
+gh workflow run native-release.yml --ref main -f tag=vX.Y.Z
+# Signed, and published as a pre-release (from main, with a new tag).
+gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publish=true
 ```
 
-Use the repository's [documentation index](docs/README.md) for the viewer, processing server, MCP API, and reconstruction-specific setup. Reconstruction is an optional path and requires GPU access; the viewer-only path does not.
+Each release is a `vX.Y.Z` tag, and the tag must match the version in every
+`package.json`, `viewer-react/desktop` and
+`viewer-react/mobile/ios/version.xcconfig` (see the head of
+[`CHANGELOG.md`](CHANGELOG.md)).
+
+### Agent customization files
+
+- `.github/copilot-instructions.md`, `.github/instructions/vibe-loop.instructions.md`,
+  `.github/agents/vibe-iteration.agent.md` and `.github/prompts/vibe-iterate.prompt.md`
+  support scoped iterations gated on `npm test` and `npm run build`.
+- `.claude/hooks/session-start.sh` is the Claude Code on the web equivalent: it
+  runs `npm install` in a cloud session, given a `NODE_AUTH_TOKEN` with
+  `read:packages` configured in the environment's settings.
+
+## Documentation
+
+| Doc | What's in it |
+|---|---|
+| [`docs/architecture.md`](docs/architecture.md) | **How it works now:** system and module diagrams, renderer selection, the `Story` schema, the processing server, reference tables and known gaps |
+| [`REIMAGINE.md`](REIMAGINE.md) | Why the product is shaped this way: the open-web-GIS research, the 4D `Story` concept and the migration roadmap |
+| [`docs/adr/0001-resium-viewer-r3f-xr.md`](docs/adr/0001-resium-viewer-r3f-xr.md) | Why one viewer: Resium/Cesium for desktop + mobile, R3F for WebXR |
+| [`docs/mcp-api.md`](docs/mcp-api.md) | MCP tool reference for creating and publishing stories |
+| [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Wiring Atlas to CI-Portal and CI-Server: OIDC, token verification and local development |
+| [`docs/DISCOVERY.md`](docs/DISCOVERY.md) | Companion discovery, sign-on and local caption models |
+| [`docs/SCRAPBOOK-TRAVEL.md`](docs/SCRAPBOOK-TRAVEL.md) | Playback, travel estimates, corrections and saved stories |
+| [`docs/HISTORICAL-WEATHER.md`](docs/HISTORICAL-WEATHER.md) | Weather sources, camera time, sky effects and attribution |
+| [`docs/OFFLINE-MAPS.md`](docs/OFFLINE-MAPS.md) | Server downloads, offline coverage, map licensing and 3D performance |
+| [`docs/REDESIGN.md`](docs/REDESIGN.md) | What the viewer's UI is trying to be |
+| [`docs/CONSOLIDATION.md`](docs/CONSOLIDATION.md) | The CI-Earth-2 consolidation plan and what is still open |
+| [`docs/change-evidence.md`](docs/change-evidence.md) | Change and release evidence |
+| [`server/README.md`](server/README.md) | Running and extending the processing server, and the Cloudflare deployment |
+| [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md) | The Tauri desktop shell |
+| [`viewer-react/mobile/README.md`](viewer-react/mobile/README.md) | The Capacitor iOS + Android shell and store submission |
+| [`CHANGELOG.md`](CHANGELOG.md) | Notable changes by version |
+| [`THIRD_PARTY.md`](THIRD_PARTY.md) · [`CREDITS.md`](CREDITS.md) · [`NOTICE.md`](NOTICE.md) | Third-party software, credits and notices |
+
+[`ARCHITECTURE.md`](ARCHITECTURE.md) and [`GDD.md`](GDD.md) are the original
+research and design papers, kept for their reasoning; parts are superseded by
+the docs above.
 
 ## License
 
@@ -418,10 +469,10 @@ Companion Atlas uses the [PolyForm Noncommercial License 1.0.0](https://polyform
 — free to run, fork, and modify for personal, research, and other noncommercial
 use. Companion Atlas is a free, public Companion Intelligence app. See
 [`LICENSE.md`](LICENSE.md) and [`docs/License-FAQ.md`](docs/License-FAQ.md) for
-the specifics. The underlying research in [`REIMAGINE.md`](REIMAGINE.md) surveys
+the specifics. The research in [`REIMAGINE.md`](REIMAGINE.md) surveys
 open-source tools (CesiumJS, COLMAP, OpenDroneMap, Nerfstudio, etc.) that
-Companion Atlas integrates with or is inspired by — those third-party projects
-retain their own licenses.
+Companion Atlas integrates with or is inspired by — those projects retain their
+own licenses.
 
 For licensing inquiries or support: [support documentation](https://docs.ci.computer/docs/troubleshooting/getting-help)
 or **team@ci.computer**.
