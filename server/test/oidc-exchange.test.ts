@@ -107,6 +107,36 @@ describe('exchangeAuthorizationCode — what the Atlas server will redeem', () =
     expect(form.has('client_secret')).toBe(false);
   });
 
+  it('asks the Portal for no algorithm when the viewer asks for none, so the token stays Ed25519', async () => {
+    const portal = portalAnswers({ access_token: 'a', token_type: 'Bearer' });
+
+    await exchangeAuthorizationCode(GOOD, ENV, portal);
+
+    const [, init] = portal.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URLSearchParams(String(init.body)).has('ci_token_alg')).toBe(false);
+  });
+
+  it('forwards ci_token_alg=ML-DSA-65 when the viewer asks for it, because this server verifies ML-DSA-65', async () => {
+    const portal = portalAnswers({ access_token: 'a', token_type: 'Bearer' });
+
+    await exchangeAuthorizationCode({ ...GOOD, ci_token_alg: 'ML-DSA-65' }, ENV, portal);
+
+    const [, init] = portal.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URLSearchParams(String(init.body)).get('ci_token_alg')).toBe('ML-DSA-65');
+  });
+
+  it('refuses any other ci_token_alg before the code is spent, as the Portal would', async () => {
+    const portal = portalAnswers({});
+
+    for (const alg of ['EdDSA', 'ml-dsa-65', 'ML-DSA-44', '', 65, null]) {
+      const result = await exchangeAuthorizationCode({ ...GOOD, ci_token_alg: alg }, ENV, portal);
+
+      expect(result.status, String(alg)).toBe(400);
+    }
+
+    expect(portal).not.toHaveBeenCalled();
+  });
+
   it('passes the Portal’s own refusal through, so the viewer can show the real reason', async () => {
     const refusal = { error: 'invalid_grant', error_description: 'code_verifier does not match' };
     const result = await exchangeAuthorizationCode(GOOD, ENV, portalAnswers(refusal, 400));

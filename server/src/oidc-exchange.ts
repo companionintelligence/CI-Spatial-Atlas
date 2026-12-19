@@ -13,6 +13,7 @@
  * Two shared Node and Worker entry points call this function: `worker.ts` for the deployed
  * Worker, and `api.ts` for the local server.
  */
+import { VERIFIES_ML_DSA_65 } from './auth.js';
 
 /** Atlas's client id at the Portal. A public PKCE client, so no secret is held anywhere. */
 export const ATLAS_OIDC_CLIENT_ID = 'companion-atlas';
@@ -52,19 +53,35 @@ interface ExchangeRequest {
   code: string;
   codeVerifier: string;
   redirectUri: string;
+  /** `ML-DSA-65` when the viewer found that the Memory it signs in for accepts it. */
+  tokenAlg?: typeof ML_DSA_65;
 }
+
+/**
+ * The one value of `ci_token_alg` the Portal honours (Companion Hub ADR 004, decision 6).
+ * The viewer sends it when the Memory's `GET /api/health` lists ML-DSA-65. This server checks
+ * `companion-atlas` tokens too, so it is forwarded only while `VERIFIES_ML_DSA_65` holds.
+ */
+const ML_DSA_65 = 'ML-DSA-65';
 
 function parseRequest(input: unknown, env: TokenExchangeEnv): ExchangeRequest | null {
   if (!input || typeof input !== 'object') return null;
 
-  const { code, code_verifier: codeVerifier, redirect_uri: redirectUri } = input as Record<string, unknown>;
+  const {
+    code,
+    code_verifier: codeVerifier,
+    redirect_uri: redirectUri,
+    ci_token_alg: tokenAlg,
+  } = input as Record<string, unknown>;
   const viewer = viewerRedirectUri(env);
 
   if (typeof code !== 'string' || code.length === 0 || code.length > MAX_CODE_LENGTH) return null;
   if (typeof codeVerifier !== 'string' || !CODE_VERIFIER.test(codeVerifier)) return null;
   if (typeof redirectUri !== 'string' || viewer === null || redirectUri !== viewer) return null;
+  // The Portal refuses any other value, so refuse it here before the code is spent.
+  if (tokenAlg !== undefined && tokenAlg !== ML_DSA_65) return null;
 
-  return { code, codeVerifier, redirectUri };
+  return { code, codeVerifier, redirectUri, ...(tokenAlg === ML_DSA_65 && VERIFIES_ML_DSA_65 ? { tokenAlg } : {}) };
 }
 
 /** The Portal's answer when it is a JSON object, and null for anything else (HTML from a proxy, for one). */
@@ -100,7 +117,8 @@ export async function exchangeAuthorizationCode(
       status: 400,
       body: {
         error: 'invalid_request',
-        error_description: 'code, code_verifier and redirect_uri are required, and redirect_uri must be the viewer’s own URL',
+        error_description:
+          'code, code_verifier and redirect_uri are required, redirect_uri must be the viewer’s own URL, and ci_token_alg may only be ML-DSA-65',
       },
     };
   }
@@ -121,6 +139,7 @@ export async function exchangeAuthorizationCode(
         redirect_uri: request.redirectUri,
         code: request.code,
         code_verifier: request.codeVerifier,
+        ...(request.tokenAlg ? { ci_token_alg: request.tokenAlg } : {}),
       }),
       signal: AbortSignal.timeout(PORTAL_TIMEOUT_MS),
     });

@@ -28,6 +28,7 @@
     "@companion-atlas/story": "file:../packages/story-schema",
     "@fastify/cors": "^11.3.0",
     "@modelcontextprotocol/sdk": "^1.32.0",
+    "@noble/post-quantum": "0.8.0",
     "exiftool-vendored": "^35.19.0",
     "fastify": "^5.12.6",
     "hono": "^4.13.16",

@@ -138,7 +138,17 @@ function oauthErrorText(src: { error?: string | null; description?: string | nul
  * must invoke it once per redirect (guard the effect with a ref rather than
  * relying on React StrictMode's double-invoke being harmless).
  */
-export async function completeLogin(cfg: PortalAuthConfig, currentUrl: string = window.location.href): Promise<TokenSet> {
+export async function completeLogin(
+  cfg: PortalAuthConfig,
+  currentUrl: string = window.location.href,
+  options: {
+    /**
+     * Decides `ci_token_alg` once the return is known to be genuine (ADR 004, decision 6).
+     * `ML-DSA-65` asks the Portal for a post-quantum token; undefined asks for nothing.
+     */
+    tokenAlg?: () => Promise<string | undefined>;
+  } = {},
+): Promise<TokenSet> {
   const params = new URL(currentUrl).searchParams;
 
   // Consume the one-shot values before any throw can skip the cleanup.
@@ -174,12 +184,20 @@ export async function completeLogin(cfg: PortalAuthConfig, currentUrl: string = 
   if (!code) throw new Error('Portal login: missing authorization code');
   if (!verifier) throw new Error('Portal login: missing PKCE verifier');
 
+  // A failure to decide is a decision for Ed25519: it never stops the sign-in.
+  const tokenAlg = await options.tokenAlg?.().catch(() => undefined);
+
   // The Atlas server redeems the code at the Portal with this verifier. The Portal is not
   // called from this page, so the page needs no CORS grant on it.
   const res = await fetch(cfg.exchangeUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: cfg.redirectUri }),
+    body: JSON.stringify({
+      code,
+      code_verifier: verifier,
+      redirect_uri: cfg.redirectUri,
+      ...(tokenAlg ? { ci_token_alg: tokenAlg } : {}),
+    }),
   });
   if (!res.ok) {
     // Read the body defensively: a proxy or gateway between us and Portal can

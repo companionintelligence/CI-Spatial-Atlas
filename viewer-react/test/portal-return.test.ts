@@ -40,6 +40,10 @@ function primeSignIn(store: Map<string, string>, memoryUrl: string | null = MEMO
 /** The page the Portal redirects back to, carrying the state this tab started with. */
 const returnTo = (query: string) => `https://atlas.example/?${query}&state=state-xyz`;
 
+/** Calls to the Atlas exchange. The Memory's health read (ADR 004, decision 6) is a separate call. */
+const exchangeCalls = (spy: { mock: { calls: unknown[][] } }) =>
+  spy.mock.calls.filter(([url]) => String(url).endsWith('/oidc/token')).length;
+
 let store: Map<string, string>;
 
 beforeEach(() => {
@@ -94,7 +98,7 @@ describe('finishPortalSignIn', () => {
     vi.stubGlobal('fetch', fetchSpy);
 
     expect(await finishPortalSignIn(OIDC, returnTo('code=code-2'))).toBe(MEMORY);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(exchangeCalls(fetchSpy)).toBe(1);
     expect(storedMemoryToken(MEMORY)).toBe('token-123');
     expect(storedMemoryToken('https://other.example.com')).toBeUndefined();
     expect(store.has('atlas.oidc.memory')).toBe(false);
@@ -113,7 +117,7 @@ describe('finishPortalSignIn', () => {
 
     expect(first).toBe(MEMORY);
     expect(second).toBe(MEMORY);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(exchangeCalls(fetchSpy)).toBe(1);
     expect(storedMemoryToken(MEMORY)).toBe('token-456');
   });
 
