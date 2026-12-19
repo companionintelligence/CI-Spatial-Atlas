@@ -9,7 +9,7 @@ server (`server/`).
 - `npm run account:new -- "your-account-name"`
 - `npm run dev` — build the schema package, then the viewer dev server on `:4174`
 - `npm run build` — schema package, then `tsc --noEmit && vite build` for the viewer
-- `npm test` — Vitest across the viewer and the server
+- `npm test` — Vitest across the story schema, the viewer and the server
 - `npm run typecheck` — schema package, then the server
 
 ## Loop
