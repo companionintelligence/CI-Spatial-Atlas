@@ -2,11 +2,14 @@
  * Companion OIDC authentication — CI-Portal relying party.
  *
  * Atlas verifies bearer tokens issued by CI-Portal (better-auth `oidcProvider`).
- * Portal signs access-token JWTs with **EdDSA** and publishes a JWKS at
- * `<portal-origin>/api/auth/jwks`; a relying party verifies with
- * `jose.jwtVerify` against `createRemoteJWKSet`, enforcing **issuer** and
- * **audience** (Portal issues per-client tokens, so `aud === client_id`, our
- * `companion-atlas`). The verified `sub` subject scopes every story to its owner.
+ * Portal signs access-token JWTs with **EdDSA**, or with **ML-DSA-65** when the
+ * client asks for it (Companion Hub ADR 004, decision 6), and publishes both keys
+ * in a JWKS at `<portal-origin>/api/auth/jwks`. An EdDSA token is verified with
+ * `jose.jwtVerify` against `createRemoteJWKSet`; an ML-DSA-65 token with
+ * `@noble/post-quantum` against the same cached key set (`portal-ml-dsa.ts`),
+ * then the same claim checks. Both enforce **issuer** and **audience** (Portal
+ * issues per-client tokens, so `aud === client_id`, our `companion-atlas`). The
+ * verified `sub` subject scopes every story to its owner.
  *
  * Configure via env (.env.default):
  *   COMPANION_OIDC_ISSUER     Portal issuer, e.g. https://hub.ci.localhost/api/auth
@@ -44,7 +47,9 @@
  * operations is a deliberate follow-up rather than invented here; ownership
  * carries the model in the meantime. See docs/architecture.md §13.
  */
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey, type KeyLike } from 'jose';
+import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey, type KeyLike } from 'jose';
+
+import { isMlDsaToken, verifyPortalMlDsaJwt, type PortalKeySource } from './portal-ml-dsa.js';
 
 export interface AuthContext {
   subject: string;
@@ -81,9 +86,19 @@ export function oidcConfigFromEnv(env: NodeJS.ProcessEnv = process.env): OidcCon
   return { issuer: base, jwksUri, audience };
 }
 
-// One remote JWKS per endpoint (jose caches keys + honours cache headers).
-const jwksCache = new Map<string, JWTVerifyGetKey>();
-function remoteJwks(uri: string): JWTVerifyGetKey {
+/**
+ * True: this server verifies ML-DSA-65 Portal tokens. A client may ask Portal for
+ * an ML-DSA-65 token only when every party that checks it accepts ML-DSA-65
+ * (ADR 004, decision 3, rule 1). This server checks `companion-atlas` tokens, so
+ * the code exchange (`oidc-exchange.ts`) forwards the request only while this holds.
+ */
+export const VERIFIES_ML_DSA_65 = true;
+
+// One remote JWKS per endpoint (jose caches keys + honours cache headers). The
+// same set serves the ML-DSA-65 path, which reads its cached keys directly.
+type RemoteJwks = ReturnType<typeof createRemoteJWKSet>;
+const jwksCache = new Map<string, RemoteJwks>();
+function remoteJwks(uri: string): RemoteJwks {
   let jwks = jwksCache.get(uri);
   if (!jwks) {
     jwks = createRemoteJWKSet(new URL(uri));
@@ -96,12 +111,41 @@ function remoteJwks(uri: string): JWTVerifyGetKey {
  * Verify a token against a key source (a JWKS getter or a public key). The key
  * source is a parameter so this is unit-testable with a local keypair — no
  * network. Throws on bad signature / issuer / audience / expiry.
+ *
+ * A token whose header says ML-DSA-65 is checked against `mlDsaKeys`, Portal's
+ * key set (in `verifyBearer`, the same remote JWKS as `keys`), with the same
+ * claim checks. Without `mlDsaKeys` such a token is refused.
  */
 export async function verifyToken(
   token: string,
   cfg: OidcConfig,
   keys: JWTVerifyGetKey | KeyLike | Uint8Array,
+  mlDsaKeys?: PortalKeySource,
 ): Promise<AuthContext> {
+  // Reject a token that carries no expiry or no subject before any claim is
+  // read. Without `exp` a leaked token is valid forever, and the `sub` check
+  // below can only run once something has guaranteed the claim is present.
+  const requiredClaims = ['sub', 'exp'];
+  let payload: JWTPayload;
+  if (isMlDsaToken(token)) {
+    if (!mlDsaKeys) throw new Error('no key set to verify an ML-DSA-65 token');
+    payload = await verifyPortalMlDsaJwt(token, mlDsaKeys, {
+      issuer: cfg.issuer,
+      audience: cfg.audience,
+      requiredClaims,
+    });
+  } else {
+    payload = await verifyClassic(token, cfg, keys, requiredClaims);
+  }
+  return contextFromPayload(token, payload);
+}
+
+async function verifyClassic(
+  token: string,
+  cfg: OidcConfig,
+  keys: JWTVerifyGetKey | KeyLike | Uint8Array,
+  requiredClaims: string[],
+): Promise<JWTPayload> {
   const { payload } = await jwtVerify(token, keys as JWTVerifyGetKey, {
     issuer: cfg.issuer,
     audience: cfg.audience,
@@ -111,12 +155,15 @@ export async function verifyToken(
     // would let an attacker sign their own token with the *public* key as an
     // HMAC secret and have it verify. Listing only asymmetric algorithms makes
     // that class of confusion impossible rather than unlikely.
+    // ML-DSA-65 is not listed: jose 5 cannot verify it, and `verifyToken` sends
+    // those tokens to `verifyPortalMlDsaJwt` before they reach here.
     algorithms: ['EdDSA', 'ES256', 'ES384', 'RS256', 'PS256'],
-    // Reject a token that carries no expiry or no subject before any claim is
-    // read. Without `exp` a leaked token is valid forever, and the `sub` check
-    // below can only run once something has guaranteed the claim is present.
-    requiredClaims: ['sub', 'exp'],
+    requiredClaims,
   });
+  return payload;
+}
+
+function contextFromPayload(token: string, payload: JWTPayload): AuthContext {
   // A token without a usable `sub` cannot be authorised: `String(undefined)`
   // would mint the literal subject "undefined", which could then own stories.
   if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
@@ -228,7 +275,8 @@ export async function verifyBearer(authorization?: string, env: NodeJS.ProcessEn
   if (!token) return ANONYMOUS;
 
   try {
-    return await verifyToken(token, cfg, remoteJwks(cfg.jwksUri));
+    const jwks = remoteJwks(cfg.jwksUri);
+    return await verifyToken(token, cfg, jwks, jwks);
   } catch {
     // Invalid signature, issuer, audience, or expiry → unauthenticated.
     return ANONYMOUS;

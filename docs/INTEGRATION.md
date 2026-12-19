@@ -64,6 +64,11 @@ endpoints hang off it (`/oauth2/authorize`, `/oauth2/token`, `/oauth2/userinfo`,
 - **Backend verify** ✅ — [`server/src/auth.ts`](../server/src/auth.ts) verifies the
   access-token JWT with `jose.jwtVerify` against `createRemoteJWKSet(<issuer>/jwks)`,
   enforcing **issuer** + **audience** (EdDSA; `aud === client_id === companion-atlas`).
+  An ML-DSA-65 token (Companion Hub ADR 004) is checked with `@noble/post-quantum` against
+  the same key set ([`server/src/portal-ml-dsa.ts`](../server/src/portal-ml-dsa.ts)), then
+  the same claim checks; `server/test/auth-ml-dsa.test.ts` uses a token Portal signed.
+  The viewer asks for one only when the Memory's `/api/health` lists `ML-DSA-65`
+  ([`viewer-react/src/auth/tokenAlg.ts`](../viewer-react/src/auth/tokenAlg.ts)).
   Replaces the previous decode-only stub. Empty issuer ⇒ dev subject. Tested with a
   local keypair (signature/issuer/audience/expiry) in `server/test/auth-oidc.test.ts`.
   The Portal issues `companion-atlas` opaque tokens today, so a live sign-in token will not
