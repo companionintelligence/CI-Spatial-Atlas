@@ -7,6 +7,12 @@ git tag `vX.Y.Z` (`v0.1.0` and `v0.1.1` predate this policy) and sets the same
 version in every `package.json`, in `viewer-react/desktop` and in
 `viewer-react/mobile/ios/version.xcconfig`.
 
+## 0.3.3 — 2026-12-21
+
+### Changed
+- Sign in with post-quantum (ML-DSA-65) Companion tokens when your Memory accepts them. Atlas reads the Memory's `/api/health` before sign-in and asks for one only when it is listed; otherwise sign-in is unchanged. If the Memory refuses one, Atlas uses the older kind of token for that Memory for 24 hours.
+- The Atlas server checks ML-DSA-65 Companion tokens as well as Ed25519 ones.
+
 ## 0.3.2 — 2026-12-17
 
 ### Added
