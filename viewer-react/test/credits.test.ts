@@ -30,7 +30,7 @@ describe('About Atlas', () => {
 
   it('names whoever has to be credited for what Atlas shows without an account', () => {
     for (const name of [
-      'Sentinel-2 cloudless 2016', 'EOX IT Services GmbH', 'OpenStreetMap', 'NASA EOSDIS', 'Reto Stöckli',
+      'EOxCloudless', 'EOX IT Services GmbH', 'OpenStreetMap', 'NASA EOSDIS', 'Reto Stöckli',
       'Photon', 'Meteostat', 'Wikipedia', 'Manrope', 'CesiumJS',
     ]) expect(words(about)).toContain(name);
   });

@@ -26,7 +26,7 @@ function Site({ href, children }: { href: string; children: ReactNode }) {
 }
 
 const OSM = <Site href="https://www.openstreetmap.org/copyright">OpenStreetMap</Site>;
-const EOX = <Site href="https://maps.eox.at/">EOX</Site>;
+const EOX = <Site href="https://eox.at">EOX</Site>;
 const CC_BY = <Site href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</Site>;
 
 /**
@@ -39,9 +39,9 @@ function Credits() {
       <p>Each map and layer also shows its credit on the map while you use it.</p>
       <h3>Maps</h3>
       <ul>
-        <li>Satellite: <Site href="https://s2maps.eu/">Sentinel-2 cloudless 2016</Site> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), {CC_BY}. Atlas adjusts the colours.</li>
-        <li>Streets: data © {OSM} contributors, under the Open Database License. Rendering © {EOX} and MapServer.</li>
-        <li>Terrain: data © {OSM} contributors and others. Rendering © {EOX}.</li>
+        <li>Satellite: EOxCloudless <Site href="https://cloudless.eox.at">https://cloudless.eox.at</Site> by <Site href="https://eox.at">EOX IT Services GmbH</Site> (Contains modified Copernicus Sentinel data 2016 &amp; 2017), {CC_BY}. Atlas adjusts the colours.</li>
+        <li><Site href="https://maps.eox.at">Streets</Site>: data © {OSM} contributors, under the Open Database License. Rendering © {EOX} and <Site href="https://github.com/mapserver/basemaps">MapServer</Site>.</li>
+        <li><Site href="https://maps.eox.at">Terrain</Site>: data © {OSM} contributors and <Site href="https://maps.eox.at/#data">others</Site>. Rendering © {EOX}.</li>
         <li>Daily and night pictures: <Site href="https://www.earthdata.nasa.gov/engage/open-data-services-software/data-information-policy">NASA EOSDIS Global Imagery Browse Services</Site>.</li>
         <li>Built-in globe: <Site href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/#july">Blue Marble Next Generation</Site>, July 2004, by Reto Stöckli, NASA Earth Observatory. Its backup is <Site href="https://www.naturalearthdata.com/">Natural Earth</Site>.</li>
       </ul>

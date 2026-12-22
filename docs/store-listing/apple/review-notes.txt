@@ -21,7 +21,7 @@ Everything above works without it. It connects the app to a server that the pers
 - To erase what the app keeps on the device: "About Atlas", "Delete everything on this device".
 
 THIRD-PARTY CONTENT
-- Satellite map: Sentinel-2 cloudless 2016 by EOX, CC BY 4.0. Street and terrain maps: EOX::Maps, whose site invites use in applications with credit and a link (https://maps.eox.at). Daily and night pictures: NASA GIBS, open data.
+- Satellite map: EOxCloudless 2016, CC BY 4.0. Street and terrain maps: EOX::Maps. EOX's site invites applications to use both with credit and a link (https://maps.eox.at). Daily and night pictures: NASA GIBS, open data.
 - The built-in globe is NASA's Blue Marble.
 - Place search: Photon, using OpenStreetMap data (ODbL).
 - Weather: Meteostat, CC BY 4.0. Articles: Wikipedia, CC BY-SA 4.0, linked. Both are requested only when the person taps the button.

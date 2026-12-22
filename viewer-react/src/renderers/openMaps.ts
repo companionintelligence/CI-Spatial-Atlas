@@ -64,15 +64,14 @@ export function s2cloudlessYear(layer: string): string {
   return /s2cloudless-(\d{4})/.exec(layer)?.[1] ?? '2016';
 }
 
+/** Two of the mosaics also hold pictures from the year next to theirs. */
+const SENTINEL_YEARS: Record<string, string> = { 2016: '2016 & 2017', 2018: '2017 & 2018' };
+
 /**
- * The attribution EOX require, near enough verbatim to their own
- * GetCapabilities abstract, plus the licence.
- *
- * CC BY 4.0 §3(a) wants the creator, a copyright notice, a licence notice with
- * a URI, and an indication that the material is modified — the Sentinel data
- * *is* modified (that is what "cloudless" means), so saying so is not optional.
- * Hence the anchors: a bare string cannot carry the licence URI, and Cesium's
- * Credit renders (sanitised) HTML precisely so it can.
+ * The credit EOX require, word for word and with its links
+ * (https://cloudless.eox.at/license-non-commercial, read on 2026-12-21), then
+ * the licence with its link, which CC BY 4.0 §3(a) asks for. Cesium's Credit
+ * renders (sanitised) HTML, so the links work on the map.
  */
 export function s2cloudlessAttribution(layer: string): string {
   const year = s2cloudlessYear(layer);
@@ -81,8 +80,8 @@ export function s2cloudlessAttribution(layer: string): string {
     ? '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0 (non-commercial)</a>'
     : '<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>';
   return (
-    `<a href="https://s2maps.eu">Sentinel-2 cloudless ${year}</a> by EOX IT Services GmbH ` +
-    `(contains modified Copernicus Sentinel data ${year}), ${licence}`
+    'EOxCloudless <a href="https://cloudless.eox.at">https://cloudless.eox.at</a> by <a href="https://eox.at">EOX IT Services GmbH</a> ' +
+    `(Contains modified Copernicus Sentinel data ${SENTINEL_YEARS[year] ?? year}), ${licence}`
   );
 }
 
@@ -90,11 +89,12 @@ export function s2cloudlessAttribution(layer: string): string {
 export const EOX_MAX_LEVEL = 14;
 
 const OSM_LINK = '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
-const EOX_LINK = '<a href="https://maps.eox.at">EOX</a>';
+const EOX_LINK = '<a href="https://eox.at">EOX</a>';
 
 /**
- * EOX's drawings of OpenStreetMap, with the credit each asks for. OpenStreetMap's
- * own tile server is not for apps (https://operations.osmfoundation.org/policies/tiles/).
+ * EOX's drawings of OpenStreetMap, each with the credit and the links that EOX's own demo map
+ * (https://maps.eox.at) shows for it, as they ask. OpenStreetMap's own tile server is not for
+ * apps (https://operations.osmfoundation.org/policies/tiles/).
  *
  * Each level is the last with new detail, measured over Paris on 2026-12-21.
  * EOX answer higher ones too, by enlarging, so asking for them only costs traffic.
@@ -102,12 +102,14 @@ const EOX_LINK = '<a href="https://maps.eox.at">EOX</a>';
 export const EOX_STREETS = {
   layer: 'osm_3857',
   maximumLevel: 14,
-  credit: `Data © ${OSM_LINK} contributors, rendering © ${EOX_LINK} and <a href="https://github.com/mapserver/basemaps">MapServer</a>`,
+  credit: `<a href="https://maps.eox.at">OpenStreetMap</a> { Data © ${OSM_LINK} contributors, ` +
+    `Rendering © ${EOX_LINK} and <a href="https://github.com/mapserver/basemaps">MapServer</a> }`,
 };
 export const EOX_TERRAIN = {
   layer: 'terrain-light_3857',
   maximumLevel: 13,
-  credit: `Data © ${OSM_LINK} contributors and others, rendering © ${EOX_LINK}`,
+  credit: `<a href="https://maps.eox.at">Terrain Light</a> { Data © ${OSM_LINK} contributors and ` +
+    `<a href="https://maps.eox.at/#data">others</a>, Rendering © ${EOX_LINK} }`,
 };
 
 /** Esri's credit line, required on the map itself. */

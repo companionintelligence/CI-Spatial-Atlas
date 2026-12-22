@@ -123,11 +123,10 @@ export const LAYER_CATALOG: CatalogEntry[] = [
     // scene hides it and the panel says why instead.
     availability: { start: '2016-01-01T00:00:00Z', stop: '2016-12-31T23:59:59Z' },
     attribution: {
-      // EOX's required wording: CC BY 4.0 §3(a) wants the creator, the source
-      // and the licence named.
-      text: 'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016)',
+      // EOX's required wording (see s2cloudlessAttribution in renderers/openMaps.ts).
+      text: 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)',
       licence: 'CC BY 4.0',
-      url: 'https://s2maps.eu/',
+      url: 'https://cloudless.eox.at',
     },
     tags: ['satellite', 'imagery', 'sentinel', 'copernicus', 'esa', 'cloudless'],
   },
@@ -139,7 +138,7 @@ export const LAYER_CATALOG: CatalogEntry[] = [
     url: 'https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_3857/default/GoogleMapsCompatible/{TileMatrix}/{TileRow}/{TileCol}.jpg',
     options: restfulWmts('terrain-light_3857', { maximumLevel: 13 }),
     attribution: {
-      text: 'Terrain Light: data © OpenStreetMap contributors and others, rendering © EOX',
+      text: 'Terrain Light { Data © OpenStreetMap contributors and others, Rendering © EOX }',
       licence: 'ODbL 1.0 (data)',
       url: 'https://maps.eox.at/',
     },
