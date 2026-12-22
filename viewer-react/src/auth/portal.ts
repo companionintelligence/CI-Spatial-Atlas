@@ -7,16 +7,16 @@
  * `${issuer}/oauth2/authorize`. This page never calls the token endpoint: the Atlas
  * server redeems the code there (`exchangeUrl`, `POST /api/oidc/token`), as CI-Server
  * does, so no browser needs a CORS grant on the Portal. Public PKCE client — no secret.
- * The access token is opaque, not a JWT, and CI-Memory refuses it (docs/DISCOVERY.md).
+ * The token may add memories and nothing else, so it cannot open a history
+ * (docs/DISCOVERY.md, "Sign in with Companion").
  *
  * This file is the protocol. `auth/portalReturn.ts` drives it: the load screen's
  * "Sign in with Companion" button calls `beginLogin`, and the page load that comes
- * back calls `completeLogin`. Both need the build's `VITE_OIDC_*` variables
- * (docs/DISCOVERY.md, "Sign-on"); without them nothing here runs.
+ * back calls `completeLogin`. Both need the build's `VITE_OIDC_*` variables; without
+ * them nothing here runs.
  *
- * Sign-in needs `companion-atlas` listed in CI-Portal's `PUBLIC_CLIENTS` (it is, on
- * the Portal's main branch) and a deployed origin registered with the Portal
- * (docs/INTEGRATION.md §5). Without that the Portal refuses the redirect, and the
+ * The Portal lists the client `companion-atlas` and takes people back only to the
+ * addresses registered for it (docs/INTEGRATION.md §5). It refuses any other, and the
  * viewer shows the Portal's own reason rather than a generic failure.
  */
 

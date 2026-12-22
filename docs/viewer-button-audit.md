@@ -4,6 +4,8 @@ Every button a visitor can reach in the Companion Atlas viewer, checked against 
 does the label say what the control does, and is it worth a place on screen? Demo means the
 bundled story with no Companion Memory connected. Connected means a memory server is loaded.
 
+This is a record of 2 November 2026. Controls added or renamed since then are not in it.
+
 ## Rail (left on desktop, bottom bar on phones)
 
 | Control | Does | Decision |

@@ -4,7 +4,7 @@
  * The same account signs in to the Hub, to Companion Memory and to this viewer.
  * The Portal flow runs only when the build sets VITE_OIDC_ISSUER,
  * VITE_OIDC_CLIENT_ID and VITE_OIDC_REDIRECT_URI, and the Portal must list this
- * client (docs/DISCOVERY.md, "Sign-on"). Without them the email and password form
+ * client (docs/DISCOVERY.md, "Sign in with Companion"). Without them the email and password form
  * stays the only sign-in, as before.
  */
 import { beginLogin, completeLogin, portalConfigFromEnv, type TokenSet } from './portal.js';
