@@ -50,6 +50,25 @@ describe('the active story moment', () => {
     expect(markup).not.toContain('over Accra');
   });
 
+  it('keeps local time over the whole map when every stop shares a time zone', () => {
+    const noop = () => {};
+    const clock = (stops: [string, number, number][]) => {
+      const walk = deriveModel({
+        schema: story.schema, id: 'walk', title: 'A walk', scenes: [],
+        items: stops.map(([title, lat, lon], i) => ({ id: title, type: 'marker', title, position: { lat, lon }, time: `2026-05-16T1${6 + i}:10:00Z` })),
+      });
+      return renderToStaticMarkup(createElement(TimeMachine, {
+        model: walk, activeMemory: null, currentMs: walk.timeline.startMs, playing: false, sunLighting: true,
+        onTogglePlay: noop, onToggleSun: noop, onScrub: noop, onScrubEnd: noop, onStep: noop,
+      }));
+    };
+    const walk = clock([['Lands End', 37.7801, -122.5117], ['Marina Green', 37.8064, -122.4375]]);
+    expect(walk).toContain('9:10 AM');
+    expect(walk).toContain('PDT');
+    expect(walk).not.toContain('UTC');
+    expect(clock([['Lands End', 37.7801, -122.5117], ['Reykjavík', 64.147, -21.941]])).toContain('4:10 PM UTC');
+  });
+
   it('shows a searched destination and its historical civil time', () => {
     const atMs = Date.parse('2026-03-14T08:26:00Z');
     const activeMemory = activeMemoryAt(model.memories, atMs);
