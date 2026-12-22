@@ -31,6 +31,16 @@ describe('place details and discovery', () => {
     expect(html).not.toContain('Find nearby places on Wikipedia');
   });
 
+  it('does not name a place twice when a map file has only one name for it', () => {
+    const card = (memory: AtlasMemory) => renderToStaticMarkup(createElement(MemoryInspector, {
+      memory, related: [], sample: false, onFly() {}, onExpand() {}, onDismiss() {}, collected: false,
+    }));
+    expect(card(visit)).toContain('<div class="memory-city">');
+    const bench = card({ ...visit, title: 'Bench', place: 'Bench' });
+    expect(bench).not.toContain('<div class="memory-city">');
+    expect(bench).toContain('Bench');
+  });
+
   it('does not interpret personal IDs as sample locations or disclose them on render', () => {
     const html = render(false);
     expect(html).not.toContain('NYC Department of Transportation');

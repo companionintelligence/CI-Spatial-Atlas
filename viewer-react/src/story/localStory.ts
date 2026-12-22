@@ -1,10 +1,14 @@
-import { normalizeCamera, sceneHighlightIds, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
+import { sceneHighlightIds, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
+import { placeInView } from '../authoring/camera.js';
+
+/** The id of someone's own map, and of every export of one. */
+export const OWN_MAP = 'local-imports';
 
 /** Someone's own map, empty: what they add must not start inside the bundled demo's date range. */
 export function localStoryBase(sample: Story, now: Date = new Date()): Story {
   return {
     schema: sample.schema,
-    id: 'local-imports',
+    id: OWN_MAP,
     title: 'My map',
     createdAt: now.toISOString(),
     items: [],
@@ -13,16 +17,15 @@ export function localStoryBase(sample: Story, now: Date = new Date()): Story {
   };
 }
 
-/** Keep unrepresented features on the globe without drawing an extra CZML
- * billboard under each interactive memory pin. Scene-less stories get pins
- * from their timed, located items in deriveModel. */
-export function importedOverlayIds(items: readonly Item[], standalone: Story | null): string[] {
-  if (!standalone) return items.map((item) => item.id);
-  const pinned = new Set(standalone.scenes.filter((scene) => scene.camera?.location).flatMap(sceneHighlightIds));
-  return items.filter((item) => standalone.scenes.length
-    ? !pinned.has(item.id)
-    : !item.time || !('position' in item && item.position),
-  ).map((item) => item.id);
+/** The imported items that the globe draws itself. The others have a pin: their own, as one of the
+ * `memories` of the story, or that of a scene which shows them. A photo with a pin of its own is still
+ * listed, for the Images checkbox. */
+export function importedOverlayIds(items: readonly Item[], story: Story | null, memories: readonly { id: string }[]): string[] {
+  const scenes = new Set(story?.scenes.filter((scene) => placeInView(scene.camera)).flatMap(sceneHighlightIds));
+  const pinned = new Set(memories.map((memory) => memory.id));
+  return items
+    .filter(({ id, type }) => !scenes.has(id) && (!pinned.has(id) || type === 'photo' || type === 'video'))
+    .map((item) => item.id);
 }
 
 /** Points that frame the whole globe, for a map with nothing on it. */
@@ -43,7 +46,7 @@ export function framePoints(story: Story): GeoPoint[] {
     if (item.type === 'track') item.path.forEach(add);
   }
   for (const scene of story.scenes) {
-    const location = normalizeCamera(scene.camera)?.location;
+    const location = placeInView(scene.camera);
     if (location) add(location);
   }
   if (points.length <= 4096) return points;

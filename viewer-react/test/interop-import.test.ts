@@ -127,7 +127,7 @@ describe('files on the map', () => {
     ['stops.geojson', 'stops.geojson', geojson],
   ])('shows %s and %s, here and in the export', (first, second, write) => {
     const files = [importText(first, write('first')), importText(second, write('second'))];
-    const { baseStory } = resolveImportedStory(sample, true, { files, items: files.flatMap((f) => f.items), layers: [] });
+    const { baseStory } = resolveImportedStory(sample, true, files);
     const titles = (all: (string | undefined)[]) => all.filter((title) => title === 'first' || title === 'second');
     expect(titles(baseStory!.items!.map((item) => item.title))).toEqual(['first', 'second']);
     const placemarks = [...storyToKml(baseStory!).matchAll(/<Placemark id="([^"]*)">\s*<name>([^<]*)</g)];
@@ -140,7 +140,7 @@ describe('files on the map', () => {
     const points = Array.from({ length: 130_000 }, (_, i) =>
       `<trkpt lat="46" lon="8"><time>${new Date(start + i * 1000).toISOString()}</time></trkpt>`);
     const file = importText('tour.gpx', `<gpx><trk><trkseg>${points.join('')}</trkseg></trk></gpx>`);
-    const { baseStory } = resolveImportedStory(sample, true, { files: [file], items: file.items, layers: [] });
+    const { baseStory } = resolveImportedStory(sample, true, [file]);
     expect(() => deriveModel(baseStory!)).not.toThrow();
     expect(storyToCzml(baseStory!).czml.map((packet) => packet.id)).toContain(file.items[0]!.id);
   }, 60_000);

@@ -7,6 +7,7 @@ import { mediaTitle } from './browse.js';
  */
 import { storyEntities, timelineBounds, sceneNarrative, sceneHighlightIds, type Story, type TravelFromPrevious } from '@companion-atlas/story';
 import { placeInView } from '../authoring/camera.js';
+import { OWN_MAP } from '../story/localStory.js';
 import { isInlinePhoto } from '../ui/safeUrl.js';
 
 export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
@@ -253,12 +254,15 @@ export function deriveModel(story: Story): AtlasModel {
   // Fallback: a CI-Server memory query yields located media/markers with no
   // authored scenes — project those entities into memories so every memory
   // surface (scrapbook / inspector / time-machine / globe) still populates.
-  if (memories.length === 0) {
+  // On someone's own map, a view they saved is one more memory and does not
+  // stand for all the others: the places that no scene shows are listed too.
+  if (memories.length === 0 || story.id === OWN_MAP) {
+    const shown = new Set(scenes.flatMap(sceneHighlightIds));
     const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; timeEstimated?: boolean; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number; sourceKind?: string; itemType?: string; weather?: unknown }[] = [];
     for (const e of entities) {
       const pos = 'position' in e ? e.position : undefined;
       const ms = timeSpecMs(e.time);
-      if (pos && Number.isFinite(ms)) {
+      if (pos && Number.isFinite(ms) && !shown.has(e.id)) {
         const extra = byId.get(e.id);
         const media = source.get(e.id);
         const ex = e as { placeId?: string; placeName?: string; category?: string; durationMinutes?: number };
@@ -276,9 +280,9 @@ export function deriveModel(story: Story): AtlasModel {
       }
     }
     located.sort((a, b) => a.ms - b.ms);
-    memories = located.map((x, i) => ({
+    memories = memories.concat(located.map((x, i): AtlasMemory => ({
       id: x.id,
-      title: x.title ?? `Memory ${i + 1}`,
+      title: x.title ?? `Memory ${scenes.length + i + 1}`,
       narrative: x.description,
       timeMs: x.ms,
       timeEstimated: x.timeEstimated,
@@ -303,7 +307,8 @@ export function deriveModel(story: Story): AtlasModel {
       itemType: x.itemType,
       weather: x.weather,
       durationMinutes: x.durationMinutes,
-    }));
+    })));
+    memories.sort((a, b) => a.timeMs - b.timeMs);
   }
 
   for (const m of memories) {

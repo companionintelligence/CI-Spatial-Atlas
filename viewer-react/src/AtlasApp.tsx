@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { buildScrapbookStory, curateJourney, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
 import { useStory } from './story/useStory.js';
-import { framePoints, importedOverlayIds, WHOLE_GLOBE } from './story/localStory.js';
+import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera } from './renderers/fitAllCamera.js';
@@ -70,7 +70,8 @@ import { InteropPanel, DropOverlay } from './interop/InteropPanel.js';
 import { atlasApiFromEnv } from './upload/index.js';
 import { downloadBlob, fileStem } from './interop/exportFile.js';
 import type { ImportedFile } from './interop/importFile.js';
-import { resolveImportedStory, useImported, withImported } from './interop/useImported.js';
+import { idsOf, withOwnIds } from './interop/ownIds.js';
+import { resolveImportedStory, useImported } from './interop/useImported.js';
 import { applyMemoryPlaces, type MemoryImport } from './memory/import.js';
 import { isFramableBounds, type GeoPlace } from './memory/geocode.js';
 import { useFileDrop } from './interop/useFileDrop.js';
@@ -203,8 +204,8 @@ export function AtlasApp() {
   const files = useImported(isSample && chrome.interop);
   const imported = useMemo(() => isSample && !mine
     ? { ...files, items: [], layers: [], files: files.files.filter((file) => file.error) } : files, [files, isSample, mine]);
-  const { baseStory, standaloneStory, hasLocalFiles, usingLocalStory } = useMemo(
-    () => resolveImportedStory(memImport?.story ?? loadedStory, isSample && !memImport, imported, onMyMap),
+  const { baseStory, importedItems, stories, hasLocalFiles, usingLocalStory } = useMemo(
+    () => resolveImportedStory(memImport?.story ?? loadedStory, isSample && !memImport, imported.files, onMyMap),
     [memImport, loadedStory, isSample, imported, onMyMap],
   );
   const displaySample = isSample && !memImport && !onMyMap;
@@ -457,9 +458,10 @@ export function AtlasApp() {
 
   // Scope the draft to the story it collects from — memory ids only mean
   // something within one story, so a global draft counted memories the current
-  // story can't resolve.
+  // story can't resolve. Their own map has one draft, whatever files are on it.
   const sb = useScrapbook(baseStory && source === 'memory'
-    ? localHandoffScope(baseStory, source, memory) : baseStory?.id ?? null);
+    ? localHandoffScope(baseStory, source, memory) : usingLocalStory ? OWN_MAP : baseStory?.id ?? null,
+    usingLocalStory ? baseStory?.id : undefined);
 
   // Detail opens only for a memory the reader chooses. An implicit featured
   // memory left a stale inspector over the map after Explore or a time scrub.
@@ -1014,22 +1016,23 @@ export function AtlasApp() {
 
   const [frameImportVersion, requestFrameImported] = useState(0);
   const framedImportVersion = useRef(0);
-  const previousLocal = useRef<{ local: boolean; standalone: Story | null }>({ local: false, standalone: null });
+  const previousLocal = useRef({ local: false, stories: 0 });
   useEffect(() => {
     if (!viewer || viewer.isDestroyed() || !story) return;
     const previous = previousLocal.current;
-    previousLocal.current = { local: usingLocalStory, standalone: standaloneStory };
+    previousLocal.current = { local: usingLocalStory, stories };
     if (previous.local && displaySample) {
       // Removing the final file should also restore the sample camera and clock.
       introDone.current = false;
       framedImportVersion.current = frameImportVersion;
       return;
     }
-    const openedStory = standaloneStory && standaloneStory !== previous.standalone;
+    // A story can have scenes only, and nobody asks to frame those.
+    const openedStory = usingLocalStory && stories > previous.stories;
     if (!openedStory && frameImportVersion === framedImportVersion.current) return;
     framedImportVersion.current = frameImportVersion;
     frameAll();
-  }, [viewer, story, frameImportVersion, frameAll, usingLocalStory, standaloneStory, displaySample]);
+  }, [viewer, story, frameImportVersion, frameAll, usingLocalStory, stories, displaySample]);
 
   const togglePlay = useCallback(() => {
     if (!model || model.timeline.stopMs <= model.timeline.startMs) return;
@@ -1324,8 +1327,8 @@ export function AtlasApp() {
    */
   const journeySceneMemories = useMemo(() => {
     if (journeySceneIds.size === 0 || !baseModel) return [];
-    // `withImported`, not the bare base story: a photo uploaded straight into
-    // a scene (`onScenePhotoUploaded`) lands in `imported.items`, exactly like
+    // `baseStory` has the imported files: a photo uploaded straight into
+    // a scene (`onScenePhotoUploaded`) lands there, exactly like
     // one uploaded from Import & export, and `deriveModel`'s media join below
     // is by location against `entities` — it has to see that item or an
     // uploaded photo silently would not survive a scene becoming a journey
@@ -1333,12 +1336,12 @@ export function AtlasApp() {
     // rendered. Not `story` itself: that also layers the currently-PLAYING
     // journey on top when one is active, and deriving this scene's OWN journey
     // membership from the journey already in progress would be circular.
-    const base = withImported(memImport?.story ?? loadedStory, imported.items);
-    if (!base) return [];
+    if (!baseStory) return [];
     const selected = sceneControl.scenes.filter((sc) => journeySceneIds.has(sc.id));
     if (selected.length === 0) return [];
-    return deriveModel({ ...base, scenes: selected }).memories;
-  }, [journeySceneIds, sceneControl.scenes, baseModel, memImport, loadedStory, imported.items]);
+    // Their own map lists its places as well.
+    return deriveModel({ ...baseStory, scenes: selected }).memories.filter((m) => journeySceneIds.has(m.id));
+  }, [journeySceneIds, sceneControl.scenes, baseModel, baseStory]);
 
   /**
    * Everything a journey is built from, in the one order that has to match
@@ -1744,8 +1747,8 @@ export function AtlasApp() {
     return () => stops.forEach((stop) => stop());
   }, []);
   const importedIds = useMemo(
-    () => importedOverlayIds(imported.items, standaloneStory),
-    [imported.items, standaloneStory],
+    () => importedOverlayIds(importedItems, baseStory, baseModel?.memories ?? []),
+    [importedItems, baseStory, baseModel],
   );
 
 
@@ -1847,14 +1850,16 @@ export function AtlasApp() {
   );
 
   /** The story with the drawn shapes and layers. */
-  const drawnStory = useMemo(
+  const drawnStory = useMemo(() => {
+    // Their own work replaces what has the same id, and a file can use that id for something else.
+    const base = story && usingLocalStory
+      ? withOwnIds(story, idsOf(draw.items, sceneControl.scenes), 'file') : story;
     // `story` is still nullable here — the loading/error guards sit below.
     // `toStory` returns its argument unchanged when the stack is empty, so a
     // user with no layers keeps today's object identity and the viewer does not
     // rebuild its CZML data source for nothing.
-    () => layerControl.toStory(story && draw.items.length ? mergeAuthoredItems(story, draw.items) : story),
-    [story, draw.items, layerControl.toStory],
-  );
+    return layerControl.toStory(base && draw.items.length ? mergeAuthoredItems(base, draw.items) : base);
+  }, [story, usingLocalStory, draw.items, sceneControl.scenes, layerControl.toStory]);
   /** What leaves the app: everything on the globe, and the authored deck. The
    *  scrapbook's own Save is a different artifact with its own scenes, so it
    *  deliberately does not absorb these (see draftStory). */

@@ -20,9 +20,9 @@ const EMPTY: ScrapbookDraft = { title: '', visibility: 'private', memoryIds: [],
 
 const keyFor = (scope: string | null) => (scope ? `${PREFIX}:${scope}` : PREFIX);
 
-function read(scope: string | null): ScrapbookDraft {
+function read(scope: string | null, before?: string): ScrapbookDraft {
   try {
-    const raw = localStorage.getItem(keyFor(scope));
+    const raw = localStorage.getItem(keyFor(scope)) ?? (before ? localStorage.getItem(keyFor(before)) : null);
     if (raw) {
       const p = JSON.parse(raw) as Partial<ScrapbookDraft>;
       // Tolerate hand-edited / older drafts without trusting their shape.
@@ -49,20 +49,23 @@ function read(scope: string | null): ScrapbookDraft {
  * the rail badge count memories that the current story can't resolve — it
  * claimed "2 collected" over an empty scrapbook after switching to a connected
  * Companion Memory. Scoping keeps each story's draft intact and the count honest.
+ *
+ * @param before The scope that this draft had in an earlier version. It is read as long as `scope` has none.
  */
-export function useScrapbook(scope: string | null) {
-  const [owner, setOwner] = useState(scope);
-  const [draft, setDraft] = useState<ScrapbookDraft>(() => scope ? read(scope) : EMPTY);
+export function useScrapbook(scope: string | null, before?: string) {
+  const owned = keyFor(scope) + (before ?? '');
+  const [owner, setOwner] = useState(owned);
+  const [draft, setDraft] = useState<ScrapbookDraft>(() => scope ? read(scope, before) : EMPTY);
   /** The draft as it was read. It is not written back, or it could undo what another window wrote since. */
   const stored = useRef(draft);
   const readAgain = () => {
-    stored.current = scope ? read(scope) : EMPTY;
+    stored.current = scope ? read(scope, before) : EMPTY;
     setDraft(stored.current);
   };
   // Reset before committing a new account, so the persistence effect never
   // writes the old story's notes into the next account's local draft.
-  if (owner !== scope) {
-    setOwner(scope);
+  if (owner !== owned) {
+    setOwner(owned);
     readAgain();
   }
   useOtherWindows(keyFor(scope), readAgain);

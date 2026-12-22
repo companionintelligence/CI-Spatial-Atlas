@@ -13,14 +13,15 @@ and in `server/src/version.ts`. A test compares them.
 The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS and Windows, with downloads for Linux, next to the web.
 
 ### Added
-- **Your own map.** "Start my own map" opens an empty map. Its notes, drawings, scenes and files stay on the device and are there at the next start. The phone apps keep a second copy, because a phone can clear a web page's storage.
+- **Your own map.** "Start my own map" opens an empty map. Its notes, drawings, scenes and files stay on the device and are there at the next start. The phone apps keep a second copy, except of files over 5 MB, because a phone can clear a web page's storage.
+- **Several files on one map.** A story file keeps its title, its scenes and the scrapbook you made from it when you add other files beside it.
 - **KMZ files.** Atlas opens what Google Earth and My Maps export, without unzipping it first.
 - **Files, sharing and Back in the apps.** Exports go through the share sheet on iPhone and iPad and the file picker on Android, links through the system's share sheet, and KML, KMZ, GPX and GeoJSON files open in Atlas from other apps. Android's Back closes the top panel.
-- **About Atlas**, with the privacy policy, support, map, weather and photo credits, software licences and the version.
+- **About Atlas**, with the privacy policy, support, map, weather and photo credits, software licenses and the version.
 - **Delete everything on this device**, in About Atlas. An account on a Companion Memory can be deleted from the connected view, and its only administrator is asked who takes over.
 - **Report this story**, for a story that somebody shared.
 - **Straight into VR.** `/headset/` opens Atlas in VR on a Quest 3 or 3S, and the new Quest app shows that page. Waiting, an empty Memory and a lost connection are said inside VR, each with something to do next.
-- **Every control in VR is also a row** in the list on your other hand: recenter, next and previous stop, play, route, comfort settings and leaving. The list works with controllers, with hands, and by looking and pinching. The comfort settings let you choose the hand that points.
+- **Every control in VR is also a row** in the list on your other hand: recenter, next and previous stop, play, route, comfort settings and leaving. The list works with controllers, with hands, and by looking and pinching. The comfort settings let you choose the hand that points. The way out is also in view beside the globe, and on every message with something to choose.
 - The installed web app opens KML, KMZ, GPX and GeoJSON files in Chrome and Edge on a computer.
 - The desktop app opens map files from the file manager, has a menu bar and remembers its window. On the Mac it asks where to save an export. On Windows the installers make it the default app for these files. There are ARM64 builds for Windows and Linux.
 - **A credit for your own layers.** The form that adds a layer has a field for it, and the map shows it.
@@ -31,7 +32,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - **Places are looked up only when you ask.** Typing in the search box looks through the memories on the device. "Look up … on the map" and "Find the address" say where they send it.
 - **Signing in from a phone lasts.** The Companion approval opens over the app and stays for as long as you open Atlas at least once a week. It needs Companion Memory v2026.12.15 or later. After a password sign-in, a Memory from v2026.12.1 on gives the phone a key of its own. "Disconnect" ends it on the server too, and so does a new sign-in. Atlas says so when it could not.
 - On Android 12 and later, Atlas asks for an approximate position. Only nearby alerts ask for a precise one, when you turn them on.
-- The map draws less while nothing moves, which saves battery. When it stops with an error it says so and offers to reload.
+- The map draws less while nothing moves, which saves battery. When it stops with an error it says so and offers to reload, or to open without the files you added. It then lists those files, to remove or to put back. "Remove all" asks before it takes several files off your map.
 - The headset view no longer downloads the map's engine, which was three quarters of its code. Controller models come from Atlas and not from another site, and the emulated headset for developers is out of every build.
 - The desktop app has a new identity, `com.companionintelligence.atlas`, so it starts empty, and it replaces an earlier pre-release. On Windows and Linux, open the old one and save your scrapbook with **Export story JSON** before you install this one. On a Mac the old version cannot save a file. Rename it in Applications before you copy this one there, and keep it as long as you need the map you made in it.
 - iPhone and iPad need iOS 16.4, Android needs Android System WebView 111, and the Mac app needs macOS 13.3.
@@ -49,6 +50,9 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The map's credits are easier to read over light ground, and a place search no longer lists a city twice. It also finds postcodes and house numbers, and says when it could not ask.
 - The date and time fields no longer overlap on an iPhone.
 - Notes from two maps no longer replace each other when you bring one map into another, and two open windows of Atlas keep each other's notes and scenes.
+- Two files no longer hide each other when their names are dates or in a script such as Japanese or Cyrillic, when they have the same name, or when their places carry the same ids.
+- A map that you exported with a saved view opens with all its places, not only that view. A view that you saved also has a place on the map and in VR.
+- A very long track, such as a day and a half with a point for each second, no longer stops Atlas.
 - A story opened from a link stays apart from your own map. It showed your notes and scenes, and what you drew on it went into your map.
 - A pin, line or area drawn from far away was saved more than a kilometer below the ground.
 - A click on a note opens all of it without the drawing tools.
@@ -71,7 +75,10 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Atlas offered sign-ins that could not work. "Sign in with Companion" is gone from atlas.ci.computer, because it never opened a Memory. "Connect with Companion" shows only where Companion answers, which a copy of Atlas on a Hub is not yet, and it says why a Memory did not let Atlas in.
 - An address that does not exist answers 404 instead of the viewer.
 - A short trigger press in VR counted twice, so switches flipped back. A pinch on the list also turned the globe, and a list that had faded out still took presses.
-- The headset's own recenter button brings the globe and its cards back, and a journey waits while the headset's menu is open.
+- The headset's own recenter button brings the globe and its cards back. A journey, a flight and its sound wait while the headset's menu is open.
+- In VR, the card of a sample photo names its photographer and license. The headset page links to the photo credits, the map credits and the open source licenses.
+- When a story or the map does not load in VR, Atlas says so and offers **Try again**. It asks for missing map pictures again once the connection is back.
+- In VR, a name at a pin no longer hides behind the cards beside the globe.
 - Android phones and tablets could open the headset view instead of the map.
 - When Atlas cannot start, it blames the connection only when there is none.
 - `ATLAS_CORS_ORIGINS` matches the phone and desktop apps, and no longer accepts `Origin: null`.
@@ -91,7 +98,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 
 ### Releases
 - Signing, uploading, publishing and deploying run only from `main`, never with a throwaway Android key, and `:latest` moves only for the newest release. An image is published only under the version it contains. Every action is pinned to a commit.
-- Every app and the website carry the licences of the software in them, and name the sources of the photographs, the globe picture and the weather data. The Quest app opens the website, which lists the software of that package too.
+- Every app and the website carry the licenses of the software in them, and name the sources of the photographs, the globe picture and the weather data. The Quest app opens the website, which lists the software of that package too.
 
 ## 0.3.3 — 2026-12-21
 

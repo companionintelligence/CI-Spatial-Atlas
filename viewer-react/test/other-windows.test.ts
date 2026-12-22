@@ -69,3 +69,19 @@ it('scrapbook drafts, without writing back what was only read', async () => {
   expect(JSON.parse(stored.get(key)!).memoryIds).toEqual(['harbor', 'market']);
   book.unmount();
 });
+
+it('the draft of their own map, which an earlier version kept under the id of the file on it', async () => {
+  const key = 'atlas.scrapbook.v1:local-imports';
+  const before = JSON.stringify({ memoryIds: ['harbor'] });
+  stored.set('atlas.scrapbook.v1:trip', before);
+  const book = use(() => useScrapbook('local-imports', 'trip'));
+  expect(book.current().has('harbor')).toBe(true);
+  book.current().clear();
+  await vi.waitFor(() => expect(writes).toEqual([key]));
+  book.unmount();
+  // An emptied draft stays empty, and the old one is still there for the story that it belongs to.
+  expect(stored.get('atlas.scrapbook.v1:trip')).toBe(before);
+  const again = use(() => useScrapbook('local-imports', 'trip'));
+  expect(again.current().count).toBe(0);
+  again.unmount();
+});

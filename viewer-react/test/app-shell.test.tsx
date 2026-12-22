@@ -71,11 +71,11 @@ describe('the file picker', () => {
 });
 
 describe('files the computer opens with the web app', () => {
-  const launch = (type: string) => {
+  const launch = (page = '') => {
     let consumer: (launch: unknown) => void = none;
     const assign = vi.fn();
     vi.stubGlobal('launchQueue', { setConsumer: (next: typeof consumer) => { consumer = next; } });
-    vi.stubGlobal('performance', { getEntriesByType: () => [{ type, name: 'https://atlas.example/' }] });
+    vi.stubGlobal('performance', { getEntriesByType: () => [{ type: 'reload', name: 'https://atlas.example/' + page }] });
     vi.stubGlobal('window', { location: { assign } });
     const take = vi.fn();
     const stop = onFileLaunched(take);
@@ -85,7 +85,7 @@ describe('files the computer opens with the web app', () => {
   const files = [{ getFile: async () => track }, { getFile: async () => { throw new Error('moved'); } }];
 
   it('takes each file it can read', async () => {
-    const { open, take, stop, assign } = launch('navigate');
+    const { open, take, stop, assign } = launch();
     open({ files });
     await vi.waitFor(() => expect(take).toHaveBeenCalledTimes(1));
     expect(take.mock.calls[0]![0]).toBe(track);
@@ -96,19 +96,17 @@ describe('files the computer opens with the web app', () => {
     expect(take).toHaveBeenCalledTimes(1);
   });
 
-  it('follows a link to a story, but does not reload the map for a plain start or a repeated launch', () => {
-    const link = { targetURL: 'https://atlas.example/?story=trip' };
-    const fresh = launch('navigate');
-    fresh.open({ targetURL: 'https://atlas.example/' });
-    expect(fresh.assign).not.toHaveBeenCalled();
-    fresh.open(link);
-    expect(fresh.assign).toHaveBeenCalledWith(link.targetURL);
+  it.each(['?story=trip', 'headset/', 'map-credits.html'])('follows a link to %s', (page) => {
+    const { open, assign } = launch();
+    open({ targetURL: 'https://atlas.example/' + page });
+    expect(assign).toHaveBeenCalledExactlyOnceWith('https://atlas.example/' + page);
+  });
 
-    const reloaded = launch('reload');
-    reloaded.open(link);
-    expect(reloaded.assign).not.toHaveBeenCalled();
-    reloaded.open(link);
-    expect(reloaded.assign).toHaveBeenCalledTimes(1);
+  it('does not reload the map for a plain start, or for the link that it shows', () => {
+    const { open, assign } = launch('?story=trip');
+    open({ targetURL: 'https://atlas.example/' });
+    open({ targetURL: 'https://atlas.example/?story=trip' });
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it('does nothing in a browser without it', () => {

@@ -8,13 +8,18 @@ export interface TakenIds {
   scenes: Map<string, Named>;
 }
 
-export const noIds = (): TakenIds => ({ items: new Map(), scenes: new Map() });
+const byId = (things: readonly Named[]) => new Map(things.map((thing) => [thing.id, thing]));
 
-/** The same text for the same content, whatever order its fields are in. */
-const content = (thing: unknown): string => JSON.stringify(thing, (_key, value: unknown) =>
-  value && typeof value === 'object' && !Array.isArray(value)
+export const idsOf = (items: readonly Named[] = [], scenes: readonly Named[] = []): TakenIds =>
+  ({ items: byId(items), scenes: byId(scenes) });
+
+/** The same text for the same content, whatever order its fields are in, and whenever a Memory signed its links. */
+const content = (thing: unknown): string => JSON.stringify(thing, (_key, value: unknown) => {
+  if (typeof value === 'string') return value.includes('X-Amz-Signature=') ? value.split('?')[0] : value;
+  return value && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
-    : value);
+    : value;
+});
 
 /** Notes what `things` stand for, and gives a new id for each one whose id already stands for something else. */
 function newIds(things: readonly Named[], taken: Map<string, Named>, suffix: string): Map<string, string> {

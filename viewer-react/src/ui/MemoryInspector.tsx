@@ -199,6 +199,8 @@ export function MemoryInspector(props: InspectorProps) {
   const context = sample ? samplePlaceContext(memory.id) : undefined;
   const site = displayPlaceName(memory.place || place?.name);
   const city = site?.split(',')[0];
+  /** A place in a map file often has only one name, which is the title already. */
+  const where = site === memory.title ? undefined : site;
   const time = memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' ' + (memory.zoneLabel ?? (memory.lon == null ? 'UTC' : 'solar'));
   const dateLine = <span className="memory-time"><ClockIcon/>{memory.whenDate} · {time}</span>;
   const peekWeather = weather
@@ -232,7 +234,7 @@ export function MemoryInspector(props: InspectorProps) {
           onError={() => setFailedImage(hero)}/>}
         <span className="atlas-insp-peek-main">
           <span className="atlas-insp-peek-title">{memory.title}</span>
-          <span className="atlas-insp-peek-weather">{peekWeather || site || time}</span>
+          <span className="atlas-insp-peek-weather">{peekWeather || where || time}</span>
         </span>
         <span className="atlas-insp-peek-date">{memory.whenDate}</span>
         <span className="atlas-insp-peek-arrow" aria-hidden="true">⌃</span>
@@ -268,7 +270,7 @@ export function MemoryInspector(props: InspectorProps) {
               : dateLine}
             <h2 className="atlas-insp-title">{memory.title}</h2>
             <div className="memory-location">
-              {site && <div className="memory-city"><PinIcon/><span>{site}</span></div>}
+              {where && <div className="memory-city"><PinIcon/><span>{where}</span></div>}
               {peekWeather && <button className="weather-jump" type="button" onClick={() => {
                 const panel = scroll.current?.querySelector<HTMLElement>('.day-weather');
                 if (!panel || !scroll.current) return;

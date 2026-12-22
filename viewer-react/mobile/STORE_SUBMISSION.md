@@ -147,8 +147,8 @@ If the sample's photographs change, look at every new one before answering again
   still removed here, and Atlas shows where to end it.
 - **Delete everything on this device**, in About Atlas, removes maps, drafts, settings and sign-ins. What was saved to a
   Memory stays there.
-- The phone apps keep a second copy of what people make in their own files, because a phone may clear a web page's
-  storage. Neither that copy nor a sign-in goes into a backup or to a new phone, and the button above removes both.
+- The phone apps keep a second copy of what people make, and of added files up to 5 MB, in their own files, because a
+  phone may clear a web page's storage. Neither that copy nor a sign-in goes into a backup or to a new phone, and the button above removes both.
 
 ## 6. Encryption
 

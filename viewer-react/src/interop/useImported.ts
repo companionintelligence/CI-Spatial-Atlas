@@ -9,10 +9,11 @@
  * user's back.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { STORY_SCHEMA_ID, type Item, type Layer, type Story } from '@companion-atlas/story';
-import { localStoryBase } from '../story/localStory.js';
+import { STORY_SCHEMA_ID, storyEntities, type Item, type Layer, type Story } from '@companion-atlas/story';
+import { localStoryBase, OWN_MAP } from '../story/localStory.js';
 import { dropFile, keepFile, keptFiles } from '../story/myMap.js';
 import { fileKey, importText, safeIdPrefix, type ImportedFile } from './importFile.js';
+import { idsOf, withOwnIds } from './ownIds.js';
 
 export interface ImportedState {
   /** Every item currently merged into the view, in import order. */
@@ -37,6 +38,12 @@ export interface ImportedState {
 const textOf = ({ fileName, text, items }: ImportedFile): string =>
   text ?? JSON.stringify({ schema: STORY_SCHEMA_ID, id: safeIdPrefix(fileName), title: fileName, items, scenes: [] });
 
+/** A kept file as it was when it was added: the story around a photo, named after its file, is only for keeping it. */
+function reopen({ fileName, text }: { fileName: string; text: string }): ImportedFile {
+  const file = importText(fileName, text);
+  return file.story?.title === fileName ? { ...file, format: 'media', story: undefined } : file;
+}
+
 /** Each file once. One that is opened again keeps its place. */
 const unique = (files: ImportedFile[]): ImportedFile[] => [...new Map(files.map((file) => [file.key, file])).values()];
 
@@ -51,7 +58,7 @@ export function useImported(kept = false): ImportedState {
     let live = true;
     void keptFiles().then((stored) => {
       if (!live) return;
-      const opened = stored.map(({ fileName, text }) => importText(fileName, text));
+      const opened = stored.map(reopen);
       setFiles((added) => unique([...opened, ...added]));
       setRestored(true);
     });
@@ -89,26 +96,59 @@ export function useImported(kept = false): ImportedState {
     [items, layers, files, add, removeFile, ready]);
 }
 
+/** What one file brings to a map. The items of a story include its media. */
+interface Part {
+  items: Item[];
+  story?: Story;
+}
+
 /** Only the bundled sample can give way to a complete local document, or to
  * someone's own map (`mine`), which can be empty.
- * Other sources and mixed batches keep the regular feature-overlay behaviour. */
+ * Other sources keep their own scenes, and the files lie over them. */
 export function resolveImportedStory(
   base: Story | null,
   sample: boolean,
-  imported: Pick<ImportedState, 'files' | 'items' | 'layers'>,
+  files: readonly ImportedFile[],
   mine = false,
 ) {
-  const file = sample && imported.files.length === 1 ? imported.files[0] : undefined;
-  const document = file?.format === 'story' && !file.error ? file.story : undefined;
-  const hasLocalFiles = !!(imported.items.length || imported.layers.length || document?.scenes.length || document?.media?.length);
+  const read = files.filter((file) => !file.error);
+  const hasLocalFiles = read.some(({ items, layers, story }) =>
+    items.length || layers?.length || story?.scenes.length || story?.media?.length);
   const usingLocalStory = sample && (hasLocalFiles || mine);
-  const standaloneStory = base && usingLocalStory && document ? document : null;
-  // The projection in imported.items already includes story.media. Merging it
-  // back into its own document would draw a second entity for each photo.
-  const baseStory = standaloneStory ?? withImported(
-    base && usingLocalStory ? localStoryBase(base) : base, imported.items,
-  );
-  return { baseStory, standaloneStory, hasLocalFiles, usingLocalStory };
+
+  const taken = base && !usingLocalStory ? idsOf([...base.items ?? [], ...base.media ?? []], base.scenes) : idsOf();
+  const parts = read.map(({ story, items, key = '' }): Part => {
+    if (!story) return { items };
+    const own = withOwnIds(story, taken, key);
+    return { story: own, items: own === story ? items : storyEntities(own) };
+  });
+  const items = parts.flatMap((part) => part.items);
+  return {
+    baseStory: base && usingLocalStory ? ownMap(base, parts) : withImported(base, items),
+    /** What the files brought, with the ids that `baseStory` has. */
+    importedItems: items,
+    /** How many of the files are stories. */
+    stories: parts.filter((part) => part.story).length,
+    hasLocalFiles,
+    usingLocalStory,
+  };
+}
+
+/** One story file is the map. With other files it still gives its name and its scenes, and several give their scenes. */
+function ownMap(base: Story, parts: Part[]): Story {
+  const stories = parts.flatMap(({ story }) => story ?? []);
+  const [first] = stories;
+  if (first && parts.length === 1) return first;
+  // The clock has to reach the other files too.
+  const map = first && stories.length === 1 ? { ...first, id: OWN_MAP, timeline: undefined } : localStoryBase(base);
+  const once = <T extends { id: string }>(things: T[]) => [...new Map(things.map((thing) => [thing.id, thing])).values()];
+  return withImported({
+    ...map,
+    items: [],
+    media: once(stories.flatMap(({ media }) => media ?? [])),
+    scenes: once(stories.flatMap(({ scenes }) => scenes)),
+    // Its media are in the story, and would be drawn twice if they were items as well.
+  }, parts.flatMap(({ story, items }) => story ? story.items ?? [] : items))!;
 }
 
 /**
@@ -119,10 +159,9 @@ export function resolveImportedStory(
  * Cesium viewer rebuilds its CZML data source when the story reference
  * changes, and doing that on every frame would be visible.
  *
- * Ids are made unique per file on the way in (`fileKey` in `importFile.ts`),
- * except in an Atlas story, which keeps its own. So a collision here means two
- * versions of one story, and this drops the earlier rather than rendering two
- * entities that fight over the same id.
+ * Two files do not share an id (`fileKey` in `importFile.ts`, and `ownIds.ts`
+ * for stories), unless it stands for the same thing in both. So a collision
+ * here is something that is on the map already, and this draws it once.
  */
 export function withImported(story: Story | null, items: readonly Item[]): Story | null {
   if (!story || items.length === 0) return story;
@@ -147,7 +186,7 @@ export function summarise(files: readonly ImportedFile[]): string {
   const failed = files.length - ok.length;
 
   const parts: string[] = [];
-  const scenes = files.length === 1 && ok[0]?.story?.scenes.length;
+  const scenes = ok.length === 1 && ok[0]!.story?.scenes.length;
   if (scenes) parts.push(`${scenes} ${scenes === 1 ? 'scene' : 'scenes'} from 1 file`);
   else if (count) parts.push(`${count} ${count === 1 ? 'feature' : 'features'} from ${ok.length} ${ok.length === 1 ? 'file' : 'files'}`);
   else if (ok.length) parts.push(`${ok.length} ${ok.length === 1 ? 'file' : 'files'} with nothing locatable in ${ok.length === 1 ? 'it' : 'them'}`);

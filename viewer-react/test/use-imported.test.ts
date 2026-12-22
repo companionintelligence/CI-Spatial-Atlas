@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { createElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { importText } from '../src/interop/importFile.js';
+import { importText, type ImportedFile } from '../src/interop/importFile.js';
 import { useImported, type ImportedState } from '../src/interop/useImported.js';
 import { keepFile, keptFiles, leaveFilesOut, leftOutFiles } from '../src/story/myMap.js';
 import { AppErrorBoundary } from '../src/ui/AppStopped.js';
@@ -43,6 +43,21 @@ function openMap() {
 /** Longer than the usual second, for a busy machine. */
 const until = (check: () => unknown) => vi.waitFor(check, 20_000);
 const ready = (map: ReturnType<typeof openMap>) => until(() => expect(map.files.ready).toBe(true));
+
+it('brings an uploaded photo back as a photo, not as a story named after its file', async () => {
+  const photo: ImportedFile = { fileName: 'pier.jpg', format: 'media', items: [{
+    id: 'pier', type: 'photo', time: '2026-05-09T10:00:00Z', position: { lat: 1, lon: 2 }, media: { url: 'https://atlas.example/pier.jpg' },
+  }] };
+  const map = openMap();
+  await ready(map);
+  map.files.add([photo]);
+  await until(async () => expect(await keptFiles()).toHaveLength(1));
+
+  const next = openMap();
+  await until(() => expect(next.files.files).toHaveLength(1));
+  expect(next.files.files[0]).toMatchObject(photo);
+  expect(next.files.files[0]!.story).toBeUndefined();
+});
 
 it('shows every file that was kept before each had ids of its own, and none twice when it is opened again', async () => {
   await storeAsBefore(FIRST, SECOND, FIRST);

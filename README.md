@@ -145,6 +145,7 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
   tools before entering VR, and **Controls** picks a chapter. In VR, B and Y
   move between stops and clicking the left stick plays or pauses. The same
   controls are rows in the list on your other hand, under **Controls help**.
+  The way out is also on the card beside the globe.
 
 ## How it fits together
 

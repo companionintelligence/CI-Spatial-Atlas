@@ -100,8 +100,8 @@ flowchart TD
 
 | Module | Owns |
 |---|---|
-| `src/main.tsx` | Chooses the view ([§3](#3-renderer-selection)) and loads only that one, puts back what a phone app kept before the first render, and shows the start-up error |
-| `src/mapApp.tsx` | The map: sets `Cesium.Ion.defaultAccessToken` and the Maps key, and mounts `AtlasApp` |
+| `src/main.tsx` | Chooses the view ([§3](#3-renderer-selection)) and loads only that one, and puts back what a phone app kept: drawings, scenes and drafts before the first render, added files after it. Shows the start-up error, and asks first when the last page ended while it opened added files |
+| `src/mapApp.tsx` | The map: sets `Cesium.Ion.defaultAccessToken` and the Maps key, and mounts `AtlasApp` and the list of files that Atlas opened without |
 | `src/cesiumRuntime.ts` | Loads Cesium, a script beside the bundle, for the map only |
 | `headset/index.html`, `src/renderers/xr/headsetMain.tsx` | `/headset/`, which opens in VR by itself. The Quest app in `viewer-react/quest` is a package of it |
 | `src/AtlasApp.tsx` | Composition root — story state, selection, playback, panel wiring |

@@ -80,8 +80,10 @@ method and event those use.
 | The sign-in | the Keychain, for this device and this install only | a file, encrypted with a key that stays in the phone's Keystore |
 
 The copy holds no sign-in and no server address. It leaves out an added file of more than 5 million
-characters, which is too much for the bridge between the page and the app. Neither the copy nor the
-sign-in goes into a backup or over to a new phone.
+characters, which is too much for the bridge between the page and the app. A copy is deleted only
+when somebody removes the file or deletes everything on the device. What could not be put back is
+tried again at the next start. Neither the copy nor the sign-in goes into a backup or over to a new
+phone.
 
 Atlas's own pages (`/map-credits.html`, `/stories/credits.html`) and the links people share open
 from hosted Atlas, because the app's own address means nothing outside it

@@ -100,18 +100,17 @@ describe('an empty map of their own', () => {
     timeline: { start: '2026-03-14T08:00:00Z', stop: '2026-03-14T20:00:00Z' },
     items: [{ id: 'demo-pin', type: 'marker', position: { lat: 1, lon: 2 } }], scenes: [],
   };
-  const none = { files: [], items: [], layers: [] };
 
   it('replaces the sample, but never a linked story or a Memory', () => {
-    const mine = resolveImportedStory(sample, true, none, true);
+    const mine = resolveImportedStory(sample, true, [], true);
     expect(mine).toMatchObject({ usingLocalStory: true, hasLocalFiles: false });
     expect(mine.baseStory).toMatchObject({ title: 'My map', items: [], scenes: [] });
-    expect(resolveImportedStory(sample, false, none, true).baseStory).toBe(sample);
-    expect(resolveImportedStory(sample, true, none, false).baseStory).toBe(sample);
+    expect(resolveImportedStory(sample, false, [], true).baseStory).toBe(sample);
+    expect(resolveImportedStory(sample, true, [], false).baseStory).toBe(sample);
   });
 
   it('has a timeline and no memories', () => {
-    const { baseStory } = resolveImportedStory(sample, true, none, true);
+    const { baseStory } = resolveImportedStory(sample, true, [], true);
     const { start, stop } = timelineBounds(baseStory!);
     expect(Date.parse(stop)).toBeGreaterThanOrEqual(Date.parse(start));
     expect(deriveModel(baseStory!).memories).toEqual([]);

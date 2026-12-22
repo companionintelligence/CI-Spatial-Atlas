@@ -33,7 +33,7 @@ export interface ImportedFile {
   key?: string;
   format: InteropFormat;
   items: Item[];
-  /** The validated document, for opening a single Story over the sample. */
+  /** The validated document of an Atlas story file. A map of its own keeps its title and scenes (`ownMap`). */
   story?: Story;
   /**
    * Data sources the file carried, for the layer stack.

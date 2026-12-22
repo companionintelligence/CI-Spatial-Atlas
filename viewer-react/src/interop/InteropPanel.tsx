@@ -91,6 +91,8 @@ export function InteropPanel({
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [compact, setCompact] = useState(false);
+  const [askToRemove, setAskToRemove] = useState(false);
+  useEffect(() => setAskToRemove(false), [files, open]);
   const compactTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenFileCount = useRef(files.length);
   const wasOpen = useRef(open);
@@ -239,8 +241,19 @@ export function InteropPanel({
         <section className="io-section">
           <div className="io-section-head">
             <h3>Imported</h3>
-            <button className="io-link" onClick={onClearImported}>Remove all</button>
+            <button className="io-link" onClick={() => {
+              if (kept && imported.length > 1) setAskToRemove(true); else onClearImported();
+            }}>Remove all</button>
           </div>
+          {askToRemove && (
+            <div className="io-section" role="group" aria-label="Remove all files">
+              <p className="io-hint">Take {imported.length} files off your map? Your original files stay where they are.</p>
+              <div className="io-actions">
+                <button className="atlas-btn" onClick={onClearImported}>Remove all files</button>
+                <button className="atlas-btn" autoFocus onClick={() => setAskToRemove(false)}>Keep them</button>
+              </div>
+            </div>
+          )}
           <p className="io-summary">{summarise(files)}</p>
           <ul className="io-list">
             {files.map((f) => (
