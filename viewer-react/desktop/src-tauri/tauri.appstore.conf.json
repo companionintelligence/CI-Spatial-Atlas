@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "features": [
+      "store"
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "app"
+    ],
+    "macOS": {
+      "entitlements": "macos/AppStore.entitlements",
+      "infoPlist": "macos/AppStore.Info.plist"
+    }
+  }
+}
