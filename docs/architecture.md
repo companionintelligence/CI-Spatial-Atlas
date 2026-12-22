@@ -355,6 +355,10 @@ first.
 | `build` | `tsc -p tsconfig.json` | Compile to `dist/` |
 | `start` | `node dist/index.js` | Run the compiled server |
 | `typecheck` | `tsc -p tsconfig.json --noEmit` | Type-only check |
+| `test` | `vitest run` | The API's tests |
+| `worker:dev` | `wrangler dev` | The Cloudflare Worker on this machine |
+| `worker:typecheck` | `tsc -p tsconfig.worker.json --noEmit` | Type-only check with the Worker's own types |
+| `deploy` | `wrangler deploy` | Put the Worker online from this machine. Releases go through `deploy-cloudflare.yml` |
 
 ### 7.3 Environment variables (`.env.default`)
 
