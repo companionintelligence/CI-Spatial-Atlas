@@ -43,6 +43,19 @@ const base = {
   scenes: [],
 };
 
+describe('storyToCzml — descriptions', () => {
+  it('escapes the words, because CZML reads them as HTML', () => {
+    const at = { lat: 1, lon: 2 };
+    const { czml } = storyToCzml(loadStory({ ...base, items: [
+      { id: 'pin', type: 'marker', position: at, description: 'a < b & <i>c</i>' },
+      { id: 'photo', type: 'photo', position: at, description: '<b>', media: { url: 'https://example.com/a.jpg?b="' } },
+    ] }));
+    expect(czml[1]!.description).toBe('a &lt; b &amp; &lt;i&gt;c&lt;/i&gt;');
+    expect(czml[2]!.description).toContain('src="https://example.com/a.jpg?b=&quot;"');
+    expect(czml[2]!.description).toContain('<p>&lt;b&gt;</p>');
+  });
+});
+
 describe('storyToCzml — recorded tracks', () => {
   type Line = { positions: { cartographicDegrees: number[] }; clampToGround: boolean; material: { polylineOutline: { color: { rgba: number[] } } } };
   const START = Date.parse('2026-01-01T09:00:00Z');

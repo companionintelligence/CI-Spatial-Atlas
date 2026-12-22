@@ -20,8 +20,10 @@
  */
 import { XMLParser } from 'fast-xml-parser';
 import { hasHeights } from './ground.js';
+import { decodeEntities, plainText } from './plainText.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPath, GeoPoint, Item, Story as StoryT, TimeSpec, TrackSample } from './schema.js';
+import { uniqueIds } from './uniqueIds.js';
 
 export interface KmlImportOptions {
   /** Prefix for generated ids when a Placemark carries no `id` attribute. Default `kml`. */
@@ -118,6 +120,10 @@ const ALWAYS_ARRAY = new Set([
  * entity table only knows the five XML ones, so `Caf&#233;` would otherwise
  * survive as literal text and come back out of `storyToKml` double-escaped as
  * `Caf&amp;#233;`. Google Earth writes accented names this way constantly.
+ *
+ * `stopNodes` leaves a `<description>` as it stands in the file, for
+ * `descriptionOf`. Parsed, a CDATA block could not be told from escaped text,
+ * and a `<br>` that nobody escaped took the rest of the document with it.
  */
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -127,12 +133,23 @@ const parser = new XMLParser({
   parseAttributeValue: false,
   htmlEntities: true,
   trimValues: true,
+  stopNodes: ['*.description'],
   isArray: (name) => ALWAYS_ARRAY.has(name),
 });
 
 type Node = Record<string, unknown>;
 
 const isNode = (v: unknown): v is Node => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function parseKml(input: string | Uint8Array | ArrayBuffer): Node {
+  const xml = asText(input);
+  try {
+    return parser.parse(xml) as Node;
+  } catch {
+    // The person who opened the file reads this. The parser says "StopNode is not closed".
+    throw new Error('This KML file is damaged. Download it again, then import it.');
+  }
+}
 
 /** A tag's text content. fast-xml-parser gives a string for a plain element and
  *  a `{ '#text': … }` object when the element also carried attributes. */
@@ -142,6 +159,26 @@ function text(v: unknown): string | undefined {
   if (Array.isArray(v)) return text(v[0]);
   if (isNode(v)) return text(v['#text']);
   return undefined;
+}
+
+/** A `<description>` as words. KML has HTML there, in CDATA blocks or escaped. */
+function descriptionOf(node: Node): string | undefined {
+  const raw = text(node.description) ?? '';
+  let html = '';
+  let isHtml = false;
+  for (let at = 0; at < raw.length; ) {
+    const open = raw.indexOf('<![CDATA[', at);
+    const outside = raw.slice(at, open < 0 ? raw.length : open);
+    // Tags that nobody escaped: this is the HTML already. A comment of the file does not count.
+    const markup = /<[^!?]/.test(outside);
+    html += markup ? outside : decodeEntities(outside);
+    isHtml ||= markup || open >= 0;
+    if (open < 0) break;
+    const close = raw.indexOf(']]>', open);
+    at = close < 0 ? raw.length : close + 3;
+    html += raw.slice(open + 9, close < 0 ? undefined : close);
+  }
+  return plainText(html, isHtml).trim() || undefined;
 }
 
 function numText(v: unknown): number | undefined {
@@ -395,7 +432,7 @@ interface PlacemarkContext {
 /** Convert a KML document into canonical items. Throws `KmzUnsupportedError`
  *  when handed a KMZ archive. */
 export function kmlToItems(input: string | Uint8Array | ArrayBuffer, opts: KmlImportOptions = {}): Item[] {
-  return itemsFromDoc(parser.parse(asText(input)) as Node, opts);
+  return itemsFromDoc(parseKml(input), opts);
 }
 
 /** Shared by `kmlToItems` and `kmlToStory` so a large document is parsed once —
@@ -408,17 +445,8 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
   const prefix = opts.idPrefix ?? 'kml';
   const foldersAsTags = opts.foldersAsTags ?? true;
   const items: Item[] = [];
-  const used = new Set<string>();
+  const uniqueId = uniqueIds();
   let n = 0;
-  // Derived ids stay XML NCName-safe (letters, digits, `.`, `-`, `_`): they are
-  // written straight into a Placemark's `id` attribute by `storyToKml`, and
-  // `xsd:ID` rejects `#` — so a `#`-suffixed id would export as invalid KML.
-  const uniqueId = (want: string): string => {
-    let id = want;
-    for (let i = 2; used.has(id); i += 1) id = `${want}__${i}`;
-    used.add(id);
-    return id;
-  };
 
   const emitGeometry = (geom: Node, ctx: PlacemarkContext, baseId: string, part: { i: number }): void => {
     const idFor = (): string => uniqueId(part.i === 0 ? baseId : `${baseId}-${part.i}`);
@@ -509,8 +537,10 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
     // A `<MultiGeometry>` holds any mix of the above. Each becomes its own
     // item — KML's "one feature, many geometries" has no equivalent in `Item`,
     // so this is LOSSY on re-export: N geometries return as N Placemarks.
-    for (const mg of asArray(geom.MultiGeometry)) {
-      if (isNode(mg)) emitGeometry(mg, ctx, baseId, part);
+    // A `<gx:MultiTrack>` is a recording with pauses, and has a `<gx:Track>` for every
+    // part. The parts stay apart too: joined, the line would go on through a pause.
+    for (const parts of [...asArray(geom.MultiGeometry), ...asArray(geom.MultiTrack)]) {
+      if (isNode(parts)) emitGeometry(parts, ctx, baseId, part);
     }
   };
 
@@ -525,7 +555,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
       const style: KmlStyle = { ...inheritedStyle, ...shared, ...inline };
       const ctx: PlacemarkContext = {
         title: text(pm.name),
-        description: text(pm.description),
+        description: descriptionOf(pm),
         tags: foldersAsTags && folders.length ? [...folders] : undefined,
         time: readTime(pm) ?? opts.defaultTime,
         style,
@@ -555,7 +585,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
 
 /** Convert a KML document into a validated `Story` with no scenes. */
 export function kmlToStory(input: string | Uint8Array | ArrayBuffer, opts: KmlStoryOptions = {}): StoryT {
-  const doc = parser.parse(asText(input)) as Node;
+  const doc = parseKml(input);
   const items = itemsFromDoc(doc, opts);
   const root = isNode(doc.kml) ? doc.kml : doc;
   const topDoc = first(root.Document);
@@ -564,7 +594,7 @@ export function kmlToStory(input: string | Uint8Array | ArrayBuffer, opts: KmlSt
     schema: STORY_SCHEMA_ID,
     id: opts.id ?? 'kml-import',
     title: opts.title ?? (isNode(topDoc) ? text(topDoc.name) : undefined) ?? 'Imported KML',
-    description: opts.description ?? (isNode(topDoc) ? text(topDoc.description) : undefined),
+    description: opts.description ?? (isNode(topDoc) ? descriptionOf(topDoc) : undefined),
     // No `timeline` — `timelineBounds` derives the window from the imported
     // item times, which is the whole reason the KML times were read.
     items,

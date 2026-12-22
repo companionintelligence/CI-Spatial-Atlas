@@ -32,11 +32,18 @@ test suite.
 - **`kml.ts`** — `kmlToStory` / `kmlToItems`: Placemarks, `MultiGeometry`,
   `Folder` nesting, `Style`/`StyleMap` (KML's `aabbggrr` colours converted
   correctly), and — the part Google Earth handles badly — `TimeStamp`,
-  `TimeSpan` and `gx:Track`, all landing on `Item.time` / `track.path` so an
-  import drives the Atlas clock. KMZ is detected and rejected with a clear
-  error rather than unzipped.
+  `TimeSpan`, `gx:Track` and `gx:MultiTrack` (one track for each part), all
+  landing on `Item.time` / `track.path` so an import drives the Atlas clock.
+  KMZ is detected and rejected with a clear error rather than unzipped.
+- **`gpx.ts`** — `gpxToStory` / `gpxToItems`: waypoints, routes and tracks of a
+  GPX 1.0 or 1.1 file, with their times and heights.
+- **`plainText.ts`** — `plainText(text, isHtml?)`: the words of a description.
+  KML, GPX and GeoJSON files often hold HTML there; the parsers above keep its
+  words, line breaks and link addresses, and nothing that a page could run.
 - **`kml-export.ts`** — `storyToKml(story)`: a KML 2.2 document covering
-  points, lines, polygons and tracks, with times and styles.
+  points, lines, polygons and tracks, with times and styles. Google Earth reads
+  a description as HTML, so words like `<this>` are written so that they stay
+  words.
 
   Import and export both go through the **model**, never through renderer
   entities: content that lands in `Story` is exportable, collectable, and drawn

@@ -62,6 +62,14 @@ describe('gpxToItems', () => {
     expect(items[1]).toMatchObject({ type: 'line', positions: [{ lat: 1, lon: 2 }, { lat: 4, lon: 5 }] });
   });
 
+  it('shows the words of a description that is HTML, and leaves other text alone', () => {
+    const items = gpxToItems(`<gpx>
+      <wpt lat="1" lon="2"><desc>&lt;b&gt;Tower&lt;/b&gt;&lt;br&gt;Tom &amp;amp; Jerry</desc></wpt>
+      <wpt lat="1" lon="2"><desc><![CDATA[<img src="https://example.com/a.jpg">]]></desc><cmt>a &lt; b</cmt></wpt>
+    </gpx>`);
+    expect(items.map((item) => item.description)).toEqual(['Tower\nTom & Jerry', 'a < b']);
+  });
+
   it('rejects a wrong root, malformed XML and custom entity declarations', () => {
     expect(() => gpxToItems('<kml/>')).toThrow(/missing <gpx> root/);
     expect(() => gpxToItems('<gpx><wpt></gpx>')).toThrow(/Not valid GPX XML/);

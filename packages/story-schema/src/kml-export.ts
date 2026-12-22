@@ -158,6 +158,15 @@ function safeUrlAttr(raw: string | undefined, schemes: Set<string>): string | nu
   return schemes.has(m[1]!.toLowerCase()) ? escapeHtml(url) : null;
 }
 
+/**
+ * Words as a `<description>`, which is HTML in KML. Words that would be a tag or an
+ * entity there are written as HTML. Otherwise Google Earth hides `<john@example.com>`,
+ * and a typed `<b>` does not come back. Others stay as they are, because Google Earth
+ * keeps the lines of a text without HTML.
+ */
+const descriptionXml = (words: string): string =>
+  /<[a-z/!?]|&#?\w+;/i.test(words) ? cdata(escapeHtml(words)) : escapeXml(words);
+
 /** Normalise to a full RFC-3339 instant, matching what the CZML converter does.
  *  KML's `<when>`/`<begin>` accept truncated forms, but emitting whatever the
  *  source happened to hold makes round-trip comparisons meaningless. */
@@ -273,7 +282,7 @@ function placemarkHead(
   let out = `  <Placemark id="${xmlId(item.id)}">\n`;
   if (item.title) out += `    <name>${escapeXml(item.title)}</name>\n`;
   if (description?.html) out += `    <description>${cdata(description.html)}</description>\n`;
-  else if (plain) out += `    <description>${escapeXml(plain)}</description>\n`;
+  else if (plain) out += `    <description>${descriptionXml(plain)}</description>\n`;
   out += timeXml(item.time, '    ');
   if (styleId) out += `    <styleUrl>#${styleId}</styleUrl>\n`;
   return out;
@@ -302,7 +311,7 @@ function mediaBalloon(item: Extract<Item, { type: 'photo' | 'video' }>): string 
   // through the same escape as everything else rather than being trusted
   // because "it is only a title".
   if (src) parts.push(`<img src="${src}" alt="${escapeHtml(item.title ?? '')}" style="max-width:320px"/>`);
-  if (caption) parts.push(`<p>${escapeHtml(caption)}</p>`);
+  if (caption) parts.push(`<p>${escapeHtml(caption).replace(/\r\n?|\n/g, '<br>')}</p>`);
   // A video can't play in a KML balloon; a link is the honest fallback.
   if (item.type === 'video') {
     const href = safeUrlAttr(item.media.url, LINK_SCHEMES);
@@ -425,7 +434,7 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
     '<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">\n' +
     '<Document>\n' +
     `  <name>${escapeXml(name)}</name>\n` +
-    (description ? `  <description>${escapeXml(description)}</description>\n` : '') +
+    (description ? `  <description>${descriptionXml(description)}</description>\n` : '') +
     styles.render() +
     placemarks.join('') +
     '</Document>\n</kml>\n'

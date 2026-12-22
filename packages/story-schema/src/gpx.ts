@@ -1,6 +1,7 @@
 /** GPX 1.0/1.1 waypoints, routes and track segments → canonical Story items. */
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { groundLine } from './ground.js';
+import { plainText } from './plainText.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPoint, Item, Story as StoryT, TrackSample } from './schema.js';
 
@@ -41,6 +42,9 @@ function text(value: unknown): string | undefined {
   if (isNode(value)) return text(value['#text']);
   return undefined;
 }
+
+/** Some apps write HTML into their descriptions. */
+const words = (value: unknown): string | undefined => plainText(text(value) ?? '') || undefined;
 
 function finite(value: unknown): number | undefined {
   const raw = typeof value === 'string' ? value.trim() : value;
@@ -105,7 +109,7 @@ function itemsFromRoot(root: Node, opts: GpxImportOptions): Item[] {
       title: name,
       placeName: name,
       source: { kind: 'import' },
-      description: text(raw.desc) ?? text(raw.cmt),
+      description: words(raw.desc) ?? words(raw.cmt),
       position: value.position,
       time: value.time ? { at: value.time } : undefined,
     });
@@ -140,7 +144,7 @@ function itemsFromRoot(root: Node, opts: GpxImportOptions): Item[] {
 
   asArray(root.rte).forEach((raw, i) => {
     if (!isNode(raw)) return;
-    addPath(asArray(raw.rtept), `${prefix}_rte_${i}`, text(raw.name), text(raw.desc) ?? text(raw.cmt));
+    addPath(asArray(raw.rtept), `${prefix}_rte_${i}`, text(raw.name), words(raw.desc) ?? words(raw.cmt));
   });
 
   asArray(root.trk).forEach((raw, i) => {
@@ -153,7 +157,7 @@ function itemsFromRoot(root: Node, opts: GpxImportOptions): Item[] {
         asArray(segment.trkpt),
         `${prefix}_trk_${i}_seg_${j}`,
         segments.length > 1 && name ? `${name} · segment ${j + 1}` : name,
-        text(raw.desc) ?? text(raw.cmt),
+        words(raw.desc) ?? words(raw.cmt),
       );
     });
   });
@@ -172,7 +176,7 @@ export function gpxToStory(input: string | Uint8Array | ArrayBuffer, opts: GpxSt
     schema: STORY_SCHEMA_ID,
     id: opts.id ?? 'gpx-import',
     title: opts.title ?? text(metadata.name) ?? 'Imported GPX',
-    description: opts.description ?? text(metadata.desc),
+    description: opts.description ?? words(metadata.desc),
     items: itemsFromRoot(root, opts),
     scenes: [],
   });

@@ -53,6 +53,10 @@ function iso(d: string): string {
  *  image — Cesium's fetchImage rejects the scheme and logs a console error. */
 const isLoadableImage = (u: string | undefined): u is string => !!u && /^(https?:|data:|blob:)/i.test(u);
 
+/** A description is words in a story, and HTML in CZML. */
+const asHtml = (words: string): string =>
+  words.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 /** A TimeSpec → CZML availability interval, defaulting to the doc interval. */
 function availability(time: TimeSpec | undefined, docInterval: string): string {
   if (!time) return docInterval;
@@ -141,7 +145,7 @@ export function storyToCzml(story: Story): CzmlResult {
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
-          description: item.description,
+          description: item.description && asHtml(item.description),
           availability: availability(item.time, docInterval),
           position: { cartographicDegrees: [item.position.lon, item.position.lat, item.position.height ?? 0] },
           point: { pixelSize: 12, color: cssToRgba(item.color ?? '#ff4444'), ...standing(item.position) },
@@ -189,7 +193,7 @@ export function storyToCzml(story: Story): CzmlResult {
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
-          description: item.description,
+          description: item.description && asHtml(item.description),
           availability: availability(item.time, docInterval),
           polyline: {
             positions: { cartographicDegrees: flatDegrees(item.positions) },
@@ -213,7 +217,7 @@ export function storyToCzml(story: Story): CzmlResult {
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
-          description: item.description,
+          description: item.description && asHtml(item.description),
           availability: availability(item.time, docInterval),
           polygon: {
             positions: { cartographicDegrees: flatDegrees(item.positions) },
@@ -361,7 +365,7 @@ function flatDegrees(path: GeoPath): number[] {
 function mediaCardHtml(item: Extract<Item, { type: 'photo' | 'video' }>): string {
   const src = item.type === 'photo' ? item.media.url : item.media.posterUrl ?? item.media.url;
   const cap = item.description ?? item.title ?? '';
-  return `<div class="atlas-card"><img src="${src}" style="max-width:320px"/><p>${cap}</p></div>`;
+  return `<div class="atlas-card"><img src="${asHtml(src)}" style="max-width:320px"/><p>${asHtml(cap)}</p></div>`;
 }
 
 /**

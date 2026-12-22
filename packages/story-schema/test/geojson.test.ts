@@ -108,6 +108,22 @@ describe('geoJsonToItems — shapes other than a FeatureCollection', () => {
     expect(items[0]!.type).toBe('marker');
   });
 
+  it('shows the words of a description that is HTML, and leaves other text alone', () => {
+    const description = (text: string): string | undefined => geoJsonToItems({
+      type: 'Feature', properties: { description: text }, geometry: { type: 'Point', coordinates: [1, 2] },
+    })[0]!.description;
+    expect(description('<b>Tower</b><br>Tom &amp; Jerry')).toBe('Tower\nTom & Jerry');
+    expect(description('a < b & c > d <3\nTom &amp; <john@example.com>')).toBe('a < b & c > d <3\nTom &amp; <john@example.com>');
+    expect(description('<img src="https://example.com/a.jpg">')).toBeUndefined();
+  });
+
+  it('opens a file whose features all have the same id', () => {
+    const feature = { type: 'Feature', id: 'x', properties: {}, geometry: { type: 'Point', coordinates: [1, 2] } };
+    const ids = geoJsonToItems({ type: 'FeatureCollection', features: Array(50_000).fill(feature) }).map((i) => i.id);
+    expect(ids.slice(0, 3)).toEqual(['x', 'x__2', 'x__3']);
+    expect(new Set(ids).size).toBe(50_000);
+  });
+
   it('returns [] for a document that is not GeoJSON at all', () => {
     expect(geoJsonToItems(null)).toEqual([]);
     expect(geoJsonToItems({ hello: 'world' })).toEqual([]);

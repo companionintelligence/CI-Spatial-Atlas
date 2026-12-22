@@ -13,8 +13,10 @@
  * Dependency-free: GeoJSON is already JSON, so there is nothing to parse.
  */
 import { groundLine } from './ground.js';
+import { plainText } from './plainText.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPath, GeoPoint, Item, Story as StoryT, TimeSpec } from './schema.js';
+import { uniqueIds } from './uniqueIds.js';
 
 export interface GeoJsonImportOptions {
   /** Prefix for generated ids when a feature carries none. Default `gj`. */
@@ -175,20 +177,10 @@ interface FeatureContext {
 export function geoJsonToItems(doc: unknown, opts: GeoJsonImportOptions = {}): Item[] {
   const prefix = opts.idPrefix ?? 'gj';
   const items: Item[] = [];
-  // Ids are the join key scenes reference, so they must be unique within a
-  // Story — but a FeatureCollection is free to repeat `id` or omit it. Treat a
-  // feature id as a naming hint and let `uniqueId` have the final say.
+  // A FeatureCollection is free to repeat `id` or omit it. Treat a feature id as
+  // a naming hint and let `uniqueId` have the final say.
+  const uniqueId = uniqueIds();
   let n = 0;
-  const used = new Set<string>();
-  // Kept XML NCName-safe (letters, digits, `.`, `-`, `_`) because `storyToKml`
-  // writes an item id straight into a Placemark's `xsd:ID` attribute, which
-  // rejects `#` and most punctuation.
-  const uniqueId = (want: string): string => {
-    let id = want;
-    for (let i = 2; used.has(id); i += 1) id = `${want}__${i}`;
-    used.add(id);
-    return id;
-  };
 
   const emitGeometry = (geom: unknown, ctx: FeatureContext, part: number): void => {
     if (!geom || typeof geom !== 'object') return;
@@ -270,7 +262,8 @@ export function geoJsonToItems(doc: unknown, opts: GeoJsonImportOptions = {}): I
       id: str(f.id) ?? (typeof f.id === 'number' ? `${prefix}_${f.id}` : undefined) ?? str(props.id),
       index: n,
       title: pick(props, TITLE_KEYS),
-      description: pick(props, DESCRIPTION_KEYS),
+      // Google Earth and most map software write HTML into it.
+      description: plainText(pick(props, DESCRIPTION_KEYS) ?? '') || undefined,
       tags: tags(props),
       time: timeOf(props, opts.defaultTime),
       props,
