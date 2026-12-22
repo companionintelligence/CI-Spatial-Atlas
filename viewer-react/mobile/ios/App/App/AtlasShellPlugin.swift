@@ -138,7 +138,9 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
             sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY,
                                                                     width: 0, height: 0)
             sheet.popoverPresentationController?.permittedArrowDirections = []
-            sheet.completionWithItemsHandler = { _, _, _, _ in
+            sheet.completionWithItemsHandler = { [weak sheet] _, _, _, _ in
+                // Older iOS may also say that an app in the sheet was cancelled, while the sheet stays open.
+                guard sheet?.presentingViewController == nil || sheet?.isBeingDismissed == true else { return }
                 done()
                 call.resolve()
             }
