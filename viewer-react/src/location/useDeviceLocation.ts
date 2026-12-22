@@ -12,18 +12,19 @@ import {
   locationNote,
   nearbyMemories,
   nearbyNotice,
-  notificationIdFor,
   notifyNote,
   statusForLocationAccess,
   statusForNotificationAccess,
   takeUnannounced,
+  tooRoughForNearby,
   type DevicePosition,
   type LocatedMemory,
   type LocationStatus,
   type NotifyStatus,
 } from './logic.js';
 import {
-  ensureLocationAccess,
+  locationPermission,
+  onNearbyAlertOpened,
   requestNotificationAccess,
   showNearbyAlert,
   watchDevicePosition,
@@ -31,6 +32,9 @@ import {
 
 /** How long to wait before starting a stopped watch again. */
 const RETRY_MS = 5_000;
+
+/** How long the reason alerts stayed off is shown, over the map. */
+const NOTIFY_NOTE_MS = 12_000;
 
 const NO_MEMORIES: readonly LocatedMemory[] = [];
 
@@ -54,12 +58,14 @@ export interface DeviceLocation {
 export function useDeviceLocation({
   viewer,
   memories = NO_MEMORIES,
+  onFirstFix,
+  onAlertOpened,
 }: {
   viewer: Cesium.Viewer | null;
   memories?: readonly LocatedMemory[];
-  /** The first fix after the person turned "Show my location" on. */
+  /** The first fix after location was switched on. */
   onFirstFix?: (at: DevicePosition) => void;
-  /** They tapped an alert about this memory. */
+  /** They tapped an alert about this memory, and it is on the map. */
   onAlertOpened?: (memoryId: string) => void;
 }): DeviceLocation {
   const [locating, setLocating] = useState(false);
@@ -67,6 +73,9 @@ export function useDeviceLocation({
   const [position, setPosition] = useState<DevicePosition | null>(null);
   const [status, setStatus] = useState<LocationStatus>('off');
   const [notify, setNotify] = useState<NotifyStatus>('off');
+  const [openedAlert, setOpenedAlert] = useState<string | null>(null);
+  // Counts the times the watch has to start again with what the person now allows.
+  const [restarts, setRestarts] = useState(0);
   // Memory ids already announced this session. A ref because nothing renders from it.
   const announced = useRef(new Set<string>());
   const locatingRef = useRef(locating);
@@ -75,6 +84,11 @@ export function useDeviceLocation({
   // turned off while it was open. Each "location off" starts a new epoch.
   const asking = useRef(false);
   const epoch = useRef(0);
+  // Set by a tap and used once, so coming back to the app never brings the question up again.
+  const mayAsk = useRef(false);
+  const awaitingFirstFix = useRef(false);
+  const firstFix = useRef(onFirstFix);
+  firstFix.current = onFirstFix;
 
   // The watch runs only while location is on AND the page is in the foreground.
   useEffect(() => {
@@ -98,7 +112,9 @@ export function useDeviceLocation({
       if (!live || stop || starting || !inForeground()) return;
       starting = true;
       try {
-        const access = await ensureLocationAccess();
+        const ask = mayAsk.current;
+        mayAsk.current = false;
+        const { access, precise } = await locationPermission('approximate', ask);
         if (!live) return;
         const next = statusForLocationAccess(access);
         if (next !== 'waiting') {
@@ -108,11 +124,15 @@ export function useDeviceLocation({
         if (!inForeground()) return;
         setStatus('waiting');
         const stopWatch = await watchDevicePosition(
+          precise,
           (fix) => {
             // A fix that lands after the page went to the background is dropped.
             if (!live || !inForeground()) return;
             setPosition(fix);
             setStatus('tracking');
+            if (!awaitingFirstFix.current) return;
+            awaitingFirstFix.current = false;
+            firstFix.current?.(fix);
           },
           (failure) => {
             if (!live || !inForeground()) return;
@@ -156,18 +176,33 @@ export function useDeviceLocation({
       cancelRetry();
       halt();
     };
-  }, [locating]);
+  }, [locating, restarts]);
 
   // Nearby alerts: each memory at most once per session, and only in the foreground.
+  const tooRough = nearby && position !== null && tooRoughForNearby(position);
   useEffect(() => {
-    if (!nearby || !position || !inForeground()) return;
+    if (!nearby || !position || tooRough || !inForeground()) return;
     const fresh = takeUnannounced(announced.current, nearbyMemories(position, memories));
     for (const memory of fresh) {
-      showNearbyAlert(notificationIdFor(memory.id), nearbyNotice()).catch((error: unknown) => {
+      showNearbyAlert(memory.id, nearbyNotice(), setOpenedAlert).catch((error: unknown) => {
         console.warn('[atlas] could not show a nearby alert', error);
       });
     }
-  }, [nearby, position, memories]);
+  }, [nearby, position, tooRough, memories]);
+
+  useEffect(() => {
+    if (notify === 'off' || notify === 'on') return undefined;
+    const timer = window.setTimeout(() => setNotify('off'), NOTIFY_NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notify]);
+
+  // A tap can start the app, so its memory waits here for the map and the memories to load.
+  useEffect(() => onNearbyAlertOpened(setOpenedAlert), []);
+  useEffect(() => {
+    if (openedAlert === null || !viewer || !memories.some(({ id }) => id === openedAlert)) return;
+    setOpenedAlert(null);
+    onAlertOpened?.(openedAlert);
+  }, [openedAlert, viewer, memories, onAlertOpened]);
 
   // The marker: one data source for the viewer's lifetime. The dot is shown only
   // while there is a fix, so an idle globe carries an empty source and nothing else.
@@ -229,6 +264,13 @@ export function useDeviceLocation({
     viewer.scene.requestRender();
   }, [viewer, position]);
 
+  const switchOn = useCallback((ask: boolean) => {
+    mayAsk.current = ask;
+    awaitingFirstFix.current = true;
+    setStatus('requesting');
+    setLocating(true);
+  }, []);
+
   const toggleLocating = useCallback(() => {
     if (locating) {
       // Nearby alerts need a position, so they stop with location.
@@ -238,9 +280,8 @@ export function useDeviceLocation({
       setPosition(null);
       return;
     }
-    setStatus('requesting');
-    setLocating(true);
-  }, [locating]);
+    switchOn(true);
+  }, [locating, switchOn]);
 
   const toggleNearby = useCallback(() => {
     if (nearby) {
@@ -252,28 +293,26 @@ export function useDeviceLocation({
     const startedIn = epoch.current;
     // Notification access is requested here, from the tap, and nowhere else. The
     // request is made before any await, so the browser sees the tap itself.
-    void requestNotificationAccess().then((access) => {
-      asking.current = false;
-      const next = statusForNotificationAccess(access);
+    void requestNotificationAccess().then(async (notifications) => {
+      const next = statusForNotificationAccess(notifications);
       setNotify(next);
-      if (next !== 'on') {
-        setNearby(false);
-        return;
-      }
+      if (next !== 'on') return;
+      const { access, precise } = await locationPermission('precise', true);
       if (startedIn !== epoch.current) return;
-      if (!locatingRef.current) {
-        setStatus('requesting');
-        setLocating(true);
-      }
-      setNearby(true);
-    });
-  }, [nearby]);
+      if (access === 'granted' && !precise) setNotify('approximate');
+      setNearby(precise);
+      // Location goes on whatever they allowed: the map can show an approximate position, and a
+      // refusal has a note to show.
+      if (locatingRef.current) setRestarts((n) => n + 1);
+      else switchOn(false);
+    }).finally(() => { asking.current = false; });
+  }, [nearby, switchOn]);
 
   return {
     locating,
     nearby,
     position,
-    note: locationNote(locating ? status : 'off') ?? notifyNote(notify),
+    note: locationNote(locating ? status : 'off') ?? notifyNote(tooRough ? 'approximate' : notify),
     toggleLocating,
     toggleNearby,
   };

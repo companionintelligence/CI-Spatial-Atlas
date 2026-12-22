@@ -5,11 +5,15 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const config = await readFile(path.join(here, '../capacitor.config.ts'), 'utf8');
-const versionConfig = await readFile(path.join(here, '../ios/version.xcconfig'), 'utf8');
-const appGradle = await readFile(path.join(here, '../android/app/build.gradle'), 'utf8');
-const pkg = JSON.parse(await readFile(path.join(here, '../package.json'), 'utf8'));
-const androidIgnore = await readFile(path.join(here, '../android/.gitignore'), 'utf8');
+const read = (file) => readFile(path.join(here, '..', file), 'utf8');
+const config = await read('capacitor.config.ts');
+const versionConfig = await read('ios/version.xcconfig');
+const appGradle = await read('android/app/build.gradle');
+const pkg = JSON.parse(await read('package.json'));
+const plist = await read('ios/App/App/Info.plist');
+const manifest = await read('android/app/src/main/AndroidManifest.xml');
+const activity = await read('android/app/src/main/java/com/companionintelligence/atlas/MainActivity.java');
+const controller = await read('ios/App/App/AtlasViewController.swift');
 
 test('Atlas mobile bundles the viewer and uses its stable app identifier', () => {
   assert.match(config, /appId:\s*'com\.companionintelligence\.atlas'/);
@@ -35,55 +39,146 @@ test('Atlas mobile version is a release version with a whole-number build', () =
   assert.ok(Number(versionCode) >= 1);
 });
 
-// The APK carries the app's licence and the third-party notices in its assets. They are
-// generated, from the lockfiles and Gradle's resolved libraries, not committed.
-test('Atlas mobile writes the licence notices into the Android assets', () => {
-  assert.match(pkg.scripts.notices, /scripts\/third-party-notices\.mjs --scope web,android --gradle android --out android\/app\/src\/main\/assets\/licenses$/);
-  assert.match(androidIgnore, /^app\/src\/main\/assets\/licenses\r?$/m);
+// Every build carries the app's licence and the third-party notices. They are generated, from the
+// lockfiles, the Swift packages and Gradle's resolved libraries, not committed.
+test('Atlas mobile writes the licence notices for each app', async () => {
+  const notices = (scope, out) => `node ../../scripts/third-party-notices.mjs --scope ${scope} --out ${out}`;
+  assert.equal(pkg.scripts['notices:ios'], notices('web,ios', 'notices/ios'));
+  assert.equal(pkg.scripts['notices:android'], notices('web,android --gradle android', 'notices/android'));
+  assert.match(await read('.gitignore'), /^notices\/\r?$/m);
 });
+
+const swiftOffers = (plugin, method) => assert.ok(plugin.includes(`CAPPluginMethod(name: "${method}"`), `iOS: ${method}`);
+const javaOffers = (plugin, method) =>
+  assert.match(plugin, new RegExp(`@PluginMethod\\s+public void ${method}\\(PluginCall`), `Android: ${method}`);
 
 // The viewer calls the app through names only: a method or event that one platform lacks fails
 // on a phone and nowhere else.
 test('Both apps offer every AtlasShell method and event the viewer uses', async () => {
-  const read = (file) => readFile(path.join(here, '..', file), 'utf8');
-  const viewer = await read('../src/native/atlasShell.ts');
+  const viewer = await read('../src/native/atlasShell.ts') + await read('../src/native/keptData.ts');
   const swift = await read('ios/App/App/AtlasShellPlugin.swift');
   const java = await read('android/app/src/main/java/com/companionintelligence/atlas/AtlasShellPlugin.java');
 
   const calls = new Set([...viewer.matchAll(/\bapp\.(\w+)\(/g)].map((m) => m[1]).filter((m) => m !== 'addListener'));
   const events = new Set([...viewer.matchAll(/app\.addListener\('(\w+)'/g)].map((m) => m[1]));
-  assert.deepEqual([...calls].sort(), ['leave', 'save', 'share']);
+  assert.deepEqual([...calls].sort(), ['forget', 'keep', 'kept', 'leave', 'readKept', 'save', 'setBack', 'share']);
   assert.deepEqual([...events].sort(), ['back', 'fileOpened']);
 
-  for (const method of calls) assert.match(java, new RegExp(`@PluginMethod\\s+public void ${method}\\(PluginCall`));
+  for (const method of calls) javaOffers(java, method);
   for (const event of events) assert.ok(java.includes(`notifyListeners("${event}"`), `Android never sends ${event}`);
-  // iOS has no back gesture for an app to answer, so it never asks to leave either.
-  for (const method of ['save', 'share']) assert.ok(swift.includes(`CAPPluginMethod(name: "${method}"`), method);
+  // iOS has no back gesture for an app to answer, so nothing there asks to leave or about back.
+  for (const method of calls) if (!['leave', 'setBack'].includes(method)) swiftOffers(swift, method);
   assert.ok(swift.includes('notifyListeners("fileOpened"'));
 
-  assert.match(await read('ios/App/App/AtlasViewController.swift'), /registerPluginInstance\(AtlasShellPlugin\(\)\)/);
+  assert.match(controller, /registerPluginInstance\(AtlasShellPlugin\(\)\)/);
   assert.match(await read('ios/App/App/SceneDelegate.swift'), /rootViewController = AtlasViewController\(\)/);
-  assert.match(await read('android/app/src/main/java/com/companionintelligence/atlas/MainActivity.java'),
-    /registerPlugin\(AtlasShellPlugin\.class\);\s+super\.onCreate/);
+  assert.match(activity, /registerPlugin\(AtlasShellPlugin\.class\);[\s\S]+super\.onCreate/);
 });
 
-test('Both apps are offered for the map files Atlas imports', async () => {
-  const plist = await readFile(path.join(here, '../ios/App/App/Info.plist'), 'utf8');
-  const manifest = await readFile(path.join(here, '../android/app/src/main/AndroidManifest.xml'), 'utf8');
-  for (const type of ['com.google.earth.kml', 'com.google.earth.kmz', 'com.topografix.gpx', 'public.geojson']) {
-    assert.ok(plist.includes(`<string>${type}</string>`), type);
+test('Both apps keep a sign-in with their own plugin, under the name the viewer asks for', async () => {
+  const viewer = await read('../src/memory/nativeKeychain.ts');
+  const swift = await read('ios/App/App/AtlasKeychainPlugin.swift');
+  const java = await read('android/app/src/main/java/com/companionintelligence/atlas/AtlasKeychainPlugin.java');
+
+  const name = /nativePlugin<SecureStorage>\('(\w+)'\)/.exec(viewer)?.[1];
+  assert.ok(swift.includes(`jsName = "${name}"`));
+  assert.ok(java.includes(`@CapacitorPlugin(name = "${name}")`));
+  for (const method of ['get', 'set', 'remove']) {
+    swiftOffers(swift, method);
+    javaOffers(java, method);
   }
+  // What readSecret takes for an empty key. Anything else counts as a sign-in it could not open.
+  for (const plugin of [swift, java]) assert.ok(plugin.includes('reject("Item with given key does not exist")'));
+
+  assert.match(controller, /registerPluginInstance\(AtlasKeychainPlugin\(\)\)/);
+  assert.match(activity, /registerPlugin\(AtlasKeychainPlugin\.class\);[\s\S]+super\.onCreate/);
+});
+
+test('Both apps are offered for the map files Atlas imports', () => {
+  // iOS knows GeoJSON from version 18 on, and the other three from the app that declares them.
+  const declared = plist.slice(plist.indexOf('<key>UTImportedTypeDeclarations</key>'));
+  for (const type of ['com.google.earth.kml', 'com.google.earth.kmz', 'com.topografix.gpx', 'public.geojson']) {
+    assert.equal(plist.split(`<string>${type}</string>`).length - 1, 2, `${type}: opened and declared`);
+    assert.ok(declared.includes(`<string>${type}</string>`), `${type}: declared`);
+  }
+  const filters = (type) => manifest.split(`android:mimeType="${type}"`).length - 1;
   for (const type of ['application/vnd.google-earth.kml+xml', 'application/vnd.google-earth.kmz', 'application/gpx+xml', 'application/geo+json']) {
-    assert.equal(manifest.split(`android:mimeType="${type}"`).length - 1, 2, `${type}: opened and shared`);
+    assert.equal(filters(type), 2, `${type}: opened and shared`);
+  }
+  for (const type of ['application/octet-stream', 'application/json', 'application/xml', 'text/xml']) {
+    assert.equal(filters(type), 1, `${type}: shared, and not offered for every file that is opened`);
   }
 });
 
 // color-mix() needs Safari 16.2 and Chrome 111. An older one draws panels with no background.
 test('Atlas mobile runs only where the interface can be drawn', async () => {
-  const project = await readFile(path.join(here, '../ios/App/App.xcodeproj/project.pbxproj'), 'utf8');
+  const project = await read('ios/App/App.xcodeproj/project.pbxproj');
   const targets = [...project.matchAll(/IPHONEOS_DEPLOYMENT_TARGET = ([\d.]+);/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(targets)], ['16.4']);
   assert.match(config, /minWebViewVersion: 111\b/);
-  const page = /errorPath: '([^']+)'/.exec(config)?.[1];
-  await readFile(path.join(here, '../../public', page), 'utf8');
+
+  // Android only. As Capacitor's error page it would also show on an iPhone, after any failed load.
+  assert.doesNotMatch(config, /^\s*errorPath:/m);
+  const page = /file:\/\/\/android_asset\/([\w-]+\.html)/.exec(activity)?.[1];
+  assert.doesNotMatch(await read(`android/app/src/main/assets/${page}`), /<script|<link|\bsrc=/, 'it has to work alone');
+});
+
+test('The iPhone app asks only for what Atlas does', async () => {
+  const asks = [...plist.matchAll(/<key>(NS\w+UsageDescription)<\/key>\s*<string>[^<]+<\/string>/g)].map((m) => m[1]);
+  assert.deepEqual(asks.sort(), [
+    'NSLocationAlwaysAndWhenInUseUsageDescription',
+    'NSLocationWhenInUseUsageDescription',
+    'NSPhotoLibraryAddUsageDescription', // iOS offers to save a picture that is pressed for long
+  ]);
+  // iOS ends an app that opens the camera without a text for it, so the file picker must not offer it.
+  const accept = /INTEROP_ACCEPT = '([^']+)'/.exec(await read('../src/interop/detectFormat.ts'))?.[1];
+  assert.doesNotMatch(accept ?? '*/*', /image|video|audio|\*\/\*/);
+});
+
+test('The privacy manifest lists what can leave the device, and nothing else', async () => {
+  const privacy = await read('ios/App/App/PrivacyInfo.xcprivacy');
+  const collected = [...privacy.matchAll(
+    /<string>NSPrivacyCollectedDataType(\w+)<\/string>\s*<key>NSPrivacyCollectedDataTypeLinked<\/key>\s*<(\w+)\/>\s*<key>NSPrivacyCollectedDataTypeTracking<\/key>\s*<(\w+)\/>/g,
+  )].map(([, type, linked, tracking]) => [type, linked, tracking].join(' '));
+  assert.deepEqual(collected.sort(), [
+    'EmailAddress true false',
+    'Name true false',
+    'OtherUserContent true false',
+    'PreciseLocation true false',
+    'SearchHistory false false',
+    'UserID true false',
+  ]);
+  assert.equal(privacy.split('<key>NSPrivacyCollectedDataType</key>').length - 1, collected.length);
+  assert.match(privacy, /<key>NSPrivacyAccessedAPITypes<\/key>\s*<array\/>/);
+});
+
+test('Android copies nothing of the app into a backup or to a new phone', async () => {
+  for (const setting of ['allowBackup="false"', 'fullBackupContent="false"', 'dataExtractionRules="@xml/data_extraction_rules"']) {
+    assert.ok(manifest.includes(`android:${setting}`), setting);
+  }
+  const rules = await read('android/app/src/main/res/xml/data_extraction_rules.xml');
+  for (const section of ['cloud-backup', 'device-transfer']) {
+    const excluded = [...rules.slice(rules.indexOf(`<${section}>`), rules.indexOf(`</${section}>`))
+      .matchAll(/<exclude domain="(\w+)" path="\." \/>/g)].map((m) => m[1]);
+    assert.deepEqual(excluded.sort(), ['database', 'device_database', 'device_file', 'device_root', 'device_sharedpref',
+      'external', 'file', 'root', 'sharedpref'], section);
+  }
+});
+
+// Starting the activity again loads the globe again, and what was open is gone.
+test('Android keeps the page through a new window, text size or input', () => {
+  const kept = /android:configChanges="([^"]+)"/.exec(manifest)?.[1].split('|') ?? [];
+  for (const change of ['colorMode', 'density', 'fontScale', 'fontWeightAdjustment', 'keyboard', 'keyboardHidden',
+    'layoutDirection', 'locale', 'navigation', 'orientation', 'screenLayout', 'screenSize', 'smallestScreenSize',
+    'touchscreen', 'uiMode']) assert.ok(kept.includes(change), change);
+});
+
+test('Android shows alerts with the Atlas mark, and asks for nothing alarms would need', async () => {
+  for (const permission of ['SCHEDULE_EXACT_ALARM', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK']) {
+    assert.match(manifest, new RegExp(`android\\.permission\\.${permission}" tools:node="remove"`));
+  }
+  // The release build drops what no code names, and this is named in the configuration alone.
+  const icon = /smallIcon: '(\w+)'/.exec(config)?.[1];
+  assert.match(await read(`android/app/src/main/res/drawable/${icon}.xml`), /<vector/);
+  assert.ok((await read('android/app/src/main/res/raw/keep.xml')).includes(`"@drawable/${icon}"`));
 });

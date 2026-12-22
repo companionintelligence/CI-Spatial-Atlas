@@ -53,7 +53,7 @@ import { TimeMachine } from './ui/TimeMachine.js';
 import { CommandPalette } from './ui/CommandPalette.js';
 import { MemoryConnection } from './ui/MemoryConnection.js';
 import { isNativeShell } from './native/bridge.js';
-import { escapePageLayer, onBack, onFileOpened } from './native/atlasShell.js';
+import { escapePageLayer, onBack, onFileOpened, watchBack } from './native/atlasShell.js';
 import { onDesktopFileOpened } from './native/desktopShell.js';
 import { memoryConnectAvailable } from './memory/available.js';
 import { opensOnMyMap, rememberMyMap } from './story/myMap.js';
@@ -90,6 +90,7 @@ import { ScrapbookDrawer, type SaveState } from './ui/ScrapbookDrawer.js';
 import { PeoplePanel, groupByPerson, type PersonGroup } from './ui/PeoplePanel.js';
 import { saveStoryToMemory } from './memory/client.js';
 import { StoryLoadError } from './ui/StoryLoadError.js';
+import { locationAvailable, nearbyAlertsAvailable } from './location/platform.js';
 import { useDeviceLocation } from './location/useDeviceLocation.js';
 import type { DevicePosition } from './location/logic.js';
 
@@ -1657,34 +1658,40 @@ export function AtlasApp() {
   }, [takesFiles]);
 
   // Android's back gesture closes what is on top, in the order the layers cover each other. With
-  // nothing left to close, it leaves the app.
-  const goBack = useRef<() => boolean>(() => false);
-  goBack.current = () => {
-    const closeFirst = (...layers: [open: boolean, close: () => void][]) => {
-      const top = layers.find(([open]) => open);
-      top?.[1]();
-      return top !== undefined;
-    };
-    return escapePageLayer('dialog[open]')
-      || closeFirst(
-        [paletteOpen, closePalette],
-        [lightbox !== null, closeLightbox],
-        [shareOpen, closeShare],
-        [presenting, exitPresent],
-      )
-      || escapePageLayer('.time-jump, .atlas-more[open], .memory-detail.mobile-expanded')
-      || closeFirst(
-        [layersOpen, () => setLayersOpen(false)],
-        [openDrawer !== null, () => setOpenDrawer(null)],
-        [journalOpen, () => setJournalOpen(false)],
-        [drawing, () => setDrawing(false)],
-        [cleanView, () => setCleanView(false)],
-        [focusedNote !== null, closeNote],
-        [focusedPlace !== null, closePlace],
-        [focusedId !== null, () => { pause(); setFocusedId(null); }],
-      );
+  // nothing left to close, it is Android's own again and leaves the app.
+  const closeTop = useRef<() => (() => void) | undefined>(() => undefined);
+  closeTop.current = () => {
+    const onPage = (selector: string): [open: boolean, close: () => void] =>
+      [document.querySelector(selector) !== null, () => { escapePageLayer(selector); }];
+    const layers: [open: boolean, close: () => void][] = [
+      onPage('dialog[open]'),
+      [paletteOpen, closePalette],
+      [lightbox !== null, closeLightbox],
+      [shareOpen, closeShare],
+      [presenting, exitPresent],
+      onPage('.time-jump, .atlas-more[open], .memory-detail.mobile-expanded'),
+      [layersOpen, () => setLayersOpen(false)],
+      [openDrawer !== null, () => setOpenDrawer(null)],
+      [journalOpen, () => setJournalOpen(false)],
+      [drawing, () => setDrawing(false)],
+      [cleanView, () => setCleanView(false)],
+      [focusedNote !== null, closeNote],
+      [focusedPlace !== null, closePlace],
+      [focusedId !== null, () => { pause(); setFocusedId(null); }],
+    ];
+    return layers.find(([open]) => open)?.[1];
   };
-  useEffect(() => onBack(() => goBack.current()), []);
+  useEffect(() => {
+    const stops = [
+      onBack(() => {
+        const close = closeTop.current();
+        close?.();
+        return close !== undefined;
+      }),
+      watchBack(() => closeTop.current() !== undefined),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, []);
   const importedIds = useMemo(
     () => importedOverlayIds(imported.items, standaloneStory),
     [imported.items, standaloneStory],
@@ -1973,8 +1980,10 @@ export function AtlasApp() {
               <label className="vis-row"><input type="checkbox" checked={sound} onChange={toggleSound}/>Sound effects</label>
               {typeof navigator.gpu !== 'undefined' && <label className="vis-row"><input type="checkbox" checked={enhanced}
                 onChange={() => setEnhanced(v => !v)}/>Atmosphere effects</label>}
-              <label className="vis-row"><input type="checkbox" checked={device.locating} onChange={device.toggleLocating}/>Show my location</label>
-              <label className="vis-row"><input type="checkbox" checked={device.nearby} onChange={device.toggleNearby}/>Nearby memory alerts</label>
+              {locationAvailable() && <label className="vis-row"><input type="checkbox" checked={device.locating}
+                onChange={device.toggleLocating}/>Show my location</label>}
+              {nearbyAlertsAvailable() && <label className="vis-row"><input type="checkbox" checked={device.nearby}
+                onChange={device.toggleNearby}/>Nearby memory alerts</label>}
               {!phone && <label className="vis-row"><input type="checkbox" checked={shortcuts} onChange={toggleShortcuts}/>Keyboard shortcuts</label>}
             </>}
             onToggleSun={toggleSun}

@@ -2,18 +2,27 @@ import Capacitor
 import UIKit
 
 /// What the iPhone and iPad app adds to the bundled viewer: the share sheet for its files and
-/// links, and the map files other apps open in Atlas. The viewer's half is
-/// viewer-react/src/native/atlasShell.ts.
+/// links, the map files other apps open in Atlas, and a second copy of what people make. The
+/// viewer's half is viewer-react/src/native/atlasShell.ts and, for the copy, keptData.ts beside it.
 @objc(AtlasShellPlugin)
 final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "AtlasShellPlugin"
     let jsName = "AtlasShell"
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "keep", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "kept", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readKept", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise)
     ]
 
+    /// Where files wait on their way in or out. Emptied at every start, because the page can take
+    /// its time to read one, and iOS may end the app before a share sheet closes.
+    private let passing = FileManager.default.temporaryDirectory.appendingPathComponent("AtlasShell", isDirectory: true)
+
     override func load() {
+        try? FileManager.default.removeItem(at: passing)
         NotificationCenter.default.addObserver(self, selector: #selector(openFile(_:)),
                                                name: .capacitorOpenURL, object: nil)
     }
@@ -46,6 +55,61 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
         present(url, for: call) {}
     }
 
+    /// Keeps a copy, in place of an earlier one with the same name.
+    @objc func keep(_ call: CAPPluginCall) {
+        answer(call) { copies in
+            try Data(call.getString("text", "").utf8).write(to: self.file(for: call, in: copies), options: .atomic)
+            return [:]
+        }
+    }
+
+    /// The names of the copies.
+    @objc func kept(_ call: CAPPluginCall) {
+        answer(call) { copies in
+            ["names": try FileManager.default.contentsOfDirectory(atPath: copies.path).filter(self.isCopy)]
+        }
+    }
+
+    @objc func readKept(_ call: CAPPluginCall) {
+        answer(call) { copies in
+            ["text": try String(contentsOf: self.file(for: call, in: copies), encoding: .utf8)]
+        }
+    }
+
+    /// Deletes one copy, or all of them when no name is given.
+    @objc func forget(_ call: CAPPluginCall) {
+        answer(call) { copies in
+            let gone = call.getString("name") == nil ? copies : try self.file(for: call, in: copies)
+            if FileManager.default.fileExists(atPath: gone.path) { try FileManager.default.removeItem(at: gone) }
+            return [:]
+        }
+    }
+
+    private func answer(_ call: CAPPluginCall, _ work: (URL) throws -> [String: Any]) {
+        do {
+            var copies = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                     appropriateFor: nil, create: true)
+                .appendingPathComponent("kept", isDirectory: true)
+            try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+            // What people make stays on this device, so it goes into no backup either.
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try copies.setResourceValues(values)
+            call.resolve(try work(copies))
+        } catch {
+            call.reject("The copies on this device couldn’t be reached.", nil, error)
+        }
+    }
+
+    private func file(for call: CAPPluginCall, in copies: URL) throws -> URL {
+        guard let name = call.getString("name"), isCopy(name) else { throw CocoaError(.fileNoSuchFile) }
+        return copies.appendingPathComponent(name)
+    }
+
+    private func isCopy(_ name: String) -> Bool {
+        name.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil
+    }
+
     private func present(_ item: URL, for call: CAPPluginCall, done: @escaping () -> Void) {
         DispatchQueue.main.async { [weak self] in
             guard let controller = self?.bridge?.viewController, let view = controller.view else {
@@ -67,8 +131,8 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// iOS leaves a copy of an opened file in Documents/Inbox. It is moved to a temporary folder,
-    /// so the copies don’t pile up there.
+    /// iOS leaves a copy of an opened file in Documents/Inbox. It is moved out, so the copies don’t
+    /// pile up there.
     @objc private func openFile(_ notification: Notification) {
         guard let opened = (notification.object as? [String: Any])?["url"] as? URL, opened.isFileURL else { return }
         do {
@@ -84,7 +148,7 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// A file of this name in a folder of its own, so two files never meet.
     private func temporaryFile(named name: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = passing.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent((name as NSString).lastPathComponent)
     }

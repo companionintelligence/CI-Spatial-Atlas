@@ -1,6 +1,9 @@
 /**
- * The phone's secure storage: the Keychain on iOS, the Keystore on Android. Outside
+ * The phone's secure storage: the Keychain on iOS, a key of the Keystore on Android. Outside
  * the native apps there is none, and nothing here reads or writes anything.
+ *
+ * The other half is AtlasKeychainPlugin, in viewer-react/mobile/ios/App/App and in
+ * viewer-react/mobile/android/app/src/main/java/com/companionintelligence/atlas.
  */
 import { nativePlugin } from '../native/bridge.js';
 
@@ -10,12 +13,16 @@ interface SecureStorage {
   remove(options: { key: string }): Promise<{ value: boolean }>;
 }
 
+/** The apps' own plugin. It took the name of the package it replaced, along with what that saved. */
 const keychain = () => nativePlugin<SecureStorage>('SecureStoragePlugin');
 
 /** The longest a launch waits for the Keychain before it opens the demo instead. */
 const READ_TIMEOUT_MS = 3000;
 
-/** The stored value, or null when nothing is stored or the Keychain does not answer. */
+/**
+ * The stored value, or null when nothing is stored or the Keychain does not answer in time. Rejects
+ * when there may be a value and the phone could not read it.
+ */
 export async function readSecret(key: string): Promise<string | null> {
   const store = keychain();
   if (!store) return null;
@@ -24,28 +31,28 @@ export async function readSecret(key: string): Promise<string | null> {
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), READ_TIMEOUT_MS);
   });
-  // The plugin rejects a key it has never stored, so a rejection is the normal empty case.
-  const read = store.get({ key }).then(({ value }) => value || null, () => null);
+  const read = store.get({ key }).then(({ value }) => value || null, (error: unknown) => {
+    // How both apps refuse a key that holds nothing.
+    if (/does not exist/.test(String((error as { message?: unknown } | null)?.message))) return null;
+    throw error;
+  });
   return Promise.race([read, late]).finally(() => clearTimeout(timer));
 }
 
-/** Store a value. Returns false when the Keychain refuses it. */
+/** Store a value. Returns false when the phone did not, which only reading it back can tell. */
 export async function writeSecret(key: string, value: string): Promise<boolean> {
   const store = keychain();
   if (!store) return false;
 
   try {
-    return (await store.set({ key, value })).value;
+    await store.set({ key, value });
+    return (await store.get({ key })).value === value;
   } catch {
     return false;
   }
 }
 
-/** Remove a stored value. A key that was never stored is not an error. */
+/** Remove a stored value, if there is one. Rejects when it is still there. */
 export async function removeSecret(key: string): Promise<void> {
-  try {
-    await keychain()?.remove({ key });
-  } catch {
-    // Already absent, which is the state we wanted.
-  }
+  await keychain()?.remove({ key });
 }

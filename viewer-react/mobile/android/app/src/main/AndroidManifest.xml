@@ -2,20 +2,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- No cloud or device-transfer backup. The WebView keeps the scrapbook and layer lists in local
-         storage, and restoring them onto another device is a privacy decision (STORE_SUBMISSION.md)
-         that is not made yet. Cleartext HTTP is refused: every endpoint the app talks to is HTTPS. -->
+    <!-- Nothing goes into a backup or over to a new phone (data_extraction_rules.xml says why, and
+         decides it from Android 12, where allowBackup alone doesn't stop every transfer). Cleartext
+         HTTP is refused: every endpoint the app talks to is HTTPS. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="false"
         android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/AppTheme">
+        android:theme="@style/AppTheme"
+        tools:targetApi="33">
 
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density|fontScale|fontWeightAdjustment|layoutDirection|touchscreen|colorMode"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
@@ -38,6 +42,9 @@
                 <data android:mimeType="application/gpx+xml" />
                 <data android:mimeType="application/geo+json" />
             </intent-filter>
+            <!-- Android has no type of its own for GPX and GeoJSON, so many apps share them under one
+                 of the last four. The filter above leaves those out: it would offer Atlas for every
+                 file of an unknown kind. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -46,6 +53,10 @@
                 <data android:mimeType="application/vnd.google-earth.kmz" />
                 <data android:mimeType="application/gpx+xml" />
                 <data android:mimeType="application/geo+json" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/xml" />
             </intent-filter>
 
         </activity>
@@ -59,6 +70,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- Puts scheduled alerts back after a restart. Atlas schedules none (see below). -->
+        <receiver
+            android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver"
+            tools:node="remove" />
     </application>
 
     <!-- Permissions -->
@@ -66,12 +82,21 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Position is read only while the app is in the foreground, to show where the user is and to
-         raise a nearby-memory alert. There is deliberately no ACCESS_BACKGROUND_LOCATION. -->
+         raise a nearby-memory alert. Approximate is enough for the first, so precise is asked for
+         only when alerts are switched on. There is deliberately no ACCESS_BACKGROUND_LOCATION. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
-    <!-- The local-notifications plugin merges SCHEDULE_EXACT_ALARM. The viewer never schedules an
-         alert for later (each one fires at once), so the exact-alarm permission is not needed and
-         Play asks for a justification for it. Removed from the merged manifest. -->
+    <!-- Atlas works without either. Stores read the location permissions as a need for GPS, and
+         leave Atlas out on tablets and computers that have none. -->
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- The local-notifications plugin merges these three, for alerts set for a later time. Every
+         Atlas alert shows at once, and Play asks for a reason for an exact alarm. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
 </manifest>

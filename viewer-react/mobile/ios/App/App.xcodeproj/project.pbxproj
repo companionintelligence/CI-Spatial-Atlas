@@ -19,6 +19,7 @@
 		5E1A0C7B2D4F9A1B3C5D7E01 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5E1A0C7B2D4F9A1B3C5D7E02 /* PrivacyInfo.xcprivacy */; };
 		5E1A0C7B2D4F9A1B3C5D7E11 /* AtlasShellPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A0C7B2D4F9A1B3C5D7E12 /* AtlasShellPlugin.swift */; };
 		5E1A0C7B2D4F9A1B3C5D7E13 /* AtlasViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A0C7B2D4F9A1B3C5D7E14 /* AtlasViewController.swift */; };
+		5E1A0C7B2D4F9A1B3C5D7E15 /* AtlasKeychainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A0C7B2D4F9A1B3C5D7E16 /* AtlasKeychainPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,6 +38,7 @@
 		5E1A0C7B2D4F9A1B3C5D7E03 /* version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = version.xcconfig; path = ../version.xcconfig; sourceTree = SOURCE_ROOT; };
 		5E1A0C7B2D4F9A1B3C5D7E12 /* AtlasShellPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtlasShellPlugin.swift; sourceTree = "<group>"; };
 		5E1A0C7B2D4F9A1B3C5D7E14 /* AtlasViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtlasViewController.swift; sourceTree = "<group>"; };
+		5E1A0C7B2D4F9A1B3C5D7E16 /* AtlasKeychainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtlasKeychainPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -74,6 +76,7 @@
 			children = (
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				5E1A0C7B2D4F9A1B3C5D7E14 /* AtlasViewController.swift */,
+				5E1A0C7B2D4F9A1B3C5D7E16 /* AtlasKeychainPlugin.swift */,
 				5E1A0C7B2D4F9A1B3C5D7E12 /* AtlasShellPlugin.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
@@ -173,6 +176,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				5E1A0C7B2D4F9A1B3C5D7E13 /* AtlasViewController.swift in Sources */,
+				5E1A0C7B2D4F9A1B3C5D7E15 /* AtlasKeychainPlugin.swift in Sources */,
 				5E1A0C7B2D4F9A1B3C5D7E11 /* AtlasShellPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

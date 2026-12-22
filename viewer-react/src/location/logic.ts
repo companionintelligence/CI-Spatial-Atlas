@@ -50,6 +50,12 @@ export interface PositionFix {
 export type LocationAccess = 'granted' | 'denied' | 'prompt' | 'unavailable';
 export type NotificationAccess = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
+export interface LocationPermission {
+  access: LocationAccess;
+  /** False when only approximate location is allowed, which is a few kilometres wide. */
+  precise: boolean;
+}
+
 /** What the "Show my location" control is doing. */
 export type LocationStatus =
   | 'off'
@@ -61,7 +67,7 @@ export type LocationStatus =
   | 'error';
 
 /** What the "Nearby memories" control can do. */
-export type NotifyStatus = 'off' | 'on' | 'blocked' | 'unsupported';
+export type NotifyStatus = 'off' | 'on' | 'approximate' | 'blocked' | 'unsupported';
 
 const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
 
@@ -103,6 +109,14 @@ export function nearbyMemories(
     }
   }
   return found.sort((a, b) => a.distanceMetres - b.distanceMetres);
+}
+
+/**
+ * Whether a fix is too rough to say what is within the nearby radius. An iPhone with Precise
+ * Location off reports its permission as granted, so only the fix itself shows it.
+ */
+export function tooRoughForNearby({ accuracyMetres }: DevicePosition): boolean {
+  return accuracyMetres !== null && accuracyMetres > NEARBY_RADIUS_METRES;
 }
 
 /**
@@ -174,6 +188,15 @@ export function locationAccessFromState(state: unknown): LocationAccess {
   if (state === 'denied') return 'denied';
   if (state === 'prompt' || state === 'prompt-with-rationale') return 'prompt';
   return 'unavailable';
+}
+
+/**
+ * People can allow approximate location alone. Android then grants `coarseLocation` and not
+ * `location`, which stands for both. iOS reports one state for the two.
+ */
+export function locationPermissionFrom(state: { location: unknown; coarseLocation: unknown }): LocationPermission {
+  if (locationAccessFromState(state.location) === 'granted') return { access: 'granted', precise: true };
+  return { access: locationAccessFromState(state.coarseLocation), precise: false };
 }
 
 export function notificationAccessFromState(state: unknown): NotificationAccess {
@@ -248,10 +271,12 @@ export function locationNote(status: LocationStatus): string | null {
 /** Short user-facing message for a notification status, or null when none is needed. */
 export function notifyNote(status: NotifyStatus): string | null {
   switch (status) {
+    case 'approximate':
+      return 'Nearby memory alerts need precise location. Allow it in your device settings.';
     case 'blocked':
       return 'Notifications are blocked for Companion Atlas. Allow them in your device settings to get nearby alerts.';
     case 'unsupported':
-      return 'This browser cannot show notifications, so nearby alerts are off.';
+      return 'Notifications are not available here, so nearby alerts are off.';
     default:
       return null;
   }
