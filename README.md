@@ -47,10 +47,12 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 ## Features
 
 - **One viewer, two renderers, one model.** `rendererForDevice()` picks the
-  Resium/Cesium globe on desktop and mobile, and the React-Three-Fiber +
-  `@react-three/xr` globe in a headset (Cesium has no WebXR). Both read the
-  same `Story` from `@companion-atlas/story`, so a feature is added once.
-  Force either with `?renderer=cesium` or `?renderer=xr`.
+  Resium/Cesium globe on computers, phones and tablets, and the
+  React-Three-Fiber + `@react-three/xr` globe in a headset (Cesium has no
+  WebXR). Both read the same `Story` from `@companion-atlas/story`, so a
+  feature is added once, and each downloads only its own engine. Force either
+  with `?renderer=cesium` or `?renderer=xr`. `/headset/` is the headset globe
+  on a page of its own that opens in VR by itself.
 - **Many inputs, one `Story`.** Load a URL, a local draft or a Memory query, or
   import KML, GPX, GeoJSON or an Atlas story file. GPX waypoints, routes and
   track segments reach both the web and WebXR views. Any
@@ -77,15 +79,19 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 - **Historical time and weather.** The clock uses the historical time zone at
   each stop. Hourly station reports and sky effects follow the photo's local
   time ([`docs/HISTORICAL-WEATHER.md`](docs/HISTORICAL-WEATHER.md)).
-- **WebXR.** Grab-to-rotate and squeeze-to-zoom, memory pins, a wrist menu and
-  an immersive Street View photo sphere. Choose a memory, then **Street View ·
-  360°** on the off hand. Push the stick up to follow a street, down for the
+- **WebXR.** Grab-to-rotate and squeeze-to-zoom, memory pins, a list on the
+  other hand and an immersive Street View photo sphere. The trigger, a hand's
+  pinch, and a look and pinch choose pins and rows the same way: on release, and
+  only what the press began on. Everything a button does is also a row in the
+  list, under **Controls help**. Choose the hand that points in the comfort
+  settings, or with `?hand=left` in a link. `?tiles=satellite` keeps the flat
+  satellite map; older links with `?tiles=esri` still work.
+- **Street View in VR.** Choose a memory, then **Street View · 360°** on the
+  off hand. Push the stick up to follow a street, down for the
   opposite direction or sideways to turn 30°; B and Y step through linked
   panoramas, and **B · Find a nearby street** looks for connected imagery
   within about 72 m. A or X returns to the same place on the globe. Panoramas
   are monoscopic photos with no invented depth, dated by their capture.
-  Controller triggers select pins and wrist controls. Tracked-hand pinches can
-  grab the globe, but wrist rows and comfort toggles still need a controller.
 - **Offline maps on a Marketplace server.** A server can save satellite imagery
   for local use in the browser and WebXR ([`docs/OFFLINE-MAPS.md`](docs/OFFLINE-MAPS.md)).
 - **MCP API.** The processing server (`server/`) exposes 11 tools —
@@ -136,7 +142,8 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
   captured on a different date.
 - In the headset browser, **Details** opens the weather, place and caption
   tools before entering VR, and **Controls** picks a chapter. In VR, B and Y
-  move between stops and clicking the left stick plays or pauses.
+  move between stops and clicking the left stick plays or pauses. The same
+  controls are rows in the list on your other hand, under **Controls help**.
 
 ## How it fits together
 
@@ -321,9 +328,19 @@ npm run open:ios             # Xcode  (or: npm run open:android)
 ```
 
 The `VITE_*` settings are baked in when the web bundle is built (there is no
-`?memory=` inside the app). Toolchain requirements (Xcode 26+, JDK 21,
-Android SDK 36), signing and the store checklist are in
+`?memory=` inside the app). Toolchain requirements (Xcode 26+, Android SDK 36
+and JDK 21, which an Android Studio that brings Java 25 needs beside it),
+signing and the store checklist are in
 [`viewer-react/mobile/README.md`](viewer-react/mobile/README.md) and
+[`STORE_SUBMISSION.md`](viewer-react/mobile/STORE_SUBMISSION.md).
+
+### Meta Quest
+
+[`viewer-react/quest/`](viewer-react/quest) holds the settings of the Quest app
+(`com.companionintelligence.atlas.quest`): an Android package, made with Meta's
+bubblewrap tool, that opens `https://atlas.ci.computer/headset/` in VR on Quest 3
+and 3S. It has no viewer of its own, so the website is deployed first, and a
+fault in `/headset/` is a fault in the app. How to build and sign it is in
 [`STORE_SUBMISSION.md`](viewer-react/mobile/STORE_SUBMISSION.md).
 
 ### Install as a web app (PWA)
@@ -338,16 +355,23 @@ tailnet certificate first.
 
 | File | What it is |
 |---|---|
-| `viewer-react/public/manifest.webmanifest` | name, `display: standalone`, `#041620`, 192 / 512 / maskable icons |
-| `viewer-react/public/icons/` | copied byte for byte from `@companionintelligence/assets` 1.5.1 |
+| `viewer-react/public/manifest.webmanifest` | the app at `/`: name, colours, icons, and the map files it opens |
+| `viewer-react/public/headset/manifest.webmanifest` | the app at `/headset/`, which the Quest app wraps and PICO can open straight in VR |
+| `viewer-react/public/.well-known/assetlinks.json` | the Android apps that may open the site as their own; empty until the Quest app has a signing key |
+| `viewer-react/public/icons/` | the globe mark, as SVG and PNG |
 | `viewer-react/public/sw.js` | the service worker |
-| `viewer-react/public/offline/` | the page shown when a page load cannot reach the network, served at `/offline/` (a folder, because Cloudflare redirects `.html` URLs and a navigation cannot use the redirect) |
+| `viewer-react/public/offline/` | the pages shown when a page load cannot reach the network: `/offline/`, and `/offline/headset/`, which says it inside VR (folders, because Cloudflare redirects `.html` URLs and a navigation cannot use the redirect) |
 | `viewer-react/src/pwa/registerServiceWorker.ts` | registers the worker in production builds; skipped in the Capacitor shells and inside iframes |
 
 The worker is deliberately small. It never caches the app, Cesium, imagery,
 stories or anything from a Memory server or the API, and never writes to a
-cache after install. Its one job is to show `/offline/` when a page load cannot
-reach the network.
+cache after install. It shows `/offline/` when a page load cannot reach the
+network, or `/offline/headset/` for the headset page, once Atlas has been opened
+online. It also brings Atlas to the front when someone taps a nearby alert.
+
+In Chrome and Edge on a computer, the installed app can open `.kml`, `.kmz`,
+`.gpx` and `.geojson` files. The browser asks for both manifests with the
+visitor's cookies, so that they also arrive behind a Hub's sign-in.
 
 **An installed Atlas starts at `/`, so it loses URL parameters.** Every launch
 from the home screen drops them, `?memory=` and `?story=` included. An address that the person
@@ -357,7 +381,7 @@ Hub: it opens the sample until the person enters an address, unless its bundle w
 built with `VITE_MEMORY_URL` (a build argument in `viewer-react/Dockerfile`).
 
 The image's nginx config serves `/sw.js` with `Cache-Control: no-cache` and
-`/manifest.webmanifest` as `application/manifest+json`. To check
+both manifests as `application/manifest+json`. To check
 installability, run `npm run build` and `npm run preview -w viewer-react`, then
 open DevTools → Application → Manifest.
 
@@ -369,14 +393,15 @@ open DevTools → Application → Manifest.
    installs it, it deletes the `ci-atlas-offline-*` caches and unregisters
    itself.
 2. Delete the `registerServiceWorker()` call, and its import, from
-   `viewer-react/src/main.tsx`.
+   `viewer-react/src/main.tsx` and
+   `viewer-react/src/renderers/xr/headsetMain.tsx`.
 3. Deploy, and leave it deployed for weeks: a browser replaces its worker on a
    later visit.
 
 A plain revert is not enough: with `/sw.js` gone, the browser's update check
 gets a 404 and the old worker stays installed. While `sw.js` starts with the
 marker line `// atlas:service-worker-kill-switch`, `npm run build` and the unit
-tests stop requiring the offline page, the precache list, the cache fingerprint
+tests stop requiring the offline pages, the precache list, the cache fingerprint
 and the registration.
 
 </details>

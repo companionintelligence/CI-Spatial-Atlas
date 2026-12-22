@@ -21,7 +21,7 @@ These need a person with the company's accounts. None can be done from this repo
 | Apple, for the Mac | Add the macOS platform to the app record. Make a Mac Installer Distribution certificate, and a Mac App Store profile for `com.companionintelligence.atlas`. |
 | Google Play | Create the app, accept Play App Signing, make an upload key and keep it out of git, and make a service account for uploads. |
 | Microsoft | Open a Partner Center account and reserve the name. Copy the three names on its Product identity page into the repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME`. |
-| Meta Horizon | Create the app **before 15 January 2027** (section 8), make a signing key, and answer the privacy questions. |
+| Meta Horizon | Create the app **before 15 January 2027** (section 9), make a signing key, and answer the privacy questions. |
 | GitHub | Protect `main` and the `production` environment before adding any signing secret. |
 
 ## 2. Listing
@@ -171,6 +171,35 @@ repository sends a build to review or releases it.
 
 To build and sign on a Mac instead, see the [mobile README](README.md).
 
+**Meta Quest.** The app is a small Android package that opens `https://atlas.ci.computer/headset/` in VR, so the website
+is the app. Deploy it first; after that only a new name, icon, version or packaging needs an upload. Its settings are in
+[`../quest/twa-manifest.json`](../quest/twa-manifest.json): put the app id from the Horizon dashboard in `applicationId`,
+and raise `appVersionCode` for every upload. Keep the signing key outside the repository. The packaging step was written
+against version 1.24.1 of Meta's tool (`npm i -g @meta-quest/bubblewrap-cli`):
+
+```sh
+cd viewer-react/quest
+bubblewrap update --skipVersionUpgrade    # reads the icons and the manifest from the live site
+node ../scripts/patch-quest-twa.mjs
+bubblewrap build --signingKeyPath=<key> --signingKeyAlias=atlas-quest
+```
+
+The passwords go in `BUBBLEWRAP_KEYSTORE_PASSWORD` and `BUBBLEWRAP_KEY_PASSWORD`. Check `app-release-signed.apk` with
+`aapt2 dump badging` and `apksigner verify --verbose`. Then put the key's SHA-256 fingerprint in
+[`../public/.well-known/assetlinks.json`](../public/.well-known/assetlinks.json) and deploy the website again. Without it
+Android does not trust the app with the page:
+
+```json
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.companionintelligence.atlas.quest",
+    "sha256_cert_fingerprints": ["AA:BB:..."]
+  }
+}]
+```
+
 ## 8. Before pressing Submit
 
 1. The build number is new, and the build has been opened on a real device of each kind the listing names.
@@ -207,7 +236,7 @@ To build and sign on a Mac instead, see the [mobile README](README.md).
 
 | From | Store | Rule | Atlas |
 |---|---|---|---|
-| 15 January 2027 | Meta Horizon | Immersive apps created from this day must target Android API 34 | Create the record earlier |
+| 15 January 2027 | Meta Horizon | Immersive apps created from this day must target Android API 34 | The package does (`scripts/patch-quest-twa.mjs`). Create the record before then all the same |
 | 27 January 2027 | Google Play | Declaration for precise location | Text above |
 | 1 February 2027 | Google Play | 16 KB memory pages | No native code; the release checks it |
 | 1 February 2027 | Google Play | Trader declaration | **Owner** |

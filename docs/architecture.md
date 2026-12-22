@@ -56,7 +56,9 @@ reads the *same* `Story`, so a feature is added once and both renderers get it.
 
 ```mermaid
 flowchart TD
-    main["main.tsx<br/>ion token, Maps key, fonts"]
+    main["main.tsx<br/>chooses the view"]
+    map["mapApp.tsx<br/>Cesium, ion token, Maps key"]
+    headset["headset/index.html<br/>xr/headsetMain.tsx"]
     app["AtlasApp.tsx<br/>state + composition root"]
     story["story/useStory.ts"]
     model["model/atlasModel.ts<br/>Story → view-model"]
@@ -79,16 +81,18 @@ flowchart TD
         book["scrapbook/useScrapbook.ts<br/>localStorage draft"]
     end
 
-    main --> app
+    main --> pick
+    pick --> map
+    pick --> xr
+    headset --> xr
+    map --> app
     app --> story
     story --> pkg
     story --> client
     app --> model
     model --> pkg
     app --> places
-    app --> pick
-    pick --> cesium
-    pick --> xr
+    app --> cesium
     app --> shell
     app --> panels
     app --> book
@@ -96,7 +100,10 @@ flowchart TD
 
 | Module | Owns |
 |---|---|
-| `src/main.tsx` | Bootstraps: `Cesium.Ion.defaultAccessToken`, Maps key, Manrope, mounts `AtlasApp` |
+| `src/main.tsx` | Chooses the view ([§3](#3-renderer-selection)) and loads only that one, puts back what a phone app kept before the first render, and shows the start-up error |
+| `src/mapApp.tsx` | The map: sets `Cesium.Ion.defaultAccessToken` and the Maps key, and mounts `AtlasApp` |
+| `src/cesiumRuntime.ts` | Loads Cesium, a script beside the bundle, for the map only |
+| `headset/index.html`, `src/renderers/xr/headsetMain.tsx` | `/headset/`, which opens in VR by itself. The Quest app in `viewer-react/quest` is a package of it |
 | `src/AtlasApp.tsx` | Composition root — story state, selection, playback, panel wiring |
 | `src/story/useStory.ts` | Resolves the `Story` from Memory, a published URL, or the bundled sample |
 | `src/model/atlasModel.ts` | `Story` → the view-model the UI renders (`AtlasMemory`, place summaries, time-of-day) |
@@ -114,7 +121,7 @@ renderers over the same `Story`:
 
 | Result | When | What renders |
 |---|---|---|
-| `xr` | `navigator.xr.isSessionSupported('immersive-vr')` resolves true | `XRStoryScene` — R3F + `@react-three/xr` globe (Cesium has no WebXR support) |
+| `xr` | `navigator.xr.isSessionSupported('immersive-vr')` resolves true and the device is not a phone or a tablet (`isHandheld` in `rendererChoice.ts`) | `XRStoryScene` — R3F + `@react-three/xr` globe (Cesium has no WebXR support) |
 | `cesium` | everything else, and on any XR probe failure | `CesiumStoryViewer` — Resium/Cesium globe |
 
 `?renderer=cesium|xr` forces either one, which is how you drive the XR path
