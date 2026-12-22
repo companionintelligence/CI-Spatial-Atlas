@@ -1,0 +1,89 @@
+/**
+ * The story that a headset view shows, from the same places as the map's: the address, a connected
+ * Memory, or the bundled postcards. `XRAtlasApp` says on a page what `HeadsetApp` says inside VR.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { restoredView } from '../../embed/embedUrl.js';
+import { linkPhotoWeather } from '../../memory/stationWeather.js';
+import { deriveModel, nameUnplacedMemories } from '../../model/atlasModel.js';
+import { localHandoffScope, readLocalHandoff } from '../../story/localHandoff.js';
+import { isScrapbook } from '../../story/travelDisplay.js';
+import { usePlaces } from '../../story/usePlaces.js';
+import { useStory } from '../../story/useStory.js';
+import { openingMoment } from './journeyPlayback.js';
+import { storyPaths } from './pathData.js';
+import type { StoryGlobeProps } from './useStoryGlobe.js';
+
+export type XRStory =
+  | { status: 'loading' }
+  | { status: 'failed'; error: string | null; memoryUrl?: string; historyScope: boolean }
+  /** Connected, and none of the memories has a place. */
+  | { status: 'empty' }
+  | { status: 'ready'; story: StoryGlobeProps };
+
+export function useXRStory(): XRStory {
+  const { story: loadedStory, error, loading, source, isSample, memory, historyGrantActive } = useStory();
+  const [localStory, setLocalStory] = useState<typeof loadedStory>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [localLoading, setLocalLoading] = useState(true);
+  useEffect(() => {
+    if (!loadedStory || loading || error) return;
+    let live = true;
+    setLocalLoading(true);
+    void readLocalHandoff(loadedStory, source, memory)
+      .then((next) => { if (live) setLocalStory(next); })
+      .catch((reason: unknown) => {
+        if (live) setLocalError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => { if (live) setLocalLoading(false); });
+    return () => { live = false; };
+  }, [loadedStory, source, loading, error, memory]);
+  const story = localStory ?? loadedStory;
+  const model = useMemo(() => {
+    if (!story) return null;
+    const view = deriveModel(story);
+    if (localStory && loadedStory && historyGrantActive && isScrapbook(localStory)) {
+      linkPhotoWeather(view.memories, deriveModel(loadedStory).memories);
+    }
+    return view;
+  }, [story, localStory, loadedStory, historyGrantActive]);
+  const { places } = usePlaces(!localStory && !localLoading && source === 'memory' ? memory : null);
+  const named = useMemo(() => model ? nameUnplacedMemories(model.memories, places) : [], [model, places]);
+  const opening = useMemo(() => {
+    if (!model) return null;
+    const time = restoredView(window.location.search).timeMs;
+    if (time === null && isSample && !localStory) {
+      // Start the vacation at its first postcard. A saved date still wins,
+      // and the legacy demo keeps its original globe overview.
+      return story?.id === 'world-postcards'
+        ? openingMoment(model.memories, model.timeline, model.timeline.startMs) : null;
+    }
+    return openingMoment(model.memories, model.timeline, time,
+      new URLSearchParams(window.location.search).get('xrVisit'));
+  }, [model, isSample, localStory, story]);
+
+  if (loading || (loadedStory && localLoading)) return { status: 'loading' };
+  if (error || localError || !model || !story) {
+    return {
+      status: 'failed', error: error ?? localError, memoryUrl: memory?.url,
+      historyScope: historyGrantActive && !localError,
+    };
+  }
+  if (source === 'memory' && model.memories.length === 0 && storyPaths(story).length === 0) return { status: 'empty' };
+  return {
+    status: 'ready',
+    story: {
+      story,
+      memories: named,
+      places,
+      sample: isSample && !localStory && story.id === 'world-postcards',
+      draftScope: localStory ? null : source === 'memory' && memory
+        ? localHandoffScope(story, source, memory) : isSample ? story.id : null,
+      focusedId: opening?.id ?? null,
+      openingMs: opening?.timeMs ?? null,
+      localHandoff: !!localStory,
+      fromMemory: source === 'memory' || story.id === 'companion-memory',
+      dataLabel: localStory && story.provenance?.source === 'companion-atlas' ? 'Scrapbook' : localStory ? 'Local import' : isSample ? 'Demo data' : source === 'memory' ? 'Companion Memory' : isScrapbook(story) ? 'Scrapbook' : story.visibility === 'private' ? 'Private story' : 'Published story',
+    },
+  };
+}

@@ -314,15 +314,17 @@ function loadWorker({ network = {}, offline = false }: { network?: Record<string
 const SITE = {
   '/offline/': '<h1>Companion Atlas is offline</h1>',
   '/offline/offline.css': 'body{}',
+  '/offline/headset/': '<script src="/offline/headset/vr.js"></script>',
+  '/offline/headset/vr.js': 'openVR()',
   '/offline/mark.svg': '<svg/>',
   '/': '<div id="root"></div>',
   '/stories/sample-pacific-journey.json': '{}',
 };
 
-const PRECACHED = ['/offline/', '/offline/offline.css', '/offline/mark.svg'];
+const PRECACHED = ['/offline/', '/offline/offline.css', '/offline/headset/', '/offline/headset/vr.js', '/offline/mark.svg'];
 
 describe.skipIf(RETIRED)('public/sw.js: lifecycle', () => {
-  it('precaches the offline page, its stylesheet and the mark, straight from the network, and takes over at once', async () => {
+  it('precaches the offline pages and what they use, straight from the network, and takes over at once', async () => {
     const worker = loadWorker({ network: SITE });
     await worker.lifecycle('install');
 
@@ -382,6 +384,21 @@ describe.skipIf(RETIRED)('public/sw.js: page loads', () => {
     }
   });
 
+  // Nobody sees a page from inside a headset, so /headset/ gets the one that opens in VR.
+  it('answers the headset page with its own offline page', async () => {
+    const worker = loadWorker({ network: { ...SITE, '/headset/': '<h1>Atlas in VR</h1>' } });
+    await worker.lifecycle('install');
+    expect(await (await worker.dispatch('/headset/', { mode: 'navigate' }))!.text()).toBe('<h1>Atlas in VR</h1>');
+
+    worker.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    for (const path of ['/headset/', '/headset/?story=/stories/x.json']) {
+      const response = await worker.dispatch(path, { mode: 'navigate' });
+      expect(await response!.text()).toBe(SITE['/offline/headset/']);
+    }
+    // Its question whether the network is back has to reach the network.
+    expect(await worker.dispatch('/headset/', { method: 'HEAD' })).toBeNull();
+  });
+
   it('falls back to the browser error page, not an exception, if the offline page was evicted', async () => {
     const worker = loadWorker({ offline: true });
     const response = await worker.dispatch('/', { mode: 'navigate' });
@@ -413,7 +430,7 @@ describe.skipIf(RETIRED)('public/sw.js: everything else is left to the browser',
     await worker.lifecycle('install');
     worker.fetch.mockClear();
 
-    for (const path of ['/offline/offline.css', '/offline/mark.svg'] as const) {
+    for (const path of ['/offline/offline.css', '/offline/headset/vr.js', '/offline/mark.svg'] as const) {
       const response = await worker.dispatch(path);
       expect(await response!.text()).toBe(SITE[path]);
     }
@@ -436,6 +453,9 @@ describe.skipIf(RETIRED)('public/sw.js: everything else is left to the browser',
     ['an Atlas API call', '/api/stories?token=secret'],
     ['the health check', '/healthz'],
     ['the web manifest', '/manifest.webmanifest'],
+    ['the headset’s manifest', '/headset/manifest.webmanifest'],
+    ['the list of apps that may open the site as their own', '/.well-known/assetlinks.json'],
+    ['a controller model', '/xr/profiles/meta-quest-touch-plus/left.glb'],
     ['an app icon', '/icons/icon-192.png'],
     ['a font', '/assets/manrope-latin-400-normal-PaqtzbVb.woff2'],
   ])('does not intercept %s', async (_label, path) => {

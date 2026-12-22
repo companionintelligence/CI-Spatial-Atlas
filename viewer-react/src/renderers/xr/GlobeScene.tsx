@@ -22,7 +22,9 @@ import { cue } from '../../story/sound.js';
 import { weatherScenePreset } from '../historicalAtmosphere.js';
 import { ComfortField } from './ComfortField.js';
 import { ComfortPanel } from './ComfortPanel.js';
+import { facing, UP } from './headFrame.js';
 import { ImageryGlobe } from './ImageryGlobe.js';
+import { helpLines, statusHints, useInputKind, type HintOptions } from './inputHints.js';
 import { clockWeather, type PlaceNote } from './visitNote.js';
 import { MemoryPins } from './MemoryPins.js';
 import { Celestials } from './Celestials.js';
@@ -39,7 +41,8 @@ import { pathCentre, pathViewRadius, storyPaths } from './pathData.js';
 import { isPhotorealSource, isSavedSource, nextAutoTileSource, type TileSource, type PhotorealSource } from './tilePolicy.js';
 import { WristMenu } from './WristMenu.js';
 import { createWorldMotion, loadComfort, saveComfort, type ComfortSettings } from './comfort.js';
-import { framingForMemory, renderedRadius } from './memoryIndex.js';
+import { framingForMemory, renderedRadius, type MenuAction } from './memoryIndex.js';
+import { createRayInput, hearsInput, useRayInput } from './rayInput.js';
 import { CITY_RADIUS, CITY_TILT } from './journeyFlight.js';
 import type { DetailState } from './tileHealth.js';
 import {
@@ -76,17 +79,18 @@ const _forward = new Vector3();
 const _arrivalForward = new Vector3();
 const _arrivalCentre = new Vector3();
 const _arrivalQuaternion = new Quaternion();
-const _arrivalUp = new Vector3(0, 1, 0);
 
 /**
- * Which hand points at the wrist menu. Right-handed by default, `?hand=left`
- * for the other — a left-hander pointing with their off hand is the difference
- * between a menu that works and one that never gets used.
+ * The saved comfort settings. `?hand=left` in the address sets the hand that
+ * points, for a headset that someone else is setting up: a left-hander pointing
+ * with their off hand is the difference between a menu that works and one that
+ * never gets used.
  */
-const DOMINANT_HAND: XRHandedness =
-  (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('hand') === 'left'
-    ? 'left'
-    : 'right');
+function openingComfort(): ComfortSettings {
+  const saved = loadComfort();
+  const hand = new URLSearchParams(window.location.search).get('hand');
+  return hand === 'left' || hand === 'right' ? { ...saved, rightHanded: hand === 'right' } : saved;
+}
 
 export interface JourneyControls {
   travel: (memory: AtlasMemory) => void;
@@ -113,9 +117,11 @@ export interface GlobeSceneProps {
   onFocus: (memory: AtlasMemory) => void;
   onClearFocus: () => void;
   onOpenStreet?: (memory: AtlasMemory) => void;
-  onDetail: (detail: DetailState) => void;
-  controls: { current: JourneyControls | null };
-  onControlsReady: (ready: boolean) => void;
+  onDetail?: (detail: DetailState) => void;
+  controls?: { current: JourneyControls | null };
+  onControlsReady?: (ready: boolean) => void;
+  /** This is all there is: leaving it leaves Atlas. */
+  standalone?: boolean;
   source: TileSource;
   onSourceFailed: (source: TileSource, allowIon?: boolean) => void;
   onSourceChange?: (source: TileSource) => void;
@@ -160,6 +166,7 @@ export function GlobeScene({
   controls,
   onControlsReady,
   onDetail,
+  standalone = false,
   source,
   onSourceFailed,
   onSourceChange,
@@ -173,6 +180,8 @@ export function GlobeScene({
   const session = useXR((state) => state.session);
   const origin = useXR((state) => state.origin);
 
+  const rays = useMemo(createRayInput, []);
+  useRayInput(rays);
   const world = useMemo<WorldHandle>(
     () => ({
       transform: createWorldTransform(),
@@ -182,11 +191,12 @@ export function GlobeScene({
       flight: null,
       dragged: 0,
       motion: createWorldMotion(),
-      comfort: loadComfort(),
-      uiHands: new Set<XRHandedness>(),
+      comfort: openingComfort(),
+      rays,
+      seat: { position: HOME.head.clone(), quaternion: new Quaternion() },
       recenterEpoch: 0,
     }),
-    [],
+    [rays],
   );
 
   // Comfort settings live in two places on purpose: React state, so the panel
@@ -208,6 +218,9 @@ export function GlobeScene({
     },
     [world],
   );
+  const pointingHand = comfort.rightHanded ? 'right' : 'left';
+  const listHand = comfort.rightHanded ? 'left' : 'right';
+  const kind = useInputKind(session);
 
   const paths = useMemo(() => storyPaths(story), [story]);
   const routeCentre = useMemo(() => pathCentre(paths), [paths]);
@@ -279,12 +292,15 @@ export function GlobeScene({
 
   const getLiveMs = useCallback(() => liveMs.current, []);
 
-  // Update React labels and pin filters every 80ms. The celestial bodies,
-  // weather and sunlight all read the exact same live instant every frame.
+  // Update React labels and pin filters every 80ms, and four times a second in
+  // a headset, where each update takes from the time there is to draw a frame.
+  // The celestial bodies, weather and sunlight all read the exact same live
+  // instant every frame.
+  const pushEvery = session ? 250 : 80;
   const takeTime = useCallback((ms: number, flush = false) => {
     liveMs.current = ms;
     const now = performance.now();
-    if (!flush && now - lastPush.current < 80) return;
+    if (!flush && now - lastPush.current < pushEvery) return;
     lastPush.current = now;
     setTimeFiltered(true);
     setActiveMs(ms);
@@ -294,7 +310,7 @@ export function GlobeScene({
     if (!stop || Math.abs(ms - stop.timeMs) > MEMORY_WINDOW_MS) {
       if (focusedStop) onClearFocus();
     } else if (stop !== focusedStop) onFocus(stop);
-  }, [stops, journey, focusedStop, onFocus, onClearFocus, onTime]);
+  }, [stops, journey, focusedStop, onFocus, onClearFocus, onTime, pushEvery]);
 
   const selectMemoryTime = useCallback((memory: AtlasMemory) => {
     pause();
@@ -316,7 +332,7 @@ export function GlobeScene({
   }, [span, onClearFocus, onTime, pause]);
 
   // Flush on release, so letting go always lands the readout and the pin window
-  // on the instant the hand actually stopped at, not up to 200 ms short of it.
+  // on the instant the hand actually stopped at, not a moment short of it.
   const takeHands = useCallback((hands: number) => {
     if (hands === 0) takeTime(liveMs.current, true);
     else pause();
@@ -359,23 +375,19 @@ export function GlobeScene({
   }, [home, offline, memories.length, paths.length, world]);
 
   const recenter = useCallback((head: Vector3, orientation: Quaternion, stop?: AtlasMemory) => {
-    _arrivalForward.set(0, 0, -1).applyQuaternion(orientation);
     // Keep the globe at eye level even when the viewer was looking up or down.
-    _arrivalForward.y = 0;
-    if (_arrivalForward.lengthSq() < 1e-4) _arrivalForward.set(0, 0, -1);
-    _arrivalForward.normalize();
-    _arrivalCentre.copy(head).addScaledVector(_arrivalForward, 1.15);
-    _arrivalCentre.y -= 0.08;
+    const { seat } = world;
+    seat.position.copy(head);
+    seat.quaternion.setFromAxisAngle(UP, facing(orientation));
+    _arrivalCentre.set(0, -0.08, -1.15).applyQuaternion(seat.quaternion).add(head);
     cancelFlight(world);
     const place = stop ? { lat: stop.lat!, lon: stop.lon! } : home;
     frameGlobe(world.transform, { ...place, centre: _arrivalCentre, facing: head, radius: HOME.radius });
     fitOnPlay.current = true;
     // The scene panels share the arrival frame instead of staying at the
     // local-floor origin, which may be a metre from a seated viewer.
-    if (hud.current) {
-      hud.current.position.copy(head);
-      hud.current.quaternion.setFromAxisAngle(_arrivalUp, Math.atan2(-_arrivalForward.x, -_arrivalForward.z));
-    }
+    hud.current?.position.copy(seat.position);
+    hud.current?.quaternion.copy(seat.quaternion);
     world.recenterEpoch = (world.recenterEpoch ?? 0) + 1;
   }, [home, world]);
 
@@ -385,13 +397,20 @@ export function GlobeScene({
   // became a tiny globe off to the side in the actual headset. Rebuild arrival
   // from the first valid pose of *each* immersive session, including AR → VR.
   const arrivedInSession = useRef<XRSession | null>(null);
+  // The headset's own recentre button moves that origin under the scene. Start
+  // over from where the person is then, as for a new session.
+  const originSpace = useXR((state) => state.originReferenceSpace);
+  useEffect(() => {
+    const again = () => { arrivedInSession.current = null; };
+    originSpace?.addEventListener('reset', again);
+    return () => originSpace?.removeEventListener('reset', again);
+  }, [originSpace]);
   const recenterHeld = useRef(false);
   const routeHeld = useRef(0);
   const comfortHeld = useRef(false);
   const playHeld = useRef(false);
   const [showComfort, setShowComfort] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  const toggleHelp = useCallback(() => setShowHelp((value) => !value), []);
   const viewOrientation = useRef(new Quaternion());
   const travel = useCallback((memory: AtlasMemory) => {
     if (memory.lat == null || memory.lon == null) return;
@@ -475,9 +494,37 @@ export function GlobeScene({
     }
   }, [journey, canPlay, activeStreet, pause, takeTime, onPlaying, timeFiltered, stops, world]);
 
+  const step = useCallback((direction: number) => {
+    const stop = stepStop(stops, focusedId, direction, timeFiltered ? liveMs.current : null);
+    if (stop) travel(stop);
+  }, [stops, focusedId, timeFiltered, travel]);
+  const toggleComfortPanel = useCallback(() => {
+    cue('open');
+    setShowComfort((value) => !value);
+  }, []);
+  const leaveSession = useCallback(async () => {
+    pause();
+    await session?.end().catch(() => undefined);
+    // An installed app closes. A browser keeps its tab, which has a button for coming back.
+    if (standalone) window.close();
+  }, [pause, session, standalone]);
+  const takeControl = useCallback((action: MenuAction) => {
+    switch (action.kind) {
+      case 'help': cue('select'); setShowHelp((value) => !value); break;
+      case 'resetTime': cue('select'); resetTime(); break;
+      case 'recenter': returnGlobe(focusedStop); break;
+      case 'comfort': toggleComfortPanel(); break;
+      case 'play': togglePlayback(); break;
+      case 'step': step(action.direction); break;
+      case 'route': viewRoute(); break;
+      case 'leave': void leaveSession(); break;
+    }
+  }, [resetTime, returnGlobe, focusedStop, toggleComfortPanel, togglePlayback, step, viewRoute, leaveSession]);
+
   useFrame((_state, delta) => {
     if (!playing.current || !journey || activeStreet) return;
-    if (session ? session.visibilityState === 'hidden' : document.hidden) return;
+    // A journey waits while the headset's own menu is in front of it.
+    if (session ? !hearsInput(session) : document.hidden) return;
     const { times, duration } = journey;
     const ms = advanceStoryTime(times, liveMs.current, Math.min(delta, 0.25) * 1000 / duration);
     const ended = ms >= times[times.length - 1];
@@ -491,6 +538,7 @@ export function GlobeScene({
   // The HTML preview mounts before the R3F tree. Only enable actions
   // once the globe can handle them, independently of map tile loading.
   useLayoutEffect(() => {
+    if (!controls) return;
     controls.current = {
       travel, reset, viewRoute, togglePlayback, pause, seek,
       leave: () => { pause(); world.releaseImagery?.(); },
@@ -501,8 +549,8 @@ export function GlobeScene({
   // Handler closures change during playback. Readiness follows the lifetime
   // of the scene instead, so refreshing them never disables a focused input.
   useLayoutEffect(() => {
-    onControlsReady(true);
-    return () => onControlsReady(false);
+    onControlsReady?.(true);
+    return () => onControlsReady?.(false);
   }, [onControlsReady]);
 
   useFrame((state, _delta, frame) => {
@@ -525,15 +573,22 @@ export function GlobeScene({
     world.head.set(p.x, p.y, p.z);
     _arrivalQuaternion.set(q.x, q.y, q.z, q.w);
     viewOrientation.current.copy(_arrivalQuaternion);
+    if (arrivedInSession.current !== current) {
+      recenter(world.head, _arrivalQuaternion, focusedStop);
+      arrivedInSession.current = current;
+    }
+    if (!hearsInput(current)) {
+      // What is down under a system menu has to come up before it counts here.
+      recenterHeld.current = comfortHeld.current = true;
+      routeHeld.current = 0;
+      playHeld.current = false;
+      return;
+    }
     // A/X is the primary headset recovery action. The globe can be carried
     // away with a grip, and the wearer may have moved since entering the app.
     const { recenter: down, play, comfort: comfortDown, direction } = journeyButtons(current.inputSources, canPlay);
     const pressed = down && !recenterHeld.current;
     recenterHeld.current = down;
-    if (arrivedInSession.current !== current) {
-      recenter(world.head, _arrivalQuaternion, focusedStop);
-      arrivedInSession.current = current;
-    }
     if (activeStreet || down) {
       routeHeld.current = 0;
       playHeld.current = false;
@@ -544,17 +599,11 @@ export function GlobeScene({
     // treat the initiating button press as a request to cancel the flight.
     if (routeHeld.current && !direction) {
       if (routeShortcut) viewRoute();
-      else {
-        const stop = stepStop(stops, focusedId, routeHeld.current, timeFiltered ? liveMs.current : null);
-        if (stop) travel(stop);
-      }
+      else step(routeHeld.current);
     } else if (playHeld.current && !play && !direction) togglePlayback();
     routeHeld.current = direction;
     playHeld.current = play;
-    if (comfortDown && !comfortHeld.current) {
-      cue('open');
-      setShowComfort((value) => !value);
-    }
+    if (comfortDown && !comfortHeld.current) toggleComfortPanel();
     comfortHeld.current = comfortDown;
   }, -101);
 
@@ -605,38 +654,24 @@ export function GlobeScene({
   const [detail, setDetail] = useState<DetailState>('loading');
   const takeDetail = useCallback((value: DetailState) => {
     setDetail(value);
-    onDetail(value);
+    onDetail?.(value);
   }, [onDetail]);
   const takeAttributions = useCallback(
     (lines: string[]) => {
       // Keep each HUD row inside the 900px label texture without ellipses.
-      setCredits(lines.flatMap(line => line.match(/.{1,44}(?:\s+|$)|.{44}/gu)?.map(part => part.trim()) ?? []));
+      setCredits(lines.flatMap(line => line.match(/.{1,48}(?:\s+|$)|.{48}/gu)?.map(part => part.trim()) ?? []));
       onAttributions?.(lines);
     },
     [onAttributions],
   );
 
-  const stepHint = routeShortcut ? 'B / Y   View route' : 'Y   Previous  ·  B   Next';
-  const playHint = canPlay ? 'Left stick · Play / pause' : null;
   const outside = offline && focusedStop && !coversPlace(source, focusedStop.lat, focusedStop.lon);
+  const hints = useMemo<HintOptions>(() => ({ play: canPlay, route: routeShortcut, listHand }), [canPlay, routeShortcut, listHand]);
   const status = useMemo(() => [
-    ...(playHint ? [playHint] : []),
-    stepHint,
-    'A / X   Recenter',
-    `Look at ${DOMINANT_HAND === 'left' ? 'right' : 'left'} hand · List`,
+    ...statusHints(kind, hints),
     ...(outside ? ['Outside the saved area'] : detail === 'ready' ? [] : [detail === 'limited' ? 'Limited map detail' : detail === 'loading' ? 'Loading imagery…' : 'Refining imagery…']),
-  ], [outside, detail, stepHint, playHint]);
-
-  const help = useMemo(() => [
-    'Grip to turn or drag Earth',
-    'Both grips or stick up/down to zoom',
-    'Trigger a pin or wrist row to visit',
-    'A / X   Recenter at this moment',
-    stepHint,
-    ...(playHint ? [playHint, 'Right stick click   Comfort settings'] : ['Stick click   Comfort settings']),
-    'Trigger in the sky to move through days',
-    'Two hands in the sky to move through years',
-  ], [stepHint, playHint]);
+  ], [outside, detail, kind, hints]);
+  const help = useMemo(() => helpLines(kind, hints), [kind, hints]);
 
   // The date and time, in the scene, because there is nowhere else to put it.
   const clock = useMemo(() => {
@@ -660,6 +695,12 @@ export function GlobeScene({
     filtered: timeFiltered,
     windowDays: Math.round(MEMORY_WINDOW_MS / 86_400_000),
   }), [clock.heading, timeFiltered]);
+  const menuControls = useMemo(() => ({
+    play: canPlay,
+    steps: stops.length > 1,
+    route: !!routeCentre,
+    leave: standalone ? 'Exit Atlas' : mode === 'immersive-ar' ? 'Leave AR' : 'Leave VR',
+  }), [canPlay, stops.length, routeCentre, standalone, mode]);
 
   const immersive = !offline && mode === 'immersive-vr' && !!session && hasStreetTiles;
   return (
@@ -676,7 +717,7 @@ export function GlobeScene({
       <AlphaForMode mode={mode} />
       {activeStreet && (
         <ImmersiveStreet lat={activeStreet.memory.lat!} lon={activeStreet.memory.lon!}
-          session={activeStreet.session} leave={closeStreet}
+          session={activeStreet.session} leave={closeStreet} rays={rays} buttons={kind === 'controllers'}
           browser={onOpenStreet ? () => onOpenStreet(activeStreet.memory) : undefined} />
       )}
       {/* Photorealistic tiles arrive with PBR materials and need lighting; the
@@ -726,12 +767,13 @@ export function GlobeScene({
           world={world}
           memories={memories}
           onTravel={travel}
-          dominant={DOMINANT_HAND}
-          flatVisible={false}
+          onControl={takeControl}
+          dominant={pointingHand}
           time={menuTime}
           helpOpen={showHelp}
-          onResetTime={resetTime}
-          onToggleHelp={toggleHelp}
+          controls={menuControls}
+          voice={!standalone}
+          covered={showComfort}
         />
 
         {/* The full sphere replaces the map so it can also open from orbit. */}
@@ -743,7 +785,7 @@ export function GlobeScene({
             world={world}
             memories={memories}
             focusedId={focusedId}
-            hand={DOMINANT_HAND === 'left' ? 'right' : 'left'}
+            hand={listHand}
           />
         )}
       </>}
@@ -755,36 +797,33 @@ export function GlobeScene({
         {/* Keep the persistent cards outside the planet's silhouette. The
             centre stays available for routes, pins and the place itself. */}
         {session &&
-          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.56, 0.46, -1.22]} height={0.22} />}
+          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.56, 0.46, -1.22]} />}
         {session && note && !showHelp && !showComfort &&
-          <InfoPanel world={world} heading={note.heading} lines={note.lines} position={[-0.56, 0.12, -1.22]}
-            height={0.15 + (note.lines.length - 2) * 0.034} />}
-        {session && legLabel && !showHelp &&
-          <InfoPanel world={world} heading={legLabel} lines={[metrics]} position={[0, -0.445, -1.24]} height={0.14} />}
+          <InfoPanel world={world} heading={note.heading} lines={note.lines} position={[-0.56, 0.12, -1.22]} />}
+        {session && legLabel &&
+          <InfoPanel world={world} heading={legLabel} lines={[metrics]} position={[0, -0.445, -1.24]} />}
         {/* The clock stays beside the globe in the same arrival frame. */}
         {clock && session ? (
-          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.56, 0.46, -1.22]} height={0.16 + (clock.lines.length - 2) * 0.036} />
+          <InfoPanel world={world} heading={clock.heading} lines={clock.lines} position={[0.56, 0.46, -1.22]} />
         ) : null}
         {session && credits.length > 0 &&
-          <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} height={0.1 + (credits.length - 1) * 0.026} />}
+          <InfoPanel world={world} heading="Imagery" lines={credits} position={[0, -0.68, -1.2]} />}
+        {/* Beside the globe too: the rows that go with it move Earth and play the journey. */}
         {session && showHelp &&
-          <InfoPanel world={world} heading="Explore Atlas" lines={help} position={[0, -0.04, -0.97]} height={0.34} />}
+          <InfoPanel world={world} heading="Explore Atlas" lines={help} position={[-0.56, 0.14, -1.22]} />}
         {session && !activeStreet && showComfort &&
           <ComfortPanel
             world={world}
             settings={comfort}
             onToggle={toggleComfort}
-            position={[-0.67, -0.42, -1.02]}
-            height={0.24}
+            onClose={toggleComfortPanel}
+            position={[-0.74, -0.32, -0.98]}
           />}
       </group>
 
       {/* The tunnel and the room grid it opens onto. Last in the scene because
           it draws over everything, which is the point of it. */}
       {!activeStreet && <ComfortField world={world} />}
-
-      {/* Beside the credits, not buried in a menu: someone who needs these is
-          already wearing the headset and already uncomfortable. */}
     </>
   );
 }

@@ -4,7 +4,6 @@ import type { HistoricalAtmospherePreset } from '../historicalAtmosphere.js';
  * tiles near a selected place. Both paths supply in-scene credits. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { buildModuleUrl } from 'cesium';
 import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector2, type Object3D } from 'three';
 import { TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
 import { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
@@ -19,20 +18,22 @@ import { createTileHealth, recordTileError, recordTileModel, sceneDetailState, t
 import { watchTileAttributions } from './tileAttributions.js';
 import { isPhotorealSource, isSavedSource, tilePolicy, type TileSource } from './tilePolicy.js';
 import { MAP_CREDIT, savedMap } from '../../offline/maps.js';
+import { satelliteTiles } from '../openMaps.js';
 import { savedTilesPlugin } from './savedTiles.js';
 import { tileAccessFailure, registerPhotorealAuth } from './tileAuth.js';
 
 /** WGS84 polar radius over equatorial radius — the ellipsoid's flattening. */
 const POLAR_RATIO = 6_356_752.314245 / 6_378_137;
 
-const ESRI_URL =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-const ESRI_CREDIT =
-  'Powered by Esri | Esri, Vantor, Earthstar Geographics, and the GIS User Community';
-/** Esri's World Imagery cache tops out here; asking beyond it only 404s. */
-const ESRI_MAX_LEVEL = 18;
+const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
+const mapsKey = env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '';
+const ionToken = env.VITE_CESIUM_ION_TOKEN?.trim() ?? '';
+const satellite = satelliteTiles();
+
 /** Cesium ships these Natural Earth II tiles with Atlas already. Level 1 is a
- * 1024 × 512 whole-Earth image, available locally while network tiles stream. */
+ * 1024 × 512 whole-Earth image, available locally while network tiles stream.
+ * Named by address, not through Cesium, which a headset never downloads. */
+const BASEMAP_URL = `${env.BASE_URL}cesium/Assets/Textures/NaturalEarthII/`;
 const BASEMAP_LEVELS = [1, 2] as const;
 
 export interface ImageryGlobeProps {
@@ -120,7 +121,7 @@ function GlobeBody({ lighting }: { lighting: ReturnType<typeof rasterLighting> }
         const image = new Image();
         image.onload = () => resolve(image);
         image.onerror = () => reject(new Error('Natural Earth tile unavailable'));
-        image.src = buildModuleUrl(`Assets/Textures/NaturalEarthII/${level}/${x}/${y}.jpg`);
+        image.src = `${BASEMAP_URL}${level}/${x}/${y}.jpg`;
       });
 
     const upgrade = async (level: number) => {
@@ -241,7 +242,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
   const supported = useThree(state => state.gl.capabilities.getMaxAnisotropy());
   const [layer, setLayer] = useState<{ tiles: TilesRendererImpl; quality: CityDetail | null } | null>(null);
   const tiles = layer?.tiles ?? null;
-  const credit = isSavedSource(source) ? MAP_CREDIT : source === 'esri' ? ESRI_CREDIT
+  const credit = isSavedSource(source) ? MAP_CREDIT : source === 'satellite' ? satellite.creditText
     : source === 'ion-google' ? 'Google Maps · Cesium ion' : 'Google Maps';
   useAttributions(tiles, onAttributions, [credit]);
 
@@ -262,7 +263,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     detail.current = 'loading';
     onDetail?.('loading');
 
-    const next = new TilesRendererImpl(source === 'esri' ? ESRI_URL : undefined);
+    const next = new TilesRendererImpl(source === 'satellite' ? satellite.url : undefined);
     next.errorTarget = google ? errorTarget : 1.5;
     // The library's defaults retain ~430 MB and thousands of models, beyond
     // a standalone browser's useful GPU budget. Evict unused content sooner.
@@ -284,7 +285,8 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     } else if (isSavedSource(source)) {
       next.registerPlugin(savedTilesPlugin(source));
     } else {
-      next.registerPlugin(new XYZTilesPlugin({ levels: ESRI_MAX_LEVEL, shape: 'ellipsoid', useRecommendedSettings: false }));
+      // `levels` counts them from zero.
+      next.registerPlugin(new XYZTilesPlugin({ levels: satellite.maximumLevel + 1, shape: 'ellipsoid', useRecommendedSettings: false }));
     }
     const loadError = (event: { tile: unknown | null; error: Error }) => {
       const reason = tileAccessFailure(event.error);
@@ -307,7 +309,6 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     next.addEventListener('load-error', loadError);
     next.addEventListener('load-model', loadModel);
     setLayer({ tiles: next, quality });
-    const env = (import.meta as unknown as { env: Record<string, unknown> }).env;
     if (env.DEV) {
       (window as unknown as { __atlasTiles?: unknown }).__atlasTiles = {
         stats: () => ({ cameras: next.cameras.length, visible: next.visibleTiles.size, active: next.activeTiles.size,
@@ -404,10 +405,6 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     </>
   );
 }
-
-const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
-const mapsKey = env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '';
-const ionToken = env.VITE_CESIUM_ION_TOKEN?.trim() ?? '';
 
 export function initialTilePolicy() {
   const wanted = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('tiles');

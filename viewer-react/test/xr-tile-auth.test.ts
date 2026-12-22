@@ -63,7 +63,7 @@ describe('XR Cesium ion Google adapter', () => {
       policy = failedTileSource(policy, 'google', tileAccessFailure(event.error) === 'denied');
     });
     renderer.update();
-    await vi.waitFor(() => expect(policy.source).toBe(status < 429 ? 'ion-google' : 'esri'));
+    await vi.waitFor(() => expect(policy.source).toBe(status < 429 ? 'ion-google' : 'satellite'));
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(String(log.mock.calls)).not.toContain('example-maps');
     if (status === 429) expect(policy.near).toBeNull();

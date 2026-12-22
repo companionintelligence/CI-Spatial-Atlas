@@ -18,6 +18,8 @@ import { Matrix4, Object3D, PerspectiveCamera, Quaternion, Ray, Vector2, Vector3
 import { planJourney, sampleJourney, surfacePivot } from './journeyFlight.js';
 import { cue } from '../../story/sound.js';
 import { zoomAtSurface, type RooftopSurface } from './rooftop.js';
+import { hearsInput, isOnPanel, pressGrabs, pressIsTaken, type RayInput } from './rayInput.js';
+import type { Seat } from './headFrame.js';
 import {
   applyGrab,
   applyOrbitGrab,
@@ -87,18 +89,10 @@ export interface WorldHandle {
    * must take effect on the next frame rather than the next render.
    */
   comfort: ComfortSettings;
-  /**
-   * Hands whose trigger belongs to a UI surface this frame, by handedness.
-   *
-   * The trigger is the only select button, and three things want it: the wrist
-   * menu, the comfort panel, and the sky grab. The sky grab used to take it
-   * whenever the hand happened to sit off the globe's silhouette — which is
-   * exactly where a hand holding a panel is — so pressing a menu row also
-   * started a time scrub. A panel claims its hand before the sky grab reads
-   * input (both run ahead of it by frame priority), and the sky grab skips any
-   * hand in here.
-   */
-  uiHands: Set<XRHandedness>;
+  /** What every trigger, pinch and look is on, and whose its press is. See `rayInput.ts`. */
+  rays?: RayInput;
+  /** Where the person was at the last recentre. What no hand carries hangs around it. */
+  seat: Seat;
   /** Increments when the globe is recentered, so a held grip re-anchors. */
   recenterEpoch?: number;
 }
@@ -284,6 +278,8 @@ function fillPose(slot: GrabPose, source: XRInputSource, frame: XRFrame, space: 
  * `inputSources` order instead lets the hand-to-hand axis flip between frames,
  * which spins the world 180° for no reason the wearer can see.
  *
+ * `skips` leaves out a hand whose pinch is for something else.
+ *
  * Exported for `test/xr-grab-input.test.ts`: this is the one part of the
  * locomotion path that only a headset exercises, so it is tested against a
  * stand-in session rather than left to a device nobody has to hand.
@@ -294,11 +290,17 @@ export function readGrabPoses(
   space: XRReferenceSpace,
   origin: Object3D | undefined,
   out: GrabPose[],
+  skips?: (source: XRInputSource) => boolean,
 ): GrabPose[] {
   out.length = 0;
   for (const wanted of ['left', 'right', 'none'] as const) {
     for (const source of session.inputSources) {
       if (source.handedness !== wanted || out.length === 2) continue;
+      if (skips?.(source)) {
+        // Its fingers have to close again before it holds the globe.
+        pinching.delete(source);
+        continue;
+      }
       const slot = poseSlots[out.length]!;
       if (!fillPose(slot, source, frame, space)) continue;
       // Poses arrive in the session's reference space. When the app has moved
@@ -366,10 +368,6 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
   const zoomHeld = useRef(false);
 
   useFrame((state, delta, frame) => {
-    // One frame, one claim. Cleared here at priority -100, before the panels
-    // re-assert it and before the sky grab (-90) reads it, so a hand that has
-    // moved off a panel stops being claimed on the very next frame.
-    world.uiHands.clear();
     if (world.inStreet) return;
 
     const xr = state.gl.xr;
@@ -389,9 +387,13 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
     readHead(frame, space, state.camera, world.head);
     const comfort = world.comfort ?? DEFAULT_COMFORT;
 
+    // Under a system menu the globe is still drawn, and the input is the menu's.
+    const listening = session && hearsInput(session) ? session : undefined;
     const held = poses.current;
-    if (session && frame && space) readGrabPoses(session, frame, space, opts.origin?.(), held);
-    else held.length = 0;
+    if (listening && frame && space) {
+      readGrabPoses(listening, frame, space, opts.origin?.(), held,
+        (source) => pressGrabs(source) && isOnPanel(world.rays, source));
+    } else held.length = 0;
 
     if (held.length > 0 && grabFrame(held, _grabNow, comfort.levelHorizon)) {
       // Re-anchor whenever the number of hands changes: going from one hand to
@@ -431,7 +433,9 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
       // covers everything else, because someone who wants a 1.4-second ride
       // across seven orders of magnitude to stop will reach for whatever is
       // under their fingers, not for the one control that happens to be bound.
-      if (world.flight && session && anyInputActive(session.inputSources)) cancelFlight(world);
+      if (world.flight && listening && anyInputActive(listening.inputSources, (source) => pressIsTaken(world.rays, source))) {
+        cancelFlight(world);
+      }
       advanceFlight(world, performance.now());
     }
 
@@ -443,8 +447,8 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
     // The stick zooms toward the surface under the viewer's gaze. A surface
     // pivot keeps a city under the reticle while moving from globe scale to
     // street scale; scaling about the room origin made it race out of view.
-    if (session && held.length === 0) {
-      const axis = readZoomAxis(session);
+    if (listening && held.length === 0) {
+      const axis = readZoomAxis(listening);
       if (axis !== 0 && !zoomHeld.current) cue('zoom');
       zoomHeld.current = axis !== 0;
       if (axis !== 0) {
@@ -467,8 +471,8 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
     // view rotation is the world turning the other way about the room's
     // vertical, through the head. Doing it that way also leaves the room grid
     // and the panels where they are, which is what makes them a rest frame.
-    if (comfort.snapTurn && session) {
-      const step = snapTurnTick(snap.current, readTurnAxis(session));
+    if (comfort.snapTurn && listening) {
+      const step = snapTurnTick(snap.current, readTurnAxis(listening));
       if (step !== 0) {
         cancelFlight(world);
         rotateAbout(world.transform, world.head, TURN_AXIS, -step * SNAP_TURN_RAD);

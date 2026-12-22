@@ -9,63 +9,21 @@
  * Loading, failure and "connected but empty" are worth the same care here as in
  * the flat app: a blank sky in a headset is indistinguishable from a crash.
  */
-import { useEffect, useMemo, useState } from 'react';
-import { linkPhotoWeather } from '../../memory/stationWeather.js';
-import { isScrapbook } from '../../story/travelDisplay.js';
-import { useStory } from '../../story/useStory.js';
-import { usePlaces } from '../../story/usePlaces.js';
-import { localHandoffScope, readLocalHandoff } from '../../story/localHandoff.js';
-import { deriveModel, nameUnplacedMemories } from '../../model/atlasModel.js';
-import { openingMoment } from './journeyPlayback.js';
-import { restoredView } from '../../embed/embedUrl.js';
+import { useEffect } from 'react';
+import { onFileLaunched } from '../../interop/launchedFiles.js';
 import { XRStoryScene, type XREntry } from '../XRStoryScene.js';
 import { mapFromXR } from '../rendererChoice.js';
-import { storyPaths } from './pathData.js';
 import { StoryLoadError } from '../../ui/StoryLoadError.js';
+import { useXRStory } from './useXRStory.js';
 
 /** `entry` says which session the scene leads with: see `XRStoryScene`. */
 export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
-  const { story: loadedStory, error, loading, source, isSample, memory, historyGrantActive } = useStory();
-  const [localStory, setLocalStory] = useState<typeof loadedStory>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [localLoading, setLocalLoading] = useState(true);
-  useEffect(() => {
-    if (!loadedStory || loading || error) return;
-    let live = true;
-    setLocalLoading(true);
-    void readLocalHandoff(loadedStory, source, memory)
-      .then((next) => { if (live) setLocalStory(next); })
-      .catch((reason: unknown) => {
-        if (live) setLocalError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => { if (live) setLocalLoading(false); });
-    return () => { live = false; };
-  }, [loadedStory, source, loading, error, memory]);
-  const story = localStory ?? loadedStory;
-  const model = useMemo(() => {
-    if (!story) return null;
-    const view = deriveModel(story);
-    if (localStory && loadedStory && historyGrantActive && isScrapbook(localStory)) {
-      linkPhotoWeather(view.memories, deriveModel(loadedStory).memories);
-    }
-    return view;
-  }, [story, localStory, loadedStory, historyGrantActive]);
-  const { places } = usePlaces(!localStory && !localLoading && source === 'memory' ? memory : null);
-  const named = useMemo(() => model ? nameUnplacedMemories(model.memories, places) : [], [model, places]);
-  const opening = useMemo(() => {
-    if (!model) return null;
-    const time = restoredView(window.location.search).timeMs;
-    if (time === null && isSample && !localStory) {
-      // Start the vacation at its first postcard. A saved date still wins,
-      // and the legacy demo keeps its original globe overview.
-      return story?.id === 'world-postcards'
-        ? openingMoment(model.memories, model.timeline, model.timeline.startMs) : null;
-    }
-    return openingMoment(model.memories, model.timeline, time,
-      new URLSearchParams(window.location.search).get('xrVisit'));
-  }, [model, isSample, localStory, story]);
+  const view = useXRStory();
+  // The installed app brings this window forward for a link that is opened, and leaves following it
+  // to the page. Files are for the map: nothing here can show one.
+  useEffect(() => onFileLaunched(() => {}), []);
 
-  if (loading || (loadedStory && localLoading)) {
+  if (view.status === 'loading') {
     return (
       <div className="atlas-boot">
         <div className="msg">Loading Companion Atlas…</div>
@@ -73,12 +31,11 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     );
   }
 
-  if (error || localError || !model || !story) {
-    return <StoryLoadError error={error ?? localError} memoryUrl={memory?.url}
-      historyScope={historyGrantActive && !localError} />;
+  if (view.status === 'failed') {
+    return <StoryLoadError error={view.error} memoryUrl={view.memoryUrl} historyScope={view.historyScope} />;
   }
 
-  if (source === 'memory' && model.memories.length === 0 && storyPaths(story).length === 0) {
+  if (view.status === 'empty') {
     return (
       <div className="atlas-boot">
         <div className="msg">
@@ -90,20 +47,5 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     );
   }
 
-  return (
-    <XRStoryScene
-      story={story}
-      memories={named}
-      places={places}
-      sample={isSample && !localStory && story.id === 'world-postcards'}
-      draftScope={localStory ? null : source === 'memory' && memory
-        ? localHandoffScope(story, source, memory) : isSample ? story.id : null}
-      focusedId={opening?.id ?? null}
-      openingMs={opening?.timeMs ?? null}
-      localHandoff={!!localStory}
-      fromMemory={source === 'memory' || story.id === 'companion-memory'}
-      entry={entry}
-      dataLabel={localStory && story.provenance?.source === 'companion-atlas' ? 'Scrapbook' : localStory ? 'Local import' : isSample ? 'Demo data' : source === 'memory' ? 'Companion Memory' : isScrapbook(story) ? 'Scrapbook' : story.visibility === 'private' ? 'Private story' : 'Published story'}
-    />
-  );
+  return <XRStoryScene {...view.story} entry={entry} />;
 }

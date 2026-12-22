@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   chooseRenderer,
+  isHandheld,
   isIOSWebView,
   mapFromXR,
   parseRendererRequest,
   withARView,
+  type DeviceFacts,
   type RendererRequest,
   type XRSupport,
 } from '../src/renderers/rendererChoice.js';
@@ -114,6 +116,57 @@ describe('chooseRenderer', () => {
 
   it('lets an AR request override a forced flat globe, so the AR control still works', () => {
     expect(chooseRenderer({ forced: 'cesium', wantsAR: true }, AR)).toBe('xr-ar');
+  });
+});
+
+// What each browser really sends. Every one of these also answers yes to immersive-vr.
+const CHROME = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0';
+const DEVICES: Record<string, DeviceFacts & { handheld: boolean }> = {
+  'an Android phone in Chrome': {
+    userAgent: `Mozilla/5.0 (Linux; Android 10; K) ${CHROME} Mobile Safari/537.36`, formFactors: ['Mobile'], touchFirst: true, handheld: true,
+  },
+  'an Android phone in a browser without client hints': {
+    userAgent: 'Mozilla/5.0 (Android 15; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0', touchFirst: true, handheld: true,
+  },
+  'an Android tablet that asks for desktop pages': {
+    userAgent: `Mozilla/5.0 (X11; Linux x86_64) ${CHROME} Safari/537.36`, formFactors: ['Desktop'], touchFirst: true, handheld: true,
+  },
+  'Quest 3 and 3S': {
+    userAgent: `Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/41.0 Chrome/140.0.0.0 VR Safari/537.36`, touchFirst: true, handheld: false,
+  },
+  'Quest 3 asking for mobile pages': {
+    userAgent: `Mozilla/5.0 (Linux; Android 14; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/41.0 Chrome/140.0.0.0 Mobile VR Safari/537.36`, touchFirst: true, handheld: false,
+  },
+  'PICO 4': {
+    userAgent: 'Mozilla/5.0 (Linux; Android 10; A8110) AppleWebKit/537.36 (KHTML, like Gecko) PicoBrowser/3.3 Chrome/105.0 Mobile Safari/537.36', touchFirst: true, handheld: false,
+  },
+  'an Android XR headset': {
+    userAgent: `Mozilla/5.0 (Linux; Android 10; K) ${CHROME} Safari/537.36`, formFactors: ['XR'], touchFirst: true, handheld: false,
+  },
+  'Apple Vision Pro': {
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', touchFirst: true, handheld: false,
+  },
+  'a Windows computer with a headset connected': {
+    userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME} Safari/537.36`, formFactors: ['Desktop'], touchFirst: false, handheld: false,
+  },
+  'a Linux computer with a headset connected': {
+    userAgent: `Mozilla/5.0 (X11; Linux x86_64) ${CHROME} Safari/537.36`, formFactors: ['Desktop'], touchFirst: false, handheld: false,
+  },
+};
+
+describe.each(Object.entries(DEVICES))('%s', (_name, { handheld, ...device }) => {
+  const facts = async () => device;
+  const xr = () => fakeXR({ 'immersive-vr': true, 'immersive-ar': true });
+
+  it(handheld ? 'is a phone or tablet, and opens the flat globe' : 'opens the headset globe', async () => {
+    expect(isHandheld(device)).toBe(handheld);
+    await expect(rendererForDevice('', xr(), facts)).resolves.toBe(handheld ? 'cesium' : 'xr');
+  });
+
+  it('still opens what its address asks for', async () => {
+    await expect(rendererForDevice('?renderer=xr', xr(), facts)).resolves.toBe('xr');
+    await expect(rendererForDevice('?renderer=cesium', xr(), facts)).resolves.toBe('cesium');
+    await expect(rendererForDevice('?view=ar', xr(), facts)).resolves.toBe('xr-ar');
   });
 });
 

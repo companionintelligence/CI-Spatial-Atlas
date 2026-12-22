@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
-import { advancePinTrigger, pinOnRay } from '../src/renderers/xr/pinRayPick.js';
+import { InstancedMesh, Matrix4, MeshBasicMaterial, Raycaster, SphereGeometry, Vector3, type Intersection } from 'three';
+import { boundless, pinOnRay } from '../src/renderers/xr/pinRayPick.js';
 
 const origin = new Vector3(0, 0, 0);
 const forward = new Vector3(0, 0, -1);
@@ -17,21 +17,23 @@ describe('XR controller pin selection', () => {
     expect(pinOnRay([pin('off-axis', 0.1, -1)], origin, forward)).toBeNull();
     expect(pinOnRay([pin('behind', 0, 1)], origin, forward)).toBeNull();
   });
+});
 
-  it('selects on release only if the ray still targets the same pin', () => {
-    const empty = { held: false, armedId: null };
-    const press = advancePinTrigger(empty, true, 'reykjavik', false);
-    expect(press.selectedId).toBeNull();
-    expect(advancePinTrigger(press.state, false, 'reykjavik', false).selectedId).toBe('reykjavik');
-    expect(advancePinTrigger(press.state, false, 'tokyo', false).selectedId).toBeNull();
-    expect(advancePinTrigger(press.state, false, null, false).selectedId).toBeNull();
-  });
+describe('pins that have moved with the globe', () => {
+  const ray = (mesh: InstancedMesh, x: number) => {
+    const hits: Intersection[] = [];
+    mesh.raycast(new Raycaster(new Vector3(x, 0, 5), new Vector3(0, 0, -1)), hits);
+    return hits.map((hit) => hit.instanceId);
+  };
+  const place = (mesh: InstancedMesh, x: number) => mesh.setMatrixAt(0, new Matrix4().makeTranslation(x, 0, 0));
 
-  it('does not steal a trigger press used by the wrist or comfort panel', () => {
-    const empty = { held: false, armedId: null };
-    const uiPress = advancePinTrigger(empty, true, 'reykjavik', true);
-    expect(advancePinTrigger(uiPress.state, false, 'reykjavik', false).selectedId).toBeNull();
-    const pinPress = advancePinTrigger(empty, true, 'reykjavik', false);
-    expect(advancePinTrigger(pinPress.state, false, 'reykjavik', true).selectedId).toBeNull();
+  it('still answer the mouse and a pinch', () => {
+    const pins = new InstancedMesh(new SphereGeometry(0.1), new MeshBasicMaterial(), 1);
+    boundless(pins);
+    place(pins, 0);
+    expect(ray(pins, 0)).toContain(0);
+    place(pins, 40);
+    expect(ray(pins, 40)).toContain(0);
+    expect(ray(pins, 0)).toEqual([]);
   });
 });

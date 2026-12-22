@@ -82,6 +82,17 @@ const tap = async (hand, key) => {
     await frame();
   }
 };
+/** Point the right controller at a place in the room. */
+const aimRight = async target => {
+  const from = new Vector3(0.22, 1.38, -0.3);
+  const orientation = new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1), target.clone().sub(from).normalize());
+  await page.evaluate(([position, quaternion]) => {
+    const controller = window.__atlasXRDevice.controllers.right;
+    controller.position.set(...position);
+    controller.quaternion.set(...quaternion);
+  }, [from.toArray(), orientation.toArray()]);
+  await frame(8);
+};
 const capture = async name => {
   const snapshot = await page.evaluate(() => {
     const { three, world, time } = window.__atlasXR;
@@ -113,7 +124,7 @@ async function exerciseVacation() {
       });
       observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
     });
-    await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=esri#first-play', { waitUntil: 'domcontentloaded' });
+    await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=satellite#first-play', { waitUntil: 'domcontentloaded' });
     await until(() => window.__atlasXR?.playing() && Number(document.querySelector('.xr-journey input')?.value) > 0);
     await page.getByRole('button', { name: 'Pause journey' }).click();
     await until(() => !window.__atlasXR.playing());
@@ -122,7 +133,7 @@ async function exerciseVacation() {
     await page.goto('about:blank');
   }
   // No explicit story URL. A clean browser should start on the first postcard.
-  await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=esri', {waitUntil: 'domcontentloaded'});
+  await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=satellite', {waitUntil: 'domcontentloaded'});
   await until(() => !!window.__atlasXRDevice && !!window.__atlasXR);
   assert.equal(story.scenes.length, 300);
   assert.deepEqual(await page.evaluate(() => window.__atlasXR.memories.map(m => m.id)), story.scenes.map(s => s.id));
@@ -189,7 +200,7 @@ async function exerciseVacation() {
 async function exerciseThreeCoasts() {
   // This camera regression needs a bare globe followed by three distant
   // photo arrivals. The default vacation now opens at the first postcard.
-  await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=esri&story=/stories/sample-pacific-journey.json', {waitUntil: 'domcontentloaded'});
+  await page.goto('http://127.0.0.1:' + port + '/?renderer=xr&xremu=quest3&tiles=satellite&story=/stories/sample-pacific-journey.json', {waitUntil: 'domcontentloaded'});
   await until(() => !!window.__atlasXRDevice && !!window.__atlasXR && !!window.__atlasTiles);
   assert.deepEqual(await page.evaluate(() => window.__atlasXR.memories.map(m => m.title)), story.scenes.map(s => s.title));
   await until(() => window.__atlasTiles?.stats().detail === 'ready');
@@ -220,6 +231,27 @@ async function exerciseThreeCoasts() {
   assert.equal(stereo.eyes, 2);
   assert.equal(stereo.tiles.cameras, 2);
   if (record) await page.evaluate(() => { window.__atlasXRDevice.stereoEnabled = false; });
+  // The XR library sends a click for a press this short, on top of the release
+  // that Atlas reads itself. A switch must still move once.
+  await tap('right', 'thumbstick');
+  await until(() => !!window.__atlasXR.three.scene.getObjectByName('atlas-comfort'));
+  const tunnel = () => page.evaluate(() => window.__atlasXR.world.comfort.tunnel);
+  const before = await tunnel();
+  await aimRight(new Vector3().fromArray(await page.evaluate(() => {
+    const card = window.__atlasXR.three.scene.getObjectByName('atlas-comfort');
+    const { top, bottom } = card.userData.rows[0];
+    const y = card.geometry.parameters.height * (0.5 - (top + bottom) / 2);
+    return card.localToWorld(card.position.clone().set(0, y, 0)).toArray();
+  })));
+  const trigger = value => page.evaluate(value => window.__atlasXRDevice.controllers.right.updateButtonValue('trigger', value), value);
+  await trigger(1);
+  await page.waitForTimeout(120);
+  await trigger(0);
+  await frame(12);
+  await capture('comfort');
+  assert.equal(await tunnel(), !before, 'A short press must change a comfort setting once');
+  await tap('right', 'thumbstick');
+  await until(() => !window.__atlasXR.three.scene.getObjectByName('atlas-comfort'));
   // Raise the left wrist, aim the other controller at a memory, then
   // press and release its trigger. No direct calls to Atlas actions.
   await page.evaluate(() => window.__atlasXRDevice.controllers.left.position.set(-0.11, 1.5, -0.6));
@@ -231,17 +263,8 @@ async function exerciseThreeCoasts() {
   });
   assert(index >= 0);
   const row = pose.rows[index];
-  const right = new Vector3(0.22, 1.38, -0.3);
-  const direction = new Vector3(0, pose.height * (0.5 - (row.top + row.bottom) / 2), 0)
-    .applyQuaternion(new Quaternion().fromArray(pose.quaternion)).add(new Vector3().fromArray(pose.position))
-    .sub(right).normalize();
-  const orientation = new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1), direction);
-  await page.evaluate(([pos, quat]) => {
-    const controller = window.__atlasXRDevice.controllers.right;
-    controller.position.set(...pos);
-    controller.quaternion.set(...quat);
-  }, [right.toArray(), orientation.toArray()]);
-  await frame(8);
+  await aimRight(new Vector3(0, pose.height * (0.5 - (row.top + row.bottom) / 2), 0)
+    .applyQuaternion(new Quaternion().fromArray(pose.quaternion)).add(new Vector3().fromArray(pose.position)));
   await capture('wrist');
   assert.equal(await page.evaluate(() => window.__atlasWristMenu.hovered()), index);
   await tap('right', 'trigger');

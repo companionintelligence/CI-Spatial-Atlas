@@ -100,16 +100,18 @@ export function journeyFrame(stops: AtlasMemory[]) {
 
 interface Input {
   handedness: XRHandedness;
-  gamepad?: { buttons: readonly { pressed: boolean; value: number }[] } | null;
+  hand?: object | null;
+  gamepad?: { buttons: readonly { pressed: boolean; value: number }[]; axes?: readonly number[] } | null;
 }
 
 /** xr-standard buttons. A left stick click plays only when there is a
- * timeline to play. The right stick always opens comfort settings. */
+ * timeline to play. The right stick always opens comfort settings. A tracked
+ * hand has none of these: some headsets send its closed fist as A or X. */
 export function journeyButtons(inputs: Iterable<Input>, canPlay: boolean) {
   let recenter = false, play = false, comfort = false, direction = 0;
   for (const input of inputs) {
     const buttons = input.gamepad?.buttons;
-    if (!buttons) continue;
+    if (!buttons || input.hand) continue;
     const left = input.handedness === 'left';
     if (buttons[4]?.pressed || buttons[4]?.value > 0.6) recenter = true;
     if (buttons[5]?.pressed || buttons[5]?.value > 0.6) direction = left ? -1 : 1;
@@ -119,4 +121,20 @@ export function journeyButtons(inputs: Iterable<Input>, canPlay: boolean) {
     }
   }
   return { recenter, play, comfort, direction };
+}
+
+/** The same buttons inside a street: A or X goes back, B, Y and a stick go along it, and a stick turns. */
+export function streetButtons(inputs: Iterable<Input>) {
+  let close = false, step = 0, turn = 0;
+  for (const input of inputs) {
+    const pad = input.gamepad;
+    if (!pad || input.hand) continue;
+    const x = pad.axes?.[2] ?? pad.axes?.[0] ?? 0;
+    const y = pad.axes?.[3] ?? pad.axes?.[1] ?? 0;
+    if (pad.buttons[4]?.pressed) close = true;
+    if (pad.buttons[5]?.pressed) step = input.handedness === 'left' ? -1 : 1;
+    else if (Math.abs(y) > 0.7 && Math.abs(y) > Math.abs(x)) step = y < 0 ? 1 : -1;
+    else if (Math.abs(x) > 0.7) turn = Math.sign(x);
+  }
+  return { close, step, turn };
 }

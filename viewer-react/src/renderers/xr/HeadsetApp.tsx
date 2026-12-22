@@ -1,0 +1,147 @@
+/**
+ * Atlas for a headset, at /headset/: it opens in VR at once, with no page first. The Quest app is this
+ * page, and what goes wrong is said inside VR, where a page cannot be seen. The page keeps an Enter VR
+ * button for a browser that wants a press, and for coming back.
+ */
+import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useXRSessionModeSupported } from '@react-three/xr';
+import { isMemoryAuthError } from '../../memory/auth.js';
+import { cue, unlockSound } from '../../story/sound.js';
+import { SAMPLE_STORY_URL } from '../../story/useStory.js';
+import { GlobeScene } from './GlobeScene.js';
+import { StatusCard } from './StatusCard.js';
+import { useStoryGlobe, type StoryGlobeProps } from './useStoryGlobe.js';
+import { useXRStory } from './useXRStory.js';
+import { XRCanvas } from './XRCanvas.js';
+import { createAtlasXRStore } from './xrStore.js';
+
+const xrStore = createAtlasXRStore(false);
+
+function StoryGlobe(props: StoryGlobeProps) {
+  const { scene } = useStoryGlobe(props);
+  return <GlobeScene {...scene} standalone />;
+}
+
+function HeadsetStory({ again }: { again: () => void }) {
+  const view = useXRStory();
+  if (view.status === 'ready') return <StoryGlobe {...view.story} />;
+  if (view.status === 'loading') return <StatusCard heading="Companion Atlas" lines={['Loading the globe…']} />;
+
+  const tryAgain = { label: 'Try again', run: again };
+  const sampleTrip = {
+    label: 'Explore the sample trip',
+    run: () => {
+      // Not a visit to another address, which would end the session.
+      window.history.replaceState(null, '', `?${new URLSearchParams({ story: SAMPLE_STORY_URL })}`);
+      again();
+    },
+  };
+  if (view.status === 'empty') {
+    return <StatusCard heading="No places yet"
+      lines={['Memory is connected, but none of its memories', 'have a place on the map.']}
+      actions={[sampleTrip, tryAgain]} />;
+  }
+  if (!navigator.onLine) {
+    return <StatusCard heading="You’re offline" lines={['Connect the headset to Wi-Fi, then try again.']} actions={[tryAgain]} />;
+  }
+  if (!view.memoryUrl) {
+    return <StatusCard heading="Couldn’t load this story" lines={['Check the connection, then try again.']} actions={[tryAgain]} />;
+  }
+  return isMemoryAuthError(view.error)
+    ? <StatusCard heading="Sign in to Memory" lines={['Leave Atlas, open the browser on this headset', `and sign in at ${window.location.host}.`]}
+        actions={[sampleTrip, tryAgain]} />
+    : <StatusCard heading="Couldn’t reach Memory" lines={['Check that it is running and connected.']}
+        actions={[tryAgain, sampleTrip]} />;
+}
+
+/** `AppErrorBoundary` shows a page, and nobody sees that one from inside VR. */
+class SceneErrorBoundary extends Component<{ again: () => void; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override componentDidCatch(error: Error) {
+    console.error('[atlas] the globe could not be drawn', error);
+  }
+
+  override render() {
+    return this.state.failed
+      ? <StatusCard heading="Atlas stopped" lines={['Something went wrong with the globe.']} actions={[{ label: 'Try again', run: this.props.again }]} />
+      : this.props.children;
+  }
+}
+
+/** Runs `then` once everything around it in the canvas is there, the renderer included. */
+function WhenConnected({ then }: { then: () => void }) {
+  useEffect(then, [then]);
+  return null;
+}
+
+export function HeadsetApp() {
+  const [attempt, setAttempt] = useState(0);
+  const again = useCallback(() => setAttempt((n) => n + 1), []);
+  const [connected, setConnected] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const supported = useXRSessionModeSupported('immersive-vr');
+  const asking = useRef(false);
+  const pressed = useRef(false);
+
+  const enter = useCallback(async (press: boolean) => {
+    if (xrStore.getState().session) return;
+    pressed.current ||= press;
+    if (asking.current) return;
+    asking.current = true;
+    unlockSound();
+    let opened = false;
+    // A press that comes while the browser is still refusing the first try gets a try of its own.
+    for (let first = true; !opened && (first || pressed.current); first = false) {
+      const wanted = pressed.current;
+      pressed.current = false;
+      opened = await xrStore.enterVR().then(() => true, () => false);
+      if (opened) cue('open');
+      // Without a press it is up to the browser, and the button is there.
+      setRefused(!opened && wanted);
+    }
+    asking.current = false;
+  }, []);
+
+  const connect = useCallback(() => {
+    setConnected(true);
+    // Now, and not once there is a globe: the tap on the app's icon counts for a short while only.
+    void enter(false);
+  }, [enter]);
+
+  // Coming here from another page in VR: the browser says so a moment after the page has opened.
+  useEffect(() => {
+    const granted = () => void enter(false);
+    navigator.xr?.addEventListener('sessiongranted', granted);
+    return () => navigator.xr?.removeEventListener('sessiongranted', granted);
+  }, [enter]);
+
+  return (
+    <main className="headset">
+      <XRCanvas store={xrStore}>
+        <WhenConnected then={connect} />
+        <SceneErrorBoundary key={attempt} again={again}>
+          <HeadsetStory again={again} />
+        </SceneErrorBoundary>
+      </XRCanvas>
+      <section className="headset-door">
+        <h1>Companion Atlas</h1>
+        {supported === false ? (
+          <>
+            <p>This is Atlas for a VR headset. You can also explore the map here.</p>
+            <a className="atlas-btn" href="/">Open the map</a>
+          </>
+        ) : (
+          <button id="enter-vr" className="atlas-btn" type="button" disabled={!connected} onClick={() => void enter(true)}>
+            Enter VR
+          </button>
+        )}
+        {refused && <p role="alert">VR did not start. Check the headset for a message, then try again.</p>}
+      </section>
+    </main>
+  );
+}

@@ -1,6 +1,8 @@
 import {
   chooseRenderer,
+  isHandheld,
   parseRendererRequest,
+  type DeviceFacts,
   type RendererChoice,
   type XRSupport,
 } from './rendererChoice.js';
@@ -32,21 +34,37 @@ export async function probeXRSupport(xr: XRLike | null | undefined): Promise<XRS
   return { immersiveVR, immersiveAR };
 }
 
+interface UserAgentData {
+  getHighEntropyValues(hints: string[]): Promise<{ formFactors?: string[] }>;
+}
+
+async function deviceFacts(): Promise<DeviceFacts> {
+  const { userAgent, userAgentData } = navigator as Navigator & { userAgentData?: UserAgentData };
+  const hints = await userAgentData?.getHighEntropyValues(['formFactors']).catch(() => undefined);
+  return {
+    userAgent,
+    formFactors: hints?.formFactors,
+    touchFirst: globalThis.matchMedia?.('(pointer: coarse)').matches ?? false,
+  };
+}
+
 /**
  * Pick the renderer for this visit.
  *
  * The device is asked only when the answer can depend on it. A forced
  * `?renderer=` with no AR request is settled by the URL alone, as it always was.
  *
- * `search` and `xr` are parameters so the decision can be tested. `main.tsx`
- * passes neither and gets the page's own query string and `navigator.xr`.
+ * The parameters are there so the decision can be tested. `main.tsx` passes
+ * none and gets the page's own query string, `navigator.xr` and this device.
  */
 export async function rendererForDevice(
   search: string = window.location.search,
   xr: XRLike | null | undefined = (navigator as Navigator & { xr?: XRLike }).xr,
+  facts: () => Promise<DeviceFacts> = deviceFacts,
 ): Promise<RendererChoice> {
   const request = parseRendererRequest(search);
   const needsDevice = request.wantsAR || request.forced === null;
   const support = needsDevice ? await probeXRSupport(xr) : NO_XR;
-  return chooseRenderer(request, support);
+  // Only a device that says it can start VR has to say what it is.
+  return chooseRenderer(request, support, support.immersiveVR && isHandheld(await facts()));
 }

@@ -1,8 +1,9 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import cesium from 'vite-plugin-cesium';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cesiumOnDemand, controllerModels, licenceNotices, withoutHeadsetEmulator } from './scripts/build-plugins.js';
 import { assertPwa } from './scripts/check-pwa.mjs';
 
 // Resolve Cesium wherever it lives — under npm-workspace hoisting it lands in the
@@ -37,6 +38,18 @@ const devAllowedHosts = (process.env.VITE_DEV_ALLOWED_HOSTS ?? '')
   .split(',')
   .map((host) => host.trim())
   .filter(Boolean);
+
+/** The two pages of this build: Atlas, and Atlas in VR (src/renderers/xr/headsetMain.tsx). */
+const page = (file: string) => fileURLToPath(new URL(file, import.meta.url));
+const PAGES = { index: page('index.html'), headset: page('headset/index.html') };
+
+/**
+ * One stylesheet for the map and the headset's flat page, in the order its rules were written for:
+ * the base, each component, then clarity.css. Split by view, the order would follow the split.
+ * What /headset/ needs stays out of it: the design tokens, and the styles beside its code.
+ */
+const stylesheet = (id: string) =>
+  /\/src\/(?!theme\/theme\.css|renderers\/xr\/).+\.css$/.test(id) ? 'styles' : undefined;
 
 /**
  * The build inlines every `VITE_*` value into the JavaScript it writes, and that file is public:
@@ -96,9 +109,19 @@ export default defineConfig(({ command, mode }) => {
     // Shown in About Atlas.
     define: { __ATLAS_VERSION__: JSON.stringify(version) },
     // The oldest browsers the code works in. The phone apps ask for the same (mobile/README.md).
-    build: { target: ['safari16.4', 'chrome111', 'firefox121', 'edge111'] },
+    build: {
+      target: ['safari16.4', 'chrome111', 'firefox121', 'edge111'],
+      rollupOptions: { input: PAGES, output: { manualChunks: stylesheet } },
+    },
     // pwaCheck() stays last so it checks the output after every other plugin has had its say.
-    plugins: [react(), cesium({ cesiumBuildRootPath, cesiumBuildPath }), pwaCheck()],
+    plugins: [
+      react(),
+      cesiumOnDemand({ cesiumBuildRootPath, cesiumBuildPath }),
+      withoutHeadsetEmulator(),
+      controllerModels(),
+      licenceNotices(),
+      pwaCheck(),
+    ],
     server: {
       host: '127.0.0.1',
       port: Number(process.env.PORT) || 4174,

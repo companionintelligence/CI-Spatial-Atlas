@@ -6,10 +6,10 @@
  * point — they must stay the same size and in the same place however far the
  * planet has been zoomed or spun.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { BufferAttribute, BufferGeometry, Color, Mesh, Points, PointsMaterial, Vector3 } from 'three';
-import { drawInfoCard, labelFontReady, type LabelCard } from './labelCard.js';
+import { BufferAttribute, BufferGeometry, Color, type Group, Points, PointsMaterial, Vector3 } from 'three';
+import { CARD_M_PER_PX, drawInfoCard, labelFontReady, type LabelCard } from './labelCard.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 import {
   approach,
@@ -118,56 +118,56 @@ export function Starfield({ world, count = 1400 }: { world: WorldHandle; count?:
   );
 }
 
-export interface InfoPanelProps {
-  heading: string;
-  lines: string[];
-  /** Current tracked head position, when this panel is inside a headset. */
+export interface FacingViewerProps {
+  /** Tracked head position, inside a headset. */
   world?: WorldHandle;
   /** Where it sits in player space. */
   position: [number, number, number];
-  /** Panel height in player metres. */
-  height?: number;
+  children: ReactNode;
 }
 
-/** A flat panel that turns to face the viewer but stays put. */
-export function InfoPanel({ heading, lines, world, position, height = 0.16 }: InfoPanelProps) {
-  const mesh = useRef<Mesh>(null);
+/** Turns what it holds to face the viewer. It stays put, and upright: a card that rolls with the head is unreadable and, in a headset, faintly nauseating. */
+export function FacingViewer({ world, position, children }: FacingViewerProps) {
+  const group = useRef<Group>(null);
+  useFrame((state) => {
+    const node = group.current;
+    if (!node) return;
+    if (world) _viewer.copy(world.head);
+    else state.camera.getWorldPosition(_viewer);
+    node.getWorldPosition(_toViewer);
+    _viewer.y = _toViewer.y;
+    node.lookAt(_viewer);
+  });
+  return <group ref={group} position={position}>{children}</group>;
+}
+
+export interface InfoPanelProps extends Omit<FacingViewerProps, 'children'> {
+  heading: string;
+  lines: string[];
+}
+
+/** A card of words, as large as every other one. */
+export function InfoPanel({ heading, lines, ...place }: InfoPanelProps) {
   const [card, setCard] = useState<LabelCard | null>(null);
   const key = lines.join('\n');
 
   useEffect(() => {
     let live = true;
-    let made: LabelCard | null = null;
-    void labelFontReady().then(() => {
-      if (!live) return;
-      made = drawInfoCard(heading, lines);
-      setCard(made);
-    });
-    return () => {
-      live = false;
-      made?.texture.dispose();
-    };
+    void labelFontReady().then(() => { if (live) setCard(drawInfoCard(heading, lines)); });
+    return () => { live = false; };
     // Redraw on content, not on the array's identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heading, key]);
-
-  useFrame((state) => {
-    const node = mesh.current;
-    if (!node) return;
-    if (world) _viewer.copy(world.head);
-    else state.camera.getWorldPosition(_viewer);
-    // Face the viewer, but stay upright: a panel that rolls with the head is
-    // unreadable and, in a headset, faintly nauseating.
-    node.getWorldPosition(_toViewer);
-    _viewer.y = _toViewer.y;
-    node.lookAt(_viewer);
-  });
+  useEffect(() => () => card?.texture.dispose(), [card]);
 
   if (!card) return null;
+  const height = card.height * CARD_M_PER_PX;
   return (
-    <mesh ref={mesh} position={position} renderOrder={25}>
-      <planeGeometry args={[height * card.aspect, height]} />
-      <meshBasicMaterial map={card.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
-    </mesh>
+    <FacingViewer {...place}>
+      <mesh renderOrder={25}>
+        <planeGeometry args={[height * card.aspect, height]} />
+        <meshBasicMaterial map={card.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
+      </mesh>
+    </FacingViewer>
   );
 }

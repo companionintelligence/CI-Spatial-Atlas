@@ -14,6 +14,8 @@ export interface LabelCard {
   hasPhoto?: boolean;
   /** Card width / height, so the caller can size a quad by height alone. */
   aspect: number;
+  /** Card height in the pixels it was laid out in. See `CARD_M_PER_PX`. */
+  height: number;
   /**
    * Where each line of an info card sits, as a fraction of the card's height
    * measured from the top.
@@ -58,6 +60,14 @@ const FONT = "'Manrope', system-ui, -apple-system, sans-serif";
  * this file the moment the type changes. See `wristPanel.ts`.
  */
 export const INFO_CARD_METRICS = { pad: PAD, heading: LINE, row: META_SIZE + 7 } as const;
+
+/**
+ * How large a card that hangs in the scene is, in player metres for each px it was laid out in.
+ *
+ * One number for all of them, so that no card's words are smaller than another's. The body text is
+ * 19 px, which this makes one degree tall from 1.4 m, about as far away as any of them hangs.
+ */
+export const CARD_M_PER_PX = 0.0013;
 
 /** How tall a `drawInfoCard` card with this many rows comes out, in px. */
 export function infoCardHeight(rows: number): number {
@@ -186,7 +196,7 @@ export function drawLabelCard({ title, when, place, caption, accent = '#c5e8dc',
   texture.minFilter = LinearFilter;
   texture.generateMipmaps = false;
   texture.anisotropy = 4;
-  return { texture, aspect: width / height, hasPhoto: !!photo };
+  return { texture, aspect: width / height, height, hasPhoto: !!photo };
 }
 
 /**
@@ -206,8 +216,10 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
   // one redraw and the next is a menu you cannot hit.
   ctx.font = `600 ${TITLE_SIZE - 4}px ${FONT}`;
   let width = ctx.measureText(heading).width;
-  ctx.font = `500 ${META_SIZE}px ${FONT}`;
-  for (const line of lines) width = Math.max(width, ctx.measureText(line).width);
+  lines.forEach((line, i) => {
+    ctx.font = `${actions?.[i] === 'select' ? 700 : 500} ${META_SIZE}px ${FONT}`;
+    width = Math.max(width, ctx.measureText(line).width);
+  });
   width = Math.max(minWidth, Math.min(width + PAD * 2, maxWidth));
   const rowHeight = INFO_CARD_METRICS.row + (actions ? 6 : 0);
   const height = PAD * 2 + LINE + lines.length * rowHeight;
@@ -267,7 +279,7 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
   texture.colorSpace = SRGBColorSpace;
   texture.minFilter = LinearFilter;
   texture.anisotropy = 4;
-  return { texture, aspect: width / height, rows };
+  return { texture, aspect: width / height, height, rows };
 }
 
 /**

@@ -56,10 +56,9 @@ export const HAND_CLEARANCE = 0.02;
 
 /**
  * What the panel is read from: a resting off hand measures 0.46 m from the eye
- * and the panel floats just above it, so 0.45 m. Only the design arithmetic and
- * its test use this — the live scene measures the real pose every frame — but
- * getting it wrong is exactly how the panel ended up sized for a distance it
- * never had.
+ * and the panel floats just above it, so 0.45 m. The live scene measures the
+ * real pose every frame, and uses this only for a panel that no hand carries: it
+ * is enlarged to look as big as it does from here.
  *
  * The lift that puts it there is *derived* (`panelLift`) and applied straight
  * up in world space, not along the grip's own axis. That distinction is the

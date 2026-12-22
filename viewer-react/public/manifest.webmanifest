@@ -2,12 +2,13 @@
   "id": "/",
   "name": "Companion Atlas",
   "short_name": "Atlas",
-  "description": "A 4D spatial storytelling viewer for Companion Intelligence: your located memories, places and stories on a globe, with a time scrubber.",
+  "description": "See the places in your photos, trips and stories on a 3D globe, and move through them in time.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "categories": ["travel", "utilities"],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
+  "categories": ["travel", "lifestyle"],
   "background_color": "#041620",
   "theme_color": "#041620",
   "icons": [
@@ -28,6 +29,25 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Open in a headset",
+      "short_name": "Headset",
+      "url": "/?renderer=xr",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/?renderer=cesium",
+      "accept": {
+        "application/vnd.google-earth.kml+xml": [".kml"],
+        "application/vnd.google-earth.kmz": [".kmz"],
+        "application/gpx+xml": [".gpx"],
+        "application/geo+json": [".geojson"]
+      }
     }
   ]
 }

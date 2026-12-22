@@ -1,0 +1,4 @@
+# The packaging tool writes its whole Android project here. Only the settings it reads are ours.
+*
+!.gitignore
+!twa-manifest.json

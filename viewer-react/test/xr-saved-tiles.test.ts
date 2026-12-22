@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('saved XR maps', () => {
   it('keeps the selected pack after a URL override, a zoom, a local failure or a late online error', () => {
     const pack = area(37.78, -122.42);
-    for (const wanted of [null, 'esri', 'google', 'ion-google']) {
+    for (const wanted of [null, 'satellite', 'google', 'ion-google']) {
       const policy = tilePolicy(wanted, true, true, pack);
       expect(policy).toEqual({ source: pack, hybrid: false, near: null, backup: null });
       expect(isSavedSource(policy.source)).toBe(true);

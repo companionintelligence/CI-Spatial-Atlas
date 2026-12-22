@@ -65,23 +65,6 @@ export function choosePeek({
 }
 
 /**
- * Which hand carries the plate.
- *
- * The off hand, so the dominant one stays free to point at a memory and to grab
- * the planet — the same split the grab locomotion makes between trigger and
- * grip. A single tracked controller carries it anyway; a plate you cannot see is
- * no better than no plate.
- */
-export function peekHand(
-  present: readonly XRHandedness[],
-  preferred: XRHandedness = 'left',
-): XRHandedness | null {
-  if (present.includes(preferred)) return preferred;
-  const other = present.find((h) => h !== 'none');
-  return other ?? present[0] ?? null;
-}
-
-/**
  * The credit line.
  *
  * This is Google's imagery of the place, not the person's photo of the moment,

@@ -1,0 +1,36 @@
+/* The page around the headset view (headsetMain.tsx), and the screen for when it stops (AppStopped.tsx). */
+.headset { position: fixed; inset: 0; background: #020c14; }
+.headset-door {
+  position: absolute;
+  inset-inline: 16px;
+  bottom: max(48px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+.headset-door h1 { margin: 0; font-size: 24px; }
+.headset-door p { margin: 0; max-width: 36em; font-size: 16px; line-height: 1.5; }
+
+.atlas-boot { position: fixed; inset: 0; display: grid; place-items: center; }
+.atlas-boot .msg { display: grid; justify-items: center; gap: 16px; width: min(420px, calc(100vw - 32px)); text-align: center; }
+
+.atlas-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 200px;
+  min-height: 56px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: 600 18px/1.2 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+.atlas-btn:hover { background: var(--foreground); }
+.atlas-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.atlas-btn:disabled { opacity: .5; cursor: default; }

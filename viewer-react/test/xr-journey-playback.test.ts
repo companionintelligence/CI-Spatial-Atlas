@@ -4,7 +4,7 @@ import { deriveModel } from '../src/model/atlasModel.js';
 import { advanceStoryTime, storyFraction } from '../src/model/storyClock.js';
 import { estimatedPosition } from '../src/story/travelDisplay.js';
 import {
-  journeyButtons, journeyFrame, locatedStops, openingMoment, playbackFor, playbackLabel, stepStop,
+  journeyButtons, journeyFrame, locatedStops, openingMoment, playbackFor, playbackLabel, stepStop, streetButtons,
 } from '../src/renderers/xr/journeyPlayback.js';
 import { journeyHeight, storyPaths } from '../src/renderers/xr/pathData.js';
 
@@ -103,5 +103,24 @@ describe('Quest controller bindings', () => {
     for (const side of ['left', 'right'] as const) {
       expect(journeyButtons([pad(side, 4)], true).recenter).toBe(true);
     }
+  });
+
+  // Chrome on Android XR reports a closed fist as the button that is A or X on a controller.
+  it('does not take a closed fist for a button', () => {
+    const fist = { ...pad('right', 4), hand: new Map() };
+    expect(journeyButtons([fist], true)).toEqual({ recenter: false, play: false, comfort: false, direction: 0 });
+    const closed = { handedness: 'right' as const, hand: new Map(), gamepad: { buttons: Array.from({ length: 6 }, () => ({ pressed: true, value: 1 })) } };
+    expect(streetButtons([closed])).toEqual({ close: false, step: 0, turn: 0 });
+  });
+
+  it('walks a street with B, Y and the stick, turns with the stick and leaves with A or X', () => {
+    const street = (handedness: XRHandedness, pressed: number | null, axes: number[] = [0, 0, 0, 0]) =>
+      streetButtons([{ handedness, gamepad: { axes, buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: i === pressed, value: 0 })) } }]);
+    expect(street('right', 4).close).toBe(true);
+    expect(street('right', 5).step).toBe(1);
+    expect(street('left', 5).step).toBe(-1);
+    expect(street('left', null, [0, 0, 0.1, -0.9])).toEqual({ close: false, step: 1, turn: 0 });
+    expect(street('left', null, [0, 0, -0.9, 0.1])).toEqual({ close: false, step: 0, turn: -1 });
+    expect(street('left', null, [0, 0, 0.3, 0.3])).toEqual({ close: false, step: 0, turn: 0 });
   });
 });

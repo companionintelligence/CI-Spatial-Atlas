@@ -387,6 +387,7 @@ describe('interrupting a fly-to', () => {
     dragged: 0,
     motion: createWorldMotion(),
     comfort: { ...DEFAULT_COMFORT },
+    seat: { position: new Vector3(), quaternion: new Quaternion() },
   });
 
   it('cancels an in-progress flight, once', () => {
@@ -407,6 +408,13 @@ describe('interrupting a fly-to', () => {
   it('counts a pushed stick, but not a resting one', () => {
     expect(anyInputActive([{ gamepad: { axes: [0, 0, 0.9, 0] } }])).toBe(true);
     expect(anyInputActive([{ gamepad: { axes: [0.05, -0.02] } }])).toBe(false);
+  });
+
+  it('does not count the press that asked for the flight', () => {
+    const chose = { gamepad: { buttons: [{ pressed: true, value: 1 }] } };
+    const other = { gamepad: { buttons: [{ pressed: true, value: 1 }] } };
+    expect(anyInputActive([chose], (source) => source === chose)).toBe(false);
+    expect(anyInputActive([chose, other], (source) => source === chose)).toBe(true);
   });
 
   it('is quiet when nothing is being touched', () => {

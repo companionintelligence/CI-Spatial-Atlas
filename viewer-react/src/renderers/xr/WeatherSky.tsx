@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { BackSide, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, RedFormat, RepeatWrapping, Vector3 } from 'three';
+import { BackSide, DataTexture, FrontSide, LinearFilter, LinearMipmapLinearFilter, type Material, Mesh, RedFormat, RepeatWrapping, Vector3 } from 'three';
 import { EARTH_RADIUS_M } from './worldTransform.js';
 import { skyRadius } from './skyShell.js';
 
@@ -75,12 +75,14 @@ export function WeatherSky({ uniforms, sky }: { uniforms: ReturnType<typeof weat
     if (clouds.current) {
       // Keep the real room visible in AR, including when inside the shell.
       clouds.current.visible = sky || uniforms.uAtlasHeight.value > 3500;
+      // Only the near side of the shell, seen from above or from below.
+      (clouds.current.material as Material).side = uniforms.uAtlasHeight.value > 3000 ? FrontSide : BackSide;
     }
   });
   return <>
     <mesh ref={clouds} rotation={[Math.PI / 2, 0, 0]} scale={[1, POLAR_RATIO, 1]} renderOrder={5}>
       <sphereGeometry args={[EARTH_RADIUS_M + 3000, 192, 96]} />
-      <shaderMaterial uniforms={cloudUniforms} transparent depthWrite={false} side={DoubleSide} forceSinglePass
+      <shaderMaterial uniforms={cloudUniforms} transparent depthWrite={false}
         vertexShader={`
           varying vec3 earth;
           void main() {
@@ -94,11 +96,11 @@ export function WeatherSky({ uniforms, sky }: { uniforms: ReturnType<typeof weat
           varying vec3 earth;
           void main() {
             vec3 n = normalize(earth);
-            // Avoid double compositing a far-side layer. A small fade hides
-            // the transition through the cloud deck as the viewer descends.
+            // A small fade hides the transition through the cloud deck as the
+            // viewer descends.
             float below = 1.0 - smoothstep(800.0, 2800.0, uAtlasHeight);
             float above = smoothstep(3100.0, 5400.0, uAtlasHeight);
-            float side = gl_FrontFacing ? above : below;
+            float side = above + below;
             if (side < 0.001) discard;
             float light = dot(n, uAtlasSun);
             float day = smoothstep(-0.15, 0.21, light);
