@@ -11,7 +11,7 @@
 //
 //   node scripts/ci/check-android-16kb.mjs <app.apk|app.aab>
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 
@@ -106,7 +106,8 @@ export function bundleConfigProblem(file, jar, run = spawnSync) {
   return null;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// The real path, because Node resolves links in this module's own address but not in argv.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const file = process.argv[2];
   if (!file) {
     console.error('usage: node scripts/ci/check-android-16kb.mjs <app.apk|app.aab>');

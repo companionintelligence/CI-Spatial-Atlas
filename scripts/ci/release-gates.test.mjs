@@ -95,12 +95,12 @@ test('a mobile release takes the version and build number of version.xcconfig', 
   const build = /^CURRENT_PROJECT_VERSION\s*=\s*(\d+)/m.exec(text)[1];
   const result = version({});
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.equal(result.stdout, `version=${name}\nbuild=${build}\nxcode=26.6\nrunner=macos-26\n`);
+  assert.equal(result.stdout, `version=${name}\nbuild=${build}\nxcode=27.2\nrunner=xcode-27\n`);
 });
 
 test('a mobile release can set its own version, build number and Xcode', () => {
-  const result = version({ VERSION_NAME: '1.0', BUILD_NUMBER: '3', XCODE_VERSION: '27.2' });
-  assert.equal(result.stdout, 'version=1.0\nbuild=3\nxcode=27.2\nrunner=xcode-27\n');
+  const result = version({ VERSION_NAME: '1.0', BUILD_NUMBER: '3', XCODE_VERSION: '26.6' });
+  assert.equal(result.stdout, 'version=1.0\nbuild=3\nxcode=26.6\nrunner=macos-26\n');
 });
 
 test('a mobile release refuses versions the stores cannot take', () => {

@@ -1,30 +1,33 @@
 # Companion Atlas product video
 
-> **Private & Confidential — Property of Lifescope Inc. Do not distribute.**
-
 `storyboard.json` defines the 16:9 and 9:16 cuts. The film uses the bundled Pacific
 journey and a public sample GPX walk across the Golden Gate Bridge. They are
-labelled as demo/local data on screen. The WebXR shot is a desktop preview of
-the rewritten scene; the user stopped headset testing, so the film makes no
-claim of a final headset check.
+labelled as demo/local data on screen. The WebXR shot is a desktop preview and
+says so, and the import shot opens a local file.
 
 The historical sky shot uses the sample Accra moment and an Open-Meteo modeled
 weather estimate. The scene describes it as an estimate, and the app links its
-source and attribution. Direct access to the demo-2 Companion Memory remains
-blocked by its cross-origin authorization flow, so the film shows the working
-local import path and says the direct Memory connection is in progress.
+source and attribution.
+
+## Rights
+
+No source or licence is written down for the music
+(`assets/media/ci-campaign-bed-110.mp3`) or for the synthetic voice
+(`assets/audio/`). Do not use this film in a store listing or an advertisement
+until both are recorded here.
 
 ## Build
 
-From the repository root, with `CI-Common/packages/video-kit` available:
+`video/make.sh` captures, checks and renders the film. It needs a checkout of
+CI-Common in a folder above this one. To run the steps yourself, from the
+repository root:
 
 ```sh
-node --experimental-strip-types --disable-warning=ExperimentalWarning \
-  /Users/liam/devel/ci/CI-Common/packages/video-kit/bin/ci-video.ts build --project video
-node --experimental-strip-types --disable-warning=ExperimentalWarning \
-  /Users/liam/devel/ci/CI-Common/packages/video-kit/bin/ci-video.ts check --project video
-node --experimental-strip-types --disable-warning=ExperimentalWarning \
-  /Users/liam/devel/ci/CI-Common/packages/video-kit/bin/ci-video.ts render --project video --format both
+export VIDEO_KIT=<path to CI-Common>/packages/video-kit/bin/ci-video.ts
+export NODE_OPTIONS='--experimental-strip-types --disable-warning=ExperimentalWarning'
+node "$VIDEO_KIT" build --project video
+node "$VIDEO_KIT" check --project video
+node "$VIDEO_KIT" render --project video --format both
 ```
 
 The checked-in PNG shots are direct captures of the Atlas UI at the kit's
@@ -37,9 +40,8 @@ tiles, timeouts, and attribution change.
 
 ## Rendered files
 
-- `out/ci-spatial-atlas-landscape.mp4` — 1920×1080, H.264/AAC, 69.6 seconds.
-- `out/ci-spatial-atlas-portrait.mp4` — 1080×1920, H.264/AAC, 69.6 seconds.
+- `out/ci-spatial-atlas-landscape.mp4`: 1920×1080, H.264/AAC, 69.6 seconds.
+- `out/ci-spatial-atlas-portrait.mp4`: 1080×1920, H.264/AAC, 69.6 seconds.
 
-Both compositions pass `ci-video check` with every shot present. The renderer
-reported no silence in the mixed audio. `out/` is ignored by Git; keep the MP4s
-as local deliverables or upload them through an approved publishing workflow.
+`out/` is ignored by Git. Keep the MP4s as local files, or upload them through
+an approved publishing workflow.

@@ -1,9 +1,10 @@
-// What the release workflows do with key material, and what their gated triggers carry, checked by
-// running the workflows' own step text with the platform tools stubbed. Nothing is signed or
-// uploaded. Run by `npm run test:ci`. TEST_BASH=/bin/bash runs the steps under that shell.
+// What the release workflows do with key material, which branch and tag they publish from, and what
+// their gated triggers carry, checked by running the workflows' own step text with the platform
+// tools stubbed. Nothing is signed or uploaded. Run by `npm run test:ci`. TEST_BASH=/bin/bash runs
+// the steps under that shell.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -286,6 +287,97 @@ test('the bundle-signing step gives the key passwords to jarsigner alone', () =>
   assertNoSecrets(stub, 'jarsigner', { KEYSTORE_BASE64: ANDROID.KEYSTORE_BASE64, KEY_ALIAS: ANDROID.KEY_ALIAS });
   assert.match(stub.args('jarsigner'), / -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD .*app-release\.aab secret-key-alias$/m);
   assert.equal(stub.file('keystore-content'), ANDROID.KEYSTORE_BASE64);
+});
+
+// --- which branch and tag may publish -----------------------------------------------------------
+
+test('signing, uploading and deploying run only from main; a dry run goes from any branch', () => {
+  const guards = [
+    [step(workflow('mobile-release.yml'), 'Sign and upload only from main'), 'MODE', ['sign', 'upload'], 'dry-run'],
+    [step(workflow('deploy-cloudflare.yml'), 'Deploy only from main'), 'DEPLOY', ['true'], 'false'],
+  ];
+  const dir = scratch();
+  const status = (guard, name, value, ref) => run(script(guard), dir, { PATH: process.env.PATH, [name]: value, GITHUB_REF: ref }).status;
+  for (const [guard, name, real, dry] of guards) {
+    assert.deepEqual(envNames(guard), [name]);
+    for (const value of real) {
+      assert.equal(status(guard, name, value, 'refs/heads/main'), 0, `${value} from main`);
+      for (const ref of ['refs/heads/feat/main', 'refs/heads/main-2', 'refs/tags/main', 'refs/tags/v1.0.0']) {
+        assert.equal(status(guard, name, value, ref), 1, `${value} from ${ref}`);
+      }
+    }
+    assert.equal(status(guard, name, dry, 'refs/heads/feat/x'), 0, 'a dry run from a branch');
+  }
+
+  // The guard is the first step, so nothing is checked out, built or read before it.
+  for (const [name, first] of [['mobile-release.yml', 'Sign and upload only from main'], ['deploy-cloudflare.yml', 'Deploy only from main']]) {
+    const steps = workflow(name).split('\n').filter((line) => /^ {6}- /.test(line));
+    assert.equal(steps[0], `      - name: ${first}`);
+  }
+});
+
+test('publishing an image moves :latest only for the newest release, and only from main', () => {
+  const dir = scratch();
+  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const git = (...args) => assert.equal(spawnSync('git', args, { cwd: dir, env }).status, 0, `git ${args.join(' ')}`);
+  git('init', '-q');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'one');
+  for (const tag of ['v0.9.0', 'v0.10.0', 'v0.10.1-rc.1', 'v1-preview', 'viewer-1.0.0']) git('tag', tag);
+
+  const jobs = workflow('publish-image.yml').split('\n  publish-api:\n');
+  assert.equal(jobs.length, 2, 'one job for each image');
+  for (const job of jobs) {
+    const compute = script(step(job, 'Compute tags'));
+    const tags = (tag, ref) => {
+      const output = path.join(dir, 'output');
+      writeFileSync(output, '');
+      const result = run(compute, dir, { ...env, IMAGE_NAME: 'registry/image', INPUT_TAG: tag, GITHUB_REF: ref, GITHUB_OUTPUT: output });
+      assert.equal(result.status, 0, result.stderr);
+      return /^tags=(.*)$/m.exec(readFileSync(output, 'utf8'))[1].split(',').slice(1);
+    };
+    assert.deepEqual(tags('v0.10.0', 'refs/heads/main'), ['registry/image:v0.10.0', 'registry/image:latest']);
+    assert.deepEqual(tags('v0.9.0', 'refs/heads/main'), ['registry/image:v0.9.0'], 'an older release');
+    assert.deepEqual(tags('v0.10.1-rc.1', 'refs/heads/main'), ['registry/image:v0.10.1-rc.1'], 'a release candidate');
+    assert.deepEqual(tags('feat/x', 'refs/heads/main'), ['registry/image:feat-x'], 'a branch');
+    assert.deepEqual(tags('v0.10.0', 'refs/heads/feat/x'), ['registry/image:v0.10.0'], 'dispatched from a branch');
+  }
+});
+
+test('every action is pinned to a commit, with its version beside it', () => {
+  for (const name of readdirSync(path.join(ROOT, '.github/workflows'))) {
+    for (const line of workflow(name).split('\n').filter((text) => /^\s*(- )?uses:/.test(text))) {
+      assert.match(line, /uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*$/, name);
+    }
+  }
+});
+
+// --- the phone builds ---------------------------------------------------------------------------
+
+test('the phone builds make their licence notices first, and the web build and the sync carry them', () => {
+  const { scripts } = JSON.parse(readFileSync(path.join(ROOT, 'viewer-react/mobile/package.json'), 'utf8'));
+  const label = { ios: 'iOS', android: 'Android' };
+  const builds = [['mobile-build.yml', 'ios'], ['mobile-build.yml', 'android'], ['mobile-release.yml', 'ios'],
+    ['mobile-release.yml', 'android'], ['native-release.yml', 'android']];
+  for (const [name, platform] of builds) {
+    const where = `${name}, ${platform}`;
+    const [top, jobs] = workflow(name).split('\njobs:\n');
+    const job = `\n${jobs}`.split(`\n  ${platform}:\n`)[1].split(/\n {2}\S/)[0];
+    const at = ['Third-party notices', 'Build web bundle', `Capacitor sync (${label[platform]})`].map((title) => job.indexOf(`      - name: ${title}\n`));
+    assert.ok(at[0] !== -1 && at[0] < at[1] && at[1] < at[2], `${where}: the steps run in that order`);
+
+    assert.match(step(job, 'Third-party notices'), new RegExp(`npm run notices:${platform}( |$)`, 'm'), where);
+    const folder = /^ {10}ATLAS_NOTICES_DIR: \$\{\{ github\.workspace \}\}\/viewer-react\/mobile\/(\S+)$/m.exec(step(job, 'Build web bundle'))?.[1];
+    assert.ok(folder, `${where}: the web build is told where the notices are`);
+    assert.ok(scripts[`notices:${platform}`]?.endsWith(` --out ${folder}`), `notices:${platform} writes to ${folder}`);
+    assert.match(`${top}\n${job}`, /^ +ATLAS_NOTICES_STRICT: '1'$/m, `${where}: a licence it cannot account for stops it`);
+  }
+});
+
+test('the release form and the script it runs pick the same Xcode', () => {
+  const offered = /\n {6}xcode_version:\n(?: {8}.*\n)*? {8}default: '([^']+)'\n/.exec(workflow('mobile-release.yml'))[1];
+  const config = path.join(ROOT, 'viewer-react/mobile/ios/version.xcconfig');
+  const result = spawnSync(bash, [path.join(ROOT, 'scripts/ci/mobile-version.sh'), config], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
+  assert.match(result.stdout, new RegExp(`^xcode=${offered.replace('.', '\\.')}$`, 'm'));
 });
 
 // --- the iOS archive ----------------------------------------------------------------------------

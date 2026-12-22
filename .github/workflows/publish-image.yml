@@ -9,8 +9,9 @@ name: Publish images
 # this workflow from main and give it a `tag` input naming the git tag or ref
 # to build, e.g. v0.2.2. A run builds and smoke-tests both images and pushes
 # nothing. With publish=true the ref is published as :<tag> and an immutable
-# :sha-<short>, and :latest moves only when the workflow itself is dispatched
-# from main:
+# :sha-<short>. :latest moves only when the workflow itself is dispatched from
+# main and the tag is the newest vX.Y.Z release, so publishing an older version
+# again leaves it alone:
 #   gh workflow run publish-image.yml --ref main -f tag=v0.2.2 -f publish=true
 #
 # The viewer resolves private @companionintelligence packages from GitHub
@@ -43,18 +44,19 @@ jobs:
     env:
       IMAGE_NAME: ghcr.io/companionintelligence/companion-atlas-viewer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           image: mirror.gcr.io/tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
@@ -70,16 +72,19 @@ jobs:
           # Docker tags cannot contain '/', so sanitise a branch-style ref.
           safe="$(printf '%s' "${INPUT_TAG}" | tr '/' '-')"
           tags="${IMAGE_NAME}:sha-${short},${IMAGE_NAME}:${safe}"
-          # :latest only when this workflow was dispatched from main.
-          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            tags="${tags},${IMAGE_NAME}:latest"
-          else
+          # A Hub installs :latest, so only the newest release moves it.
+          newest="$(git tag --list 'v*' --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')"
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
             echo "::notice::dispatched from ${GITHUB_REF}, not main - leaving :latest untouched"
+          elif [ "${INPUT_TAG}" != "$newest" ]; then
+            echo "::notice::${INPUT_TAG} is not the newest release (${newest:-there is none}) - leaving :latest untouched"
+          else
+            tags="${tags},${IMAGE_NAME}:latest"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
 
       - name: Build image (load for testing)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: ATLAS_REGISTRY=mirror.gcr.io
@@ -94,7 +99,7 @@ jobs:
       - name: Start container
         run: docker run -d --name app -p 18080:8080 ${{ steps.meta.outputs.sha_tag }}
 
-      - name: "Gate: viewer and Cesium assets served"
+      - name: "Gate: viewer, Cesium assets and licence notices served"
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
@@ -103,12 +108,18 @@ jobs:
           done
           curl -fsS -o /tmp/atlas-viewer-index.html http://127.0.0.1:18080/
           grep -q '<title>' /tmp/atlas-viewer-index.html
-          # SPA fallback returns 200 for unknown paths, so check content type.
+          # A release from before unknown paths answered 404 serves the page for a missing file, so
+          # check the content type too.
           ctype="$(curl -fsS -o /dev/null -w '%{content_type}' http://127.0.0.1:18080/cesium/Assets/approximateTerrainHeights.json)"
           case "$ctype" in
             application/json*) echo "cesium assets ok ($ctype)" ;;
             *) echo "Cesium assets not served (got '$ctype')"; docker logs app; exit 1 ;;
           esac
+          curl -fsS -o /tmp/atlas-viewer-notices.txt http://127.0.0.1:18080/licenses/THIRD-PARTY-NOTICES.txt
+          if ! grep -q '^Web viewer (npm packages):' /tmp/atlas-viewer-notices.txt; then
+            echo "::error::The image carries no third-party notices, so it must not be published."
+            exit 1
+          fi
 
       - name: "Gate: map service is local and read-only by default"
         run: |
@@ -128,12 +139,16 @@ jobs:
 
       - name: Log in to GHCR
         if: inputs.publish
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
         id: push
         if: inputs.publish
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: ATLAS_REGISTRY=mirror.gcr.io
@@ -168,18 +183,19 @@ jobs:
     env:
       IMAGE_NAME: ghcr.io/companionintelligence/companion-atlas-api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           image: mirror.gcr.io/tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
@@ -194,15 +210,19 @@ jobs:
           echo "sha_tag=${IMAGE_NAME}:sha-${short}" >> "$GITHUB_OUTPUT"
           safe="$(printf '%s' "${INPUT_TAG}" | tr '/' '-')"
           tags="${IMAGE_NAME}:sha-${short},${IMAGE_NAME}:${safe}"
-          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            tags="${tags},${IMAGE_NAME}:latest"
-          else
+          # A Hub installs :latest, so only the newest release moves it.
+          newest="$(git tag --list 'v*' --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')"
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
             echo "::notice::dispatched from ${GITHUB_REF}, not main - leaving :latest untouched"
+          elif [ "${INPUT_TAG}" != "$newest" ]; then
+            echo "::notice::${INPUT_TAG} is not the newest release (${newest:-there is none}) - leaving :latest untouched"
+          else
+            tags="${tags},${IMAGE_NAME}:latest"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
 
       - name: Build image (load for testing)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: ATLAS_REGISTRY=mirror.gcr.io
@@ -267,12 +287,16 @@ jobs:
 
       - name: Log in to GHCR
         if: inputs.publish
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
         id: push
         if: inputs.publish
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: ATLAS_REGISTRY=mirror.gcr.io

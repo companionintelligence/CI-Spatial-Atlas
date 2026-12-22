@@ -56,11 +56,11 @@ jobs:
       # viewer-react's real `tsc --noEmit && vite build`. That needs the full
       # workspace tree installed. Design tokens come from GitHub Packages,
       # authenticated by the job's GITHUB_TOKEN during npm install.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
@@ -77,6 +77,9 @@ jobs:
 
       - name: Typecheck and build viewer
         run: npm run build
+        env:
+          # The build then fails on any licence it cannot account for.
+          ATLAS_NOTICES_STRICT: '1'
 
       - name: Verify bundle contents
         run: |
@@ -90,13 +93,18 @@ jobs:
           test -f viewer-react/dist/cesium/Assets/approximateTerrainHeights.json
           test -d viewer-react/dist/cesium/Widgets/CesiumWidget
           test -n "$(ls -A viewer-react/dist/cesium/Workers)"
+          # Every copy of the viewer carries its licence and those of the software in it.
+          test -s viewer-react/dist/licenses/LICENSE.md
+          grep -q '^Web viewer (npm packages):' viewer-react/dist/licenses/THIRD-PARTY-NOTICES.txt
           echo "dist size: $(du -sh viewer-react/dist | cut -f1), files: $(find viewer-react/dist -type f | wc -l)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: viewer_artifact
         with:
           name: atlas-viewer-dist
           path: viewer-react/dist
+          # `.well-known` is part of the site.
+          include-hidden-files: true
           retention-days: 7
 
       - name: Summarize viewer evidence
@@ -117,9 +125,11 @@ jobs:
     name: Story schema build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
@@ -140,9 +150,11 @@ jobs:
     name: viewer-react — tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
@@ -163,9 +175,11 @@ jobs:
     name: server — typecheck + test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
@@ -195,7 +209,7 @@ jobs:
       # viewer-react is now the only viewer, and its Dockerfile documents that
       # the build context must stay the repo root (it COPYs
       # packages/story-schema, resolved via the npm workspace).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -213,29 +227,38 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name atlas-ci -p 18080:8080 companion-atlas-viewer:ci
+          site=http://127.0.0.1:18080
           for _ in $(seq 1 30); do
-            if curl -fsS -o /dev/null http://127.0.0.1:18080/; then break; fi
+            if curl -fsS -o /dev/null "$site/"; then break; fi
             sleep 1
           done
 
-          curl -fsS -o /tmp/atlas-viewer-index.html http://127.0.0.1:18080/
+          curl -fsS -o /tmp/atlas-viewer-index.html "$site/"
           grep -q '<title>' /tmp/atlas-viewer-index.html
 
-          # The SPA fallback returns index.html with HTTP 200 for ANY unknown
-          # path, so a bare status check would pass even with the Cesium assets
-          # missing entirely. Assert on the content type instead: a real .json
-          # file is served as application/json, the HTML fallback is not.
-          ctype=$(curl -fsS -o /dev/null -w '%{content_type}' \
-            http://127.0.0.1:18080/cesium/Assets/approximateTerrainHeights.json)
-          echo "approximateTerrainHeights.json content-type: $ctype"
-          case "$ctype" in
-            application/json*) ;;
-            *) echo "Cesium assets are not being served (got '$ctype')"; exit 1 ;;
-          esac
+          # expect <path> <status> [content type]
+          expect() {
+            local got
+            got="$(curl -sS -o /dev/null -w '%{http_code} %{content_type}' "$site$1")"
+            echo "$1: $got"
+            case "$got" in
+              "$2 ${3:-}"*) ;;
+              *) echo "::error::$1 answered '$got', expected '$2 ${3:-}'."; exit 1 ;;
+            esac
+          }
+          expect /healthz 200
+          expect /headset/ 200 text/html
+          expect /map-credits.html 200 text/html
+          expect /cesium/Assets/approximateTerrainHeights.json 200 application/json
+          # Android reads this one, and takes nothing but JSON.
+          expect /.well-known/assetlinks.json 200 application/json
+          # The viewer has no addresses of its own. The page in place of a missing file would hide
+          # a broken deployment from checks like these.
+          expect /some/deep/link 404
+          expect /assets/missing.js 404
 
-          # SPA fallback: unknown deep links must resolve to index.html.
-          curl -fsS -o /tmp/atlas-viewer-deep-link.html http://127.0.0.1:18080/some/deep/link
-          grep -q '<title>' /tmp/atlas-viewer-deep-link.html
+          curl -fsS -o /tmp/atlas-viewer-notices.txt "$site/licenses/THIRD-PARTY-NOTICES.txt"
+          grep -q '^Web viewer (npm packages):' /tmp/atlas-viewer-notices.txt
 
           docker rm -f atlas-ci
 
@@ -243,7 +266,7 @@ jobs:
     name: API image (build and boot, no push)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

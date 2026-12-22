@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const script = path.join(here, '../../../scripts/third-party-notices.mjs');
+const root = path.join(here, '../../..');
+const script = path.join(root, 'scripts/third-party-notices.mjs');
+const packageResolved = 'viewer-react/mobile/ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved';
 
 /**
  * The notices data for one scope. It lists the components from the lockfiles alone, so these
@@ -37,6 +39,12 @@ test('the notices list the npm packages the viewer gets through its workspace pa
     assert.ok(ids.some((id) => id.startsWith(`npm:${name}@`)), `${name} is in the web scope`);
   }
   assert.deepEqual(ids.filter((id) => /^npm:@(companion-atlas|companionintelligence)\//.test(id)), [], 'our own packages are not listed');
+});
+
+test('the notices list a development package only when the build copies its files into the viewer', () => {
+  const names = collect('web').components.map((c) => c.name);
+  assert.ok(names.includes('@webxr-input-profiles/assets'), 'the controller models ship');
+  assert.ok(!names.includes('vite') && !names.includes('vitest'), 'the build tools do not');
 });
 
 const noCargo = Boolean(spawnSync('cargo', ['--version']).error);
@@ -82,4 +90,62 @@ test('the desktop notices carry the licence of the WebView2 loader in the Window
   const text = data.texts.find((x) => x.id === crate.linked?.[0]?.text);
   assert.match(text?.body ?? '', /^Copyright \(C\) Microsoft Corporation\. All rights reserved\./);
   assert.match(text.body, /Redistributions in binary form must reproduce the above\s+copyright notice/);
+});
+
+// Xcode fetches the Swift packages after the notices are made, so their licence files are kept in
+// scripts/licenses/swift, one for each pinned version.
+test('the iOS notices carry the licence of every Swift package and of the Cordova code inside one', () => {
+  const data = collect('ios');
+  const texts = new Map(data.texts.map((t) => [t.id, t.body]));
+  const swift = new Map(data.components.filter((c) => c.ecosystem === 'swift').map((c) => [c.name, c]));
+  const { pins } = JSON.parse(readFileSync(path.join(root, packageResolved), 'utf8'));
+  assert.equal(swift.size, pins.length);
+  for (const { location, state } of pins) {
+    const component = swift.get(path.basename(location, '.git'));
+    assert.equal(component?.version, state.version, `${location} is listed at its pinned version`);
+    assert.match(texts.get(component.texts[0]) ?? '', /^Copyright \(c\) \d{4}.*$/m, `${location} has its own licence file`);
+  }
+  const capacitor = swift.get('capacitor-swift-pm').texts.map((id) => texts.get(id)).join('\n');
+  assert.match(capacitor, /Apache License/);
+  assert.match(capacitor, /Copyright 2012 The Apache Software Foundation/);
+  assert.ok(!data.components.some((c) => c.name === '@capacitor/android'), 'the Android runtime is not in the iOS app');
+});
+
+test('a new version of a Swift package fails a strict run until its licence file is added', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'atlas-notices-'));
+  try {
+    const copy = (file) => cpSync(path.join(root, file), path.join(dir, file), { recursive: true });
+    mkdirSync(path.join(dir, 'scripts'));
+    ['scripts/third-party-notices.mjs', 'scripts/licenses', 'viewer-react/mobile/package-lock.json', packageResolved].forEach(copy);
+    const resolved = JSON.parse(readFileSync(path.join(dir, packageResolved), 'utf8'));
+    const [{ location, state }] = resolved.pins;
+    state.version = '9.9.9';
+    writeFileSync(path.join(dir, packageResolved), JSON.stringify(resolved));
+    const run = spawnSync(process.execPath, [path.join(dir, 'scripts/third-party-notices.mjs'), '--scope', 'ios', '--strict'], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    const name = path.basename(location, '.git');
+    const errors = run.stderr.split('\n').filter((line) => line.startsWith('error: swift '));
+    assert.equal(errors.length, 1, `only the changed package: ${errors.join('\n')}`);
+    assert.ok(errors[0].startsWith(`error: swift ${name} 9.9.9: `) && errors[0].endsWith(`scripts/licenses/swift/${name}@9.9.9.txt`), errors[0]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('NOTICE.md names the versions the lockfiles pin', () => {
+  const read = (file) => readFileSync(path.join(root, file), 'utf8');
+  const pinned = new Map();
+  const pin = (name, version) => pinned.set(name, [...(pinned.get(name) ?? []), version]);
+  for (const [key, { version }] of Object.entries(JSON.parse(read('package-lock.json')).packages)) pin(key.split('node_modules/').pop(), version);
+  for (const [, name, version] of read('viewer-react/desktop/src-tauri/Cargo.lock').matchAll(/^name = "([^"]+)"\r?\nversion = "([^"]+)"$/gm)) pin(name, version);
+  for (const { location, state } of JSON.parse(read(packageResolved)).pins) pin(path.basename(location, '.git'), state.version);
+
+  // `name` 1.2.3 in the text, `name` | 1.2.3 in the table. The Android libraries have no lockfile.
+  const named = [...read('NOTICE.md').matchAll(/`([^`\s]+)`(?: \| | )(\d[\w.+-]*)/g)].filter(([, name]) => pinned.has(name));
+  for (const [, name, version] of named) {
+    assert.ok(pinned.get(name).includes(version), `NOTICE.md has ${name} ${version}, the lockfile ${pinned.get(name)}: run scripts/third-party-notices.mjs --docs`);
+  }
+  for (const name of ['cesium', 'dompurify', 'webview2-com-sys', 'capacitor-swift-pm']) {
+    assert.ok(named.some((match) => match[1] === name), `NOTICE.md names ${name}`);
+  }
 });

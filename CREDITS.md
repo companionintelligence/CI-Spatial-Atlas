@@ -57,6 +57,18 @@ The frameworks and libraries that define how this repository is built.
 | <img src="https://github.com/vitest-dev.png?size=40" width="20" height="20" alt=""> | [`vitest`](https://vitest.dev) | MIT | Next generation testing framework powered by Vite |
 | <img src="https://github.com/StefanTerdell.png?size=40" width="20" height="20" alt=""> | [`zod-to-json-schema`](https://github.com/StefanTerdell/zod-to-json-schema) | ISC | Converts Zod schemas to Json Schemas |
 
+<!-- hand-authored: do not regenerate this section -->
+
+## Photographs, imagery and data
+
+- The sample photographs come from Wikimedia Commons, resized and cropped. [`credits.html`](viewer-react/public/stories/credits.html) names each photographer and licence.
+- The globe picture is Blue Marble Next Generation, July 2004, by Reto Stöckli, NASA Earth Observatory.
+- The list of weather stations and the weather in the sample are adapted from [Meteostat](https://meteostat.net/) and its data providers, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Companion Atlas's own licence does not cover them.
+
+<!-- end hand-authored -->
+
 ---
 
 Thank you to everyone who maintains these projects.

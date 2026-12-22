@@ -8,6 +8,7 @@
 // edit is committed with ERROR_IF_IN_REVIEW, so a release that is already in review is left alone
 // and the upload fails instead.
 import { createSign } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
@@ -87,7 +88,8 @@ export async function uploadToInternalTrack({ account, bundle, status = 'draft',
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// The real path, because Node resolves links in this module's own address but not in argv.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const file = process.argv[2];
   try {
     if (!file) throw new Error('usage: node scripts/ci/upload-play-internal.mjs <app.aab>');

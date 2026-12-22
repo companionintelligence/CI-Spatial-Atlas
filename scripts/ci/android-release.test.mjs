@@ -1,11 +1,18 @@
-// The Android release helpers: the 16 KB page size check and the Google Play upload.
+// The Android release helpers: the 16 KB page size check, the permission list and the Google Play
+// upload.
 // Run with `npm run test:ci`.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
 import { bundleConfigProblem, checkPackage } from './check-android-16kb.mjs';
+import { ALLOWED, permissionsIn, problems as permissionProblems } from './check-android-permissions.mjs';
 import { PACKAGE, jwtAssertion, parseServiceAccount, uploadToInternalTrack } from './upload-play-internal.mjs';
 
 /** A 64-bit little-endian ELF file with one LOAD segment per alignment. */
@@ -106,6 +113,50 @@ test('an app bundle is read module by module, and its config must ask for 16 KB 
   assert.match(bundleConfigProblem('app.aab', 'tool.jar', answers('{}')), /does not ask for PAGE_ALIGNMENT_16K/);
   assert.match(bundleConfigProblem('app.aab', 'tool.jar', answers('', 1)), /dump config failed: boom/);
   assert.throws(() => checkPackage(zip([{ name: 'readme.txt' }])), /not an APK or app bundle/);
+});
+
+test('a build may ask only for the permissions on the list, whichever tool printed them', () => {
+  const aapt2 = [
+    'package: com.companionintelligence.atlas',
+    "uses-permission: name='android.permission.INTERNET'",
+    "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='28'",
+    "uses-permission-sdk-23: name='android.permission.CAMERA'",
+    'permission: com.companionintelligence.atlas.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+    "uses-permission: name='com.companionintelligence.atlas.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+  ].join('\n');
+  const added = ['android.permission.CAMERA', 'android.permission.WRITE_EXTERNAL_STORAGE'];
+  const rest = ['android.permission.INTERNET', 'com.companionintelligence.atlas.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'];
+  assert.deepEqual(permissionsIn(aapt2), [...added, ...rest].sort());
+  const found = permissionProblems(aapt2);
+  assert.equal(found.length, 2, found.join('\n'));
+  added.forEach((name, index) => assert.ok(found[index].includes(name), found[index]));
+
+  assert.deepEqual(permissionProblems(`${ALLOWED.join('\n')}\n`), []);
+  assert.equal(permissionProblems('').length, 1, 'a tool that printed nothing does not pass');
+});
+
+test("the permission list agrees with the app's manifest", () => {
+  const manifest = readFileSync(new URL('../../viewer-react/mobile/android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
+  const entries = manifest.replace(/<!--[\s\S]*?-->/g, '').match(/<uses-permission[^>]*>/g);
+  assert.ok(entries?.length > 0);
+  for (const entry of entries) {
+    const name = /android:name="([^"]+)"/.exec(entry)[1];
+    const removed = entry.includes('tools:node="remove"');
+    assert.equal(ALLOWED.includes(name), !removed, `${name} is ${removed ? 'removed from' : 'requested in'} the manifest`);
+  }
+});
+
+test('a helper started through a link still does its work, so nothing passes unchecked', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'atlas-ci-link-'));
+  try {
+    symlinkSync(path.dirname(fileURLToPath(import.meta.url)), path.join(dir, 'ci'));
+    for (const name of ['check-android-16kb.mjs', 'check-android-permissions.mjs', 'upload-play-internal.mjs']) {
+      const { status } = spawnSync(process.execPath, [path.join(dir, 'ci', name)], { input: '', env: { PATH: process.env.PATH } });
+      assert.ok(status > 0, `${name} got nothing to work on and answered ${status}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
