@@ -12,6 +12,7 @@ WHAT YOU CAN DO
 - Choose satellite, street or terrain maps, and add layers such as the past day's earthquakes.
 - Search for a place by name.
 - Look up past weather or nearby Wikipedia articles for a stop.
+- Optional: polish a caption, or draft one from a photo, with an AI model that you run yourself in Ollama on this computer. Report a problem with Help > Support.
 
 YOUR DATA
 - You don't need an account.

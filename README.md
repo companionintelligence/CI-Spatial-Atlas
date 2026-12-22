@@ -286,20 +286,22 @@ a sample journey, labelled as one, and the files you import.
 
 | Platform | Download | Before it opens |
 | --- | --- | --- |
-| Windows 10 and 11 (x64) | `.exe` installer or `.msi` | If unsigned: in SmartScreen, click More info, then Run anyway. |
-| macOS 12 or later | universal `.dmg` (Apple silicon and Intel) | If not notarized (ad-hoc signed): right-click the app and choose Open, or allow it in Privacy & Security. |
-| Linux x86_64 | `.deb` or `.rpm` | Built on Ubuntu 22.04; installs WebKitGTK 4.1 as a dependency. |
-| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. |
+| Windows 10 and 11 (x64), Windows 11 on ARM | `.exe` installer; `.msi` for administrators | If unsigned: in SmartScreen, click More info, then Run anyway. |
+| macOS 13.3 or later | universal `.dmg` (Apple silicon and Intel) | If not notarized: open the app once and close the message, then go to System Settings > Privacy & Security and click Open Anyway. |
+| Linux, x86_64 and ARM64 | `.deb` (Ubuntu 22.04, Debian 12 and later) or `.rpm` (Fedora, openSUSE) | Installs WebKitGTK 4.1 as a dependency. |
+| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. The ones up to 0.3.3 have throwaway keys, so uninstall them first. |
 
 Windows and macOS files are signed only when the release is run with signing;
 unsigned ones end in `_unsigned`, and each release's notes say what is signed.
 Each release includes `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` and
 `SHA256SUMS.txt`.
 
-**The desktop app is demo only for now:** the sample journey and local files,
-with no Companion Memory connection and no sign-in. On Android, **Connect to
-Companion Memory** reaches a Memory server you run, over HTTPS; it is
-experimental. These are pre-releases, not store builds. Details:
+The desktop app opens the sample journey, a map of your own, and your KML, KMZ,
+GPX, GeoJSON and story files. It does not connect to Companion Memory yet. If
+you used 0.3.3 or earlier, export your story as JSON there first: the app has a
+new identity and starts empty. On Android, **Connect to Companion Memory**
+reaches a Memory server you run, over HTTPS; it is experimental. These are
+pre-releases, not store builds. Details:
 [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md).
 
 ### iOS and Android (Capacitor)
@@ -417,15 +419,16 @@ publishes unless asked.
 | [`build.yml`](.github/workflows/build.yml) | Manual | Full test suites, viewer build, and both container images (built and booted, not pushed) |
 | [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker; with `deploy=true`, which works only from `main`, applies D1 migrations and deploys to atlas.ci.computer |
 | [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; pushes with `publish=true`. `:latest` moves only when the newest `vX.Y.Z` is published from `main` |
-| [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux |
+| [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux, on x64 and ARM64 |
 | [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build. No later build can update the APK |
 | [`mobile-release.yml`](.github/workflows/mobile-release.yml) | Manual | App Store IPA and Play app bundle; `mode=sign` signs and `mode=upload` sends to TestFlight and Play internal testing, both only from `main` |
-| [`native-release.yml`](.github/workflows/native-release.yml) | Manual | Desktop installers and APK; `sign=true` signs and `publish=true` tags and creates the GitHub pre-release, both only from `main` |
+| [`native-release.yml`](.github/workflows/native-release.yml) | Manual | Desktop installers and APK. `mac_app_store=true` and `microsoft_store=true` also make the packages for those stores. `sign=true` signs, `publish=true` tags and creates the GitHub pre-release, and `mac_app_store_upload=true` sends the Mac package to App Store Connect, all three only from `main` |
 
 ```sh
 # Dry run: builds every platform and keeps the files and notes on the run.
 gh workflow run native-release.yml --ref main -f tag=vX.Y.Z
 # Signed, and published as a pre-release (from main, with a new tag).
+# Until there is an Android upload key, add -f android_signing=skip.
 gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publish=true
 ```
 

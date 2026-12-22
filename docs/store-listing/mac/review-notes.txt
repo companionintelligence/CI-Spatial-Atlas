@@ -1,0 +1,26 @@
+Companion Atlas is a globe viewer. It has no account, no sign-in, no purchases and no ads.
+
+TO TRY IT
+1. Open the app. On the left it says "Sample journey". Click "Play journey". A fictional trip plays in time order.
+2. Pause it, then use the bar at the bottom to step through the stops, change the speed or choose a date.
+3. Click "Memories" at the top to browse the stops. Click a stop with a photo, then the photo, to enlarge it.
+4. Click "Map" at the top to change the map or add a layer.
+5. Click "Start my own map" on the left. The three dots at the top then offer "Draw on the globe", to add a note, and "Import & export".
+
+FILES
+- File > Open, Open With in the Finder, and a file dropped on the globe all open KML, KMZ, GPX, GeoJSON and Atlas story files.
+- "Import & export" saves a map as KML or as an Atlas story. A save panel asks where to put it.
+
+ENTITLEMENTS
+- Outgoing network connections: map pictures, place search, weather and Wikipedia articles.
+- Files that the person picks, read and write: opening and saving map files.
+- Local networking is allowed for one optional feature. In the caption editor of a stop, "Polish with local AI" and "Describe photo with local AI" ask a model that the person runs in Ollama on the same Mac (http://127.0.0.1:11434). Nothing goes to an outside AI service. Without Ollama, a message says what is missing, and the rest of the app works as before.
+
+THIRD-PARTY CONTENT
+- Satellite map: EOxCloudless 2016, CC BY 4.0. Street and terrain maps: EOX::Maps. EOX's site invites applications to use both with credit and a link (https://maps.eox.at). Daily and night pictures: NASA GIBS, open data.
+- The built-in globe is NASA's Blue Marble.
+- Place search: Photon, using OpenStreetMap data (ODbL).
+- Weather: Meteostat, CC BY 4.0. Articles: Wikipedia, CC BY-SA 4.0, linked. Both are requested only when the person clicks the button.
+- The 61 photographs in the sample are from Wikimedia Commons under CC BY, CC BY-SA, CC0 or public domain terms. The credits are in the app, under "About Atlas".
+
+The app content is bundled. It does not load a website. Links open in the browser.

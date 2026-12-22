@@ -8,6 +8,7 @@ describe('the store listing text', () => {
     ['apple/name', 30], ['apple/subtitle', 30], ['apple/promotional-text', 170], ['apple/keywords', 100],
     ['apple/description', 4000], ['apple/review-notes', 4000],
     ['apple/testflight-description', 4000], ['apple/testflight-what-to-test', 4000],
+    ['mac/description', 4000], ['mac/review-notes', 4000],
     ['google-play/title', 30], ['google-play/short-description', 80], ['google-play/full-description', 4000],
     ['google-play/release-notes', 500],
     ['microsoft/short-description', 270], ['microsoft/description', 10_000],
@@ -28,8 +29,9 @@ describe('the store listing text', () => {
   });
 
   it('names no other system in the text for Apple and Meta, which refuse it', () => {
-    for (const file of ['name', 'subtitle', 'promotional-text', 'keywords', 'description', 'review-notes']) {
-      expect(read(`apple/${file}`)).not.toMatch(/\b(android|google play|windows|linux|quest|galaxy)\b/i);
+    const apple = ['name', 'subtitle', 'promotional-text', 'keywords', 'description', 'review-notes'].map((file) => `apple/${file}`);
+    for (const file of [...apple, 'mac/description', 'mac/review-notes']) {
+      expect(read(file)).not.toMatch(/\b(android|google play|windows|linux|quest|galaxy)\b/i);
     }
     for (const file of ['name', 'short-description', 'long-description', 'keywords']) {
       expect(read(`meta-horizon/${file}`)).not.toMatch(/\b(android|iphone|ipad|apple|vision pro|windows|steam|pico|galaxy|vive)\b/i);

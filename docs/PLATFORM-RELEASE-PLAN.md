@@ -17,7 +17,7 @@ store forms stay in [`viewer-react/mobile/STORE_SUBMISSION.md`](../viewer-react/
 | PICO | The headset view | PICO's web app entry, same page | Ask PICO about OS 6 |
 | Galaxy XR, XREAL | The Android app in a window, and the headset view in Chrome | Google Play and the web | A test on a real headset |
 | Apple Vision Pro | The headset view in Safari | The web. The iPad app later | A test on a real headset |
-| macOS | The Tauri app | Signed download, then the Mac App Store | Signing secrets, Mac platform on the record |
+| macOS | The Tauri app | Signed download, then the Mac App Store | Signing secrets, the Mac platform on the App Store record |
 | Windows, x64 and ARM | The Tauri app | Microsoft Store as MSIX, and direct download | Partner Center account |
 | Linux, x64 and ARM | The Tauri app | `.deb` and `.rpm` downloads | Never run by a person on WebKitGTK |
 
@@ -81,5 +81,4 @@ These are the defaults the work follows. Each can still be changed by the owner.
 | 2027-02-01 | Developer ID certificates from Apple's old authority stop signing; Google asks for the trader status |
 | 2027-02-15 | Google Play limits memory use |
 | April 2027 | iOS 27 SDK for App Store uploads. On Google Play, foldable quality and sign-in restore |
-| 2027-04-17 | GitHub retires the Ubuntu 22.04 runner |
 | August 2027 | Google Play asks for target API 37, which means Capacitor 9 |

@@ -18,8 +18,9 @@ These need a person with the company's accounts. None can be done from this repo
 | All | Publish the [privacy policy](https://ci.computer/privacy/companion-atlas) and [support](https://ci.computer/support/companion-atlas) pages. Reviewers open both. |
 | All | Give reviewers a Companion Memory with sample memories and an account on it, for the optional connection. It must be v2026.12.1 or later, or the sign-in ends after about five minutes. |
 | Apple | Accept the current agreements, answer the EU trader question, and give a review contact (name, phone, email). |
+| Apple, for the Mac | Add the macOS platform to the app record. Make a Mac Installer Distribution certificate, and a Mac App Store profile for `com.companionintelligence.atlas`. |
 | Google Play | Create the app, accept Play App Signing, make an upload key and keep it out of git, and make a service account for uploads. |
-| Microsoft | Open a Partner Center account and reserve the name. That gives the package identity the MSIX needs. |
+| Microsoft | Open a Partner Center account and reserve the name. Copy the three names on its Product identity page into the repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME`. |
 | Meta Horizon | Create the app **before 15 January 2027** (section 8), make a signing key, and answer the privacy questions. |
 | GitHub | Protect `main` and the `production` environment before adding any signing secret. |
 
@@ -38,12 +39,16 @@ Links, the same everywhere: website `https://atlas.ci.computer`, privacy
 `https://ci.computer/privacy/companion-atlas`, support `https://ci.computer/support/companion-atlas`,
 contact `hello@ci.computer`.
 
+The Mac app is a second platform on the same App Store record. Its description and review notes are its own
+([`mac`](../../docs/store-listing/mac)). Name, subtitle, keywords and promotional text are the ones for iPhone.
+
 ### Pictures
 
 | Store | Needed |
 |---|---|
 | App Store, iPhone | 1206 x 2622 or 1179 x 2556 (required), 1320 x 2868 (recommended). PNG or JPEG without transparency, up to 10 |
 | App Store, iPad | 2064 x 2752 |
+| Mac App Store | 1280 x 800, 1440 x 900, 2560 x 1600 or 2880 x 1800, up to 10 |
 | Google Play | Icon 512 x 512, feature graphic 1024 x 500, 4 to 8 phone pictures at 1080 x 1920, at least 4 for tablets |
 | Microsoft | At least one PNG at 1366 x 768 or larger, four suggested; logo 300 x 300 |
 | Meta Horizon | Five from inside the headset view at 2560 x 1440. Covers 2560 x 1440, 1440 x 1440, 1008 x 1440 and 1080 x 360, hero 3000 x 900, icon 512 x 512. All PNG without transparency. Optional: a background and a transparent foreground for the spatial icon, 512 x 512 each |
@@ -157,6 +162,13 @@ with only some of them stops and names what is missing. Each secret is listed at
 protected `production` environment. The Android job also checks the permissions against a fixed list. Nothing in this
 repository sends a build to review or releases it.
 
+**The two desktop stores.** Both packages come from `native-release.yml`.
+
+- Mac App Store: `mac_app_store=true` with `sign=true` makes the signed `.pkg`, and `mac_app_store_upload=true` also sends
+  it to App Store Connect. The build number is the number and attempt of the run, so it is always new.
+- Microsoft Store: `microsoft_store=true` makes `microsoft-store-x64` and `microsoft-store-arm64`. Upload both to Partner
+  Center, which signs them. The Store takes versions from 1.0.0.
+
 To build and sign on a Mac instead, see the [mobile README](README.md).
 
 ## 8. Before pressing Submit
@@ -172,6 +184,14 @@ To build and sign on a Mac instead, see the [mobile README](README.md).
 - **Apple 4.2 (more than a website).** The viewer is in the app, not loaded from the web, and the app adds opening map files
   from other apps, saving and sharing through the system, location, local alerts and secure storage. The review notes say so.
 - **Apple 2.1 (a sign-in needs a demo account).** Hence the reviewer's Memory above.
+- **Microsoft, the `runFullTrust` capability.** Partner Center asks why the package has it. Use this text:
+
+  > Atlas is an ordinary desktop program that shows its pages with WebView2. It runs as the person who started it and
+  > installs no service, driver or start-up item.
+
+- **Microsoft 11.16 (live generative AI).** The desktop app can polish a caption, or draft one from a photo, with a model
+  that the person runs in Ollama on the same computer. The description says so. Say it in Partner Center too, and name
+  Help > Support as the way to report a problem.
 - **Google Play, precise location.** From 27 January 2027 Play asks for a declaration. Use "area-specific
   actions" and this text:
 
@@ -190,6 +210,8 @@ To build and sign on a Mac instead, see the [mobile README](README.md).
 | 15 January 2027 | Meta Horizon | Immersive apps created from this day must target Android API 34 | Create the record earlier |
 | 27 January 2027 | Google Play | Declaration for precise location | Text above |
 | 1 February 2027 | Google Play | 16 KB memory pages | No native code; the release checks it |
+| 1 February 2027 | Google Play | Trader declaration | **Owner** |
+| 1 February 2027 | Apple | Developer ID certificates from Apple's first authority expire | Sign with one from the G2 authority; the release warns about an older one |
 | 15 February 2027 | Google Play | A limit on memory use, for example 2 GB on phones with 4 GB | Not measured yet |
 | April 2027 | Apple | Built with the iOS 27 SDK; pictures for iPhone Duo with the 27.1 SDK | The release uses Xcode 27 |
 | August 2027 | Google Play | Target API 37 | Now 36 |

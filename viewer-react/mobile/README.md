@@ -191,9 +191,9 @@ Android installs an update only over an app signed with the same key, so the wor
 
 | `android_signing` | Key | File name ends in |
 |---|---|---|
-| `auto` (default) | with `sign=true` and the four upload-key secrets, the upload keystore; with none of them or `sign` off, a throwaway key; a partial set fails | either of the two below |
+| `auto` (default) | with `sign=true` and the four upload-key secrets, the upload keystore; with none of them or `sign` off, a throwaway key, which `publish=true` refuses; a partial set fails | either of the two below |
 | `keystore` | the upload keystore from the `ATLAS_UPLOAD_STORE_FILE` (base64), `ATLAS_UPLOAD_STORE_PASSWORD`, `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD` secrets; needs `sign=true`, and the run fails if one is missing | `_android_upload-key.apk` |
-| `throwaway` | a key the job generates with `keytool` and never stores | `_android_throwaway-key.apk` |
+| `throwaway` | a key the job generates with `keytool` and never stores; for trying a build, and `publish=true` refuses it | `_android_throwaway-key.apk` |
 | `skip` | no APK in that release | |
 
 Gradle builds the APK unsigned and the job aligns it for 16 KB pages. Only the signing step
@@ -228,7 +228,7 @@ To connect to a Companion Memory server, it must be reachable over **HTTPS** (bo
 platforms block cleartext HTTP by default, and nothing here loosens that). The shell's page
 origins, `capacitor://localhost` (iOS) and `https://localhost` (Android), are already in
 Companion-Memory's built-in CORS allow-list (`nativeAppOrigins` in
-`backend/apps/api/src/main.ts`, with credentials), so a current server needs no
+`backend/apps/api/src`, with credentials), so a current server needs no
 `CORS_ALLOWED_ORIGINS` entry for them. That path has not been exercised against a live server.
 
 ## How these projects differ from a stock `cap add`

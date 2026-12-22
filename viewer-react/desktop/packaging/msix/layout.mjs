@@ -8,7 +8,7 @@
 // MSIX_IDENTITY_NAME, MSIX_PUBLISHER and MSIX_PUBLISHER_DISPLAY_NAME are the "Product identity"
 // that Partner Center shows for the app. The Store refuses a package with any other.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -130,7 +130,7 @@ export function layout(config, architecture, env, app, folder) {
   addIcons(path.join(folder, 'Assets'));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [architecture, app, folder] = process.argv.slice(2);
   const config = JSON.parse(readFileSync(path.join(TAURI, 'tauri.conf.json'), 'utf8'));
   try {
