@@ -41,6 +41,8 @@ export interface InteropPanelProps {
   /** The story as currently rendered, including anything already imported. */
   story: Story | null;
   files: ImportedFile[];
+  /** The files belong to a map kept on this device, and are kept with it. */
+  kept?: boolean;
   onImported: (files: ImportedFile[]) => void;
   onRemoveFile: (fileName: string) => void;
   onClearImported: () => void;
@@ -81,7 +83,7 @@ export interface InteropPanelProps {
 }
 
 export function InteropPanel({
-  open, onClose, story, files, onImported, onRemoveFile, onClearImported, onFrameImported,
+  open, onClose, story, files, kept = false, onImported, onRemoveFile, onClearImported, onFrameImported,
   memory, onMemoryImported, onConnectMemory, shareUrl, uploadPosition, onShare,
 }: InteropPanelProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -201,7 +203,7 @@ export function InteropPanel({
       <section className="io-section">
         <h3>Bring data in</h3>
         <p className="io-hint">
-          Drop or choose KML, KMZ, GPX, GeoJSON, or an Atlas story.
+          KML, KMZ, GPX, GeoJSON or an Atlas story.{kept && ' Files stay on this device until you remove them.'}
         </p>
         {/* The button below is the control: it opens this picker. The input is
             only the mechanism, so it is kept out of the tab order and the
@@ -242,6 +244,7 @@ export function InteropPanel({
                 <div className="io-item-main">
                   <span className="io-name" title={f.fileName}>{f.fileName}</span>
                   <span className="io-meta">
+                    {f.notKept && 'Couldn’t be kept on this device: export your map before you close Atlas · '}
                     {f.error ?? (f.story?.scenes.length
                       ? `${f.story.scenes.length} ${f.story.scenes.length === 1 ? 'scene' : 'scenes'} · STORY`
                       : `${f.items.length} ${f.items.length === 1 ? 'feature' : 'features'} · ${f.format.toUpperCase()}`)}
@@ -264,6 +267,7 @@ export function InteropPanel({
       <section className="io-section">
         <h3>Take data out</h3>
         <p className="io-hint">
+          {kept && 'This map is only on this device. Export it to share it or keep a copy. '}
           KML for Google Earth; story JSON for the full Atlas story.
         </p>
         <div className="io-actions">

@@ -20,8 +20,6 @@ import { noteRefusedToken } from '../auth/tokenAlg.js';
 const SESSION_KEY = 'atlas.memory.auth';
 const KEYCHAIN_URL = 'atlas.memory.url';
 const KEYCHAIN_TOKEN = 'atlas.memory.token';
-/** The longest a launch waits for the Keychain before it opens the demo instead. */
-const RESTORE_TIMEOUT_MS = 3000;
 
 /** The Memory the native shell reconnected to at launch. */
 let restoredMemoryUrl: string | undefined;
@@ -255,12 +253,7 @@ export function nativeMemoryUrl(): string | undefined {
 export async function restoreNativeMemoryConnection(): Promise<void> {
   if (!isNativeShell()) return;
 
-  const fallback: [null, null] = [null, null];
-  const [memoryUrl, accessToken] = await withTimeout<[string | null, string | null]>(
-    Promise.all([readSecret(KEYCHAIN_URL), readSecret(KEYCHAIN_TOKEN)]),
-    fallback,
-    RESTORE_TIMEOUT_MS,
-  );
+  const [memoryUrl, accessToken] = await Promise.all([readSecret(KEYCHAIN_URL), readSecret(KEYCHAIN_TOKEN)]);
 
   if (!memoryUrl || !accessToken) return;
 
@@ -306,13 +299,4 @@ async function persistNativeConnection(memoryUrl: string, accessToken: string): 
   if (!isNativeShell()) return;
   await writeSecret(KEYCHAIN_URL, normalizeMemoryUrl(memoryUrl));
   await writeSecret(KEYCHAIN_TOKEN, accessToken);
-}
-
-/** Race a Keychain read against a timer, so a stuck plugin cannot hold the boot screen. */
-function withTimeout<T>(work: Promise<T>, fallback: T, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), ms);
-  });
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }

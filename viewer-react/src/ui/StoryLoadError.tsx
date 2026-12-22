@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 
-import { isMemoryAuthError, signInToMemory } from '../memory/auth.js';
+import { isMemoryAuthError, nativeMemoryUrl, signInToMemory } from '../memory/auth.js';
 import { portalSignInAvailable, startPortalSignIn } from '../auth/portalReturn.js';
 import { DeleteMemoryAccount } from './DeleteMemoryAccount.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
@@ -8,6 +8,7 @@ import { ConnectMemorySheet } from './ConnectMemorySheet.js';
 import { historyConnectHref, memoryHost } from './memoryConnectHref.js';
 import { SAMPLE_STORY_URL } from '../story/useStory.js';
 import { isNativeShell } from '../native/bridge.js';
+import { disconnectMemory } from '../story/disconnectMemory.js';
 import { pendingMemoryUrl } from '../story/rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -109,6 +110,8 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
             {signInError && <p role="alert">{signInError}</p>}
             <button className={authError ? 'mc-secondary' : 'mc-primary'} type="button" onClick={retry}>Try again</button>
             {memoryUrl && <button className="mc-secondary" type="button" onClick={() => setChange(true)}>Change connection</button>}
+            {/* A saved sign-in comes back at every launch, so this page has to be able to end it. */}
+            {nativeMemoryUrl() && <button className="mc-secondary" type="button" onClick={() => void disconnectMemory()}>Disconnect</button>}
             {trySample}
             {authError && memoryUrl && <details>
               <summary>Account options</summary>

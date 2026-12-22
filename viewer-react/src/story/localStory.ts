@@ -1,11 +1,11 @@
 import { normalizeCamera, sceneHighlightIds, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
 
-/** A file import starts a local story without the bundled demo's date range. */
+/** Someone's own map, empty: what they add must not start inside the bundled demo's date range. */
 export function localStoryBase(sample: Story, now: Date = new Date()): Story {
   return {
     schema: sample.schema,
     id: 'local-imports',
-    title: 'My local atlas',
+    title: 'My map',
     createdAt: now.toISOString(),
     items: [],
     layers: [],
@@ -24,6 +24,11 @@ export function importedOverlayIds(items: readonly Item[], standalone: Story | n
     : !item.time || !('position' in item && item.position),
   ).map((item) => item.id);
 }
+
+/** Points that frame the whole globe, for a map with nothing on it. */
+export const WHOLE_GLOBE: GeoPoint[] = [
+  { lat: 50, lon: -90 }, { lat: -30, lon: -60 }, { lat: 50, lon: 30 }, { lat: -30, lon: 30 },
+];
 
 /** Coordinates that can be framed, including GPX tracks and drawn shapes. */
 export function framePoints(story: Story): GeoPoint[] {

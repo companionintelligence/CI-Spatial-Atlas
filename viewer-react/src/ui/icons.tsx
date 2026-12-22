@@ -124,6 +124,9 @@ export const ARIcon = (p: P) => (
   <svg {...S(p)}><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></svg>
 );
 
+export const InfoIcon = (p: P) => (
+  <svg {...S(p)}><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg>
+);
 export const LockIcon = (p: P) => (
   <svg {...S(p)}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
 );

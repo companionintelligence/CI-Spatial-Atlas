@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  awaitHistoryGrant, beginHistoryGrant, forgetHistoryGrant, hasHistoryGrant, type HistoryDeviceCode,
-} from '../auth/historyGrant.js';
+import { awaitHistoryGrant, beginHistoryGrant, hasHistoryGrant, type HistoryDeviceCode } from '../auth/historyGrant.js';
+import { isNativeShell } from '../native/bridge.js';
+import { disconnectMemory } from '../story/disconnectMemory.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
 import { pendingMemoryUrl } from '../story/rememberedMemory.js';
 import { historyConnectHref } from './memoryConnectHref.js';
@@ -58,16 +58,10 @@ export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) 
     window.location.assign(historyConnectHref(window.location.href));
   };
 
-  const disconnect = () => {
-    if (!forgetHistoryGrant()) {
-      setError('Atlas couldn’t disconnect this tab. Check the browser’s storage settings.');
-      setStep('failed');
-      return;
-    }
-    pendingMemoryUrl(null);
-    clearLocalHandoff();
-    window.location.replace(historyConnectHref(window.location.href));
-  };
+  const disconnect = () => void disconnectMemory().catch((err: Error) => {
+    setError(err.message);
+    setStep('failed');
+  });
 
   const start = async () => {
     controller.current?.abort();
@@ -136,7 +130,7 @@ export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) 
       </a>
       <p className="mc-muted" role="status">{networkRetry
         ? 'Connection interrupted. Atlas will keep checking this code.'
-        : 'Waiting for approval. Leave this tab open.'}</p>
+        : 'Waiting for approval. Keep Atlas open.'}</p>
       <div className="mc-row">
         <button type="button" onClick={cancel}>Cancel</button>
         <button type="button" onClick={() => void start()}>Get a new code</button>
@@ -148,9 +142,10 @@ export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) 
   return (
     <section className="mc-flow" aria-label="Companion history approval">
       {step === 'ready' && !renewal && <>
-        <p>{canResume ? 'This tab already has approval. Resume your Memory or choose a different one in Companion.'
-          : 'See your photos and places on the globe. Choose one Memory in Companion, then return to Atlas.'}</p>
-        <p className="mc-muted mc-privacy"><LockIcon aria-hidden="true"/>Read-only access in this tab. Your messages stay private.</p>
+        <p>{canResume ? 'Atlas already has approval. Resume your Memory or choose a different one in Companion.'
+          : 'If you have a Companion Memory, see its photos and places on the globe. Choose it in Companion, then return to Atlas.'}</p>
+        <p className="mc-muted mc-privacy"><LockIcon aria-hidden="true"/>
+          Read-only access, {isNativeShell() ? 'kept on this device until you disconnect' : 'in this tab'}. Your messages stay private.</p>
       </>}
       {step === 'expired' && <p role="alert">This code expired. Get a new code and close the old approval page.</p>}
       {step === 'failed' && <p role="alert">{error}</p>}
@@ -159,10 +154,12 @@ export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) 
         {step === 'failed' || step === 'expired' ? 'Get a new code' : renewal ? 'Renew approval' :
           canResume ? 'Choose another Memory' : 'Connect with Companion'}
       </button>
-      {step === 'ready' && !renewal && <p className="mc-notice">Opens Companion in a new tab.</p>}
-      {renewal && hasHistoryGrant() && <button className="mc-secondary" type="button" onClick={disconnect}>Disconnect this tab</button>}
+      {step === 'ready' && !renewal && <p className="mc-notice">Opens Companion in {isNativeShell() ? 'your browser' : 'a new tab'}.</p>}
+      {(renewal || canResume) && hasHistoryGrant() && <button className="mc-secondary" type="button" onClick={disconnect}>Disconnect</button>}
       {step === 'failed' && window.location.origin !== 'https://atlas.ci.computer' &&
         <a className="mc-secondary" href="https://atlas.ci.computer/" target="_blank" rel="noopener noreferrer">Open hosted Atlas ↗</a>}
+      {step === 'ready' && !renewal && !canResume &&
+        <a className="mc-alternative" href="https://ci.computer/memory" target="_blank" rel="noopener noreferrer">What is Companion Memory?</a>}
     </section>
   );
 }

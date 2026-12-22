@@ -12,7 +12,9 @@ type Step = 'credentials' | 'confirm' | 'deleted';
  * password is not asked for twice: a CI-Portal account has a random password
  * that nobody knows.
  */
-export function DeleteMemoryAccount({ memoryUrl, onClose }: { memoryUrl: string; onClose: () => void }) {
+export function DeleteMemoryAccount({ memoryUrl, onClose, onDeleted = onClose }: {
+  memoryUrl: string; onClose: () => void; onDeleted?: () => void;
+}) {
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -72,7 +74,7 @@ export function DeleteMemoryAccount({ memoryUrl, onClose }: { memoryUrl: string;
         <strong>Your account has been deleted.</strong>
         <span className="atlas-auth-note">It ends now. Its data is purged after the server’s grace period.</span>
         <div className="atlas-auth-actions">
-          <button className="atlas-btn" type="button" onClick={onClose}>
+          <button className="atlas-btn" type="button" onClick={onDeleted}>
             Close
           </button>
         </div>

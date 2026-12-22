@@ -98,12 +98,15 @@ dialog.mc-dialog {
 .mc-body .mc-secondary { border-color: color-mix(in srgb, var(--foreground) 30%, transparent); }
 .mc-body .mc-sample { text-decoration: underline; text-underline-offset: .2em; }
 .mc-body button.mc-close { padding: .5rem; color: var(--muted-foreground); flex: none; }
-.mc-body button.mc-alternative {
+.mc-body .mc-alternative {
   border-radius: 0;
   border-top-color: color-mix(in srgb, var(--foreground) 16%, transparent);
   padding: .875rem .25rem .5rem;
   margin-bottom: -.5rem;
 }
+.mc-body .about-links { display: grid; margin-inline: -.75rem; }
+.mc-body .about-links a { justify-content: space-between; text-align: start; }
+.mc-body .about-links svg { width: .875rem; height: .875rem; }
 .mc-body button:disabled { opacity: .65; cursor: wait; }
 .mc-body .mc-code {
   border-radius: var(--radius-md);
@@ -149,5 +152,5 @@ dialog.mc-dialog {
   .mc-dialog .mc-code strong { font-size: 1.125rem; }
   .mc-dialog h2 { font-size: 1.0625rem; }
   .mc-dialog h2 svg { display: none; }
-  .mc-dialog button.mc-alternative { padding-top: .625rem; }
+  .mc-dialog .mc-alternative { padding-top: .625rem; }
 }

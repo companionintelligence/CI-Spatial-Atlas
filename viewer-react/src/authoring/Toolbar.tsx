@@ -116,6 +116,8 @@ export interface AuthoringToolbarProps {
 
   /** Render nothing when false — the app's "authoring off" state. */
   open?: boolean;
+  /** Closes the panel. On a phone it covers half the globe. */
+  onDone?: () => void;
 }
 
 /**
@@ -162,7 +164,7 @@ function AddressBox({
           className="draw-input"
           type="search"
           value={query}
-          placeholder="Type an address, or click the globe"
+          placeholder={`Type an address, or ${press.toLowerCase()} the globe`}
           aria-label="Find an address"
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -185,6 +187,9 @@ function AddressBox({
     </div>
   );
 }
+
+/** What a press on the globe is called on this device. */
+const press = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
 
 const MODE_LABEL: Record<AuthoringMode, string> = {
   idle: 'Select',
@@ -211,7 +216,7 @@ export function AuthoringToolbar({
   units = 'metric', onUnits,
   canUndo = false, canRedo = false, undoLabel = null, redoLabel = null,
   onUndo, onRedo,
-  open = true,
+  open = true, onDone,
 }: AuthoringToolbarProps) {
   const ids = useId();
   const [customIcon, setCustomIcon] = useState('');
@@ -246,6 +251,12 @@ export function AuthoringToolbar({
 
   return (
     <section className="atlas-draw" aria-label="Drawing tools">
+      {onDone && (
+        <header className="draw-head">
+          <strong>Draw</strong>
+          <button type="button" className="draw-action" onClick={onDone}>Done</button>
+        </header>
+      )}
       <div className="draw-modes" role="group" aria-label="Drawing mode">
         {TOOL_MODES.map((m) => (
           <button
@@ -350,8 +361,8 @@ export function AuthoringToolbar({
             <p className="draw-count" aria-live="polite">
               {draft.vertexCount === 0
                 ? (measureMode === 'points'
-                    ? 'Click two or more pins to measure between them.'
-                    : 'Click two or more points to measure.')
+                    ? `${press} two or more pins to measure between them.`
+                    : `${press} two or more points to measure.`)
                 : `${draft.vertexCount} point${draft.vertexCount === 1 ? '' : 's'}${draftMeasure(draft, units)}`}
             </p>
           ) : null}
@@ -477,9 +488,9 @@ export function AuthoringToolbar({
             {draft.vertexCount === 0
               ? (mode === 'note'
                   ? (noteText.trim()
-                      ? 'Click the globe to place the note.'
-                      : 'Type the note above, then click the globe to place it.')
-                  : `Click the globe to start${mode === 'polygon' ? ' the outline' : ''}.`)
+                      ? `${press} the globe to place the note.`
+                      : `Type the note above, then ${press.toLowerCase()} the globe to place it.`)
+                  : `${press} the globe to start${mode === 'polygon' ? ' the outline' : ''}.`)
               : `${draft.vertexCount} point${draft.vertexCount === 1 ? '' : 's'}${draftMeasure(draft, units)}`}
           </p>
 

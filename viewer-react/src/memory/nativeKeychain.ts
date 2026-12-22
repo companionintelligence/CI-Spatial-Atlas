@@ -12,18 +12,21 @@ interface SecureStorage {
 
 const keychain = () => nativePlugin<SecureStorage>('SecureStoragePlugin');
 
-/** The stored value, or null when nothing is stored or the Keychain is unreachable. */
+/** The longest a launch waits for the Keychain before it opens the demo instead. */
+const READ_TIMEOUT_MS = 3000;
+
+/** The stored value, or null when nothing is stored or the Keychain does not answer. */
 export async function readSecret(key: string): Promise<string | null> {
   const store = keychain();
   if (!store) return null;
 
-  try {
-    const { value } = await store.get({ key });
-    return value || null;
-  } catch {
-    // The plugin rejects a key it has never stored, so a rejection is the normal empty case.
-    return null;
-  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), READ_TIMEOUT_MS);
+  });
+  // The plugin rejects a key it has never stored, so a rejection is the normal empty case.
+  const read = store.get({ key }).then(({ value }) => value || null, () => null);
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
 }
 
 /** Store a value. Returns false when the Keychain refuses it. */

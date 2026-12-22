@@ -7,7 +7,7 @@
  * decisions that are specific to *this* data:
  *
  * **localStorage is the right home.** The size objection that rules it out for
- * imported geometry (`interop/useImported.ts` — a dropped GeoJSON is routinely
+ * imported geometry (`story/myMap.ts` — a dropped GeoJSON is routinely
  * tens of megabytes against a ~5 MB origin cap) does not apply: a scene is a
  * title, a paragraph of Markdown, six numbers of camera and a handful of ids.
  * A long story is a few kilobytes. Drawn shapes made the same call for the same

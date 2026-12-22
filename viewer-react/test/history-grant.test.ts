@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   approvedHistoryMemory, approvedMemoryApiUrl, awaitHistoryGrant, beginHistoryGrant,
-  forgetHistoryGrant, hasHistoryGrant,
+  forgetHistoryGrant, hasHistoryGrant, restoreHistoryGrant,
 } from '../src/auth/historyGrant.js';
 import { canUseApprovedHistoryGrant } from '../src/story/useStory.js';
 import { memoryGraphQL } from '../src/memory/client.js';
@@ -202,5 +202,62 @@ describe('approval recovery', () => {
     await expect(approvedHistoryMemory(send)).rejects.toThrow(/changed/);
     expect(send).toHaveBeenCalledTimes(1);
     expect(hasHistoryGrant()).toBe(false);
+  });
+});
+
+describe('approval in the phone apps', () => {
+  const kept = new Map<string, string>();
+
+  beforeEach(() => {
+    kept.clear();
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true,
+      getPlatform: () => 'ios',
+      Plugins: {
+        SecureStoragePlugin: {
+          get: async ({ key }: { key: string }) => {
+            if (!kept.has(key)) throw new Error('Item with given key does not exist');
+            return { value: kept.get(key) };
+          },
+          set: async ({ key, value }: { key: string; value: string }) => { kept.set(key, value); return { value: true }; },
+          remove: async ({ key }: { key: string }) => { kept.delete(key); return { value: true }; },
+        },
+      },
+    });
+    vi.stubGlobal('location', { href: 'capacitor://localhost/' });
+  });
+
+  /** Closing the app ends its session storage; the Keychain stays. */
+  const relaunch = async () => {
+    vi.stubGlobal('sessionStorage', new TabStorage());
+    expect(hasHistoryGrant()).toBe(false);
+    await restoreHistoryGrant();
+  };
+
+  it('outlives the app, follows each renewal, and ends with a disconnect', async () => {
+    await awaitHistoryGrant(code(), undefined, vi.fn(async () => json({ ...tokens(), expires_in: 1 })) as typeof fetch);
+    await relaunch();
+    expect(hasHistoryGrant()).toBe(true);
+
+    // The token has run out, so opening the Memory renews it. A used refresh token must not come back.
+    const send = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/oauth2/token')
+      ? json({ ...tokens(), access_token: 'renewed', refresh_token: 'second-refresh' })
+      : json({ apps: [{ slug: 'ci-memory', url: 'https://memory.example.test' }] })) as typeof fetch;
+    await expect(approvedHistoryMemory(send)).resolves.toMatchObject({ token: 'renewed' });
+    expect([...kept.values()].join()).toContain('second-refresh');
+    expect([...kept.values()].join()).not.toContain('history-refresh-test');
+
+    expect(forgetHistoryGrant()).toBe(true);
+    await relaunch();
+    expect(hasHistoryGrant()).toBe(false);
+  });
+
+  it('is asked for in the name of the app, so the person approving it knows what it is', async () => {
+    const send = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({
+      device_code: 'device-test', user_code: 'ABCD-1234',
+      verification_uri_complete: 'https://hub.ci.computer/device?user_code=ABCD-1234', expires_in: 300, interval: 5,
+    }));
+    await beginHistoryGrant(send as typeof fetch);
+    expect(JSON.parse(String(send.mock.calls[0]![1]!.body))).toMatchObject({ device_name: 'Atlas app', device_platform: 'iOS' });
   });
 });

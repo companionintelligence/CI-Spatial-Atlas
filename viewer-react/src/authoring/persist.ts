@@ -7,13 +7,12 @@ import { authoredItems, upsertItem } from './store.js';
  * Same pattern as `layers/store.ts` and `scrapbook/useScrapbook.ts`: one
  * versioned key prefix, a scope suffix, a read that tolerates anything and
  * still returns a usable value, and a write that shrugs off a quota error.
- * Three things about *this* data made the choices differ, and all three are the
- * reason drawn shapes get persisted at all while imported geometry does not.
+ * Three things about *this* data made the choices differ from the other two.
  *
- * **Why localStorage is the right home, when it was the wrong one for imports.**
- * `interop/useImported.ts` deliberately keeps imported features in memory only,
- * because a dropped GeoJSON is routinely tens of megabytes and localStorage caps
- * out around 5 MB per origin — a persisted import would look successful and then
+ * **Why localStorage is the right home, when it is the wrong one for imports.**
+ * `story/myMap.ts` keeps imported files in IndexedDB, because a dropped GeoJSON
+ * is routinely tens of megabytes and localStorage caps out around 5 MB per
+ * origin — a file kept there would look saved and then
  * vanish on reload. Hand-drawn shapes are the opposite end of the size
  * distribution: a marker is ~100 bytes, and a polygon someone clicked out by
  * hand is tens of vertices, not tens of thousands. A whole session of drawing

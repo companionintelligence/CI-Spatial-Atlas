@@ -8,6 +8,7 @@ import './theme/clarity.css';
 import { maybeInstallXREmulator } from './renderers/xr/devEmulator.js';
 import { rendererForDevice } from './renderers/rendererForDevice.js';
 import { restoreNativeMemoryConnection } from './memory/auth.js';
+import { restoreHistoryGrant } from './auth/historyGrant.js';
 import { registerServiceWorker } from './pwa/registerServiceWorker.js';
 
 // Use the configured Cesium ion token for real World Imagery / World Terrain.
@@ -45,7 +46,7 @@ const reactRoot = createRoot(root);
 void maybeInstallXREmulator()
   // Before the first render, so the viewer starts on a saved native connection
   // instead of the bundled demo.
-  .then(() => restoreNativeMemoryConnection())
+  .then(() => Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]))
   .then(() => rendererForDevice())
   .then(async (choice) => {
     if (choice === 'cesium') {

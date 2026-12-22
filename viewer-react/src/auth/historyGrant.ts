@@ -1,6 +1,14 @@
 import type { MemorySource } from '../memory/client.js';
+import { readSecret, removeSecret, writeSecret } from '../memory/nativeKeychain.js';
+import { nativePlatform } from '../native/bridge.js';
+import { publicHref } from '../native/publicHref.js';
 
-/** Separate, appliance-addressed read grant. The capture/PKCE token is never used here. */
+/**
+ * Separate, appliance-addressed read grant. The capture/PKCE token is never used here.
+ *
+ * A browser keeps it for this tab. The phone apps also keep it in the Keychain, so closing the
+ * app does not end the approval.
+ */
 export const HISTORY_CLIENT_ID = 'companion-atlas-history';
 const PORTAL = 'https://hub.ci.computer';
 const STORAGE_KEY = 'atlas.history.grant';
@@ -44,8 +52,17 @@ function readGrant(): StoredGrant | null {
 function writeGrant(grant: StoredGrant): void {
   const store = storage();
   if (!store) throw new Error('This browser cannot keep the Companion approval in this tab. Enable session storage and try again.');
-  try { store.setItem(STORAGE_KEY, JSON.stringify({ ...grant, draftScope: grant.draftScope ?? crypto.randomUUID() })); }
+  const kept = JSON.stringify({ ...grant, draftScope: grant.draftScope ?? crypto.randomUUID() });
+  try { store.setItem(STORAGE_KEY, kept); }
   catch { throw new Error('This browser cannot keep the Companion approval in this tab. Enable session storage and try again.'); }
+  // A refresh token works once, so the Keychain has to follow every renewal.
+  void writeSecret(STORAGE_KEY, kept);
+}
+
+/** Bring the phone apps' approval back at launch. main.tsx awaits this before the first render. */
+export async function restoreHistoryGrant(): Promise<void> {
+  const kept = readGrant() ? null : await readSecret(STORAGE_KEY);
+  if (kept) storage()?.setItem(STORAGE_KEY, kept);
 }
 
 export function historyDraftScope(): string | undefined { return readGrant()?.draftScope; }
@@ -59,6 +76,7 @@ export function forgetHistoryGrant(expectedMemoryUrl?: string): boolean {
   if (expectedMemoryUrl && stored.approvedMemoryUrl !== expectedMemoryUrl) return false;
   try {
     storage()?.removeItem(STORAGE_KEY);
+    void removeSecret(STORAGE_KEY);
     return !readGrant();
   } catch { return false; }
 }
@@ -91,6 +109,17 @@ function safeVerificationUrl(raw: unknown, userCode: unknown): string | null {
   } catch { return null; }
 }
 
+/** What the approval page and the person's list of devices call this copy of Atlas. */
+function deviceLabels(): { device_name: string; device_platform: string } {
+  const href = globalThis.location?.href ?? '';
+  const inApp = publicHref(href) !== href;
+  const phone = nativePlatform();
+  return {
+    device_name: inApp ? 'Atlas app' : 'Atlas browser',
+    device_platform: phone === 'ios' ? 'iOS' : phone === 'android' ? 'Android' : inApp ? 'Desktop' : 'Web',
+  };
+}
+
 /** Request a user code. No account secret or Memory URL is sent in this step. */
 export async function beginHistoryGrant(fetchImpl: typeof fetch = fetch, signal?: AbortSignal): Promise<HistoryDeviceCode> {
   // Fail before asking someone to sign in when we cannot keep the result.
@@ -105,8 +134,7 @@ export async function beginHistoryGrant(fetchImpl: typeof fetch = fetch, signal?
     res = await fetchImpl(`${PORTAL}/api/auth/device/code`, {
       method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, signal,
       body: JSON.stringify({
-        client_id: HISTORY_CLIENT_ID, scope: 'openid profile email',
-        device_name: 'Atlas browser', device_platform: 'Web',
+        client_id: HISTORY_CLIENT_ID, scope: 'openid profile email', ...deviceLabels(),
       }),
     });
   } catch { throw new Error('Couldn’t reach Companion approval. Check the connection and try again.'); }

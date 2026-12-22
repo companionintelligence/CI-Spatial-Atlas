@@ -47,6 +47,10 @@ export interface ImportedFile {
   layers?: Layer[];
   /** Present when nothing could be read. `items` is empty when it is set. */
   error?: string;
+  /** The file as text, for keeping it on this device. `useImported` takes it from here. */
+  text?: string;
+  /** It belongs to a map kept on this device, and this device could not keep it. */
+  notKept?: boolean;
 }
 
 export interface ImportResult {
@@ -118,7 +122,7 @@ export async function importFiles(files: readonly File[]): Promise<ImportResult>
         const headBytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
         let text = await file.text();
         if (detectFormat(file.name, text.slice(0, SNIFF_BYTES), headBytes) === 'kmz') text = await kmlFromKmz(file);
-        return importText(file.name, text);
+        return { ...importText(file.name, text), text };
       } catch (err) {
         return { fileName: file.name, format: 'unknown', items: [], error: describe(err) };
       }

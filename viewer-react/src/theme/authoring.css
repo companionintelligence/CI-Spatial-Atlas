@@ -21,15 +21,11 @@
   position: absolute;
   grid-area: stage;
   z-index: var(--z-panel);
-  /* Below `.atlas-stats` (top: 16px, ~62px tall), left-aligned with it and
-     with `.atlas-legend`, so the stage's left gutter reads as one column. */
-  left: 18px;
-  top: 92px;
-  /* The same column as the stats ribbon above and the legend below — see
-     `--atlas-gutter` in atlas.css. Hard-coding 264px here left a visible step
-     in the gutter and, once the measure tool made six, clipped the last one. */
+  /* Under the top bar and above the time bar, clear of a notch at the side. */
+  left: calc(var(--edge) + var(--atlas-inset-left));
+  top: var(--content-y);
   width: var(--atlas-gutter, 296px);
-  max-height: calc(100% - 92px - 130px); /* clear of the time machine */
+  max-height: var(--available);
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
@@ -105,6 +101,9 @@
 }
 
 /* ---- rows, actions ------------------------------------------------------- */
+.draw-head { display: flex; align-items: center; justify-content: space-between; }
+.draw-head strong { font: 700 15px var(--font-sans); color: var(--atlas-fg-hi); }
+.draw-head .draw-action { flex: none; padding-inline: 16px; }
 .draw-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .draw-action {
   flex: 1 1 auto;
@@ -119,7 +118,7 @@
   background: var(--atlas-card);
   background: color-mix(in srgb, var(--atlas-ink) 45%, transparent);
   color: var(--atlas-fg);
-  font: 600 11.5px inherit;
+  font: 600 11.5px var(--font-sans);
   cursor: pointer;
   transition: border-color .15s, color .15s, background .15s;
 }
@@ -233,7 +232,7 @@
   background: var(--atlas-card);
   background: color-mix(in srgb, var(--atlas-ink) 55%, transparent);
   color: var(--atlas-fg);
-  font: 500 12px inherit;
+  font: 500 12px var(--font-sans);
 }
 .draw-input::placeholder { color: var(--atlas-fg-dim); }
 
@@ -272,7 +271,7 @@
   font: inherit;
 }
 .draw-address-hit:hover { background: color-mix(in srgb, var(--atlas-teal) 14%, transparent); }
-.draw-address-hit b { font: 600 11.5px inherit; color: var(--atlas-fg-hi); }
+.draw-address-hit b { font: 600 11.5px var(--font-sans); color: var(--atlas-fg-hi); }
 .draw-address-hit span { font-size: 10.5px; color: var(--atlas-fg-dim); }
 
 .draw-place { display: flex; flex-direction: column; gap: 5px; }
@@ -418,11 +417,9 @@
  * ------------------------------------------------------------------------- */
 @media (max-width: 760px) {
   .atlas-draw {
-    left: 8px;
-    right: 8px;
-    top: 8px;
+    right: calc(var(--edge) + var(--atlas-inset-right));
     width: auto;
-    max-height: 46vh;
+    max-height: min(46dvh, var(--available));
     padding: 10px;
   }
   .draw-icons { grid-template-columns: repeat(9, 1fr); }

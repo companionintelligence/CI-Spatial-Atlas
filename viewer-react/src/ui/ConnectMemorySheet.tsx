@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { memoryAddressFromInput, memoryConnectHref, memoryHost } from './memoryConnectHref.js';
+import { ConnectToMemory } from './ConnectToMemory.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
 import { clearMemoryTokenForUrl, nativeMemoryUrl } from '../memory/auth.js';
 import { forgetMemoryUrl, memoryAddress, pendingMemoryUrl, rememberedMemoryUrl } from '../story/rememberedMemory.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
+import { isNativeShell } from '../native/bridge.js';
 import { CloudIcon } from './icons.js';
 
 /** Native top layer keeps the globe and XR preview inert and handles focus
  * restoration and keyboard traversal even as the available actions change. */
-export function MemoryDialog({ title, onClose, children, busy = false }: {
-  title: string; onClose: () => void; children: ReactNode; busy?: boolean;
+export function MemoryDialog({ title, onClose, children, busy = false, icon = <CloudIcon aria-hidden="true"/>, closeLabel = 'Close connection' }: {
+  title: string; onClose: () => void; children: ReactNode; busy?: boolean; icon?: ReactNode; closeLabel?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -25,8 +27,8 @@ export function MemoryDialog({ title, onClose, children, busy = false }: {
       onClick={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
       <div className="mc-body">
         <header>
-          <h2 id="atlas-connect-title"><CloudIcon aria-hidden="true"/>{title}</h2>
-          <button type="button" className="mc-close" aria-label="Close connection" disabled={busy} onClick={onClose}>
+          <h2 id="atlas-connect-title">{icon}{title}</h2>
+          <button type="button" className="mc-close" aria-label={closeLabel} disabled={busy} onClick={onClose}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
               <path d="m6 6 12 12M18 6 6 18"/>
             </svg>
@@ -81,7 +83,7 @@ export function ConnectMemorySheet({ onClose, connectedUrl }: { onClose: () => v
 
   return (
     <MemoryDialog title={direct && connectedUrl ? 'Companion Memory' : 'Connect your memories'} onClose={onClose}>
-      {direct ? (
+      {!direct ? <HistoryGrantConnect /> : isNativeShell() ? <ConnectToMemory /> : (
         <form className="mc-flow" onSubmit={submit}>
           {connectedUrl && <p>Connected to <b>{memoryHost(connectedUrl)}</b>.</p>}
           <label htmlFor="mc-address">Memory address</label>
@@ -96,7 +98,7 @@ export function ConnectMemorySheet({ onClose, connectedUrl }: { onClose: () => v
             {current ? 'Disconnect from this server' : 'Forget saved address'}
           </button>}
         </form>
-      ) : <HistoryGrantConnect />}
+      )}
       {!directOnly && <button type="button" className="mc-alternative" onClick={() => goDirect(!direct)}>
         {direct ? 'Use Companion approval instead' : 'Use a Memory address instead'}
       </button>}

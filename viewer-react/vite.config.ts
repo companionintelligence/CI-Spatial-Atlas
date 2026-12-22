@@ -10,6 +10,7 @@ import { assertPwa } from './scripts/check-pwa.mjs';
 // default `node_modules/cesium/Build/Cesium` path then misses the runtime assets.
 const require = createRequire(import.meta.url);
 const cesiumDir = path.dirname(require.resolve('cesium/package.json'));
+const { version } = require('./package.json') as { version: string };
 // vite-plugin-cesium uses cesiumBuildRootPath for dev-serve and cesiumBuildPath
 // for the production asset copy — both must point at the resolved Cesium.
 const cesiumBuildRootPath = path.join(cesiumDir, 'Build');
@@ -92,6 +93,10 @@ export default defineConfig(({ command, mode }) => {
   if (command === 'build') refuseBundledMemoryCredentials(mode);
 
   return {
+    // Shown in About Atlas.
+    define: { __ATLAS_VERSION__: JSON.stringify(version) },
+    // The oldest browsers the code works in. The phone apps ask for the same (mobile/README.md).
+    build: { target: ['safari16.4', 'chrome111', 'firefox121', 'edge111'] },
     // pwaCheck() stays last so it checks the output after every other plugin has had its say.
     plugins: [react(), cesium({ cesiumBuildRootPath, cesiumBuildPath }), pwaCheck()],
     server: {

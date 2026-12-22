@@ -4,14 +4,22 @@ import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import {
   BrandMark, ClockIcon, GlobeIcon, PeopleIcon, ImagesIcon, CameraIcon,
   SearchIcon, ExchangeIcon, SlidesIcon, PencilIcon, ARIcon,
-  CloudIcon,
+  CloudIcon, InfoIcon, PinIcon, PlaneIcon,
 } from './icons.js';
 
+/** One entry of the More menu. */
+interface RailItem {
+  label: string;
+  Icon: typeof CloudIcon;
+  onClick: () => void;
+  active?: boolean;
+  badge?: number;
+}
 export function Rail({
   onFrameAll, onPeople, peopleOpen, onCollections, collectionsOpen, scrapbookCount,
   onPresent, onInterop, interopOpen, canPresent, importedCount, onDraw, drawing,
   onScenes, scenesOpen, sceneCount, authoring = true, interopEnabled = true,
-  onMemory, memoryConnected, memoryOpen,
+  onMemory, memoryConnected, memoryOpen, myMap, onAbout,
 }: {
   onPeople: () => void;
   peopleOpen: boolean;
@@ -39,8 +47,12 @@ export function Rail({
   authoring?: boolean;
   /** Local file import and export work on the demo too, without a Memory server. */
   interopEnabled?: boolean;
-  /** Native shell only: opens the connect dialog. Omitted in a browser, which has no Keychain. */
+  /** Opens the connect dialog, or the connection's own one once there is a connection. */
   onMemory?: () => void;
+  /** Switches between the sample and the map kept on this device. Omitted when a Memory or a
+   *  linked story is open, which take the place of both. */
+  myMap?: { open: boolean; show: (open: boolean) => void };
+  onAbout: () => void;
   memoryConnected?: boolean;
   memoryOpen?: boolean;
 }) {
@@ -64,7 +76,7 @@ export function Rail({
       window.removeEventListener('keydown', key);
     };
   }, []);
-  const items = [
+  const items: RailItem[] = [
     { label: 'Explore all memories', Icon: GlobeIcon, onClick: onFrameAll },
     { label: 'People', Icon: PeopleIcon, onClick: onPeople, active: peopleOpen },
     ...(canPresent ? [{ label: 'Play guided journey', Icon: SlidesIcon, onClick: onPresent }] : []),
@@ -73,8 +85,12 @@ export function Rail({
       { label: drawing ? 'Stop drawing' : 'Draw on the globe', Icon: PencilIcon, onClick: onDraw, active: drawing },
       { label: 'Scenes', Icon: CameraIcon, onClick: onScenes, active: scenesOpen, badge: sceneCount },
     ] : []),
+    ...(myMap ? [myMap.open
+      ? { label: 'View the sample journey', Icon: PlaneIcon, onClick: () => myMap.show(false) }
+      : { label: 'My own map', Icon: PinIcon, onClick: () => myMap.show(true) }] : []),
     ...(onMemory ? [{ label: memoryConnected ? 'Manage Companion Memory' : 'Connect to Companion Memory',
       Icon: CloudIcon, onClick: onMemory, active: memoryOpen }] : []),
+    { label: 'About Atlas', Icon: InfoIcon, onClick: onAbout },
   ];
   return <>
     <button className="atlas-nav-action saved-button" title="Scrapbook" aria-label="Scrapbook"
@@ -109,7 +125,7 @@ const SCENE_MODES: { id: SceneModeName; short: string; label: string }[] = [
 
 export function TopBar({
   sound, onSound, onSearch, onFrameAll, tools, onJournal, journalOpen, onViewInAR, onViewInVR, handoffError,
-  live, sample, localData, layers,
+  live, sample, localData, kept, layers,
   sceneMode = '3d', onSceneMode,
   deviceNote, onConnect,
 }: {
@@ -136,6 +152,8 @@ export function TopBar({
   sample?: boolean;
   /** Locally imported files are on this globe but have not been saved to Memory. */
   localData?: boolean;
+  /** That map is kept on this device, not only while this tab is open. */
+  kept?: boolean;
   /** Opens the connect sheet from the demo badge: the one place a visitor is told how to
    *  see their own memories. */
   onConnect?: () => void;
@@ -170,7 +188,7 @@ export function TopBar({
             <path d={sound ? 'M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14' : 'm16 9 6 6m0-6-6 6'}/>
           </svg>
         </button>}
-        {localData && <span className="atlas-origin" title="Local data in this tab. Download a copy in Import & export.">Local</span>}
+        {localData && <span className="atlas-origin" title={`${kept ? 'Kept on this device only' : 'Not saved: these files go when you close Atlas'}. Export a copy in Import & export.`}>Local</span>}
         {live && <span className="atlas-origin connected" title="Connected to Companion Memory">Connected</span>}
         {sample && onConnect && <button type="button" className="atlas-connect-action" title="Connect your memories" aria-label="Connect your memories" onClick={onConnect}>
           <CloudIcon/><span>Connect memories</span>

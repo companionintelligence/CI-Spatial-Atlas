@@ -1,20 +1,18 @@
 /**
- * Holds whatever the user has imported this session and merges it into the
- * story the renderers draw.
+ * Holds the files the user has imported and merges them into the story the
+ * renderers draw.
  *
- * Deliberately **in memory only**, unlike the scrapbook draft next door in
- * `scrapbook/useScrapbook.ts`. A dropped GeoJSON is routinely tens of megabytes;
- * `localStorage` caps out somewhere around 5 MB per origin and throws
- * `QuotaExceededError` on the write, which would mean a successful-looking
- * import that silently vanishes on reload. Persisting imports properly means
- * IndexedDB or saving into Companion Memory, and "save this into your memory"
- * is a deliberate act with a visible button, not something an import should do
- * behind the user's back.
+ * On someone's own map (`story/myMap.ts`) the files are part of the map, so they
+ * are kept on this device and come back the next time. Over a connected Memory or
+ * a linked story they stay **in memory only**: putting them into that Memory is a
+ * deliberate act with a visible button, not something an import does behind the
+ * user's back.
  */
-import { useCallback, useMemo, useState } from 'react';
-import type { Item, Layer, Story } from '@companion-atlas/story';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { STORY_SCHEMA_ID, type Item, type Layer, type Story } from '@companion-atlas/story';
 import { localStoryBase } from '../story/localStory.js';
-import type { ImportedFile } from './importFile.js';
+import { dropAllFiles, dropFile, keepFile, keptFiles } from '../story/myMap.js';
+import { importText, safeIdPrefix, type ImportedFile } from './importFile.js';
 
 export interface ImportedState {
   /** Every item currently merged into the view, in import order. */
@@ -32,41 +30,74 @@ export interface ImportedState {
   add: (files: ImportedFile[]) => void;
   removeFile: (fileName: string) => void;
   clear: () => void;
+  /** False until the files kept on this device are back. */
+  ready: boolean;
 }
 
-export function useImported(): ImportedState {
+/** What to keep of a file: its text or, for an uploaded photo, the story item it became. */
+const textOf = ({ fileName, text, items }: ImportedFile): string =>
+  text ?? JSON.stringify({ schema: STORY_SCHEMA_ID, id: safeIdPrefix(fileName), title: fileName, items, scenes: [] });
+
+/** @param kept The files belong to a map kept on this device, not to the story on screen. */
+export function useImported(kept = false): ImportedState {
   const [files, setFiles] = useState<ImportedFile[]>([]);
+  const [restored, setRestored] = useState(false);
+
+  useEffect(() => {
+    if (!kept) return;
+    let live = true;
+    void keptFiles().then((stored) => {
+      if (!live) return;
+      setFiles(stored.map(({ fileName, text }) => importText(fileName, text)));
+      setRestored(true);
+    });
+    return () => { live = false; };
+  }, [kept]);
 
   const add = useCallback((incoming: ImportedFile[]) => {
     // Keep the failures: the panel lists them, and a file that failed is
-    // exactly the one the user wants to see named.
-    setFiles((prev) => [...prev, ...incoming]);
-  }, []);
+    // exactly the one the user wants to see named. The text is only for storage.
+    setFiles((prev) => [...prev, ...incoming.map(({ text: _text, ...file }) => file)]);
+    if (!kept) return;
+    for (const file of incoming.filter((f) => !f.error)) {
+      void keepFile({ fileName: file.fileName, text: textOf(file) }).then((stored) => {
+        if (!stored) setFiles((prev) => prev.map((f) => f.fileName === file.fileName ? { ...f, notKept: true } : f));
+      });
+    }
+  }, [kept]);
 
   const removeFile = useCallback((fileName: string) => {
     setFiles((prev) => prev.filter((f) => f.fileName !== fileName));
-  }, []);
+    if (kept) void dropFile(fileName);
+  }, [kept]);
 
-  const clear = useCallback(() => setFiles([]), []);
+  const clear = useCallback(() => {
+    setFiles([]);
+    if (kept) void dropAllFiles();
+  }, [kept]);
 
   const items = useMemo(() => files.flatMap((f) => f.items), [files]);
   const layers = useMemo(() => files.flatMap((f) => f.layers ?? []), [files]);
 
-  return useMemo(() => ({ items, layers, files, add, removeFile, clear }),
-    [items, layers, files, add, removeFile, clear]);
+  const ready = !kept || restored;
+
+  return useMemo(() => ({ items, layers, files, add, removeFile, clear, ready }),
+    [items, layers, files, add, removeFile, clear, ready]);
 }
 
-/** Only the bundled sample can give way to a complete local document.
+/** Only the bundled sample can give way to a complete local document, or to
+ * someone's own map (`mine`), which can be empty.
  * Other sources and mixed batches keep the regular feature-overlay behaviour. */
 export function resolveImportedStory(
   base: Story | null,
   sample: boolean,
   imported: Pick<ImportedState, 'files' | 'items' | 'layers'>,
+  mine = false,
 ) {
   const file = sample && imported.files.length === 1 ? imported.files[0] : undefined;
   const document = file?.format === 'story' && !file.error ? file.story : undefined;
   const hasLocalFiles = !!(imported.items.length || imported.layers.length || document?.scenes.length || document?.media?.length);
-  const usingLocalStory = sample && hasLocalFiles;
+  const usingLocalStory = sample && (hasLocalFiles || mine);
   const standaloneStory = base && usingLocalStory && document ? document : null;
   // The projection in imported.items already includes story.media. Merging it
   // back into its own document would draw a second entity for each photo.
