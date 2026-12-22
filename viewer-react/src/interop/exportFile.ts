@@ -8,6 +8,7 @@
  * this module is only the browser's save-to-disk plumbing.
  */
 import { storyToKml, type Story } from '@companion-atlas/story';
+import { saveFromShell } from '../native/atlasShell.js';
 
 /** Strip a title down to something a filesystem and a Content-Disposition
  *  header will both accept, without ending up with an empty name. */
@@ -22,14 +23,15 @@ export function fileStem(title: string | undefined, fallback: string): string {
 }
 
 /**
- * Trigger a download of `blob`.
+ * Trigger a download of `blob`, or offer it through the phone's save sheet in the native apps,
+ * where a download link does nothing.
  *
- * The object URL is revoked on the next task rather than immediately: Safari
- * and older WebKit abort the download if the URL dies in the same tick as the
- * synthetic click, and the leak from one frame's delay is nothing next to a
- * download that silently does not happen.
+ * The object URL is revoked a minute later rather than immediately: WebKit asks the
+ * app whether to download before it reads the URL, and a download whose URL is gone
+ * by then silently does not happen. The memory held until then is nothing next to that.
  */
 export function downloadBlob(blob: Blob, fileName: string): void {
+  if (saveFromShell(blob, fileName)) return;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -38,7 +40,7 @@ export function downloadBlob(blob: Blob, fileName: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function downloadKml(story: Story): void {

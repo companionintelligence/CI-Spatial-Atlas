@@ -9,9 +9,9 @@ separate mobile UI: the app ships `viewer-react/dist` inside a WKWebView
 | App ID | `com.companionintelligence.atlas` (both platforms) |
 | Name | Companion Atlas |
 | Capacitor | 8.6 (see [Capacitor 8](#capacitor-8): 7.x loses extended support on 2026-12-08) |
-| iOS | deployment target 15.0, Swift Package Manager (no CocoaPods), Xcode 26 or newer |
-| Android | minSdk 24, compileSdk/targetSdk 36, AGP 8.13.0, Gradle 8.14.3, JDK 21 |
-| Plugins | `@capacitor/splash-screen`, `@capacitor/status-bar`, `capacitor-secure-storage-plugin` (the Keychain, for the Memory connection) |
+| iOS | deployment target 16.4, Swift Package Manager (no CocoaPods), Xcode 26 or newer |
+| Android | minSdk 24 with Android System WebView 111 or newer, compileSdk/targetSdk 36, AGP 8.13.0, Gradle 8.14.3, JDK 21 |
+| Plugins | `@capacitor/splash-screen`, `@capacitor/status-bar`, `capacitor-secure-storage-plugin` (the Keychain, for the Memory connection) and the app's own [`AtlasShell`](#what-the-app-adds-to-the-page) |
 
 ## Capacitor 8
 
@@ -60,6 +60,25 @@ bundle never imports Capacitor, and adding it to `viewer-react/package.json`
 would change the root `package-lock.json` that the Docker image installs with
 `npm ci`. The shell consumes the web app only as a build artifact (`webDir`).
 `viewer-react/mobile` is excluded from the Docker build context.
+
+## What the app adds to the page
+
+A web view leaves out four things the viewer relies on a browser for. One small plugin in each
+native project supplies them: `ios/App/App/AtlasShellPlugin.swift` and
+`android/app/src/main/java/com/companionintelligence/atlas/AtlasShellPlugin.java`. The page's half
+is `viewer-react/src/native/atlasShell.ts`, and `npm run test:native` checks that both apps offer
+every method and event it uses.
+
+| | iOS | Android |
+|---|---|---|
+| Saving an export (a download link does nothing in a web view) | the share sheet, with Save to Files | the system's "save as" screen |
+| Sharing a link | the share sheet | the share sheet |
+| Opening a KML, KMZ, GPX or GeoJSON file from another app | Open in Atlas, or Share | Open with, or Share |
+| Back | no system gesture for an app to answer | closes the panel on top, then leaves the app |
+
+Atlas's own pages (`/map-credits.html`, `/stories/credits.html`) and the links people share open
+from hosted Atlas, because the app's own address means nothing outside it
+(`viewer-react/src/native/publicHref.ts`).
 
 ## Prerequisites
 
@@ -140,8 +159,7 @@ why in the run summary; a partly configured one fails and names what is missing.
 to the desktop installers and, run with `publish=true`, publishes it on the repository's
 Releases page for sideloading. It is not a store build. The APK is not debuggable, is minified
 with R8, and carries `LICENSE.md` and `THIRD-PARTY-NOTICES.txt` in `assets/licenses`. Its version
-comes from `ios/version.xcconfig` (0.2.2, build 4; 0.2.1 was build 3, 0.2.0 was build 2), and the
-release tag must match it.
+comes from `ios/version.xcconfig`, and the release tag must match it.
 
 Android installs an update only over an app signed with the same key, so the workflow's
 `android_signing` input chooses the key, and the file name says which one was used:
@@ -189,11 +207,16 @@ Companion-Memory's built-in CORS allow-list (`nativeAppOrigins` in
 
 ## How these projects differ from a stock `cap add`
 
-Little, now that Capacitor 8's own template uses iOS 15.0, API 36, AGP 8.13.0 and UIScene:
+Little, now that Capacitor 8's own template uses API 36, AGP 8.13.0 and UIScene:
 
 - **`UIRequiredDeviceCapabilities` is `arm64`**; the 8.6.0 template still says `armv7`.
-- **iOS 15.0 is a floor, not a preference.** It is the first iOS whose WKWebView has WebGL 2,
-  which Cesium needs.
+- **iOS 16.4 and WebView 111 are floors, not preferences.** The interface colours are made with
+  `color-mix()`, which an older engine drops, leaving panels with no background over the globe.
+  On an older WebView the Android app shows `viewer-react/public/update-webview.html` instead
+  (`android.minWebViewVersion` and `server.errorPath`). Phones update it from the Play Store.
+- **`AtlasViewController` is the root view controller** instead of Capacitor's own, to register the
+  app's plugin. In a simulator it also turns off the web view's fraudulent-site check: that service
+  never answers on iOS 27 simulators, and the page stays blank.
 - **`ios.contentInset: 'always'`**: the viewer is a fixed full-viewport grid with its
   own top bar; without it the bar sits under the status bar / Dynamic Island.
 - **Android system bars.** Targeting 36 forces edge-to-edge. `windowBackground`

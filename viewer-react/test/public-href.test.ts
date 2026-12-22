@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SharePanel } from '../src/embed/SharePanel.js';
-import { publicHref } from '../src/native/publicHref.js';
+import { ownPageHref, publicHref } from '../src/native/publicHref.js';
 
 describe('publicHref', () => {
   it.each([
@@ -30,6 +30,20 @@ describe('publicHref', () => {
     'not a url',
   ])('leaves %s alone', (href) => {
     expect(publicHref(href)).toBe(href);
+  });
+});
+
+// The licences ask for these pages to be reachable. In the phone apps a link to the app's own
+// address opens nothing (iOS) or replaces the app with the page (Android).
+describe('ownPageHref', () => {
+  it.each([
+    'capacitor://localhost/', 'https://localhost/?t=1', 'tauri://localhost', 'http://tauri.localhost/',
+  ])('opens the page from hosted Atlas when the app is at %s', (base) => {
+    expect(ownPageHref('/map-credits.html', base)).toBe('https://atlas.ci.computer/map-credits.html');
+  });
+
+  it.each(['https://atlas.example/deck?t=1', 'http://localhost:4174/', ''])('stays on this site at "%s"', (base) => {
+    expect(ownPageHref('/map-credits.html', base)).toBe('/map-credits.html');
   });
 });
 

@@ -72,6 +72,11 @@ describe('the share panel', () => {
     expect(html).not.toContain('m.example');
   });
 
+  it('offers the system share sheet only where there is one', () => {
+    expect(share({ sendLink: async () => {} })).toContain('Share link');
+    expect(share({ sendLink: null })).not.toContain('Share link');
+  });
+
   it('explains a view it cannot embed instead of offering a broken snippet', () => {
     const html = share({ privateSource: true });
     expect(html).not.toContain('Copy embed code');

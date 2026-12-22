@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
 import { matchesMemory, terms } from '../model/browse.js';
 import { canLocate, latestLocated } from '../story/resume.js';
+import { ownPageHref } from '../native/publicHref.js';
 import { ClockIcon, PlayIcon, PinIcon, CameraIcon } from './icons.js';
 
 type View = 'Moments' | 'Media' | 'Places';
@@ -96,7 +97,7 @@ export function AtlasJournal({ memories, selected, onSelect, onClose, onPlay, on
       {!count && <p className="sb-empty">{!ordered.length ? 'No moments with a location in this view.' :
         view === 'Media' ? 'No photos or videos match this view.' : 'No matches. Try a place or year.'}</p>}
       {limit < count && <button className="journal-more" onClick={() => setLimit(limit + 36)}>Show more · {count - limit} left</button>}
-      {sample && <a className="photo-credit" href="/stories/credits.html" target="_blank" rel="noopener">About the sample photographs ↗</a>}
+      {sample && <a className="photo-credit" href={ownPageHref('/stories/credits.html')} target="_blank" rel="noopener">About the sample photographs ↗</a>}
     </section>
   );
 }

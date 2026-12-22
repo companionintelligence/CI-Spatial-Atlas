@@ -20,12 +20,16 @@ const config: CapacitorConfig = {
   appId: 'com.companionintelligence.atlas',
   appName: 'Companion Atlas',
   webDir: '../dist',
+  // OpenStreetMap's tile servers ask an app to say what it is.
+  appendUserAgent: 'CompanionAtlas (+https://atlas.ci.computer)',
   server: {
     // Android serves the bundle from https://localhost (iOS: capacitor://localhost).
     // Companion-Memory allows both out of the box (nativeAppOrigins in
     // backend/apps/api/src/main.ts, with credentials), so a Memory server needs no
     // CORS_ALLOWED_ORIGINS entry for this shell.
     androidScheme: 'https',
+    // Shown instead of the app when the web view is older than android.minWebViewVersion.
+    errorPath: 'update-webview.html',
   },
   // Atlas night-space background (--teal-950 in CI-Common tokens) behind the web view,
   // so the safe-area strips and any overscroll are the app colour, not white.
@@ -44,6 +48,9 @@ const config: CapacitorConfig = {
   android: {
     // Same reason as ios.zoomEnabled: the Android default is false.
     zoomEnabled: true,
+    // The first Chrome with color-mix(), which the interface colours are made of. An older
+    // web view draws panels with no background over the globe.
+    minWebViewVersion: 111,
   },
   plugins: {
     SplashScreen: {

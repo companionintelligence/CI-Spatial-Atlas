@@ -22,6 +22,18 @@ export function publicHref(href: string): string {
   return new URL(url.pathname + url.search + url.hash, HOSTED_ATLAS).toString();
 }
 
+/**
+ * The href of one of Atlas's own pages that opens beside the app, such as the map credits. The
+ * apps have no second window: the phones would open nothing or replace the app with the page. So
+ * there it opens from hosted Atlas, in the browser.
+ */
+export function ownPageHref(path: string, base = globalThis.location?.href ?? ''): string {
+  if (!base) return path;
+  const href = new URL(path, base).href;
+  const open = publicHref(href);
+  return open === href ? path : open;
+}
+
 function isShellAddress(url: URL): boolean {
   if (url.protocol === 'capacitor:' || url.protocol === 'tauri:') return true;
   if (url.hostname === 'tauri.localhost') return true;

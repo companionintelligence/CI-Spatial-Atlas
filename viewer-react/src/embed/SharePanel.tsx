@@ -6,6 +6,8 @@ import {
   MIN_EMBED_HEIGHT, MIN_EMBED_WIDTH, embedLink, iframeSnippet, shareLink,
 } from './embedUrl.js';
 import { copyWithFallback, type ClipboardLike, type CopyStatus } from './clipboard.js';
+import { systemShare, type ShareableLink } from '../native/atlasShell.js';
+import { ShareIcon } from '../ui/icons.js';
 import './embed.css';
 
 /** Copy — two offset sheets. Not `ShareIcon`, which already means "a link to
@@ -52,6 +54,8 @@ export interface SharePanelProps {
   unsavedScenes?: number;
   /** Injected in tests; defaults to `navigator.clipboard` at call time. */
   clipboard?: ClipboardLike | null;
+  /** Injected in tests; defaults to the system share sheet, where there is one. */
+  sendLink?: ((link: ShareableLink) => Promise<void>) | null;
   /** Injected in tests; defaults to `navigator.platform`, for the ⌘C/Ctrl+C hint. */
   platform?: string;
 }
@@ -76,11 +80,11 @@ const clamp = (n: number, min: number) => Math.max(min, Math.min(MAX_EMBED_DIMEN
  */
 export function SharePanel({
   open, onClose, href, camera, timeMs, privateSource, storyTitle, unsavedScenes = 0,
-  clipboard, platform,
+  clipboard, sendLink = systemShare(), platform,
 }: SharePanelProps) {
   const [width, setWidth] = useState(DEFAULT_EMBED_WIDTH);
   const [height, setHeight] = useState(DEFAULT_EMBED_HEIGHT);
-  const [status, setStatus] = useState<CopyStatus | null>(null);
+  const [status, setStatus] = useState<Pick<CopyStatus, 'text' | 'ok'> | null>(null);
   const linkRef = useRef<HTMLInputElement>(null);
   const embedRef = useRef<HTMLTextAreaElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -139,6 +143,18 @@ export function SharePanel({
     [link, snippet, clipboard, platform],
   );
 
+  const send = async () => {
+    if (!sendLink || !link.ok) return;
+    try {
+      // The app's name, not the story's: a private story's title stays on this device.
+      await sendLink({ title: 'Companion Atlas', url: link.url });
+    } catch (err) {
+      // Closing the sheet without choosing anything is not a failure.
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setStatus({ ok: false, text: 'Couldn’t open the share sheet. Copy the link instead.' });
+    }
+  };
+
   if (!open) return null;
 
   return (
@@ -165,13 +181,18 @@ export function SharePanel({
             <CopyIcon />Copy link
           </button>
         </div>
+        {sendLink && (
+          <button className="atlas-btn primary" disabled={!link.ok} onClick={() => void send()}>
+            <ShareIcon />Share link
+          </button>
+        )}
         <p className="share-note">{privateSource
           ? 'Recipients see the demo map at this position and time. Private memories, your Memory address, and your token are not included.'
           : 'Opens the sample map at this camera and moment.'}</p>
         {unsavedScenes > 0 && (
           <p className="share-refusal" role="note">
             A link carries a view, not a document. The {unsavedScenes} {unsavedScenes === 1 ? 'scene' : 'scenes'} you
-            have written {unsavedScenes === 1 ? 'is' : 'are'} still only in this browser — save the story to Companion
+            have written {unsavedScenes === 1 ? 'is' : 'are'} still only on this device — save the story to Companion
             Memory, or download it, before sharing, or the person who opens this
             will not see {unsavedScenes === 1 ? 'it' : 'them'}.
           </p>

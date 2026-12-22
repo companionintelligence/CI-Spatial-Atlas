@@ -4,7 +4,7 @@ Tauri 2 packages the Atlas viewer for macOS, Windows and Linux. It bundles the
 built viewer and does not run a Companion Memory server.
 
 The desktop app is demo only for now. It opens the bundled sample journey,
-labelled Demo data, and the files you import (KML, GeoJSON, stories). It cannot
+labelled Demo data, and the files you import (KML, KMZ, GPX, GeoJSON, stories). It cannot
 connect to Companion Memory and has no sign-in: the Connect to Companion Memory
 item is offered only in the Capacitor shells, and the published builds set no
 `VITE_MEMORY_URL` and no `VITE_OIDC_*`. A local build made with `VITE_MEMORY_URL`
@@ -90,9 +90,15 @@ the system browser (`src-tauri/src/main.rs`, through `tauri-plugin-opener`).
 Only `http`, `https`, `mailto` and `tel` links leave the app. The page has no
 opener permission of its own: its capability is still `core:default`.
 
+## Saving files
+
+Exports are ordinary downloads. The WebView on Windows and Linux saves them itself. The one on
+macOS drops a download that the app does not handle, so `main.rs` handles it there: the file goes
+to the Downloads folder, under a name that is free, and Finder shows it.
+
 ## Dropping files
 
-The viewer imports KML, KMZ, GeoJSON and story files dropped on the globe
+The viewer imports KML, KMZ, GPX, GeoJSON and story files dropped on the globe
 through HTML5 drag and drop. Tauri's own file-drop handler would take those
 drops away from the page on Windows, so the main window sets
 `dragDropEnabled: false` in `tauri.conf.json`. `main.rs` builds the window from
@@ -124,7 +130,7 @@ the same installers and the Android APK from one commit and, run with
 `publish=true`, publishes them on the repository's Releases page with the licence
 files and `SHA256SUMS.txt`. Without it the files stay on the run. The
 version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
-`package.json` (0.2.2); keep the three equal, as `npm run test:native` checks.
+`package.json`; keep the three equal, as `npm run test:native` checks.
 
 With `sign=true` (secrets listed at the top of the workflow):
 

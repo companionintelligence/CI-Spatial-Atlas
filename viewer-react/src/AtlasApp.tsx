@@ -52,7 +52,8 @@ import { PlaceCard } from './ui/PlaceCard.js';
 import { TimeMachine } from './ui/TimeMachine.js';
 import { CommandPalette } from './ui/CommandPalette.js';
 import { ConnectToMemory } from './ui/ConnectToMemory.js';
-import { isNativeShell } from './memory/nativeKeychain.js';
+import { isNativeShell } from './native/bridge.js';
+import { escapePageLayer, onBack, onFileOpened } from './native/atlasShell.js';
 import { publicHref } from './native/publicHref.js';
 import { Lightbox } from './ui/Lightbox.js';
 import { useScrapbook } from './scrapbook/useScrapbook.js';
@@ -1558,6 +1559,40 @@ export function AtlasApp() {
     [imported],
   );
   const { dragging } = useFileDrop((files) => void takeFiles(files), chrome.interop);
+  // A map file opened from another app arrives like a dropped one.
+  const takeOpened = useRef(takeFiles);
+  takeOpened.current = takeFiles;
+  useEffect(() => (chrome.interop ? onFileOpened((file) => void takeOpened.current([file])) : undefined), [chrome.interop]);
+
+  // Android's back gesture closes what is on top, in the order the layers cover each other. With
+  // nothing left to close, it leaves the app.
+  const goBack = useRef<() => boolean>(() => false);
+  goBack.current = () => {
+    const closeFirst = (...layers: [open: boolean, close: () => void][]) => {
+      const top = layers.find(([open]) => open);
+      top?.[1]();
+      return top !== undefined;
+    };
+    return escapePageLayer('dialog[open]')
+      || closeFirst(
+        [paletteOpen, closePalette],
+        [lightbox !== null, closeLightbox],
+        [shareOpen, closeShare],
+        [presenting, exitPresent],
+      )
+      || escapePageLayer('.time-jump, .atlas-more[open], .memory-detail.mobile-expanded')
+      || closeFirst(
+        [layersOpen, () => setLayersOpen(false)],
+        [openDrawer !== null, () => setOpenDrawer(null)],
+        [journalOpen, () => setJournalOpen(false)],
+        [drawing, () => setDrawing(false)],
+        [cleanView, () => setCleanView(false)],
+        [focusedNote !== null, closeNote],
+        [focusedPlace !== null, closePlace],
+        [focusedId !== null, () => { pause(); setFocusedId(null); }],
+      );
+  };
+  useEffect(() => onBack(() => goBack.current()), []);
   const importedIds = useMemo(
     () => importedOverlayIds(imported.items, standaloneStory),
     [imported.items, standaloneStory],

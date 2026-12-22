@@ -12,7 +12,8 @@
  * so every reader keeps using the same lookup.
  */
 
-import { isNativeShell, readSecret, removeSecret, writeSecret } from './nativeKeychain.js';
+import { isNativeShell } from '../native/bridge.js';
+import { readSecret, removeSecret, writeSecret } from './nativeKeychain.js';
 import { memoryOrigin } from './client.js';
 import { noteRefusedToken } from '../auth/tokenAlg.js';
 

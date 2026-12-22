@@ -282,7 +282,7 @@ the sample journey, labelled Demo data, and the files you import.
 | Windows 10 and 11 (x64) | `.exe` installer or `.msi` | If unsigned: in SmartScreen, click More info, then Run anyway. |
 | macOS 12 or later | universal `.dmg` (Apple silicon and Intel) | If not notarized (ad-hoc signed): right-click the app and choose Open, or allow it in Privacy & Security. |
 | Linux x86_64 | `.deb` or `.rpm` | Built on Ubuntu 22.04; installs WebKitGTK 4.1 as a dependency. |
-| Android 7.0 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. |
+| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. |
 
 Windows and macOS files are signed only when the release is run with signing;
 unsigned ones end in `_unsigned`, and each release's notes say what is signed.

@@ -1,11 +1,8 @@
 /**
- * The native shell's Keychain, reached through the bridge Capacitor injects.
- *
- * The web bundle never imports Capacitor (viewer-react/mobile/README.md explains
- * why), so the secure-storage plugin is called through `window.Capacitor.Plugins`,
- * the object the bridge fills with the shell's plugins. Outside the shell there is
- * no bridge, and nothing here reads or writes anything.
+ * The phone's secure storage: the Keychain on iOS, the Keystore on Android. Outside
+ * the native apps there is none, and nothing here reads or writes anything.
  */
+import { nativePlugin } from '../native/bridge.js';
 
 interface SecureStorage {
   get(options: { key: string }): Promise<{ value: string }>;
@@ -13,23 +10,7 @@ interface SecureStorage {
   remove(options: { key: string }): Promise<{ value: boolean }>;
 }
 
-interface NativeBridge {
-  isNativePlatform?: () => boolean;
-  Plugins?: { SecureStoragePlugin?: SecureStorage };
-}
-
-function bridge(): NativeBridge | undefined {
-  return (globalThis as unknown as { Capacitor?: NativeBridge }).Capacitor;
-}
-
-function keychain(): SecureStorage | undefined {
-  return bridge()?.Plugins?.SecureStoragePlugin;
-}
-
-/** True inside the Capacitor shell, false in a browser or a test. */
-export function isNativeShell(): boolean {
-  return bridge()?.isNativePlatform?.() === true;
-}
+const keychain = () => nativePlugin<SecureStorage>('SecureStoragePlugin');
 
 /** The stored value, or null when nothing is stored or the Keychain is unreachable. */
 export async function readSecret(key: string): Promise<string | null> {

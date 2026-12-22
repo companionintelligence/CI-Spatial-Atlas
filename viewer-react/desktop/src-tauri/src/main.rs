@@ -7,7 +7,12 @@
 //! clicks, so the main window sends them to the system browser instead. A link that would
 //! take the window itself away from the app goes to the browser too. Only http(s), mailto
 //! and tel links leave the app; anything else (file:, custom schemes) is ignored.
+//!
+//! The viewer saves its exports as downloads. The WebView on Windows and Linux does that by
+//! itself; the one on macOS drops them unless the app handles them, so there it does.
 
+#[cfg(target_os = "macos")]
+use tauri::webview::DownloadEvent;
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Manager, Runtime, Url};
 use tauri_plugin_opener::OpenerExt;
@@ -70,7 +75,7 @@ fn main() {
 
             let new_window_app = app.handle().clone();
             let navigation_app = app.handle().clone();
-            WebviewWindowBuilder::from_config(app.handle(), &config)?
+            let window = WebviewWindowBuilder::from_config(app.handle(), &config)?
                 // `target="_blank"` and `window.open`: never a second WebView window.
                 .on_new_window(move |url, _features| {
                     if is_app_page(&url, new_window_dev_url.as_ref()) {
@@ -90,8 +95,29 @@ fn main() {
                     }
                     open_externally(&navigation_app, url);
                     false
+                });
+            // Exports go to the Downloads folder, under a name that is free there, and Finder
+            // shows them. The event for a finished download doesn't say where the file went.
+            #[cfg(target_os = "macos")]
+            let window = {
+                let started = std::sync::Mutex::new(std::collections::HashMap::new());
+                window.on_download(move |webview, event| {
+                    match event {
+                        DownloadEvent::Requested { url, destination } => {
+                            started.lock().unwrap().insert(url, destination.clone());
+                        }
+                        DownloadEvent::Finished { url, success, .. } => {
+                            let saved = started.lock().unwrap().remove(&url);
+                            if let (true, Some(file)) = (success, saved) {
+                                let _ = webview.app_handle().opener().reveal_item_in_dir(file);
+                            }
+                        }
+                        _ => {}
+                    }
+                    true
                 })
-                .build()?;
+            };
+            window.build()?;
             Ok(())
         })
         .run(tauri::generate_context!())

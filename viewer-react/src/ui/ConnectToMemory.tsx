@@ -136,7 +136,7 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
           </button>
         )}
         <span className="mc-muted">
-          Only this server receives your password. Atlas keeps the access token in your device’s Keychain.
+          Only this server receives your password. Atlas keeps the access token in your device’s secure storage.
         </span>
       </form>
     </MemoryDialog>

@@ -7,6 +7,7 @@ import { HistoryGrantConnect } from './HistoryGrantConnect.js';
 import { ConnectMemorySheet } from './ConnectMemorySheet.js';
 import { historyConnectHref, memoryHost } from './memoryConnectHref.js';
 import { SAMPLE_STORY_URL } from '../story/useStory.js';
+import { isNativeShell } from '../native/bridge.js';
 import { pendingMemoryUrl } from '../story/rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -146,7 +147,9 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
                 Cancel
               </button>
             </div>
-            <span className="mc-muted">Your access token stays in this browser tab and is never added to the URL.</span>
+            <span className="mc-muted">{isNativeShell()
+              ? 'Only this server receives your password. Atlas keeps the access token in your device’s secure storage.'
+              : 'Your access token stays in this browser tab and is never added to the URL.'}</span>
           </form>
         )}
         {authError && deleting && memoryUrl && (
