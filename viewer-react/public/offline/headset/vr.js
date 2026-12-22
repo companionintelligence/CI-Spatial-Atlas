@@ -99,7 +99,7 @@
     ]);
   }
 
-  const say = (last) => renderer.write(['You’re offline', 'Connect the headset to Wi-Fi.', last]);
+  const say = (next) => renderer.write(['You’re offline', 'Connect the headset to Wi-Fi.', next, 'Squeeze the grip to leave.']);
   let renderer;
   let asking = false;
 
@@ -119,6 +119,7 @@
     const layer = new XRWebGLLayer(session, renderer.gl);
     session.updateRenderState({ baseLayer: layer });
     session.addEventListener('select', tryAgain);
+    session.addEventListener('squeeze', () => { session.end().then(() => close(), () => {}); });
     say('Then pull the trigger to try again.');
 
     const space = await session.requestReferenceSpace('local');

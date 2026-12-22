@@ -47,12 +47,14 @@ function openPage({ xr = true, allowed = true, online = false } = {}) {
     addEventListener: listen('session'),
     requestReferenceSpace: async () => ({ addEventListener: listen('space') }),
     requestAnimationFrame: (callback: typeof next) => { next = callback; },
+    end: vi.fn(async () => {}),
   };
   const requestSession = vi.fn(async () => {
     if (!state.allowed) throw new DOMException('A press is needed', 'SecurityError');
     return session;
   });
   const reload = vi.fn();
+  const close = vi.fn();
   const fetchFake = vi.fn(async () => {
     if (!state.online) throw new TypeError('Failed to fetch');
     return {};
@@ -61,16 +63,16 @@ function openPage({ xr = true, allowed = true, online = false } = {}) {
     getViewport() { return { x: 0, y: 0, width: 1, height: 1 }; }
   }
 
-  new Function('document', 'navigator', 'fetch', 'location', 'addEventListener', 'XRWebGLLayer', SOURCE)(
+  new Function('document', 'navigator', 'fetch', 'location', 'addEventListener', 'XRWebGLLayer', 'close', SOURCE)(
     document,
     xr ? { xr: { requestSession, isSessionSupported: async () => true } } : {},
-    fetchFake, { reload }, listen('window'), Layer,
+    fetchFake, { reload }, listen('window'), Layer, close,
   );
 
   const identity = new Matrix4().toArray();
   const eye = { projectionMatrix: identity, transform: { inverse: { matrix: identity } } };
   return {
-    state, button, requestSession, reload, fetch: fetchFake,
+    state, button, session, requestSession, reload, close, fetch: fetchFake,
     happens: async (what: string) => { listeners[what]!(); await settle(); },
     /** One frame, with the head at a place and turned by so many degrees. */
     look: (position: [number, number, number], degrees: number) => {
@@ -107,12 +109,21 @@ describe('Atlas in VR with no connection', () => {
     await settle();
     await page.happens('session select');
     expect(page.reload).not.toHaveBeenCalled();
-    expect(page.state.words.at(-1)).toMatch(/^Still offline/);
+    expect(page.state.words[2]).toMatch(/^Still offline/);
 
     page.state.online = true;
     await page.happens('session select');
     expect(page.fetch).toHaveBeenLastCalledWith('/headset/', expect.objectContaining({ method: 'HEAD', cache: 'no-store' }));
     expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('says how to leave, and closes the app', async () => {
+    const page = openPage();
+    await settle();
+    expect(page.state.words.at(-1)).toBe('Squeeze the grip to leave.');
+    await page.happens('session squeeze');
+    expect(page.session.end).toHaveBeenCalledTimes(1);
+    expect(page.close).toHaveBeenCalledTimes(1);
   });
 
   it('opens Atlas when the connection comes back', async () => {

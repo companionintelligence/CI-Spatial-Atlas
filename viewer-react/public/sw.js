@@ -38,7 +38,7 @@
 // CI compute. test/pwa-service-worker.test.ts recomputes it and fails, naming the value to
 // paste here, when a precached file changed and this line did not.
 
-const CACHE = 'ci-atlas-offline-c83e8eb202ee';
+const CACHE = 'ci-atlas-offline-67ad3e647ff5';
 const OFFLINE_URL = '/offline/';
 const HEADSET_OFFLINE_URL = '/offline/headset/';
 const PRECACHE = [OFFLINE_URL, '/offline/offline.css', HEADSET_OFFLINE_URL, '/offline/headset/vr.js', '/offline/mark.svg'];
