@@ -27,9 +27,9 @@ const SCENES: Scene[] = [
 
 const render = (over: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(ScrapbookDrawer, {
-    open: true, entries: [], title: '', visibility: 'private', canSave: true,
+    open: true, entries: [], title: '', canSave: true,
     canClear: false, saveState: { s: 'idle' },
-    onClose: noop, onTitle: noop, onVisibility: noop, onRemove: noop, onClear: noop,
+    onClose: noop, onTitle: noop, onRemove: noop, onClear: noop,
     onCurate: noop, onPlay: noop, onSave: noop, onDownload: noop,
     ...over,
   }));

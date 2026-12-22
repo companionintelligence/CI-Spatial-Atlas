@@ -1,7 +1,7 @@
 /**
  * Scrapbooking: turn collected memories into a canonical `Story` — the unit that
- * plays on the globe, saves back into Companion Memory (social sharing rides the
- * event's `sharingLevel`), and carries agent provenance when a curator built it.
+ * plays on the globe, saves back into Companion Memory, and carries agent
+ * provenance when a curator built it.
  *
  * `ScrapbookEntry` is deliberately plain data (no viewer types) so agents and
  * other surfaces can call these too.
@@ -75,15 +75,14 @@ function todWord(ms: number, lon?: number): string {
   return 'Dusk';
 }
 
-/** Build a valid, renderable `Story` from collected entries (chronological). */
 /**
- * A stable id for a *set* of memories. The story id becomes the server-side
- * idempotency key (sourceId), so it has to change when the set changes —
- * keying only on the first entry + count made two different journeys that
- * happen to share a first memory and a length collide, and the second save
- * silently overwrote the first.
+ * A stable id for a *set* of memories or scenes. The story id becomes the
+ * server-side idempotency key (sourceId), so it has to change when the set
+ * changes — keying only on the first entry + count made two different journeys
+ * that happen to share a first memory and a length collide, and the second save
+ * silently overwrote the first. The order counts too: pass it sorted.
  */
-function scrapbookId(sorted: ScrapbookEntry[]): string {
+export function scrapbookId(sorted: readonly { id: string }[]): string {
   if (sorted.length === 0) return 'scrapbook-empty';
   // FNV-1a over the ordered id list — deterministic, no deps, collision-resistant
   // enough for an idempotency key.
@@ -99,6 +98,7 @@ function scrapbookId(sorted: ScrapbookEntry[]): string {
   return `scrapbook-${sorted.length}-${h.toString(36)}`;
 }
 
+/** Build a valid, renderable `Story` from collected entries (chronological). */
 export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOptions = {}): Story {
   const sorted = [...entries].sort((a, b) => a.timeMs - b.timeMs);
   const visibility = opts.visibility ?? 'private';

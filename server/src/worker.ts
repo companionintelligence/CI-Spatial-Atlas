@@ -495,7 +495,7 @@ app.post('/api/stories/:id/media', requireAuth, async (c) => {
   const body: unknown = await c.req.json().catch(() => null);
   if (!isAddMediaBody(body)) return c.json({ error: 'invalid_body' }, 400);
   const { media } = await ingest({ sources: body.sources, hints: { defaultLocation: body.defaultLocation } });
-  await store.addMedia(story.id, media);
+  if (!(await store.addMedia(story.id, media))) return c.json({ error: 'not_found' }, 404);
 
   let job: string | undefined;
   if (body.reconstruct && body.reconstruct !== 'none') {
@@ -546,7 +546,7 @@ app.post('/api/stories/:id/compose', requireAuth, async (c) => {
     transition: { kind: 'fly', durationMs: 1800 },
   }));
   const updated = await store.updateStory(story.id, { scenes });
-  return c.json(updated);
+  return updated ? c.json(updated) : c.json({ error: 'not_found' }, 404);
 });
 
 app.post('/api/stories/:id/publish', requireAuth, async (c) => {

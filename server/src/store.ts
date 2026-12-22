@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { MediaItem, Scene, Story } from './schema.js';
+import type { Layer, MediaItem, Scene, Story } from './schema.js';
 
 export type JobKind = 'ingest' | 'reconstruct' | 'tile' | 'compose' | 'publish';
 export type JobState = 'queued' | 'running' | 'succeeded' | 'failed';
@@ -46,19 +46,27 @@ export interface StorySummary {
   owner: string | null;
 }
 
+/**
+ * What to change in a story. A function gets the story as it is when the change is made, and may be
+ * called again when another change came first.
+ */
+export type StoryPatch = Partial<Story> | ((story: Story) => Partial<Story>);
+
 export interface StoryStore {
   createStory(input: Partial<Story> & Pick<Story, 'title'>): Promise<Story>;
   getStory(id: string): Promise<Story | null>;
   /** One page of stories, the latest change first. */
   listStories(query?: StoryListQuery): Promise<StorySummary[]>;
   storiesOwnedBy(subject: string): Promise<Story[]>;
-  updateStory(id: string, patch: Partial<Story>): Promise<Story | null>;
+  updateStory(id: string, patch: StoryPatch): Promise<Story | null>;
   /** Deletes the story and its jobs. */
   deleteStory(id: string): Promise<boolean>;
   /** Deletes every row kept for one account. */
   deleteAccount(subject: string): Promise<void>;
   addMedia(storyId: string, media: MediaItem[]): Promise<MediaItem[] | null>;
   addScene(storyId: string, scene: Scene): Promise<Scene | null>;
+  /** Adds a layer after the others, and answers with the story that has them all. */
+  addLayer(storyId: string, layer: Layer): Promise<Story | null>;
 }
 
 export interface JobStore {
@@ -129,10 +137,10 @@ export class InMemoryStore implements StoryStore, JobStore {
     return [...this.stories.values()].filter((s) => s.access?.oidcSubject === subject);
   }
 
-  async updateStory(id: string, patch: Partial<Story>): Promise<Story | null> {
+  async updateStory(id: string, patch: StoryPatch): Promise<Story | null> {
     const story = this.stories.get(id);
     if (!story) return null;
-    const next = { ...story, ...patch, id, updatedAt: now() };
+    const next = { ...story, ...(typeof patch === 'function' ? patch(story) : patch), id, updatedAt: now() };
     this.stories.set(id, next);
     return next;
   }
@@ -160,6 +168,10 @@ export class InMemoryStore implements StoryStore, JobStore {
     story.scenes.push(scene);
     story.updatedAt = now();
     return scene;
+  }
+
+  async addLayer(storyId: string, layer: Layer): Promise<Story | null> {
+    return this.updateStory(storyId, ({ layers = [] }) => ({ layers: [...layers, layer] }));
   }
 
   async enqueue(kind: JobKind, storyId?: string): Promise<Job> {

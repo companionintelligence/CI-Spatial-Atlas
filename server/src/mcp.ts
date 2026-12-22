@@ -174,7 +174,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       if ('refusal' in gate) return gate.refusal;
 
       const { media } = await ingest({ sources, hints: { defaultLocation } });
-      await store.addMedia(storyId, media);
+      if (!(await store.addMedia(storyId, media))) return err(`No such story: ${storyId}`);
 
       let job: string | undefined;
       if (backend && backend !== 'none') {
@@ -264,20 +264,19 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     async ({ storyId, start, stop, multiplier, loop }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
-      const existing = gate.story;
       // Merge, don't replace. `multiplier`/`loop` are optional, so retiming a
       // story without restating them used to write `undefined` over whatever an
       // earlier tool call authored — an agent that set loop, then adjusted the
       // window, silently lost the loop.
-      const updated = await store.updateStory(storyId, {
+      const updated = await store.updateStory(storyId, ({ timeline }) => ({
         timeline: {
-          ...existing.timeline,
+          ...timeline,
           start,
           stop,
           ...(multiplier !== undefined ? { multiplier } : {}),
           ...(loop !== undefined ? { loop } : {}),
         },
-      });
+      }));
       return updated ? ok({ timeline: updated.timeline }) : err(`No such story: ${storyId}`);
     }
   );
@@ -304,9 +303,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     async ({ storyId, kind, name, uri, format, attribution, availability, opacity, visible, order }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
-      const story = gate.story;
       const layer: Layer = {
-        id: `layer_${Date.now()}`,
+        id: `layer_${crypto.randomUUID()}`,
         kind,
         name,
         uri,
@@ -317,8 +315,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         visible,
         order
       };
-      const updated = await store.updateStory(storyId, { layers: [...(story.layers ?? []), layer] });
-      return ok({ layerId: layer.id, layers: updated?.layers });
+      const updated = await store.addLayer(storyId, layer);
+      return updated ? ok({ layerId: layer.id, layers: updated.layers }) : err(`No such story: ${storyId}`);
     }
   );
 
@@ -353,11 +351,13 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       }));
 
       const times = ordered.map((m) => m.capturedAt).filter((t): t is string => !!t);
-      const timeline =
-        times.length >= 2 ? { start: times[0], stop: times[times.length - 1], multiplier: 600, loop: true } : story.timeline;
-
-      const updated = await store.updateStory(storyId, { scenes, timeline });
-      return ok({ sceneCount: scenes.length, timeline: updated?.timeline, story: updated });
+      const updated = await store.updateStory(storyId, {
+        scenes,
+        // One date is no span to play, so the story then keeps the clock it has.
+        ...(times.length >= 2 ? { timeline: { start: times[0], stop: times[times.length - 1], multiplier: 600, loop: true } } : {}),
+      });
+      if (!updated) return err(`No such story: ${storyId}`);
+      return ok({ sceneCount: scenes.length, timeline: updated.timeline, story: updated });
     }
   );
 

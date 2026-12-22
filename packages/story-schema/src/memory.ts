@@ -62,6 +62,7 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
           __typename
           ... on EventType {
             id
+            eventType
             title
             description
             startTime
@@ -117,6 +118,7 @@ export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
           __typename
           ... on EventType {
             id
+            eventType
             title
             startTime
             endTime
@@ -147,11 +149,24 @@ export const REFRESH_MEDIA_QUERY = /* GraphQL */ `
   }
 `;
 
-/** Idempotent write-back: save a finished story as a located, timestamped
- *  memory. Dedups on (sourceType, sourceSystem, sourceId) server-side. */
-export const SAVE_STORY_MUTATION = /* GraphQL */ `
-  mutation AtlasSaveStory($input: CreateEventInput!) {
-    createEvent(input: $input) { id title startTime }
+/** Memory has one event for each (sourceSystem, sourceId). Sent again, this brings its title, time and
+ *  place up to date and leaves its description and metadata as they were: see `writeMemoryEvent`. */
+const CREATE_EVENT_MUTATION = /* GraphQL */ `
+  mutation AtlasCreateEvent($input: CreateEventInput!) {
+    createEvent(input: $input) { id title metadata }
+  }
+`;
+
+/** Null when the event is deleted. */
+const UPDATE_EVENT_MUTATION = /* GraphQL */ `
+  mutation AtlasUpdateEvent($input: UpdateEventInput!) {
+    updateEvent(input: $input) { id }
+  }
+`;
+
+const RESTORE_EVENT_MUTATION = /* GraphQL */ `
+  mutation AtlasRestoreEvent($input: RestoreByIdInput!) {
+    restoreEvent(input: $input) { id }
   }
 `;
 
@@ -186,6 +201,7 @@ interface MemoryPlaceRef {
 interface MemoryEventNode {
   __typename?: string;
   id?: string;
+  eventType?: string | null;
   title?: string;
   description?: string;
   startTime?: string;
@@ -203,6 +219,13 @@ interface MemoryEventNode {
   sourceSystem?: string | null;
   timeSource?: string | null;
   location?: MemoryPlaceRef | null;
+}
+
+const STORY_EVENT = 'atlas-story';
+
+/** A journey saved from Atlas is a story to open. As a memory it would be a pin that says nothing. */
+function isMemory(node: MemoryEventNode | undefined): node is MemoryEventNode & { id: string } {
+  return node?.__typename === 'EventType' && !!node.id && node.eventType !== STORY_EVENT;
 }
 
 /**
@@ -284,7 +307,7 @@ export function mediaItemsFromMemory(result: unknown, opts: MemoryMapOptions = {
   const items: MediaItem[] = [];
   for (const edge of edges) {
     const node = (edge as { node?: MemoryEventNode })?.node;
-    if (!node || node.__typename !== 'EventType' || !node.id) continue;
+    if (!isMemory(node)) continue;
 
     const kind = mediaKind(node);
     if (!kind) continue;
@@ -374,7 +397,7 @@ export function locatedMarkersFromMemory(result: unknown): Extract<Item, { type:
   const out: Extract<Item, { type: 'marker' }>[] = [];
   for (const edge of edges) {
     const node = (edge as { node?: MemoryEventNode })?.node;
-    if (!node || node.__typename !== 'EventType' || !node.id) continue;
+    if (!isMemory(node)) continue;
     if (mediaKind(node)) continue; // media-bearing rows belong to mediaItemsFromMemory
     if (!hasRealTime(node)) continue;
 
@@ -407,15 +430,11 @@ export interface CreateEventInput {
   sourceType: string;
   sourceSystem: string;
   sourceId: string;
+  /** Name a key that has no value now, as `undefined`: what is not named keeps the value Memory has. */
   metadata?: Record<string, unknown>;
-  sharingLevel?: 'private' | 'household' | 'public';
+  /** Always this one: Memory shows an event only to its owner. */
+  sharingLevel: 'private';
 }
-
-const SHARING: Record<string, CreateEventInput['sharingLevel']> = {
-  private: 'private',
-  unlisted: 'household',
-  public: 'public',
-};
 
 /** Build the idempotent `createEvent` input that saves a story as a memory. */
 export function createEventInputFromStory(story: Story, opts: { shareUrl?: string } = {}): CreateEventInput {
@@ -431,12 +450,11 @@ export function createEventInputFromStory(story: Story, opts: { shareUrl?: strin
       break;
     }
   }
-  const vis = story.access?.visibility ?? story.visibility ?? 'private';
 
   return {
     title: story.title,
     description: story.description,
-    eventType: 'atlas-story',
+    eventType: STORY_EVENT,
     startTime: bounds.start,
     endTime: bounds.stop !== bounds.start ? bounds.stop : undefined,
     locationName: undefined,
@@ -449,14 +467,50 @@ export function createEventInputFromStory(story: Story, opts: { shareUrl?: strin
       sceneCount: story.scenes.length,
       mediaCount: (story.media?.length ?? 0) + (story.items?.length ?? 0),
       // Persist the journey itself. Without the document the saved event is just
-      // a title and a dot: it can't be re-opened or replayed, the household sees
-      // only that *a* journey exists, and a curator's narratives + agent
-      // provenance are lost the moment it's saved.
+      // a title and a dot: it can't be re-opened or replayed, and a curator's
+      // narratives + agent provenance are lost the moment it's saved.
       story,
       // Hoisted for indexing/queries — who (or what) assembled this journey.
-      ...(story.provenance ? { provenance: story.provenance } : {}),
-      ...(opts.shareUrl ? { shareUrl: opts.shareUrl } : {}),
+      provenance: story.provenance,
+      shareUrl: opts.shareUrl,
     },
-    sharingLevel: SHARING[vis] ?? 'private',
+    sharingLevel: 'private',
   };
+}
+
+const NOT_CONFIRMED = 'Companion Memory did not confirm the save.';
+
+/**
+ * Save an event as it is now, whether Memory has none yet, an earlier version of it, or one that the
+ * person deleted there: saving it again asks for it back. Rejects unless Memory confirmed all of it,
+ * because an earlier version that stayed in place looks just like a save.
+ *
+ * @param send Sends one GraphQL operation and resolves with its `data`.
+ */
+export async function writeMemoryEvent(
+  send: (query: string, variables: Record<string, unknown>) => Promise<unknown>,
+  input: CreateEventInput,
+): Promise<{ id: string; title?: string }> {
+  const answer = await send(CREATE_EVENT_MUTATION, { input }) as {
+    createEvent?: { id?: string; title?: string; metadata?: Record<string, unknown> | null };
+  } | null;
+  const { id, title, metadata: noted } = answer?.createEvent ?? {};
+  if (!id) throw new Error(NOT_CONFIRMED);
+
+  // Only what `createEvent` left as it was. Memory takes a title, time or place in an update for the
+  // person's own correction, and would keep it when Atlas saves the next one. A description that the
+  // story does not have is not sent either: the person may have written one in Memory.
+  // An update replaces all of the metadata, and Memory notes there which place it found by itself.
+  // Without that note it takes the place for the person's own, and a pin moved in Atlas stays put.
+  const update = async () => {
+    const written = await send(UPDATE_EVENT_MUTATION, {
+      input: { id, description: input.description, metadata: { ...noted, ...input.metadata } },
+    }) as { updateEvent?: { id?: string } | null } | null;
+    return !!written?.updateEvent?.id;
+  };
+  if (!await update()) {
+    await send(RESTORE_EVENT_MUTATION, { input: { id } });
+    if (!await update()) throw new Error(NOT_CONFIRMED);
+  }
+  return { id, title };
 }

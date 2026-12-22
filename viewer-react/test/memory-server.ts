@@ -14,7 +14,12 @@
  *   - `search()` clamps `first` to 100 server-side, silently.
  *   - GraphQL validation failures come back as HTTP **400 with a valid
  *     `{errors:[…]}` body**.
- *   - `createEvent` is idempotent on (sourceType, sourceSystem, sourceId).
+ *   - `createEvent` has one row for each (sourceSystem, sourceId). Sent again, it answers with
+ *     that row, and brings only its title, times and place up to date.
+ *   - Memory links an event to a place by itself, and notes that in the `metadata`. A link without
+ *     the note is the person's own choice, so the place then stays as it is.
+ *   - A deleted row stays, out of sight: `createEvent` still answers with it, `updateEvent`
+ *     answers null, and `restoreEvent` brings it back.
  *   - An unknown field fails the *whole* query, which is what the import's
  *     `metadata` probe has to survive.
  */
@@ -41,8 +46,10 @@ export interface FakeEvent {
   timeSource?: string | null;
   location?: { id: string; name?: string; placeKind?: string } | null;
   metadata?: Record<string, unknown> | null;
-  /** Server-side filter column; never part of the selection set. */
   eventType?: string;
+  /** With `sourceSystem`, the row that a repeated `createEvent` finds. */
+  sourceId?: string;
+  deleted?: boolean;
 }
 
 export interface FakePlace {
@@ -62,7 +69,7 @@ export interface FakeMemoryServer {
   url: string;
   events: FakeEvent[];
   places: FakePlace[];
-  /** Inputs `createEvent` received, in order — the export assertions read this. */
+  /** What `createEvent` made a row from, in order — the export assertions read this. */
   created: { input: Record<string, unknown>; id: string }[];
   /** Every `search()` variables object the client sent, for filter assertions. */
   searches: Record<string, unknown>[];
@@ -80,6 +87,7 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 
 /** Apply the `search(input:{…})` filters CI-Server applies server-side. */
 function matches(e: FakeEvent, v: Record<string, unknown>): boolean {
+  if (e.deleted) return false;
   const hasLocation = v.hasLocation;
   const located = !!e.locationCoordinates;
   if (hasLocation === true && !located) return false;
@@ -107,13 +115,14 @@ function matches(e: FakeEvent, v: Record<string, unknown>): boolean {
 }
 
 /** The `EventType` projection, minus anything the selection didn't ask for. */
-function project(e: FakeEvent, withMetadata: boolean): unknown {
-  const { eventType: _eventType, metadata, ...rest } = e;
+function project(e: FakeEvent, query: string): unknown {
+  const { eventType, metadata, sourceId: _sourceId, deleted: _deleted, ...rest } = e;
   return {
     node: {
       __typename: 'EventType',
       ...rest,
-      ...(withMetadata ? { metadata: metadata ?? null } : {}),
+      ...(/^\s*eventType$/m.test(query) ? { eventType: eventType ?? 'event' } : {}),
+      ...(/\bmetadata\b/.test(query) ? { metadata: metadata ?? null } : {}),
     },
     cursor: `c:${e.id}`,
   };
@@ -157,6 +166,8 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
     const isSearch = /\bsearch\s*\(/.test(query);
     const isPlaces = /\bplaces\s*\(/.test(query);
     const isCreateEvent = /createEvent\s*\(/.test(query);
+    const isUpdateEvent = /updateEvent\s*\(/.test(query);
+    const isRestoreEvent = /restoreEvent\s*\(/.test(query);
     const isCreatePlace = /createPlace\s*\(/.test(query);
 
     if (isCreatePlace) {
@@ -166,35 +177,44 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
     }
 
     if (isCreateEvent) {
-      const input = (variables.input ?? {}) as Record<string, unknown>;
-      // Idempotent on the source triple, exactly like CI-Server.
-      const key = `${input.sourceType}|${input.sourceSystem}|${input.sourceId}`;
-      const existing = state.created.find(
-        (c) => `${c.input.sourceType}|${c.input.sourceSystem}|${c.input.sourceId}` === key,
-      );
-      const id = existing?.id ?? `ev${state.created.length + 1}`;
-      if (existing) existing.input = input;
-      else state.created.push({ input, id });
-
-      // Make the write immediately readable, the way a real server would.
-      const coords = input.locationCoordinates as FakeEvent['locationCoordinates'];
-      const row: FakeEvent = {
-        id,
-        title: input.title as string | undefined,
-        description: input.description as string | undefined,
-        startTime: input.startTime as string | undefined,
-        endTime: input.endTime as string | undefined,
-        locationName: input.locationName as string | undefined,
-        locationCoordinates: coords ?? null,
-        sourceSystem: (input.sourceSystem as string) ?? null,
-        eventType: (input.eventType as string) ?? 'event',
-        metadata: (input.metadata as Record<string, unknown>) ?? null,
+      const input = variables.input as Record<string, unknown>;
+      const sent = input as Partial<FakeEvent>;
+      const found = state.events.find((e) => e.sourceSystem === sent.sourceSystem && e.sourceId === sent.sourceId);
+      const row: FakeEvent = found ?? {
+        id: `ev${state.created.length + 1}`,
+        description: sent.description,
+        sourceSystem: sent.sourceSystem,
+        sourceId: sent.sourceId,
+        eventType: sent.eventType ?? 'event',
+        metadata: sent.metadata ?? null,
         timeSource: 'source',
       };
-      const at = state.events.findIndex((e) => e.id === id);
-      if (at >= 0) state.events[at] = row;
-      else state.events.push(row);
-      return send(200, { data: { createEvent: { id, title: row.title, startTime: row.startTime } } });
+      Object.assign(row, { title: sent.title ?? row.title, startTime: sent.startTime, endTime: sent.endTime });
+      if (!row.location || row.metadata?.promote) {
+        Object.assign(row, { locationName: sent.locationName, locationCoordinates: sent.locationCoordinates ?? null });
+      }
+      if (!found) {
+        state.events.push(row);
+        state.created.push({ input, id: row.id });
+      }
+      return send(200, { data: { createEvent: {
+        id: row.id, title: row.title, startTime: row.startTime, ...(wantsMetadata ? { metadata: row.metadata } : {}),
+      } } });
+    }
+
+    if (isUpdateEvent) {
+      const { id, description, metadata } = variables.input as FakeEvent;
+      const row = state.events.find((e) => e.id === id && !e.deleted);
+      if (row && description != null) row.description = description.trim() ? description : undefined;
+      if (row && metadata) row.metadata = metadata;
+      return send(200, { data: { updateEvent: row ? { id } : null } });
+    }
+
+    if (isRestoreEvent) {
+      const { id } = variables.input as FakeEvent;
+      const row = state.events.find((e) => e.id === id && e.deleted);
+      if (row) row.deleted = false;
+      return send(200, { data: { restoreEvent: row ? { id } : null } });
     }
 
     if (isPlaces) {
@@ -239,7 +259,7 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
           search: {
             totalCount: 9999,
             pageInfo: { hasNextPage: true, endCursor: 'always-the-same' },
-            edges: e ? [project(e, wantsMetadata)] : [],
+            edges: e ? [project(e, query)] : [],
           },
         },
       });
@@ -257,7 +277,7 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
         search: {
           totalCount: rows.length,
           pageInfo: { hasNextPage: start + first < rows.length, endCursor: last ? `c:${last.id}` : null },
-          edges: slice.map((e) => project(e, wantsMetadata)),
+          edges: slice.map((e) => project(e, query)),
         },
       },
     });

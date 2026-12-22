@@ -10,9 +10,9 @@
  * carrying its **place roster** along, and by being explicit about what the
  * mapping cannot carry.
  *
- * Three events shapes leave here, all idempotent on CI-Server's
- * (sourceType, sourceSystem, sourceId) triple — exporting twice updates, it
- * does not duplicate:
+ * CI-Server has one event for each (sourceSystem, sourceId), so exporting twice
+ * updates it and does not duplicate it, and one that was deleted there comes
+ * back (`writeEvent`, client.ts). Three event shapes leave here:
  *
  *   `atlas-story`  one per story. `metadata.story` is the whole canonical
  *                  document, which is what makes the round-trip lossless for
@@ -49,16 +49,12 @@
  *    self-contained: re-importing it into a **different** archive restores the
  *    story document but not the borrowed memories. Pass `media: 'all'` when
  *    that self-containment is what you want.
- * 5. **Visibility is renamed, not preserved.** `unlisted` becomes CI-Server's
- *    `household`; a re-import reads `household` back as `unlisted`. Distinct
- *    server-side sharing that Atlas has no word for is flattened.
- * 6. **Place rows are the server's, not ours.** By default Atlas does not
+ * 5. **Place rows are the server's, not ours.** By default Atlas does not
  *    create Places; the roster travels as metadata and is restored by the
  *    importer, but a place Atlas invented never becomes a first-class
  *    CI-Server Place that other Companion apps can see.
  */
 import {
-  SAVE_STORY_MUTATION,
   createEventInputFromStory,
   storyEntities,
   timelineBounds,
@@ -68,7 +64,7 @@ import {
   type Place,
   type Story,
 } from '@companion-atlas/story';
-import { memoryGraphQL, type MemorySource } from './client.js';
+import { memoryGraphQL, writeEvent, type MemorySource } from './client.js';
 import { isSchemaGap } from './import.js';
 
 // ---------------------------------------------------------------------------
@@ -76,7 +72,7 @@ import { isSchemaGap } from './import.js';
 // ---------------------------------------------------------------------------
 
 export interface MemoryExportOptions {
-  /** Public link to the story, stored on the event for the household feed. */
+  /** Link to the story, stored on its event. */
   shareUrl?: string;
   /**
    * Which located entities get their own `atlas-media` event.
@@ -102,8 +98,8 @@ export interface MemoryExportOptions {
    * name and input shape against a real server before turning it on.
    */
   createPlaces?: boolean;
-  /** Cap on total writes (default 500) — an export is somebody's whole archive
-   *  if they ask for `media: 'all'`, and a thousand serial mutations is a hang. */
+  /** Cap on the events saved (default 500) — an export is somebody's whole archive
+   *  if they ask for `media: 'all'`, and each event takes two requests in a row. */
   maxWrites?: number;
   signal?: AbortSignal;
   onProgress?: (p: MemoryExportProgress) => void;
@@ -149,15 +145,6 @@ export interface MemoryExportPlan {
 // Mapping (pure)
 // ---------------------------------------------------------------------------
 
-/** Atlas visibility → CI-Server `sharingLevel`. Mirrors the mapping in
- *  `@companion-atlas/story`'s `createEventInputFromStory` (which keeps its copy
- *  private), so a story's media shares exactly as widely as its story. */
-const SHARING: Record<string, CreateEventInput['sharingLevel']> = {
-  private: 'private',
-  unlisted: 'household',
-  public: 'public',
-};
-
 /** An entity `mediaToEntities` derived from a reconstruction (`<id>#derived`).
  *  Its source `MediaItem` is already written in full, so writing it again would
  *  place a second pin on the same spot for the same memory. */
@@ -184,6 +171,24 @@ function timeOf(item: Item): string | undefined {
   return undefined;
 }
 
+/** The first line of a note, short enough to be its title. */
+function firstLine(text: string): string {
+  const line = [...text.split(/\r?\n/, 1)[0]!];
+  return line.length > 80 ? `${line.slice(0, 79).join('').trimEnd()}…` : line.join('');
+}
+
+/** The words an entity goes by in Companion Memory. A note has them in `text`, and seldom has a title. */
+function wordsOf(item: Item, source?: MediaItem): Pick<CreateEventInput, 'title' | 'description'> {
+  const title = item.title ?? source?.caption;
+  const description = item.description ?? source?.description;
+  if (item.type !== 'note') return { title, description };
+
+  const text = item.text.trim();
+  const name = title || firstLine(text);
+  // Empty, not left out: a note that was cut down to its title must not keep the longer text it had.
+  return { title: name || undefined, description: text && text !== name ? text : description ?? '' };
+}
+
 /**
  * Build every `createEvent` input an export would send, without sending any.
  *
@@ -194,8 +199,6 @@ function timeOf(item: Item): string | undefined {
  */
 export function planExport(story: Story, opts: MemoryExportOptions = {}): MemoryExportPlan {
   const mode = opts.media ?? 'authored';
-  const vis = story.access?.visibility ?? story.visibility ?? 'private';
-  const sharingLevel = SHARING[vis] ?? 'private';
   const bounds = timelineBounds(story);
   const mediaById = new Map((story.media ?? []).map((m) => [m.id, m]));
   const places = opts.includePlaces === false ? [] : (opts.places ?? placesFromStory(story));
@@ -219,8 +222,7 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
       const startTime = timeOf(item) ?? bounds.start;
 
       events.push({
-        title: item.title ?? source?.caption ?? undefined,
-        description: item.description ?? source?.description ?? undefined,
+        ...wordsOf(item, source),
         eventType: 'atlas-media',
         startTime,
         endTime: typeof item.time === 'object' ? item.time?.end ?? item.time?.stop : undefined,
@@ -239,13 +241,13 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
           // `createEvent`, so this is the only thing that makes an exported
           // photo come back as a photo rather than an anonymous pin.
           item,
-          ...(source ? { mediaItem: source } : {}),
-          ...(item.placeId ? { placeId: item.placeId } : {}),
-          ...(item.placeName ? { placeName: item.placeName } : {}),
-          ...(source?.people?.length ? { people: source.people } : {}),
-          ...(source?.exif ? { exif: source.exif } : {}),
+          mediaItem: source,
+          placeId: item.placeId,
+          placeName: item.placeName,
+          people: source?.people?.length ? source.people : undefined,
+          exif: source?.exif,
         },
-        sharingLevel,
+        sharingLevel: 'private',
       });
     }
   }
@@ -255,8 +257,8 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
     ...storyEvent.metadata,
     atlas: 'story',
     // The roster travels with the story so a re-import restores named places
-    // even against a server whose `places()` doesn't know them (lossy point 6).
-    ...(places.length ? { places } : {}),
+    // even against a server whose `places()` doesn't know them (lossy point 5).
+    places: places.length ? places : undefined,
     mediaEventCount: events.length,
   };
 
@@ -264,7 +266,6 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
     'Photos and videos are saved as links to where they are now, not copied, except pictures stored inside a story file. A link to a picture in a Companion Memory opens only in Atlas, while it is connected to that Memory.',
     'Companion Memory shows the story at one place. The whole trip comes back when you open it in Atlas.',
     'Routes and camera moves are kept for Atlas. Other apps will not show them.',
-    `In Companion Memory, its sharing is "${sharingLevel}".`,
   ];
   if (mode === 'authored' && skipped.some((s) => s.reason.startsWith('already a Companion Memory'))) {
     lossy.push('Memories that came from Companion Memory were not saved again, so this copy is not complete on its own.');
@@ -312,14 +313,6 @@ export function placesFromStory(story: Story): Place[] {
 // The write
 // ---------------------------------------------------------------------------
 
-/** Same shape as `SAVE_STORY_MUTATION`; named separately because a media write
- *  is a different intent and may want different fields back later. */
-const SAVE_EVENT_MUTATION = /* GraphQL */ `
-  mutation AtlasSaveEvent($input: CreateEventInput!) {
-    createEvent(input: $input) { id title startTime }
-  }
-`;
-
 /**
  * ASSUMED, opt-in (see `MemoryExportOptions.createPlaces`). Not verified
  * against a live CI-Server: both the mutation name and the input fields are a
@@ -336,6 +329,12 @@ const CREATE_PLACE_MUTATION = /* GraphQL */ `
 function scrub(e: unknown, src: MemorySource): string {
   const msg = e instanceof Error ? e.message : String(e);
   return src.token ? msg.split(src.token).join('<token>') : msg;
+}
+
+/** Why an export stopped, after what it had saved by then. */
+function unfinished(why: string, saved: number): string {
+  if (!saved) return why;
+  return `Only ${saved} ${saved === 1 ? 'item was' : 'items were'} saved, not the story. ${why}`;
 }
 
 /**
@@ -411,18 +410,16 @@ export async function exportStoryToMemory(
   // --- Authored media ------------------------------------------------------
   const mediaToWrite = plan.media.slice(0, Math.max(0, maxWrites - 1)); // -1: the story event
   if (mediaToWrite.length < plan.media.length) {
-    warnings.push(`Saved ${mediaToWrite.length} of ${plan.media.length} items, the most that fit in one save.`);
+    warnings.push(`Only the first ${mediaToWrite.length} of ${plan.media.length} items fit in one save.`);
   }
   if (mediaToWrite.length) {
     report('media', 0, mediaToWrite.length, false);
     for (const [i, input] of mediaToWrite.entries()) {
       if (opts.signal?.aborted) break;
       try {
-        const data = await memoryGraphQL<{ createEvent?: { id?: string } }>(
-          src, SAVE_EVENT_MUTATION, { input }, { signal: opts.signal },
-        );
-        if (data?.createEvent?.id) mediaEventIds.push(data.createEvent.id);
+        mediaEventIds.push((await writeEvent(src, input, { signal: opts.signal })).id);
       } catch (e) {
+        if (opts.signal?.aborted) break;
         // One bad row must not lose the story. The whole document goes out with
         // the story event below regardless, so this is a degradation, not a
         // failure — but it IS reported, because a half-written export that
@@ -435,18 +432,17 @@ export async function exportStoryToMemory(
   }
 
   // --- The story itself, last ---------------------------------------------
-  // Deliberately after its media: the story event is what a household feed
-  // surfaces, so it should not appear before the pins it refers to exist.
+  // Deliberately after its media: it should not appear before the pins it
+  // refers to exist.
   if (opts.signal?.aborted) {
-    return { ok: false, mediaEventIds, placeIds, skipped: plan.skipped, failed, lossy, warnings, error: 'Export canceled.' };
+    return {
+      ok: false, mediaEventIds, placeIds, skipped: plan.skipped, failed, lossy, warnings,
+      error: unfinished('Export canceled.', mediaEventIds.length),
+    };
   }
   report('story', 0, 1, false);
   try {
-    const data = await memoryGraphQL<{ createEvent?: { id?: string; title?: string } }>(
-      src, SAVE_STORY_MUTATION, { input: plan.story }, { signal: opts.signal },
-    );
-    const id = data?.createEvent?.id;
-    if (!id) throw new Error('Companion Memory did not confirm the save.');
+    const { id } = await writeEvent(src, plan.story, { signal: opts.signal });
     report('story', 1, 1, true);
     return { ok: true, storyEventId: id, mediaEventIds, placeIds, skipped: plan.skipped, failed, lossy, warnings };
   } catch (e) {
@@ -459,7 +455,7 @@ export async function exportStoryToMemory(
       failed,
       lossy,
       warnings,
-      error: scrub(e, src),
+      error: unfinished(scrub(e, src), mediaEventIds.length),
     };
   }
 }

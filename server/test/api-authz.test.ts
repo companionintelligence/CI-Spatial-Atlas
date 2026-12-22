@@ -262,6 +262,18 @@ describe('DELETE /api/stories/:id — previously unauthorised entirely', () => {
   });
 });
 
+it.each(WRITES.slice(1))('%s answers 404 when the story is deleted in between', async (_label, method, path, payload) => {
+  const story = await seed('user_alice');
+  const read = store.getStory.bind(store);
+  store.getStory = async (id) => {
+    const found = await read(id);
+    await store.deleteStory(id);
+    return found;
+  };
+  const res = await app.inject({ method, url: `/api/stories/${story.id}${path}`, headers: alice, payload });
+  expect(res.statusCode).toBe(404);
+});
+
 describe('deleting takes the uploads along', () => {
   /** A file of this person's in the object store, and its address. */
   async function uploaded(subject: string) {

@@ -62,11 +62,13 @@ export async function paintPhoto(
     const get = (url: string) => fetch(url, {
       signal, credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'cors', cache: 'no-store',
     });
-    let response = await get(src);
-    if (response.status === 401 || response.status === 403) {
-      const renewed = await newMediaUrl(src);
+    // The refusal of an expired link carries no CORS header, so a page only sees a request that failed.
+    let response = await get(src).catch(() => null);
+    if (!response || response.status === 401 || response.status === 403) {
+      const renewed = signal.aborted ? null : await newMediaUrl(src);
       if (renewed && !signal.aborted) response = await get(renewed);
     }
+    if (!response) return;
     const type = response.headers.get('content-type')?.split(';')[0]?.trim() ?? '';
     if (!response.ok || !/^image\/(jpeg|png|webp|avif|gif)$/i.test(type)
       || Number(response.headers.get('content-length')) > MAX_BYTES) {

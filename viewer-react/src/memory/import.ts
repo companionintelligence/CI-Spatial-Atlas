@@ -53,9 +53,10 @@ import { MAX_PAGE_SIZE, fetchPlaces, memoryGraphQL, memoryOrigin, type MemorySou
 /**
  * The `EventType` selection. Deliberately identical to `LOCATED_MEDIA_QUERY`'s
  * in `@companion-atlas/story` (that field list is the one verified against a
- * live CI-Server); this module needs its own query only because it varies two
- * things that query hardcodes — `hasLocation` (an `atlas-story` event with no
- * located entity carries no coordinates and would be filtered out) and the
+ * live CI-Server), but for `eventType`: Atlas's own rows are told apart by
+ * `sourceSystem` here. This module needs its own query only because it varies
+ * two things that query hardcodes — `hasLocation` (an `atlas-story` event with
+ * no located entity carries no coordinates and would be filtered out) and the
  * optional `metadata` field.
  */
 const EVENT_FIELDS = `

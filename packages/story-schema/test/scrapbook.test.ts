@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buildScrapbookStory, createEventInputFromStory, curateJourney, journeyTitle, storyEntities, type ScrapbookEntry } from '../src/index.js';
+import {
+  buildScrapbookStory, createEventInputFromStory, curateJourney, journeyTitle, scrapbookId, storyEntities, type ScrapbookEntry,
+} from '../src/index.js';
 
 const ENTRIES: ScrapbookEntry[] = [
   {
@@ -109,9 +111,14 @@ describe('write-back carries the journey', () => {
     expect(buildScrapbookStory(mk(['a', 'bc'])).id).toBe('scrapbook-2-qstin7');
   });
 
-  it('maps visibility to sharingLevel', () => {
-    expect(createEventInputFromStory(buildScrapbookStory([A], { visibility: 'unlisted' })).sharingLevel).toBe('household');
-    expect(createEventInputFromStory(buildScrapbookStory([A], { visibility: 'public' })).sharingLevel).toBe('public');
-    expect(createEventInputFromStory(buildScrapbookStory([A])).sharingLevel).toBe('private');
+  it('gives a story of scenes alone an id by the same rule', () => {
+    expect(scrapbookId([{ id: 'a' }, { id: 'b' }])).toBe('scrapbook-2-4pbs2a');
+    expect(scrapbookId([{ id: 'a' }])).not.toBe(scrapbookId([{ id: 'b' }]));
+  });
+
+  it('is private in Memory, whatever the story itself says', () => {
+    for (const visibility of ['private', 'unlisted', 'public'] as const) {
+      expect(createEventInputFromStory(buildScrapbookStory([A], { visibility })).sharingLevel).toBe('private');
+    }
   });
 });

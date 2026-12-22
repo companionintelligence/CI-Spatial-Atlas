@@ -1,6 +1,6 @@
 import {
-  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, SAVE_STORY_MUTATION, createEventInputFromStory,
-  memoryToStory, type Story, PLACES_QUERY, placesFromResponse, type Place,
+  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, createEventInputFromStory, writeMemoryEvent,
+  memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
 import { deviceToken } from '../auth/deviceKey.js';
@@ -157,13 +157,25 @@ export interface MemorySource extends MemoryScope {
   historyScope?: boolean;
 }
 
+/** The newest memories are on the globe, and Memory has older ones that are not. */
+export interface PartialMemory {
+  shown: number;
+  /** All that have a place, within the dates and the area that were asked for. */
+  total: number;
+}
+
 /**
  * Fetch located Companion Memory from a CI-Server `search()` and return a
  * renderable `Story`. This is the app's connection to real memory — point the
  * viewer at a server with `?memory=<url>` (or `VITE_MEMORY_URL`) and the globe
  * renders your actual located events instead of the bundled sample.
+ *
+ * `onPartial` is called when there were more memories than Atlas loads at once.
  */
-export async function fetchMemoryStory(src: MemorySource): Promise<Story> {
+export async function fetchMemoryStory(
+  src: MemorySource,
+  opts: { onPartial?: (cut: PartialMemory) => void } = {},
+): Promise<Story> {
   const { origin } = endpointOf(src.url);
   // Page through the whole located set. `first: 200` was silently clamped to 100
   // server-side and never paged, so anyone with more than 100 located memories
@@ -184,7 +196,7 @@ export async function fetchMemoryStory(src: MemorySource): Promise<Story> {
       ...(src.bbox ? { bbox: src.bbox } : {}),
     });
     const search = data?.search;
-    totalCount = search?.totalCount ?? totalCount;
+    if (typeof search?.totalCount === 'number') totalCount = Math.max(totalCount, search.totalCount);
     const page = Array.isArray(search?.edges) ? search.edges : [];
     edges.push(...page.slice(0, maxItems - edges.length));
     const info = search?.pageInfo;
@@ -193,23 +205,18 @@ export async function fetchMemoryStory(src: MemorySource): Promise<Story> {
     if (page.length === 0) break; // defensive: a server that lies about hasNextPage
   } while (after && edges.length < maxItems && pages < 50);
 
-  if (totalCount > edges.length) {
-    console.warn(`[atlas] Companion Memory reports ${totalCount} located memories; showing ${edges.length}.`);
-  }
+  // A total alone proves nothing: Atlas has to have stopped before the last page.
+  const partial = totalCount > edges.length && (!!after || edges.length === maxItems);
   // Ask CI-Server for newest-first pages because that is the direction its
   // timed keyset cursor can page reliably. Restore chronological order before
   // handing the result to the canonical Story mapper and the time machine.
   edges.reverse();
   // `origin` (without /graphql) prefixes the relative presigned media URLs.
-  return memoryToStory({ search: { totalCount, edges } }, { origin, title: 'Companion Memory' });
+  const story = memoryToStory({ search: { totalCount, edges } }, { origin, title: 'Companion Memory' });
+  if (partial) opts.onPartial?.({ shown: (story.media?.length ?? 0) + (story.items?.length ?? 0), total: totalCount });
+  return story;
 }
 
-/**
- * Save a story back into Companion Memory as a located `atlas-story` event —
- * the social loop: the story's visibility maps to the event's `sharingLevel`
- * (unlisted → household), so household members' Companions can see it. The
- * write is idempotent server-side on (sourceType, sourceSystem, sourceId).
- */
 interface PlacesQueryEnvelope {
   places?: {
     totalCount?: number;
@@ -244,14 +251,33 @@ export async function fetchPlaces(src: MemorySource): Promise<Place[]> {
   return placesFromResponse({ places: { edges } });
 }
 
+/** How long a save that gets no answer can hold up the next one. */
+const SAVE_WAIT_MS = 60_000;
+
+/** The last save that was asked for. A save takes several requests, so the next one waits for it:
+ *  otherwise an older version that was slow could land on top of a newer one. */
+let lastSave: Promise<unknown> = Promise.resolve();
+
+/** Save one event, new or changed. Resolves once Memory has all of it. */
+export function writeEvent(
+  src: MemorySource,
+  input: CreateEventInput,
+  opts: { signal?: AbortSignal } = {},
+): Promise<{ id: string; title?: string }> {
+  const save = lastSave.then(() =>
+    writeMemoryEvent((query, variables) => memoryGraphQL(src, query, variables, opts), input));
+  lastSave = lastSave.then(() => Promise.race([
+    save.catch(() => undefined),
+    new Promise((resolve) => { setTimeout(resolve, SAVE_WAIT_MS); }),
+  ]));
+  return save;
+}
+
+/** Save a story into Companion Memory as a located `atlas-story` event. The same story again updates it. */
 export async function saveStoryToMemory(
   src: MemorySource,
   story: Story,
   opts: { shareUrl?: string } = {},
 ): Promise<{ id: string; title?: string }> {
-  const input = createEventInputFromStory(story, { shareUrl: opts.shareUrl });
-  const data = await memoryGraphQL<{ createEvent?: { id?: string; title?: string } }>(src, SAVE_STORY_MUTATION, { input });
-  const created = data?.createEvent;
-  if (!created?.id) throw new Error('Companion Memory did not confirm the save.');
-  return { id: created.id, title: created.title };
+  return writeEvent(src, createEventInputFromStory(story, { shareUrl: opts.shareUrl }));
 }

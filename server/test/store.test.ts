@@ -5,7 +5,7 @@ import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { InMemoryStore, STORY_PAGE, type JobStore, type StoryStore } from '../src/store.js';
 import { D1Store } from '../src/store-d1.js';
 import { SqliteStore } from '../src/store-sqlite.js';
-import type { MediaItem, Scene } from '../src/schema.js';
+import type { Layer, MediaItem, Scene } from '../src/schema.js';
 import { fakeD1 } from './fake-worker-env.js';
 
 describe('InMemoryStore', () => {
@@ -113,6 +113,25 @@ describe.each([
     expect(ids(kept.media).sort()).toEqual(['a', 'b', 'c']);
     expect(ids(kept.scenes)).toEqual(['arrival']);
     expect(kept.access?.visibility).toBe('private');
+  });
+
+  it('adds a layer after the others, also when two arrive at the same moment', async () => {
+    const [coast, route, harbors] = ['coast', 'route', 'harbors'].map((id) => ({ id, kind: 'geojson' }) as Layer);
+    const { id, updatedAt } = await store.createStory({ title: 'Trip', layers: [coast] });
+    later(1);
+    const [, last] = await Promise.all([store.addLayer(id, route), store.addLayer(id, harbors)]);
+
+    expect(last?.layers).toEqual([coast, route, harbors]);
+    expect(await store.getStory(id)).toEqual(last);
+    expect(Date.parse(last!.updatedAt!)).toBeGreaterThan(Date.parse(updatedAt!));
+    expect(await store.addLayer('missing', route)).toBeNull();
+  });
+
+  it('works a change out from the story as it is when the change is made', async () => {
+    const { id } = await store.createStory({ title: 'Trip', description: 'Day' });
+    const append = (text: string) => store.updateStory(id, ({ description }) => ({ description: `${description} ${text}` }));
+    await Promise.all([append('one'), append('two')]);
+    expect(await store.getStory(id)).toMatchObject({ title: 'Trip', description: 'Day one two' });
   });
 
   it('lists the public stories and the reader’s own', async () => {

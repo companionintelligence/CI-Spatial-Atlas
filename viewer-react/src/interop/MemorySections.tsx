@@ -60,7 +60,12 @@ function WarningList({ warnings }: { warnings: readonly string[] }) {
   );
 }
 
-export function MemoryImportSection({ transfer, onConnect }: { transfer: MemoryTransferState; onConnect?: () => void }) {
+export function MemoryImportSection({ transfer, onConnect, onOpenStory }: {
+  transfer: MemoryTransferState;
+  onConnect?: () => void;
+  /** Play one of the journeys that Atlas saved to this Memory earlier. */
+  onOpenStory?: (story: Story) => void;
+}) {
   const {
     connected, filter, setFilter, clearFilter,
     importing, progress, lastImport, problems, runImport, cancelImport,
@@ -159,6 +164,11 @@ export function MemoryImportSection({ transfer, onConnect }: { transfer: MemoryT
               <p className="io-summary">{importSummary(lastImport)}</p>
               {truncated && <p className="io-note warn">{truncated}</p>}
               <WarningList warnings={lastImport.warnings} />
+              {onOpenStory && lastImport.stories.map((saved) => (
+                <button key={saved.id} type="button" className="atlas-btn" onClick={() => onOpenStory(saved)}>
+                  Open “{saved.title}”
+                </button>
+              ))}
             </div>
           )}
         </>

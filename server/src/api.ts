@@ -246,7 +246,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
       const { body } = req;
       if (!isAddMediaBody(body)) return reply.code(400).send({ error: 'invalid_body' });
       const { media } = await ingest({ sources: body.sources, hints: { defaultLocation: body.defaultLocation } });
-      await store.addMedia(req.params.id, media);
+      if (!(await store.addMedia(req.params.id, media))) return reply.code(404).send({ error: 'not_found' });
       let job: string | undefined;
       if (body.reconstruct && body.reconstruct !== 'none') {
         const j = await reconstruct(
@@ -301,7 +301,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
         transition: { kind: 'fly', durationMs: 1800 }
       }));
       const updated = await store.updateStory(req.params.id, { scenes });
-      return updated;
+      return updated ?? reply.code(404).send({ error: 'not_found' });
     }
   );
 

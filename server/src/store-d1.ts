@@ -15,9 +15,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { MediaItem, Scene, Story } from './schema.js';
+import type { Layer, MediaItem, Scene, Story } from './schema.js';
 import {
-  jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryStore, type StorySummary,
+  jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryPatch, type StoryStore, type StorySummary,
 } from './store.js';
 import { listStoriesSql, STORY_OWNER } from './story-sql.js';
 
@@ -94,8 +94,8 @@ export class D1Store implements StoryStore, JobStore {
     throw new Error(`Story ${id} did not hold still for a change`);
   }
 
-  async updateStory(id: string, patch: Partial<Story>): Promise<Story | null> {
-    return this.change(id, () => patch);
+  async updateStory(id: string, patch: StoryPatch): Promise<Story | null> {
+    return this.change(id, typeof patch === 'function' ? patch : () => patch);
   }
 
   async deleteStory(id: string): Promise<boolean> {
@@ -143,6 +143,10 @@ export class D1Store implements StoryStore, JobStore {
 
   async addScene(storyId: string, scene: Scene): Promise<Scene | null> {
     return (await this.change(storyId, (story) => ({ scenes: [...story.scenes, scene] }))) && scene;
+  }
+
+  async addLayer(storyId: string, layer: Layer): Promise<Story | null> {
+    return this.change(storyId, ({ layers = [] }) => ({ layers: [...layers, layer] }));
   }
 
   async enqueue(kind: JobKind, storyId?: string): Promise<Job> {

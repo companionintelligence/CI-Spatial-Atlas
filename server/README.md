@@ -20,11 +20,18 @@ npm run dev            # REST API + MCP-over-HTTP on :8787
 npm run mcp:stdio
 ```
 
-Register the stdio server with Claude Code:
+Build the schema package, which the server imports, and the server. Then register the stdio
+server with Claude Code, and start the API with the same file:
 ```sh
+npm run build --prefix ../packages/story-schema
 npm run build
-claude mcp add companion-atlas -- node "$PWD/dist/mcp-stdio.js"
+export ATLAS_DB_PATH="$HOME/companion-atlas/atlas.db"
+claude mcp add companion-atlas -e ATLAS_DB_PATH="$ATLAS_DB_PATH" -- node "$PWD/dist/mcp-stdio.js"
+npm run dev
 ```
+Links to stories open in the viewer, which `npm run dev` in the repository root starts. Without
+`ATLAS_DB_PATH` the stories an assistant makes last only as long as it runs, and their links do
+not open. [`../docs/mcp-api.md`](../docs/mcp-api.md#transports) has the details.
 
 Or under Deno (`deno.json` mirrors the npm scripts as tasks; run from the repo
 root so the `@companion-atlas/story` workspace dependency resolves):
@@ -56,7 +63,7 @@ make unfinished reconstruction jobs run.
 |---|---|
 | `src/schema.ts` | Zod runtime mirror of the `Story` schema |
 | `src/store.ts` | `StoryStore` + `JobStore` interfaces and local in-memory implementation |
-| `src/store-sqlite.ts` | Durable container implementation on `/data` |
+| `src/store-sqlite.ts` | Durable implementation in one SQLite file, which the API and the stdio server may share |
 | `src/store-d1.ts` | Durable Cloudflare implementation (tables in `migrations/`) |
 | `src/story-view.ts` | What a reader who is not the owner gets to see of stories |
 | `src/erase.ts` | Deleting a story or an account, uploads included |

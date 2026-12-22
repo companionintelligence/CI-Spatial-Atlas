@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { historyDraftScope } from '../auth/historyGrant.js';
 import { applyPhotoClocks, changePhotoClocks, readPhotoChoices, savePhotoChoices, type PhotoClock } from '../model/photoClock.js';
 import { loadStory, type Story } from '@companion-atlas/story';
-import { fetchMemoryStory, type MemorySource } from '../memory/client.js';
+import { fetchMemoryStory, type MemorySource, type PartialMemory } from '../memory/client.js';
 import { keepMediaFresh } from '../memory/freshMedia.js';
 import { memoryScopeFromSearch } from '../memory/scope.js';
 import {
@@ -23,7 +23,6 @@ const COMPANION_HUB = companionHubFromEnv(env);
 export const SAMPLE_STORY_URL = '/stories/world-postcards.json';
 // Keep shared links to the original three-photo story identified as demos.
 const LEGACY_SAMPLE_URL = '/stories/sample-pacific-journey.json';
-const DEFAULT_APPROVED_HISTORY_LIMIT = 200;
 
 /** Shown while a phone has not opened its saved sign-in yet. The sample would pass for their own trip. */
 export const SAVED_SIGN_IN_LATE = 'Atlas is still looking for your saved connection. This is taking longer than usual.';
@@ -140,12 +139,15 @@ export function useStory(): {
   isSample: boolean;
   /** The connected Companion Memory, with a read-only historyScope when approved through Portal. */
   memory: MemorySource | null;
+  /** Set when that Memory has more than `story` shows. The UI must say so: nothing else on the globe does. */
+  partial: PartialMemory | null;
   /** The address and bearer for this load came from the person-approved Portal grant. */
   historyGrantActive: boolean;
   /** The Companion Hub's discovery, when the build names a Hub. Null otherwise. */
   companion: CompanionState | null;
 } {
   const [story, setStory] = useState<Story | null>(null);
+  const [partial, setPartial] = useState<PartialMemory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSample, setIsSample] = useState(false);
@@ -226,6 +228,8 @@ export function useStory(): {
       return () => { cancelled = true; };
     }
     (async () => {
+      let cut: PartialMemory | null = null;
+      const onPartial = (found: PartialMemory) => { cut = found; };
       try {
         // A Portal sign-in that just came back is finished first, so its token is in
         // place before the Memory request is made.
@@ -237,12 +241,14 @@ export function useStory(): {
         // URL/build/native/embedded sources never enter this branch.
         if (useHistoryGrant) {
           const approved = await approvedHistoryMemory();
-          const requested = memoryScopeFromSearch(window.location.search);
-          const scoped = { ...approved, ...requested, maxItems: requested.maxItems ?? DEFAULT_APPROVED_HISTORY_LIMIT };
+          const scoped = { ...approved, ...memoryScopeFromSearch(window.location.search) };
           if (!cancelled) setResolved({ source: 'memory', memory: scoped });
           keepMediaFresh(approved);
-          const history = await fetchMemoryStory(scoped);
-          if (!cancelled) setStory(history);
+          const history = await fetchMemoryStory(scoped, { onPartial });
+          if (!cancelled) {
+            setStory(history);
+            setPartial(cut);
+          }
           return;
         }
         // Nothing configured: ask the Companion Hub where the Memory server is. Only when
@@ -271,7 +277,9 @@ export function useStory(): {
           // tried: the load screen offers sign-in for that server.
           if (!cancelled) setResolved({ source: 'memory', memory: { url: target, token, apiKey } });
           keepMediaFresh({ url: target, token, apiKey });
-          s = await fetchMemoryStory({ url: target, token, apiKey, ...memoryScopeFromSearch(window.location.search) });
+          s = await fetchMemoryStory(
+            { url: target, token, apiKey, ...memoryScopeFromSearch(window.location.search) }, { onPartial },
+          );
           if (!cancelled && browserChoice.source === 'address-bar') confirmMemoryUrl(target);
         } else {
           const url = explicit ?? SAMPLE_STORY_URL;
@@ -283,7 +291,10 @@ export function useStory(): {
           // off as the user's own memories.
           if (!cancelled) setIsSample(isBundledSampleStory(explicit, window.location.origin));
         }
-        if (!cancelled) setStory(s);
+        if (!cancelled) {
+          setStory(s);
+          setPartial(cut);
+        }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -313,6 +324,7 @@ export function useStory(): {
     source: resolved?.source ?? source,
     isSample,
     memory: resolved?.memory ?? (memoryUrl ? { url: memoryUrl, token: memoryToken, apiKey: memoryApiKey } : null),
+    partial,
     historyGrantActive: useHistoryGrant,
     companion,
   };

@@ -1,12 +1,13 @@
-/** Durable StoryStore + JobStore for the containerized Atlas API. */
+/** Durable StoryStore + JobStore in one SQLite file, which the Atlas API and the stdio MCP server may share. */
 import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import type { MediaItem, Scene, Story } from './schema.js';
+import type { Layer, MediaItem, Scene, Story } from './schema.js';
 import {
-  InMemoryStore, jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryStore, type StorySummary,
+  InMemoryStore, jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryPatch, type StoryStore,
+  type StorySummary,
 } from './store.js';
 import { listStoriesSql, STORY_OWNER, STORY_VISIBILITY } from './story-sql.js';
 
@@ -22,7 +23,14 @@ export class SqliteStore implements StoryStore, JobStore {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(path);
     chmodSync(path, 0o600);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000');
+    this.db.exec('PRAGMA busy_timeout = 5000');
+    try {
+      this.db.exec('PRAGMA journal_mode = WAL');
+    } catch (error) {
+      // Two servers may make the same new file at once, and here SQLite does not wait for the other
+      // one. The file keeps its journal mode, so the switch that goes through counts for both.
+      if (!/database is locked/.test(String(error))) throw error;
+    }
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS stories (
         id TEXT PRIMARY KEY,
@@ -94,12 +102,12 @@ export class SqliteStore implements StoryStore, JobStore {
     return rows.map(({ doc }) => JSON.parse(doc) as Story);
   }
 
-  async updateStory(id: string, patch: Partial<Story>): Promise<Story | null> {
+  async updateStory(id: string, patch: StoryPatch): Promise<Story | null> {
     return this.transact(() => {
       const current = this.story(id);
       if (!current) return null;
       const updatedAt = now();
-      const next: Story = { ...current, ...patch, id, updatedAt };
+      const next: Story = { ...current, ...(typeof patch === 'function' ? patch(current) : patch), id, updatedAt };
       this.db.prepare('UPDATE stories SET updated_at = ?, doc = ? WHERE id = ?')
         .run(updatedAt, JSON.stringify(next), id);
       return next;
@@ -144,6 +152,10 @@ export class SqliteStore implements StoryStore, JobStore {
     });
   }
 
+  async addLayer(storyId: string, layer: Layer): Promise<Story | null> {
+    return this.updateStory(storyId, ({ layers = [] }) => ({ layers: [...layers, layer] }));
+  }
+
   async enqueue(kind: JobKind, storyId?: string): Promise<Job> {
     const timestamp = now();
     const job: Job = {
@@ -175,7 +187,16 @@ export class SqliteStore implements StoryStore, JobStore {
 
 /** Deployed containers fail closed if the durable path is not configured. */
 export function apiStoreFromEnv(env: NodeJS.ProcessEnv = process.env): StoryStore & JobStore {
-  if (env.ATLAS_DB_PATH) return new SqliteStore(env.ATLAS_DB_PATH);
-  if (env.NODE_ENV === 'production') throw new Error('ATLAS_DB_PATH is required for a deployed Atlas API');
+  if (env.ATLAS_DB_PATH) {
+    try {
+      return new SqliteStore(env.ATLAS_DB_PATH);
+    } catch (cause) {
+      // SQLite says "unable to open database file", and not which one.
+      throw new Error(`Atlas cannot open ${env.ATLAS_DB_PATH}, the file that ATLAS_DB_PATH names: ${(cause as Error).message}`, { cause });
+    }
+  }
+  if (env.NODE_ENV === 'production') {
+    throw new Error('Atlas does not start in production without a file to keep stories in. Set ATLAS_DB_PATH to its path.');
+  }
   return new InMemoryStore();
 }

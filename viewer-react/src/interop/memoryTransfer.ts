@@ -252,8 +252,8 @@ export interface RunExportOptions {
    *  story's own fields when this is absent, but the imported roster is better:
    *  it carries server place ids and names the story never learned. */
   places?: MemoryImport['places'];
-  /** Public link stored on the event for the household feed. Must already be
-   *  scrubbed of `?memory=`/`?token=` — that is the caller's job, not ours. */
+  /** Link to the story, stored on its event. Must already be scrubbed of
+   *  `?memory=`/`?token=` — that is the caller's job, not ours. */
   shareUrl?: string;
 }
 

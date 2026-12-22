@@ -73,8 +73,8 @@ describe('queryLocatedMedia', () => {
 });
 
 describe('saveStoryMemory', () => {
-  it('sends a createEvent mutation built from the story', async () => {
-    const fetchImpl = mockFetch({ data: { createEvent: { id: 'evt_saved', title: 'T', startTime: 'x' } } });
+  it('sends a createEvent mutation built from the story, and writes the rest of it to that event', async () => {
+    const fetchImpl = mockFetch({ data: { createEvent: { id: 'evt_saved', title: 'T' }, updateEvent: { id: 'evt_saved' } } });
     const story = loadStory({
       schema: 'companion.atlas/story@1',
       id: 'story-x',
@@ -87,12 +87,14 @@ describe('saveStoryMemory', () => {
     const res = await saveStoryMemory({ endpoint, token: 't', fetchImpl }, story, 'https://atlas/?story=story-x');
     expect(res?.id).toBe('evt_saved');
 
-    const init = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as { body: string };
-    const sent = JSON.parse(init.body);
+    const [sent, update] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls
+      .map(([, init]) => JSON.parse((init as { body: string }).body));
     expect(sent.query).toContain('createEvent');
     expect(sent.variables.input.sourceSystem).toBe('companion-atlas');
     expect(sent.variables.input.sourceId).toBe('story-x');
-    expect(sent.variables.input.sharingLevel).toBe('household');
+    expect(sent.variables.input.sharingLevel).toBe('private');
     expect(sent.variables.input.locationCoordinates).toEqual({ type: 'Point', coordinates: [2, 1] });
+    expect(update.query).toContain('updateEvent');
+    expect(update.variables.input).toEqual({ id: 'evt_saved', metadata: sent.variables.input.metadata });
   });
 });

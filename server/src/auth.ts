@@ -230,8 +230,8 @@ export function devAuthBypassAllowed(env: NodeJS.ProcessEnv = process.env): bool
  *
  * Called once at startup from `server/src/index.ts`, the HTTP entry point. It is
  * deliberately *not* called by `mcp-stdio.ts`: over stdio the local process is
- * the trust boundary (whoever can spawn it can already read the store) and the
- * store is per-process, so `devSubjectContext()` is correct there by design.
+ * the trust boundary (whoever can spawn it can already read the store, a file of
+ * their own), so `devSubjectContext()` is correct there by design.
  *
  * @throws Error with an operator-actionable message when the bypass would be
  *         active outside a development or test environment.

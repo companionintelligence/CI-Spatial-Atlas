@@ -38,7 +38,7 @@ A build with `VITE_ATLAS_CONNECT=off` offers no connection at all, and neither d
 
 It needs Companion Memory v2026.12.15 or later and an account on that Memory; otherwise the Memory refuses the token. A Memory that answers only on its own computer, such as the desktop app's, cannot be opened this way. The Portal answers only the phone apps, `https://atlas.ci.computer` and port 4174 of this computer, so on any other address Atlas offers just the form for a Memory's address.
 
-The query leaves out descriptions and the ids of people, and the first load takes the newest 200 located memories ([`memoryLimit`](#part-of-a-memory) changes that).
+The query leaves out descriptions and the ids of people.
 
 A browser keeps the approval in the tab's `sessionStorage`. Its refresh token works once, so a duplicated tab asks the others for newer tokens before it renews. The phone apps also keep it in secure storage, with a code that still waits for approval, so closing the app during the approval loses nothing.
 
@@ -84,7 +84,7 @@ Both entries are optional. Each address must be `https://`, or `http://` on `loc
 
 ## Part of a Memory
 
-Atlas asks only for memories with a place and reads at most 2,000 of them. These parameters narrow that down on the server:
+Atlas asks only for memories with a place and reads the newest 2,000 of them. When there are more, it says how many. These parameters narrow that down on the server:
 
 | Parameter | Meaning |
 |---|---|

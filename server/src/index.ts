@@ -36,7 +36,7 @@ const HOST = listenHost();
 const deps: ApiDeps = {
   store: apiStoreFromEnv(),
   connectors: createConnectors(),
-  viewerBaseUrl: process.env.ATLAS_VIEWER_BASE_URL ?? 'http://localhost:4173',
+  viewerBaseUrl: process.env.ATLAS_VIEWER_BASE_URL ?? 'http://localhost:4174',
   apiBaseUrl: process.env.ATLAS_API_BASE_URL ?? `http://localhost:${PORT}/api`,
   // The one place the S3_* variables are read. Null when they are unset, which
   // the upload routes report as "storage is not configured" with the missing

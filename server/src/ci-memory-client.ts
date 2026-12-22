@@ -11,9 +11,9 @@
  */
 import {
   LOCATED_MEDIA_QUERY,
-  SAVE_STORY_MUTATION,
   mediaItemsFromMemory,
   createEventInputFromStory,
+  writeMemoryEvent,
   type MediaItem,
   type Story,
 } from '@companion-atlas/story';
@@ -79,13 +79,14 @@ export async function queryLocatedMedia(cfg: CiMemoryClientConfig, params: Locat
   return mediaItemsFromMemory(data, { origin: cfg.origin ?? originOf(cfg.endpoint) });
 }
 
-/** Save a finished story back as an idempotent, located memory (`createEvent`). */
+/** Save a finished story back as a located memory. The same story again updates it. */
 export async function saveStoryMemory(
   cfg: CiMemoryClientConfig,
   story: Story,
   shareUrl?: string,
-): Promise<{ id: string } | null> {
-  const input = createEventInputFromStory(story, { shareUrl });
-  const data = await graphql<{ createEvent?: { id: string } }>(cfg, SAVE_STORY_MUTATION, { input });
-  return data.createEvent ?? null;
+): Promise<{ id: string }> {
+  return writeMemoryEvent(
+    (query, variables) => graphql(cfg, query, variables),
+    createEventInputFromStory(story, { shareUrl }),
+  );
 }

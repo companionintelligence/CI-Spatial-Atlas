@@ -21,8 +21,8 @@ const rail = (more: Partial<ComponentProps<typeof Rail>> = {}) => renderToStatic
 
 const drawer = (more: Partial<ComponentProps<typeof ScrapbookDrawer>> = {}) => renderToStaticMarkup(
   <ScrapbookDrawer open entries={[{ id: 'a', title: 'Pier', timeMs: 0, whenDate: '', whenTime: '', tod: 'day', gradient: '' }]}
-    title="" visibility="private" canSave={false} canClear saveState={{ s: 'idle' }} onClose={none} onTitle={none}
-    onVisibility={none} onRemove={none} onClear={none} onCurate={none} onPlay={none} onSave={none} onDownload={none} {...more} />,
+    title="" canSave={false} canClear saveState={{ s: 'idle' }} onClose={none} onTitle={none}
+    onRemove={none} onClear={none} onCurate={none} onPlay={none} onSave={none} onDownload={none} {...more} />,
 );
 
 const panel = (more: Partial<ComponentProps<typeof InteropPanel>> = {}) => renderToStaticMarkup(
@@ -38,9 +38,10 @@ describe('controls that have nothing to do', () => {
     expect(renderToStaticMarkup(<TopBar onSearch={none} sample />)).not.toContain('Connect');
   });
 
-  it('asks who can see a journey only when it can be saved', () => {
-    expect(drawer()).not.toContain('Sharing when saved');
-    expect(drawer({ canSave: true })).toContain('Sharing when saved');
+  it('leaves out who can see a saved journey, because Memory shows it to its owner only', () => {
+    const saved = drawer({ canSave: true, saveState: { s: 'done', id: 'ev1' } });
+    expect(saved).toContain('Saved to Companion Memory.');
+    expect(saved).not.toMatch(/household|public|shar(e|ing)/i);
   });
 
   it('does not point to a connection this build cannot make', () => {

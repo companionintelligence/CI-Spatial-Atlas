@@ -56,8 +56,8 @@ export interface ReconstructInput {
  */
 export async function ingest(input: IngestInput, _jobs?: JobStore): Promise<IngestResult> {
   // TODO: dispatch to worker; this stub echoes the inputs as bare MediaItems.
-  const media: MediaItem[] = input.sources.map((uri, i) => ({
-    id: `media_${Date.now()}_${i}`,
+  const media: MediaItem[] = input.sources.map((uri) => ({
+    id: `media_${crypto.randomUUID()}`,
     kind: uri.match(/\.(mp4|mov|avi)$/i) ? 'video' : uri.endsWith('/') ? 'image-set' : 'image',
     uri,
     location: input.hints?.defaultLocation

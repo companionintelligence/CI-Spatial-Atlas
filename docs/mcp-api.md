@@ -13,14 +13,27 @@ for a sequence diagram of the automatic recipe below end to end.
 
 - **stdio** — local agents / editors:
   ```sh
-  claude mcp add companion-atlas -- node /path/to/server/dist/mcp-stdio.js
+  claude mcp add companion-atlas -e ATLAS_DB_PATH=/path/to/atlas.db -- node /path/to/server/dist/mcp-stdio.js
   ```
   or, equivalently, an `mcp.json`-style entry:
   ```json
   { "mcpServers": {
-      "companion-atlas": { "command": "node", "args": ["/path/to/server/dist/mcp-stdio.js"] }
+      "companion-atlas": { "command": "node", "args": ["/path/to/server/dist/mcp-stdio.js"],
+                            "env": { "ATLAS_DB_PATH": "/path/to/atlas.db" } }
   } }
   ```
+  Start the API with the same `ATLAS_DB_PATH`. It has to be a full path, without `~`. Both can
+  write to the file at the same time, the link from `atlas_publish_story` opens, and the story
+  is still there when the assistant has ended. Without `ATLAS_DB_PATH` a story lasts only as
+  long as the assistant runs, and its link does not open. Set it in the entry, because an
+  assistant may not pass on what is set in your shell. If the server is already registered
+  without it, run `claude mcp remove companion-atlas` first.
+
+  The link leads to the viewer at `http://localhost:4174`, which `npm run dev` in the repository
+  root starts. The viewer reads the story from the API at `http://localhost:8787/api`. If yours
+  are elsewhere, add `ATLAS_VIEWER_BASE_URL` and `ATLAS_API_BASE_URL` to the entry. The server
+  needs Node.js 22.13 or newer. An API in a container keeps its file on a volume that this server
+  cannot open, so use Streamable HTTP with that one.
 - **Streamable HTTP** — suite services, OIDC‑authenticated: `POST /mcp` on the
   `atlas-api` container. Send the Companion OIDC bearer token in
   `Authorization: Bearer <jwt>`. The hosted site at `atlas.ci.computer` has no
@@ -37,7 +50,9 @@ for a sequence diagram of the automatic recipe below end to end.
 Tools are scoped to the caller's verified OIDC subject (see
 [`server/src/auth.ts`](../server/src/auth.ts)). Over Streamable HTTP the bearer
 token on the `POST /mcp` request supplies that subject; over stdio the local
-process is the trust boundary and tools run as the `*`-scoped dev subject.
+process is the trust boundary and tools run as the `*`-scoped dev subject. They
+may read and change every story in the file, and what they create belongs to
+`ATLAS_DEV_SUBJECT` (`dev-operator` unless you set it).
 
 - **Writes** (`atlas_create_story`, `atlas_ingest_media`, `atlas_add_scene`,
   `atlas_set_timeline`, `atlas_add_layer`, `atlas_auto_compose`,

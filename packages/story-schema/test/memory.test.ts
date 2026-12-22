@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { gatewayMediaPath, mediaItemsFromMemory, memoryToStory, readGeoJsonPoint, createEventInputFromStory, loadStory, storyEntities } from '../src/index.js';
+import {
+  LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY, gatewayMediaPath, mediaItemsFromMemory, memoryToStory, readGeoJsonPoint,
+  createEventInputFromStory, loadStory, storyEntities, writeMemoryEvent,
+} from '../src/index.js';
 import atlas from './fixtures/atlas-story.json';
 
 const sampleResult = {
@@ -125,6 +128,16 @@ describe('memoryToStory (read path)', () => {
     expect(entities.filter((e) => 'position' in e && e.position).length).toBe(2);
   });
 
+  it('leaves out a journey that Atlas saved, which has nothing to show as a memory', () => {
+    const at = (id: string, eventType?: string) => ({ node: {
+      __typename: 'EventType', id, eventType, title: id, startTime: '2026-05-09T09:14:00Z',
+      locationCoordinates: { type: 'Point', coordinates: [-9.13, 38.71] },
+    } });
+    const story = memoryToStory({ search: { edges: [at('visit', 'trip'), at('journey', 'atlas-story'), at('note', 'atlas-media'), at('plain')] } });
+    expect(story.items!.map((item) => item.id)).toEqual(['mem:visit', 'mem:note', 'mem:plain']);
+    for (const query of [LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY]) expect(query).toMatch(/^\s*eventType$/m);
+  });
+
   it('produces an empty (but valid) Story from a shapeless result', () => {
     const story = memoryToStory({});
     expect(story.media).toEqual([]);
@@ -140,10 +153,59 @@ describe('createEventInputFromStory (write-back)', () => {
     expect(input.sourceId).toBe('story-pacific-journey');
     expect(input.startTime).toBe('2026-03-14T08:00:00Z');
     expect(input.endTime).toBe('2026-03-14T09:10:00Z');
-    // access.visibility 'unlisted' → CI-Server 'household'
-    expect(input.sharingLevel).toBe('household');
+    expect(input.sharingLevel).toBe('private'); // though the story is 'unlisted'
     // GeoJSON [lng, lat] of the first media (Reykjavik)
     expect(input.locationCoordinates).toEqual({ type: 'Point', coordinates: [-21.9426, 64.1466] });
     expect(input.metadata!.shareUrl).toBe('https://atlas/?story=x');
+  });
+});
+
+describe('writeMemoryEvent', () => {
+  const input = createEventInputFromStory(loadStory(atlas));
+
+  /** A Memory that has the event already, and what it was asked. */
+  function memoryWith(event: { deleted: boolean }) {
+    const asked: [string, unknown][] = [];
+    const send = async (query: string, variables: Record<string, unknown>) => {
+      const name = /\{\s*(\w+)\(/.exec(query)![1]!;
+      asked.push([name, variables.input]);
+      if (name === 'restoreEvent') event.deleted = false;
+      return { [name]: name === 'updateEvent' && event.deleted ? null : { id: 'ev1', title: 'Pacific Journey' } };
+    };
+    return { asked, send };
+  }
+
+  it('writes what a repeated createEvent leaves as it was', async () => {
+    const { asked, send } = memoryWith({ deleted: false });
+    expect(await writeMemoryEvent(send, input)).toEqual({ id: 'ev1', title: 'Pacific Journey' });
+    expect(asked).toEqual([
+      ['createEvent', input],
+      // No title, time or place: Memory would take them for the person's own, and keep them from then on.
+      ['updateEvent', { id: 'ev1', description: input.description, metadata: input.metadata }],
+    ]);
+  });
+
+  it('keeps what Memory has noted on the event, and nothing that Atlas wrote there earlier', async () => {
+    const promote = { stage: 'promote.place' };
+    const sent: Record<string, unknown>[] = [];
+    await writeMemoryEvent(async (query, variables) => {
+      sent.push(JSON.parse(JSON.stringify(variables.input)));
+      const metadata = { promote, story: 'earlier', shareUrl: 'https://atlas/?story=earlier' };
+      return query.includes('createEvent(') ? { createEvent: { id: 'ev1', metadata } } : { updateEvent: { id: 'ev1' } };
+    }, input);
+    expect(sent[1]!.metadata).toEqual({ ...sent[0]!.metadata as object, promote });
+  });
+
+  it('brings a deleted event back before it writes to it', async () => {
+    const { asked, send } = memoryWith({ deleted: true });
+    expect(await writeMemoryEvent(send, input)).toMatchObject({ id: 'ev1' });
+    expect(asked.map(([name]) => name)).toEqual(['createEvent', 'updateEvent', 'restoreEvent', 'updateEvent']);
+    expect(asked[3]).toEqual(asked[1]);
+  });
+
+  it('rejects when Memory did not take the event, or kept the earlier version of it', async () => {
+    await expect(writeMemoryEvent(async () => null, input)).rejects.toThrow(/did not confirm/);
+    const stuck = async (query: string) => (query.includes('createEvent(') ? { createEvent: { id: 'ev1' } } : { updateEvent: null });
+    await expect(writeMemoryEvent(stuck, input)).rejects.toThrow(/did not confirm/);
   });
 });

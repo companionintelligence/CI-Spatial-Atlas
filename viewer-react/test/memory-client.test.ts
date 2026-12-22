@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fetchMemoryStory, memoryOrigin } from '../src/memory/client.js';
 
 const PORT = 4611;
@@ -86,6 +86,18 @@ describe('Companion Memory client', () => {
     expect(story.media).toHaveLength(25);
     expect(lastVariables).toMatchObject({ first: 25, startTime: '2025-05-01T00:00:00.000Z',
       endTime: '2025-05-07T23:59:59.999Z', bbox: [-123, 32, -116, 38] });
+  });
+
+  it('says how much it left out, and nothing when it loaded all there is', async () => {
+    mode = 'ok';
+    const onPartial = vi.fn();
+    await fetchMemoryStory({ ...src, maxItems: 25 }, { onPartial });
+    expect(onPartial).toHaveBeenCalledExactlyOnceWith({ shown: 25, total: N });
+
+    onPartial.mockClear();
+    await fetchMemoryStory(src, { onPartial });
+    await fetchMemoryStory({ ...src, maxItems: N }, { onPartial });
+    expect(onPartial).not.toHaveBeenCalled();
   });
 
   it('uses the hosted /api/graphql endpoint while media stays at the site root', async () => {
