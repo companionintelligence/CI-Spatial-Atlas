@@ -18,7 +18,11 @@ Yes. For noncommercial use, you can fork, modify, and redistribute Companion Atl
 
 ### Can I contribute to Companion Atlas?
 
-Yes. Open a pull request on this repository.
+Yes. Open a pull request on this repository. You keep the copyright to your work and give LifeScope Inc. the right to use and relicense it; [`CONTRIBUTING.md`](../CONTRIBUTING.md) has the details.
+
+### Does the license cover the photographs and data?
+
+No. The sample photographs come from Wikimedia Commons, the globe picture from NASA and the weather data from Meteostat. Each keeps its own licence; [`NOTICE.md`](../NOTICE.md) lists them.
 
 ### Can I sell Companion Atlas?
 

@@ -57,8 +57,8 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
   `companion.atlas/story@1` document loads via `?story=<url>`; legacy Atlas
   *and* CI-Earth-2 documents both normalize through `loadStory`.
 - **Imagery, terrain and 3D buildings** from Cesium ion, each degrading on its
-  own. With no ion token the globe falls back to Cesium's bundled offline
-  Natural Earth II raster rather than going blank.
+  own. With no key at all the globe shows EOX's open satellite mosaic, and a
+  NASA Blue Marble ships with the app for when there is no network.
 - **Rooftop and Street View.** 3D buildings load on demand and fly to the
   selected memory in one click; Atlas keeps an aerial view where no height is
   available. **Street View** opens an interactive panorama inside Atlas where
@@ -108,8 +108,9 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
   all 300 stops. Some hours have a temperature but no sky report.
 - At a personal memory you can request a station archive or find nearby
   places. The first lookup sends up to two nearby station IDs and the year to
-  Meteostat. The second sends coordinates rounded to three decimals to
-  Wikipedia. Neither lookup runs automatically. Nearby results are suggestions.
+  Meteostat. The second sends coordinates rounded to two decimals, about a
+  kilometer, to Wikipedia. Neither lookup runs automatically. Nearby results are
+  suggestions.
 - **Draft a scrapbook caption** starts with the details of the visit.
   [Local AI options](docs/DISCOVERY.md#caption-models) can edit the text or
   describe a photo if the device has a compatible model. Check suggestions
@@ -118,8 +119,10 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
   Choose **Media** for photos and videos, then **Show on map** to visit the
   spot. **Places** groups repeated visits. [Photo credits](viewer-react/public/stories/credits.html)
   list the image authors, licenses and source links.
-- **Search** accepts place names or decimal coordinates. Use the **Memories**
-  filter to keep a search local. Coordinates are parsed in the viewer.
+- **Search** matches your memories as you type and sends nothing. To find a
+  place, choose **Look up … on the map** or the **Places** filter. The words then
+  go to Photon, with the area of the open memory rounded to about 10 km. Decimal
+  coordinates are read in the viewer.
 - Select the date in the bottom bar to pick a day, move between days with
   memories or jump to the first or last stop. Switch to UTC to compare cities.
 - If an older camera saved local time as UTC, open the photo in connected
@@ -147,8 +150,7 @@ media / memory ─▶ ingest ─▶ reconstruct (SfM → mesh | gaussian splat) 
 | [`viewer-react/`](viewer-react) | The viewer: renders a `Story` on a Resium/Cesium globe, or the same `Story` in a headset via React-Three-Fiber. Also holds the [`desktop/`](viewer-react/desktop) (Tauri) and [`mobile/`](viewer-react/mobile) (Capacitor) shells. |
 | [`packages/story-schema/`](packages/story-schema) | `@companion-atlas/story` — the 4D `Story` schema (Zod source of truth → generated JSON Schema), plus loaders for KML, GPX, GeoJSON and Memory results. |
 | [`server/`](server) | Processing server + MCP API (Fastify for Node and Docker; Hono on Cloudflare Workers + D1 for [atlas.ci.computer](server/README.md#cloudflare-deployment-prod)). Runtime schema in [`server/src/schema.ts`](server/src/schema.ts). |
-| [`hub/`](hub) | CI-Hub app manifest and compose file for installing Atlas on a Companion appliance. |
-| [`docker-compose.yml`](docker-compose.yml) | `viewer`, `atlas-api`, `minio`, `redis`, and the GPU-only reconstruction `worker`. |
+| [`docker-compose.yml`](docker-compose.yml) | `viewer`, `atlas-api`, `storage` (S3), `redis`, and the GPU-only reconstruction `worker`. A Companion Hub installs the viewer image from the `ci-atlas` listing in CI-Marketplace. |
 | [`scripts/`](scripts) | Account setup, third-party notice generation and the release helpers under `scripts/ci` (tested by `npm run test:ci`). |
 | [`video/`](video) | Storyboard and capture scripts for the product video. |
 
@@ -199,6 +201,7 @@ variable, including terrain, geocoder, OIDC and alternative imagery providers.
 | Variable | Gets you |
 |---|---|
 | `VITE_CESIUM_ION_TOKEN` | Real ion World Imagery, World Terrain and OSM Buildings — free from [ion.cesium.com](https://ion.cesium.com/) |
+| `VITE_ARCGIS_API_KEY` | Esri's close-up satellite pictures and maps, with an [ArcGIS](https://location.arcgis.com/) account |
 | `VITE_GOOGLE_MAPS_API_KEY` | Photorealistic 3D buildings, WebXR Street View Static previews, and the web panorama when no separate embed key is set |
 | `VITE_GOOGLE_STREET_TILES_KEY` | Dedicated, site-restricted Map Tiles key for immersive VR panoramas. Configure Street View Tiles quotas first. |
 | `VITE_GOOGLE_MAPS_EMBED_KEY` | Optional dedicated Maps Embed API key for interactive Street View. Restrict it to the Atlas website and the Maps Embed API. |
@@ -209,7 +212,8 @@ variable, including terrain, geocoder, OIDC and alternative imagery providers.
 
 URL parameters override them per load: `?memory=<url>&token=<jwt>` for live
 Memory, `?story=<url>` for a published story, `?renderer=cesium|xr` to force a
-renderer.
+renderer. A token leaves the address bar once Atlas has read it, and is never
+part of a share link or embed code.
 
 `VITE_*` values are baked into the public bundle. A production build therefore
 **fails** if `VITE_MEMORY_TOKEN` or `VITE_MEMORY_API_KEY` is set, unless
@@ -255,17 +259,20 @@ See [`server/README.md`](server/README.md) and [`docs/mcp-api.md`](docs/mcp-api.
 ### Full containerized stack
 
 ```sh
-docker compose up viewer atlas-api minio redis
+docker compose up viewer atlas-api storage redis
 # add reconstruction (requires an NVIDIA GPU):
 docker compose --profile gpu up worker
 ```
+
+Put these in `.env` first. The API needs `COMPANION_OIDC_ISSUER`. Uploads need
+`S3_ACCESS_KEY` and `S3_SECRET_KEY`, a login for the object store that you choose.
 
 Stories and jobs persist on the `atlas-data` volume.
 
 | Mode | Services | Needs |
 |---|---|---|
 | Viewer only | `viewer` (or `npm run dev`) | A WebGL browser |
-| Processing + MCP | `atlas-api`, `minio`, `redis` | An agent pointed at the MCP endpoint |
+| Processing + MCP | `atlas-api`, `storage`, `redis` | An agent pointed at the MCP endpoint |
 | Reconstruction | Everything above plus `worker` | An NVIDIA GPU with container GPU access |
 
 ## Apps
@@ -275,7 +282,7 @@ Stories and jobs persist on the `atlas-data` volume.
 Pre-release builds for Windows, macOS, Linux and Android are on the
 [Releases](https://github.com/companionintelligence/CI-Spatial-Atlas/releases)
 page. They bundle the viewer and need no server, account or map key: they open
-the sample journey, labelled Demo data, and the files you import.
+a sample journey, labelled as one, and the files you import.
 
 | Platform | Download | Before it opens |
 | --- | --- | --- |
@@ -343,10 +350,9 @@ reach the network.
 **An installed Atlas starts at `/`, so it loses URL parameters.** Every launch
 from the home screen drops them, `?memory=` and `?story=` included. An address that the person
 enters under **Connect memories** is kept on the device and used at the next
-launch; one that came from a link is not. A Hub install passes its Memory as
-`?memory=` (see `hub/docker-compose.json`), so an Atlas installed from there opens
-the sample until the person enters the address, unless the bundle was built with
-`VITE_MEMORY_URL` (a build argument in `viewer-react/Dockerfile`).
+launch; one that came from a link is not. The same goes for an Atlas on a Companion
+Hub: it opens the sample until the person enters an address, unless its bundle was
+built with `VITE_MEMORY_URL` (a build argument in `viewer-react/Dockerfile`).
 
 The image's nginx config serves `/sw.js` with `Cache-Control: no-cache` and
 `/manifest.webmanifest` as `application/manifest+json`. To check
@@ -409,12 +415,12 @@ publishes unless asked.
 |---|---|---|
 | [`critical-recovery.yml`](.github/workflows/critical-recovery.yml) | Pull requests, nightly, manual | Focused story-persistence, Memory import and authorization tests |
 | [`build.yml`](.github/workflows/build.yml) | Manual | Full test suites, viewer build, and both container images (built and booted, not pushed) |
-| [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker; with `deploy=true`, applies D1 migrations and deploys to atlas.ci.computer |
-| [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; pushes with `publish=true` |
+| [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker; with `deploy=true`, which works only from `main`, applies D1 migrations and deploys to atlas.ci.computer |
+| [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; pushes with `publish=true`. `:latest` moves only when the newest `vX.Y.Z` is published from `main` |
 | [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux |
-| [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Unsigned debug APK and iOS Simulator `.app` |
-| [`mobile-release.yml`](.github/workflows/mobile-release.yml) | Manual | App Store IPA and Play app bundle; `mode=sign` signs, `mode=upload` sends to TestFlight and Play internal testing |
-| [`native-release.yml`](.github/workflows/native-release.yml) | Manual | Desktop installers and APK; `sign=true` signs, `publish=true` tags and creates the GitHub pre-release |
+| [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build. No later build can update the APK |
+| [`mobile-release.yml`](.github/workflows/mobile-release.yml) | Manual | App Store IPA and Play app bundle; `mode=sign` signs and `mode=upload` sends to TestFlight and Play internal testing, both only from `main` |
+| [`native-release.yml`](.github/workflows/native-release.yml) | Manual | Desktop installers and APK; `sign=true` signs and `publish=true` tags and creates the GitHub pre-release, both only from `main` |
 
 ```sh
 # Dry run: builds every platform and keeps the files and notes on the run.
@@ -456,6 +462,8 @@ Each release is a `vX.Y.Z` tag, and the tag must match the version in every
 | [`server/README.md`](server/README.md) | Running and extending the processing server, and the Cloudflare deployment |
 | [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md) | The Tauri desktop shell |
 | [`viewer-react/mobile/README.md`](viewer-react/mobile/README.md) | The Capacitor iOS + Android shell and store submission |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to contribute, and the licence terms for contributions |
+| [`SECURITY.md`](SECURITY.md) | How to report a security problem |
 | [`CHANGELOG.md`](CHANGELOG.md) | Notable changes by version |
 | [`THIRD_PARTY.md`](THIRD_PARTY.md) · [`CREDITS.md`](CREDITS.md) · [`NOTICE.md`](NOTICE.md) | Third-party software, credits and notices |
 
@@ -469,7 +477,8 @@ Companion Atlas uses the [PolyForm Noncommercial License 1.0.0](https://polyform
 — free to run, fork, and modify for personal, research, and other noncommercial
 use. Companion Atlas is a free, public Companion Intelligence app. See
 [`LICENSE.md`](LICENSE.md) and [`docs/License-FAQ.md`](docs/License-FAQ.md) for
-the specifics. The research in [`REIMAGINE.md`](REIMAGINE.md) surveys
+the specifics. The sample photographs, the globe picture and the weather data
+keep their own licences; see [`NOTICE.md`](NOTICE.md). The research in [`REIMAGINE.md`](REIMAGINE.md) surveys
 open-source tools (CesiumJS, COLMAP, OpenDroneMap, Nerfstudio, etc.) that
 Companion Atlas integrates with or is inspired by — those projects retain their
 own licenses.

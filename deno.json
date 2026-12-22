@@ -11,7 +11,7 @@
     "preview": "deno task --cwd viewer-react preview",
     "test": "deno task --cwd packages/story-schema build && deno task --cwd viewer-react test && deno task --cwd server test",
     "typecheck": "deno task --cwd packages/story-schema build && deno task --cwd server typecheck",
-    "lint:canon": "deno run -A scripts/lint-canon.mjs .",
+    "lint:canon": "npm run lint:canon",
     "account:new": "deno run -A scripts/new-account.ts"
   }
 }

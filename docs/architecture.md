@@ -23,7 +23,7 @@ flowchart LR
         Viewer["Web viewer<br/>(Resium/Cesium + R3F WebXR)"]
         API["atlas-api<br/>REST + MCP server"]
         Worker["GPU reconstruction worker<br/>COLMAP / ODM / Nerfstudio"]
-        Store[("Postgres + Redis + MinIO")]
+        Store[("Stories: SQLite or D1<br/>Files: S3 or R2")]
     end
 
     Memory <-- "query / save story" --> API
@@ -40,12 +40,14 @@ flowchart LR
 
 Today's repo ships the **Viewer** (`viewer-react/`, two renderers over one
 model — see [§2](#2-viewer-module-map) and [§3](#3-renderer-selection)) and the
-**atlas-api** scaffold (`server/`) — see
-[`docker-compose.yml`](../docker-compose.yml) for how the pieces run together
-in containers. `Worker`, `Store`, and the suite connectors are functional
-scaffolds (see [§6](#6-processing-server)); the viewer's `?story=` and
-`?memory=` modes ([§4](#4-where-the-story-comes-from)) let you exercise the
-`Story` format end to end without any of that infrastructure running.
+**atlas-api** (`server/`), which runs as a container next to the viewer
+([`docker-compose.yml`](../docker-compose.yml)) or as a Cloudflare Worker behind
+atlas.ci.computer. The GPU `Worker` and the OpenClaw and Hermes connectors are
+scaffolds (see [§6](#6-processing-server)). The viewer needs none of it: it opens a
+sample, a file, a published story or a Companion Memory by itself
+([§4](#4-where-the-story-comes-from)). The phone, desktop and headset apps are this
+same viewer in a shell of their own (`viewer-react/mobile`, `viewer-react/desktop`,
+`viewer-react/quest`).
 
 ## 2. Viewer module map
 
@@ -118,24 +120,27 @@ renderers over the same `Story`:
 `?renderer=cesium|xr` forces either one, which is how you drive the XR path
 from a desktop browser (with `iwer` emulating a headset in dev).
 
-Imagery degrades independently of all this: with no `VITE_CESIUM_ION_TOKEN`
-the globe falls back to Cesium's bundled offline Natural Earth II raster rather
-than rendering an unpickable black sphere. `VITE_MAPBOX_TOKEN` and
-`VITE_GOOGLE_MAPS_API_KEY` add sharper basemaps, 3D buildings, and Street View
-peeks when present (`src/renderers/basemaps.ts`).
+Imagery is chosen apart from this (`src/renderers/basemaps.ts` and `openMaps.ts`). A
+build without keys draws EOX's open Sentinel-2 mosaic, over a NASA Blue Marble that
+ships with the app, so there is a globe offline too. `VITE_ARCGIS_API_KEY` switches the
+satellite map to Esri, and `VITE_CESIUM_ION_TOKEN` to Cesium's World Imagery with terrain
+and buildings. `VITE_MAPBOX_TOKEN` and `VITE_GOOGLE_MAPS_API_KEY` add sharper basemaps, 3D
+buildings and Street View.
 
 ## 4. Where the `Story` comes from
 
-`useStory()` resolves exactly one 4D unit to render, in priority order:
+`useStory()` resolves exactly one 4D unit to render. The full order is in [DISCOVERY.md](DISCOVERY.md):
 
 | Source | Trigger | Notes |
 |---|---|---|
-| **Companion Memory** | `?memory=<ci-server-url>` (+ `&token=`), `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN`, or the Memory server the Companion Hub names via `VITE_COMPANION_HUB_URL` ([DISCOVERY.md](DISCOVERY.md)) | Real data. Queries CI-Server's located `search()` and maps it with `mediaItemsFromMemory` |
+| **Companion Memory** | `?memory=<ci-server-url>` (+ `&token=` or `&apiKey=`), `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN`, a connection the person made, or the Memory server the Companion Hub names via `VITE_COMPANION_HUB_URL` | Real data. Queries CI-Server's located `search()` and maps it with `mediaItemsFromMemory` |
 | **A published story** | `?story=<url>` | Accepts legacy Atlas *and* CI-Earth-2 documents via `loadStory` |
-| **The bundled sample** | nothing configured | So the viewer renders out of the box. The UI marks it "Demo data — not connected" — synthetic places rendered unmarked read as a fake product rather than a disconnected one |
+| **The bundled sample** | nothing configured | So the viewer renders out of the box. The viewer labels it as a sample, so nobody takes made-up places for real ones |
 
 URL params override env vars at runtime, so one built image can point at
-different Companion Memory servers per page load.
+different Companion Memory servers per page load. `?token=` and `?apiKey=` move to the
+tab's own store once read and leave the address bar. An embed, or a page that another
+site frames, ignores all three.
 
 ## 5. The 4D `Story` data model
 
@@ -269,22 +274,33 @@ only orchestrates — the heavy native tools are not npm dependencies.
 
 `GET /healthz` and `GET /api/public/stories/:id` are unauthenticated — the
 latter is what lets the viewer load a shared story from a `?story=` URL. The
-two list/fetch routes below are reachable without a token but return only what
-`canRead` allows. **Every mutating route requires a verified subject** (401
-otherwise) **and is scoped to the story's owner** (403 otherwise); see
+two list/fetch routes below are reachable without a token. The list shows a
+stranger only the public stories. Opening one also works for an unlisted story,
+because knowing its address is the permission. Whoever may not edit a story gets
+it without the owner's account id and without its photos' camera data
+([`server/src/story-view.ts`](../server/src/story-view.ts)). **Every mutating
+route requires a verified subject** (401 otherwise) **and is scoped to the
+story's owner** (403 otherwise); see
 [`server/src/auth.ts`](../server/src/auth.ts). With `COMPANION_OIDC_ISSUER`
-unset, every request instead runs as a single `*`-scoped dev subject — local
-development only, and currently unguarded (see
-[§13](#13-known-gaps--deliberately-out-of-scope-today)).
+unset, every request instead runs as a single `*`-scoped dev subject. That is for
+local development, and a deployed server refuses to start that way.
+
+The Worker ([`server/src/worker.ts`](../server/src/worker.ts)) has the same routes
+without `/mcp`. It also limits sign-ins, changes and stored bytes per caller.
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/healthz` | Liveness check |
 | `GET` | `/api/public/stories/:id` | **Public** — the story JSON the viewer's `?story=` loader fetches |
-| `GET` | `/api/stories` | List stories visible to the caller (`canRead`-filtered) |
+| `GET` | `/api/stories` | List the public stories and the caller's own, 100 at a time (`?after=<updatedAt>,<id>` for older ones) |
 | `POST` | `/api/stories` | Create a story — **auth required**; the verified subject becomes the owner |
 | `GET` | `/api/stories/:id` | Fetch a story (`canRead`) |
-| `DELETE` | `/api/stories/:id` | Delete a story — **auth + owner** |
+| `DELETE` | `/api/stories/:id` | Delete a story, with the uploads only it used — **auth + owner** |
+| `DELETE` | `/api/account` | Delete everything kept for the caller: stories, jobs and uploads — **auth** |
+| `GET` | `/api/media/config` | What an upload may be, or why uploads are off |
+| `POST` | `/api/media` | Upload one file; answers with its address — **auth** |
+| `GET` | `/api/media/o/:key` | An uploaded file. Knowing the address is the permission |
+| `DELETE` | `/api/media/o/:key` | Delete one — **auth**, the person who uploaded it |
 | `POST` | `/api/stories/:id/media` | Ingest media (+ optional `reconstruct` job) — **auth + owner** |
 | `POST` | `/api/stories/:id/scenes` | Append a scene — **auth + owner** |
 | `POST` | `/api/stories/:id/compose` | Auto-sequence located media into scenes — **auth + owner** |
@@ -296,13 +312,12 @@ development only, and currently unguarded (see
 
 | Connector | Env var | Role |
 |---|---|---|
-| `CiMemoryConnector` | `CI_MEMORY_URL` | Seeds stories from geotagged memories (`query`), resolves `ci-memory://` refs, writes finished stories back (`saveStory`) |
-| `OpenClawConnector` | `OPENCLAW_URL` | Notified when a story publishes (`notifyStoryReady`) |
-| `HermesConnector` | `HERMES_URL` | Delivers a published story link to a channel/recipient (`deliver`) |
+| `CiMemoryConnector` | `CI_MEMORY_URL` | Seeds stories from geotagged memories (`query`) and writes finished stories back (`saveStoryMemory`) |
+| `OpenClawConnector` | `OPENCLAW_URL` | To be told when a story publishes (`notifyStoryReady`); nothing is sent yet |
+| `HermesConnector` | `HERMES_URL` | To deliver a published story's link (`deliver`); nothing is sent yet |
 
-All three are unconditional stubs today regardless of configuration (see
-[§8](#8-known-gaps--deliberately-out-of-scope-today)) — the server runs
-standalone without the rest of the suite either way.
+The server runs without any of them. What is missing is in
+[§8](#8-known-gaps--deliberately-out-of-scope-today).
 
 ## 7. Reference tables
 
@@ -315,8 +330,8 @@ standalone without the rest of the suite either way.
 | `preview` | `vite preview` in `viewer-react` | Serve the production build locally |
 | `test` | Vitest in `viewer-react` + `server` | The fast gate |
 | `typecheck` | schema build, then `tsc --noEmit` in `server` | Type-only check |
-| `lint:canon` | `node scripts/lint-canon.mjs .` | Canon/naming lint |
-| `account:new` | `tsx scripts/new-account.ts` | Write a local `.companion-atlas-account.json` |
+| `lint:canon` | `ci-lint-canon .` | Brand colour and naming lint |
+| `account:new` | `tsx scripts/new-account.ts` | Write a local, git-ignored `.companion-atlas-account.json` |
 
 Every script has a `deno task` twin in [`deno.json`](../deno.json).
 `packages/story-schema` must be built before anything that imports
@@ -337,10 +352,10 @@ first.
 
 | Group | Variables |
 |---|---|
-| Viewer (build-time, Vite-inlined) | `VITE_CESIUM_ION_TOKEN`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_MAPBOX_TOKEN`, `VITE_MEMORY_URL`, `VITE_MEMORY_TOKEN`, `VITE_COMPANION_HUB_URL`, `VITE_ATLAS_API` |
+| Viewer (build-time, Vite-inlined) | `VITE_CESIUM_ION_TOKEN`, `VITE_ARCGIS_API_KEY`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_MAPBOX_TOKEN`, `VITE_MEMORY_URL`, `VITE_MEMORY_TOKEN`, `VITE_COMPANION_HUB_URL`, `VITE_ATLAS_API`, `VITE_ATLAS_CONNECT` and `VITE_ATLAS_NEARBY` (`off` leaves the feature out) |
 | Viewer sign-in through the Portal, see [DISCOVERY.md](DISCOVERY.md) | `VITE_OIDC_ISSUER`, `VITE_OIDC_CLIENT_ID`, `VITE_OIDC_REDIRECT_URI` |
 | Atlas server URLs | `ATLAS_VIEWER_BASE_URL`, `ATLAS_API_BASE_URL` |
-| Infrastructure | `S3_ENDPOINT`, `S3_BUCKET` (`DATABASE_URL` and `REDIS_URL` are set for Compose, and nothing reads them yet) |
+| Infrastructure | `ATLAS_DB_PATH`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` (`DATABASE_URL` and `REDIS_URL` are set for Compose, and nothing reads them yet) |
 | Suite connectors | `CI_MEMORY_URL`, `OPENCLAW_URL`, `HERMES_URL` |
 | Companion OIDC | `COMPANION_OIDC_ISSUER`, `COMPANION_OIDC_AUDIENCE`, `COMPANION_OIDC_CLIENT_ID`, `ATLAS_DEV_SUBJECT` |
 
@@ -358,12 +373,11 @@ The `VITE_OIDC_*` variables turn on the Companion sign-in on the load screen, an
 | `viewer` | `viewer-react/Dockerfile` (nginx, `:8080`) | The web viewer | default |
 | `atlas-api` | `server/Dockerfile` | REST + MCP server | default |
 | `worker` | `docker/Dockerfile.worker` (CUDA) | GPU reconstruction | `gpu` |
-| `minio` | `minio/minio` | S3-compatible object store | default |
-| `postgres` | `postgres:16-alpine` | Story/scene/media metadata | default |
-| `redis` | `redis:7-alpine` | Job queue | default |
+| `storage` | `rustfs/rustfs` | S3-compatible object store for uploads. Needs a login that you choose | default |
+| `redis` | `redis:7-alpine` | Job queue (nothing uses it yet) | default |
 
 ```sh
-docker compose up viewer atlas-api minio postgres redis   # app tier
+docker compose up viewer atlas-api storage redis          # app tier
 docker compose --profile gpu up worker                     # + reconstruction
 ```
 
@@ -414,18 +428,13 @@ stores and API in containers, the viewer on the host for HMR.
     vocabulary onto Atlas operations is a deliberate follow-up — that
     vocabulary isn't defined anywhere Atlas can see yet, so a mapping written
     today would be invented rather than agreed.
-- **The viewer's sign-in is partly wired.** The Memory connection authenticates by
-  ambient cookie, `?token=`, `VITE_MEMORY_TOKEN`, or the email and password form
-  (`memory/client.ts`, `memory/auth.ts`). With `VITE_OIDC_*` set, the load screen also
-  offers the Companion account through the Portal (`auth/portalReturn.ts`, see
-  [DISCOVERY.md](DISCOVERY.md)). That sign-in is unproven. The Portal lists
-  `companion-atlas` in `PUBLIC_CLIENTS` on its main branch, but a deployed Atlas's origin
-  is not registered, and the Memory server refuses the Portal's opaque access token. The Portal token is not passed to the Atlas API:
-  `atlasApiFromEnv` builds the upload configuration from `VITE_ATLAS_API` alone.
+- **The viewer's sign-in has not been run against a live Memory.** Its ways in are in
+  [DISCOVERY.md](DISCOVERY.md): the Companion approval (`auth/historyGrant.ts`), an address
+  with an email and password (`memory/auth.ts`, and in the phone apps a key of their own in
+  `auth/deviceKey.ts`), and with `VITE_OIDC_*` set the Portal (`auth/portalReturn.ts`). The
+  Portal token is not passed to the Atlas API: `atlasApiFromEnv` builds the upload
+  configuration from `VITE_ATLAS_API` alone.
 
-- **Stores are in-memory.** `server/src/store.ts`'s `InMemoryStore` loses all
-  data on restart — see [`REIMAGINE.md` Phase 1](../REIMAGINE.md#8-migration-roadmap)
-  for the Postgres/Redis/MinIO migration.
 - **The reconstruction pipeline is an orchestration stub.** `ingest()` and
   `reconstruct()` in `server/src/pipeline.ts` return well-typed placeholder
   results; they do not yet shell out to COLMAP/ODM/Nerfstudio. The Dockerfile

@@ -13,7 +13,7 @@ app, and how to develop against them. Checked against the code of all three on 2
 
 ```sh
 cp .env.dev.example .env.dev            # leave issuer and Memory empty
-docker compose -f docker-compose.dev.yml up postgres redis minio atlas-api
+docker compose --env-file .env.dev -f docker-compose.dev.yml up postgres redis storage atlas-api
 cd viewer-react && npm install && npm run dev    # :4174
 ```
 
@@ -22,6 +22,9 @@ nothing. Because that would give any caller every story, the server refuses to s
 the environment says it is not a deployment. `docker-compose.dev.yml` sets `ATLAS_ALLOW_DEV_AUTH=1`
 and the `dev` tasks set `NODE_ENV=development`, so the commands above just work. If you start the API
 another way and it says "Refusing to start", set `ATLAS_ALLOW_DEV_AUTH=1`.
+
+Uploads also need `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `.env.dev`, a login for the object store that
+you choose. Without them the `storage` service stops and the rest still runs.
 
 **Mode B: with a real Portal and Memory** 🟡
 
@@ -33,6 +36,8 @@ CI_MEMORY_API_KEY=                                        # a Memory key that ma
 ```
 
 The API needs the key to read memories: a Portal token for `companion-atlas` may only add them (§2).
+Signing in works only when `VITE_OIDC_REDIRECT_URI` is the viewer's own address,
+`http://localhost:4174/`, which the dev stack gives the API as `ATLAS_VIEWER_BASE_URL`.
 
 ## 2. Signing in through Companion Portal
 
@@ -79,16 +84,16 @@ Memory answers GraphQL at `/graphql` (port 3030 directly, `/api/graphql` behind 
 
 ## 4. Hub and Marketplace 🟡
 
-[`hub/config.json`](../hub/config.json) and [`hub/docker-compose.json`](../hub/docker-compose.json)
-describe Atlas to a Hub. They are checked against the Hub's schemas here. On install the Hub:
+A Hub installs Atlas from the `ci-atlas` listing in CI-Marketplace (`apps/ci-atlas`), which is the only
+description of it: the viewer image, pinned by digest, with a folder for saved maps and an optional map
+operator key ([`OFFLINE-MAPS.md`](OFFLINE-MAPS.md)). The person enters their Memory's address in Atlas,
+and that Memory must allow the address Atlas is served from (§5).
 
-- sets `COMPANION_OIDC_ISSUER`, `CI_MEMORY_URL` and a `CI_MEMORY_TOKEN` it made for Atlas
-  (`hub_integration`), and
-- registers the tools and intents under `agents` with the Memory, so the assistant can make and
-  publish stories.
-
-Before publishing, check both files against `packages/common/src/schemas/{app-info,agent-config,dynamic-compose}.ts`
-in the Hub. The Hub does not change an app's look; Atlas brings the colors itself (§6).
+The API image (`companion-atlas-api`) is not in the listing, so a Hub's assistant cannot make stories
+yet. To add it, the listing needs `hub_integration` for the issuer and the Memory, and `agents` for the
+MCP address and the intents. The Hub's schemas are in
+`packages/common/src/schemas/{app-info,agent-config,dynamic-compose}.ts`. The Hub does not change an
+app's look; Atlas brings the colors itself (§6).
 
 ## 5. Settings outside this repository 🔧
 
