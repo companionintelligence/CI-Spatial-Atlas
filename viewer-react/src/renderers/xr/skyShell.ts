@@ -5,13 +5,13 @@
  * and near enough that it is never clipped. Both halves are easy to get wrong
  * here because `depthRange` re-derives the camera's near/far every frame from
  * the world's scale, so there is no fixed distance that is always correct. At
- * globe scale the far plane is about 13 m; at street scale it is very different.
+ * globe scale the far plane is about 90 m; at street scale it is very different.
  *
  * Both sky bugs found so far were a shell that ignored this:
  *
- * - The sun and moon were parked at a fixed 260 units, which is outside a 13 m
- *   far plane. They were present, visible and correctly positioned, and drew
- *   nothing.
+ * - The sun and moon were parked at a fixed 260 units, which was outside the
+ *   far plane, then at 13 m. They were present, visible and correctly
+ *   positioned, and drew nothing.
  * - The stars were left on the unit sphere the generator produces, centred on
  *   the world origin rather than on the viewer — a one-metre ball of points
  *   around the player's knees. Measured in a live session: 1400 stars spanning

@@ -25,11 +25,13 @@ export function VisitDetails({ memory, offline, context, description, caption, n
   const weather = useWeather(memory);
   const place = displayPlaceName(memory.place);
   const credit = photoCredit(mediaThumb(memory));
-  return <aside id="xr-visit-details" className="memory-detail" aria-label="Memory details"
+  return <aside id="xr-visit-details" className="memory-detail" aria-label="Memory details" tabIndex={-1}
     onKeyDown={event => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        if (event.target instanceof HTMLTextAreaElement) event.target.blur();
+        // The first Escape leaves the text, and the next one has to be heard here too. A button must not have
+        // the focus: somebody who writes on would press it with a space, and the text would be gone.
+        if (event.target instanceof HTMLTextAreaElement) event.currentTarget.focus();
         else onDismiss();
       }
     }}>

@@ -5,6 +5,7 @@ import type { AtlasMemory } from '../src/model/atlasModel.js';
 import { VisitDetails } from '../src/renderers/xr/VisitDetails.js';
 import { captionExcerpt, clockWeather, visitNote } from '../src/renderers/xr/visitNote.js';
 import { paintVisitPhoto } from '../src/renderers/xr/memoryPhoto.js';
+import { all, mount } from './mount.js';
 
 const memory: AtlasMemory = {
   id: 'item', title: 'First day', lat: 40.71, lon: -74, gradient: '', tod: 'day',
@@ -41,6 +42,23 @@ describe('XR visit details', () => {
     expect(html).not.toContain('Look up weather');
     expect(html).not.toContain('Wikipedia');
     expect(html).not.toContain('Draft a scrapbook caption');
+  });
+  it('leaves the caption with one Escape, and closes with the next', () => {
+    class TextArea {}
+    vi.stubGlobal('HTMLTextAreaElement', TextArea);
+    const onDismiss = vi.fn();
+    const { page, unmount } = mount(createElement(VisitDetails, { memory, offline: true, onDismiss }));
+    const panel = all(page, 'aside')[0]!;
+    panel.focus = vi.fn();
+    const escape = (target: unknown) => panel.props.onKeyDown({ key: 'Escape', target, currentTarget: panel, stopPropagation() {} });
+    escape(new TextArea());
+    // On the panel itself: the next Escape is heard there, and no other key closes it.
+    expect(panel.focus).toHaveBeenCalledOnce();
+    expect(panel.props.tabIndex).toBe(-1);
+    expect(onDismiss).not.toHaveBeenCalled();
+    escape(panel);
+    expect(onDismiss).toHaveBeenCalledOnce();
+    unmount();
   });
   it('credits a sample photo and links to the page it came from', () => {
     const details = (url: string) => renderToStaticMarkup(createElement(VisitDetails, {

@@ -4,6 +4,7 @@ import { EARTH_RADIUS_M } from './worldTransform.js';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { travelLegs, type TravelLeg } from '../../story/travel.js';
 import { canTrace, isScrapbook, travelLabel } from '../../story/travelDisplay.js';
+import { lineBetween, type Stop } from '../../story/routeLines.js';
 
 export interface PathPoint { lat: number; lon: number; height?: number }
 export interface StoryPath {
@@ -97,8 +98,16 @@ function* connections(memories: readonly AtlasMemory[], scrapbook: boolean, legs
     }
     return;
   }
-  const places = memories.filter((m) => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs);
-  for (let i = 1; i < places.length; i++) yield { from: places[i - 1]!, to: places[i]! };
+  const places = memories.filter((m): m is AtlasMemory & Stop => m.lat != null && m.lon != null)
+    .sort((a, b) => a.timeMs - b.timeMs);
+  const line = lineBetween(places);
+  // From the newest one back, so that a way taken often is there for its last time.
+  const ways = [];
+  for (let i = places.length - 1; i > 0; i--) {
+    const way = line(places[i - 1]!, places[i]!);
+    if (way) ways.push({ from: way[0], to: way[1] });
+  }
+  yield* ways.reverse();
 }
 
 /** Ground-level ends for nearby paths. A fixed 80 km offset hides the
@@ -107,12 +116,14 @@ export function journeyHeight(leg: TravelLeg, fraction: number) {
   return Math.sin(Math.PI * fraction) * Math.min(400_000, leg.distanceKm * 35);
 }
 
-/** Link dated places with a raised great-circle arc when no GPS path exists. */
+/** Link dated places with a raised great-circle arc when no GPS path exists.
+ * Every arc moves with the globe, so a long history keeps only its newest ones. */
 export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false, legs?: TravelLeg[]): StoryPath[] {
   const result: StoryPath[] = [];
-  let i = 0;
-  for (const { from, to, leg } of connections(memories, scrapbook, legs)) {
-    i++;
+  const all = [...connections(memories, scrapbook, legs)];
+  let segments = 0;
+  for (let i = all.length; i > 0; i--) {
+    const { from, to, leg } = all[i - 1]!;
     const aLat = from.lat! * Math.PI / 180;
     const aLon = from.lon! * Math.PI / 180;
     const bLat = to.lat! * Math.PI / 180;
@@ -122,6 +133,8 @@ export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false
     const angle = Math.acos(Math.max(-1, Math.min(1, a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!)));
     if (!leg && angle < 1e-4) continue;
     const steps = Math.max(12, Math.min(96, Math.ceil(angle * 64)));
+    segments += steps;
+    if (segments > MAX_SEGMENTS) break;
     const sine = Math.sin(angle);
     const points: PathPoint[] = [];
     for (let j = 0; j <= steps; j++) {
@@ -140,5 +153,5 @@ export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false
     const title = leg ? travelLabel(leg) : 'Approximate journey between memories';
     result.push({ id: `journey:${i}`, title, color: '#c5e8dc', points, closed: false, width: 3, inferred: true });
   }
-  return result;
+  return result.reverse();
 }

@@ -8,6 +8,7 @@ import { streetButtons } from './journeyPlayback.js';
 import { CARD_M_PER_PX, drawInfoCard } from './labelCard.js';
 import { hearsInput, type RayInput } from './rayInput.js';
 import { nextStreet, streetClient, StreetError, type StreetFailure, type StreetMeta, type StreetTarget } from './streetTiles.js';
+import { STREET_PHOTO_M } from './worldTransform.js';
 
 const failures: Record<StreetFailure, string> = {
   access: 'Street View tiles are unavailable',
@@ -189,7 +190,7 @@ export function ImmersiveStreet({ lat, lon, session, leave, browser, rays, butto
   return <group ref={root} name="atlas-street-room" userData={{ ready: !!shot, loading }}>
     <group ref={sphere}>
       {shot && <mesh name="atlas-street-panorama" scale={[-1, 1, 1]} frustumCulled={false}>
-        <sphereGeometry args={[80, 96, 64, Math.PI / 2]} />
+        <sphereGeometry args={[STREET_PHOTO_M, 96, 64, Math.PI / 2]} />
         <meshBasicMaterial map={shot.map} side={BackSide} toneMapped={false} depthWrite={false}/>
       </mesh>}
     </group>

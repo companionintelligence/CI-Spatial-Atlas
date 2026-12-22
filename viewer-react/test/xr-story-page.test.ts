@@ -1,0 +1,95 @@
+/** The page around the globe (src/renderers/XRStoryScene.tsx) for somebody who uses the keyboard, with stand-ins for the globe. */
+import { createElement, useLayoutEffect, type ReactNode } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { GlobeSceneProps, JourneyControls } from '../src/renderers/xr/GlobeScene.js';
+import { all, mount, words, type Node } from './mount.js';
+
+const view = vi.hoisted(() => ({
+  /** The button that has the keyboard focus. */
+  focused: '',
+  /** The one that had it when the sheet opened, and that the browser gives it back to. */
+  before: '',
+  enterVR: (): Promise<void> => Promise.resolve(),
+}));
+
+vi.mock('@react-three/xr', () => ({ useXRSessionModeSupported: () => false }));
+vi.mock('../src/memory/available.js', () => ({ memoryConnectAvailable: () => true }));
+vi.mock('../src/renderers/xr/xrStore.js', () => ({
+  createAtlasXRStore: () => ({ getState: () => ({}), enterVR: () => view.enterVR() }),
+}));
+vi.mock('../src/renderers/xr/XRCanvas.js', () => ({ XRCanvas: ({ children }: { children: ReactNode }) => children }));
+vi.mock('../src/renderers/xr/GlobeScene.js', () => ({
+  GlobeScene: ({ controls, onControlsReady }: GlobeSceneProps) => {
+    useLayoutEffect(() => {
+      controls!.current = { travel: () => {} } as unknown as JourneyControls;
+      onControlsReady!(true);
+    }, [controls, onControlsReady]);
+    return null;
+  },
+}));
+vi.mock('../src/renderers/xr/useStoryGlobe.js', () => ({
+  useStoryGlobe: () => ({ scene: { journey: null, source: 'satellite', focusedId: null }, stops: [], instant: null, playing: false, visit: {} }),
+}));
+vi.mock('../src/ui/ChapterPicker.js', () => ({
+  ChapterPicker: ({ onSelect }: { onSelect: (memory: unknown) => void }) => createElement('select', { onChange: () => onSelect({}) }),
+}));
+vi.mock('../src/ui/ConnectMemorySheet.js', () => ({
+  ConnectMemorySheet: () => { view.before = view.focused; return createElement('dialog'); },
+}));
+vi.mock('../src/ui/InstallAtlas.js', () => ({ InstallAtlas: () => null }));
+
+let page: Node;
+let unmount: () => void;
+const button = (name: string) => all(page, 'button').find((node) => words(node) === name)!;
+const panel = () => all(page, 'aside')[0];
+/** Pressing a button leaves the focus on it, and it is nowhere once that button has gone. */
+const press = (name: string) => { view.focused = name; button(name).props.onClick(); };
+
+beforeEach(async () => {
+  view.focused = view.before = '';
+  vi.stubGlobal('window', { location: new URL('https://atlas.example.org/?renderer=xr') });
+  vi.stubGlobal('navigator', { xr: { isSessionSupported: async () => true } });
+  const { XRStoryScene } = await import('../src/renderers/XRStoryScene.js');
+  ({ page, unmount } = mount(createElement(XRStoryScene, { story: { title: 'A trip', scenes: [] } as never })));
+  await vi.waitFor(() => expect(button('Enter VR').props.disabled).toBe(false));
+  button('Controls').focus = () => { view.focused = 'Controls'; };
+});
+afterEach(() => { unmount(); vi.unstubAllGlobals(); });
+
+const open = async () => {
+  press('Controls');
+  await vi.waitFor(() => expect(panel()).toBeDefined());
+  view.focused = 'inside the panel';
+};
+const closed = () => vi.waitFor(() => expect(panel()).toBeUndefined());
+
+it.each<[string, () => void]>([
+  ['Escape', () => panel()!.props.onKeyDown({ key: 'Escape' })],
+  ['a chapter', () => all(page, 'select')[0]!.props.onChange()],
+])('goes back to the Controls button when %s closes that panel', async (_name, close) => {
+  await open();
+  close();
+  await closed();
+  expect(view.focused).toBe('Controls');
+});
+
+it('has the focus there before the sheet opens, which gives it back when it closes', async () => {
+  await open();
+  press('Connect memories');
+  await closed();
+  expect(view.before).toBe('Controls');
+});
+
+it('keeps Enter VR in reach while the headset is asked, and asks it once', async () => {
+  let refuse!: (reason: Error) => void;
+  view.enterVR = vi.fn(() => new Promise<void>((_, reject) => { refuse = reject; }));
+  press('Enter VR');
+  await vi.waitFor(() => expect(button('Opening…')).toBeDefined());
+  expect(button('Opening…').props).toMatchObject({ disabled: false, 'aria-disabled': true, 'aria-busy': true });
+  press('Opening…');
+  expect(view.enterVR).toHaveBeenCalledOnce();
+  refuse(new Error('Declined'));
+  await vi.waitFor(() => expect(button('Enter VR').props['aria-disabled']).toBe(false));
+  press('Enter VR');
+  expect(view.enterVR).toHaveBeenCalledTimes(2);
+});

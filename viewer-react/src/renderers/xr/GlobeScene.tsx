@@ -43,6 +43,7 @@ import { isPhotorealSource, isSavedSource, nextAutoTileSource, type TileSource, 
 import { WristMenu } from './WristMenu.js';
 import { createWorldMotion, loadComfort, saveComfort, type ComfortSettings } from './comfort.js';
 import { framingForMemory, renderedRadius, type MenuAction } from './memoryIndex.js';
+import { frameForPage, HOME } from './pageView.js';
 import { createRayInput, hearsInput, useRayInput } from './rayInput.js';
 import { CITY_RADIUS, CITY_TILT } from './journeyFlight.js';
 import type { DetailState } from './tileHealth.js';
@@ -58,21 +59,6 @@ import {
   DEFAULT_LIMITS,
   frameGlobe,
 } from './worldTransform.js';
-
-/**
- * Where the globe sits when you arrive: an arm's length ahead, a little below
- * eye level, and small enough to see all of. Standing height is a guess until
- * the headset reports a pose, and a guess is fine — the framing is rebuilt from
- * the real head position on the first fly-to.
- */
-const HOME = {
-  // Just below eye height and just over a metre out: close enough to reach and
-  // grab, far enough that the whole planet is inside a 60°-ish field of view on
-  // a flat screen as well as in a headset.
-  centre: new Vector3(0, 1.52, -1.15),
-  head: new Vector3(0, 1.6, 0),
-  radius: 0.45,
-};
 
 /** Scratch for the travel framing; `travel` runs on a click, not per frame, but
  *  the file's habit of not allocating in the render path is worth keeping. */
@@ -91,6 +77,11 @@ function openingComfort(): ComfortSettings {
   const saved = loadComfort();
   const hand = new URLSearchParams(window.location.search).get('hand');
   return hand === 'left' || hand === 'right' ? { ...saved, rightHanded: hand === 'right' } : saved;
+}
+
+/** Earth's radius for a look at a city. A small saved map is shown from nearer. */
+function cityRadius(source: TileSource): number {
+  return isSavedSource(source) ? CITY_RADIUS * Math.max(1, 9 / source.radiusKm) : CITY_RADIUS;
 }
 
 export interface JourneyControls {
@@ -361,19 +352,27 @@ export function GlobeScene({
   const weather = useWeather(activeMemory, activeMs);
   const weatherPreset = useMemo(() => weatherScenePreset(weather), [weather]);
 
+  const bringToPage = useCallback(() => {
+    frameForPage(world.transform, {
+      head: world.head,
+      stop: focusedStop && { lat: focusedStop.lat!, lon: focusedStop.lon! },
+      home,
+      // The words on the page of /headset/ lie over the globe, and it has no button for the whole of it. The other
+      // page comes as close as a look at a city: any closer, a place in the mountains would be above its camera.
+      largest: standalone ? HOME.radius : cityRadius(source),
+      portrait: window.innerWidth < 600 && window.innerHeight > window.innerWidth,
+    });
+  }, [world, focusedStop, home, source, standalone]);
+
   // Arrive looking at the person's own memories. Once, when they first land: a
-  // later story swap must not yank the globe out of the viewer's hands.
+  // later story swap must not yank the globe out of the viewer's hands. Before the
+  // first frame, which puts it in front of somebody who is in a session already.
   const arrived = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (arrived.current || (!offline && memories.length === 0 && paths.length === 0)) return;
     arrived.current = true;
-    const portrait = window.innerWidth < 600 && window.innerHeight > window.innerWidth;
-    const previewRadius = portrait ? 0.38 : HOME.radius;
-    const previewCentre = portrait ? HOME.centre.clone().add(new Vector3(0, 0.1, 0)) : HOME.centre;
-    const stop = opening.current;
-    const centre = stop ? { lat: stop.lat!, lon: stop.lon! } : home;
-    frameGlobe(world.transform, { ...centre, centre: previewCentre, facing: HOME.head, radius: previewRadius });
-  }, [home, offline, memories.length, paths.length, world]);
+    bringToPage();
+  }, [bringToPage, offline, memories.length, paths.length]);
 
   const recenter = useCallback((head: Vector3, orientation: Quaternion, stop?: AtlasMemory) => {
     // Keep the globe at eye level even when the viewer was looking up or down.
@@ -396,13 +395,15 @@ export function GlobeScene({
   // used for this smoke the first tracked head was almost a metre left of that
   // origin and at sitting height. The flat preview's fixed HOME frame therefore
   // became a tiny globe off to the side in the actual headset. Rebuild arrival
-  // from the first valid pose of *each* immersive session, including AR → VR.
-  const arrivedInSession = useRef<XRSession | null>(null);
+  // from the first valid pose of *each* immersive session, including AR → VR,
+  // and for the page again when it is over.
+  const arrivedInSession = useRef<XRSession | 'moved' | null>(null);
   // The headset's own recentre button moves that origin under the scene. Start
   // over from where the person is then, as for a new session.
   const originSpace = useXR((state) => state.originReferenceSpace);
   useEffect(() => {
-    const again = () => { arrivedInSession.current = null; };
+    // Not null, which is the page: the session may be over before its next frame.
+    const again = () => { arrivedInSession.current = 'moved'; };
     originSpace?.addEventListener('reset', again);
     return () => originSpace?.removeEventListener('reset', again);
   }, [originSpace]);
@@ -426,7 +427,7 @@ export function GlobeScene({
     const nearby = local && coversPlace(source, memory.lat, memory.lon);
     // Frame a local stop at the scale of its pack. An unsaved city has
     // only the global texture, so keep the surrounding country in view.
-    const radius = local ? (nearby ? CITY_RADIUS * Math.max(1, 9 / source.radiusKm) : 1.3) : CITY_RADIUS;
+    const radius = local && !nearby ? 1.3 : cityRadius(source);
     const to = framingForMemory(createWorldTransform(), {
       lat: memory.lat, lon: memory.lon, head: world.head, forward: aim,
       radius, tilt: local && !nearby ? 0 : CITY_TILT, distance: 1, drop: 0.1,
@@ -555,11 +556,18 @@ export function GlobeScene({
   useFrame((state, _delta, frame) => {
     const current = state.gl.xr.getSession?.() ?? null;
     if (!current) {
-      arrivedInSession.current = null;
       recenterHeld.current = false;
       routeHeld.current = 0;
       playHeld.current = false;
       comfortHeld.current = false;
+      if (!arrivedInSession.current) return;
+      arrivedInSession.current = null;
+      // Leave VR stops a journey first. A session that ended by itself has not.
+      pause();
+      cancelFlight(world);
+      fitOnPlay.current = true;
+      viewOrientation.current.identity();
+      bringToPage();
       return;
     }
     if (!frame) return;

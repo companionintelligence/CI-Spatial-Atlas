@@ -39,14 +39,14 @@
   cursor: pointer;
 }
 .xr-preview :is(a, button):is(:hover, [aria-expanded=true]) { background: #2f3c4e; }
-.xr-preview :is(a, button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.xr-preview :is(a, button, aside, section):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .xr-preview-header a { font-size: 17px; font-weight: 800; }
 .xr-preview svg { width: 20px; height: 20px; flex: none; }
 .xr-preview-header a svg { color: var(--primary); }
 .xr-preview-header > span { margin-right: auto; font-size: 12px; text-shadow: 0 1px 4px #080f1d; }
 .xr-preview button.xr-enter { color: var(--primary-foreground); background: var(--primary); }
-.xr-preview button.xr-enter:disabled { cursor: wait; opacity: .75; }
-.xr-preview button.xr-enter:enabled:hover { background: var(--foreground); }
+.xr-preview button.xr-enter:is(:disabled, [aria-disabled=true]) { cursor: wait; opacity: .75; }
+.xr-preview button.xr-enter:enabled:not([aria-disabled=true]):hover { background: var(--foreground); }
 .xr-preview-footer {
   bottom: 0;
   padding-bottom: max(8px, env(safe-area-inset-bottom));
@@ -194,6 +194,7 @@
   overscroll-behavior: contain;
 }
 .xr-visit-body > * { flex: none; }
+.xr-visit-body > p { white-space: pre-line; }
 .xr-visit-when { color: var(--primary); font-size: 13px; font-variant-numeric: tabular-nums; }
 .xr-visit-when > div { color: var(--muted-foreground); }
 #xr-visit-details a {

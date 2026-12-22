@@ -79,6 +79,7 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
   const [connectOpen, setConnectOpen] = useState(false);
   const [panel, setPanel] = useState<'controls' | 'details' | null>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
+  const controlsButton = useRef<HTMLButtonElement>(null);
   const [sounds, setSounds] = useState(soundEnabled);
   const controls = useRef<JourneyControls | null>(null);
   const [controlsReady, setControlsReady] = useState(false);
@@ -123,6 +124,12 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
       live = false;
     };
   }, []);
+
+  // What had the keyboard focus goes with the panel, so the button that opened it gets it.
+  const closeControls = () => {
+    controlsButton.current?.focus();
+    setPanel(null);
+  };
 
   // A cross-origin panorama is a browser surface. Only leave the immersive
   // session when the user has selected the explicit exit action on the wrist.
@@ -194,13 +201,14 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
             controls.current?.pause();
             setPanel(panel === 'details' ? null : 'details');
           }}>Details</button>}
-        <button type="button" aria-controls="atlas-xr-flat-controls" aria-expanded={panel === 'controls'}
+        <button type="button" ref={controlsButton} aria-controls="atlas-xr-flat-controls" aria-expanded={panel === 'controls'}
           onClick={() => setPanel(panel === 'controls' ? null : 'controls')}>Controls</button>
-        {vrSupported && <button type="button" className="xr-enter" disabled={!controlsReady || !!pendingEntry}
+        {/* Not disabled while the headset is asked, which would drop the keyboard focus. */}
+        {vrSupported && <button type="button" className="xr-enter" disabled={!controlsReady} aria-disabled={!!pendingEntry}
           aria-busy={pendingEntry === 'vr'} onClick={() => void enter('vr')}>
           {pendingEntry === 'vr' ? 'Opening…' : 'Enter VR'}
         </button>}
-        {entry === 'ar' && arSupported && <button type="button" className="xr-enter" disabled={!controlsReady || !!pendingEntry}
+        {entry === 'ar' && arSupported && <button type="button" className="xr-enter" disabled={!controlsReady} aria-disabled={!!pendingEntry}
           aria-busy={pendingEntry === 'ar'} onClick={() => void enter('ar')}>
           {pendingEntry === 'ar' ? 'Opening…' : 'Enter AR'}
         </button>}
@@ -211,10 +219,10 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
         onDismiss={() => { setPanel(null); detailsButton.current?.focus(); }}/>}
       {panel === 'controls' && (
         <aside id="atlas-xr-flat-controls" aria-label="Globe controls" onKeyDown={event => {
-          if (event.key === 'Escape') setPanel(null);
+          if (event.key === 'Escape') closeControls();
         }}>
           {!fromMemory && memoryConnectAvailable() && <button type="button" onClick={() => {
-            setPanel(null); setConnectOpen(true);
+            closeControls(); setConnectOpen(true);
           }}>Connect memories</button>}
           <strong>Explore Earth</strong>
           <p>Drag to turn Earth. Pinch or scroll to zoom. Pick a pin to fly closer. Select Atlas to return to the map.</p>
@@ -225,7 +233,7 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
           {times && <p>The dashed path and moving blue dot estimate travel between observations. Gaps stay unconnected.</p>}
           {controlsReady && <ChapterPicker story={story} memories={stops} onSelect={m => {
             controls.current?.travel(m);
-            setPanel(null);
+            closeControls();
           }}/>}
           <button type="button" aria-pressed={sounds} onClick={() => {
             setSoundEnabled(!sounds);

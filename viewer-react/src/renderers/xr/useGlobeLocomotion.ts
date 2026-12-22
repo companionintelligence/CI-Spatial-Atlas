@@ -387,6 +387,8 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
       previous.current.seeded = false;
       snap.current = createSnapTurnState();
       zoomHeld.current = false;
+      // The page has a camera of its own, and that still has the range from before the session.
+      if (!session) depth.current = { near: 0, far: 0 };
     }
     readHead(frame, space, state.camera, world.head);
     const comfort = world.comfort ?? DEFAULT_COMFORT;

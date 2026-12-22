@@ -86,6 +86,8 @@ export function createWorldTransform(): WorldTransform {
 
 /** Standing eye height of the WebXR `local-floor` reference space, metres. */
 const EYE_HEIGHT_M = 1.6;
+/** How far from the head the photo of a street hangs. */
+export const STREET_PHOTO_M = 80;
 /** How far in front of the player the globe floats, metres. */
 const GLOBE_DISTANCE_M = 1.6;
 
@@ -410,7 +412,7 @@ export function clampWorld(t: WorldTransform, head: Vector3, limits: WorldLimits
  *
  * `far` is the horizon: past the tangent point nothing on the planet is
  * visible, whatever the altitude, so twice that always covers the visible limb
- * — 13 m while holding the globe, ~10 km standing on a street.
+ * — a few metres while holding the globe, ~10 km standing on a street.
  *
  * `near` is the one that has to be right. Depth precision goes as z²/near, so a
  * near plane pinned at 2 cm makes terrain a kilometre away fight with itself;
@@ -424,7 +426,7 @@ export function depthRange(t: WorldTransform, head: Vector3): { near: number; fa
   const horizon = Math.sqrt(Math.max(0, 2 * radius * height + height * height));
   const near = Math.min(Math.max(height * 0.05, 0.02), 0.1);
   // `head.length()` keeps the globe in view even when it has been pushed off to
-  // one side; the constant covers the in-scene UI panels, which sit in player
-  // space a couple of metres out.
-  return { near, far: Math.max(2 * horizon + head.length() + 10, near * 64) };
+  // one side; the constants cover what sits in player space: the panels a couple
+  // of metres out, and the sphere with the street photo around the head.
+  return { near, far: Math.max(2 * horizon + head.length() + STREET_PHOTO_M + 10, near * 64) };
 }

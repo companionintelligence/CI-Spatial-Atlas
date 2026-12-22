@@ -112,6 +112,10 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - In VR, the card of a sample photo names its photographer and license. The headset page links to the photo credits, the map credits and the open source licenses.
 - When a story or the map does not load in VR, Atlas says so and offers **Try again**. It asks for missing map pictures again once the connection is back.
 - In VR, a name at a pin no longer hides behind the cards beside the globe.
+- After you leave VR or AR, the globe is in front of the page again, at the same stop and time, whichever way you faced. It could be out of sight, and no button brought it back. When the headset ends the session by itself, a journey stops where it was.
+- Street View inside VR was black after a visit to a city, until you came close to the ground again.
+- A long history no longer slows VR down with thousands of arcs. The arcs of the newest memories are drawn, and a town with many memories is one stop, as on the map.
+- On the VR page, the keyboard focus stays in place when you close Controls, Connect memories or a caption, and while Atlas waits for the headset.
 - Android phones and tablets could open the headset view instead of the map.
 - When Atlas cannot start, it blames the connection only when there is none.
 - `ATLAS_CORS_ORIGINS` matches the phone and desktop apps, and no longer accepts `Origin: null`.
