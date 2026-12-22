@@ -286,7 +286,7 @@ describe('terrain selection', () => {
   });
 
   it('gives a flat globe rather than no globe when nothing is configured', async () => {
-    // main.tsx replaces the shared ion token Cesium ships with the configured one
+    // mapApp.tsx replaces the shared ion token Cesium ships with the configured one
     // (empty when unset), so "nothing configured" means an empty token. Left in
     // place, the shipped token sends this test to Cesium ion over the network,
     // and the answer depends on whether that release's token is still valid.

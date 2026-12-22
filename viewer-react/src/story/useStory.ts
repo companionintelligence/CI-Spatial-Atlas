@@ -8,7 +8,7 @@ import {
   nativeConnectionUnanswered, nativeMemoryUrl, restoreNativeMemoryConnection, storedMemoryApiKey, storedMemoryToken,
   storeMemoryCredentials,
 } from '../memory/auth.js';
-import { memoryCredentialsAllowed } from '../embed/index.js';
+import { memoryCredentialsAllowed } from '../embed/embedMode.js';
 import { companionHubFromEnv, discoverCompanionResources, type CompanionLlm, type CompanionResources } from '../discovery/companion.js';
 import { finishPortalSignIn } from '../auth/portalReturn.js';
 import { approvedHistoryMemory, hasHistoryGrant, historyGrantUnanswered, restoreHistoryGrant } from '../auth/historyGrant.js';

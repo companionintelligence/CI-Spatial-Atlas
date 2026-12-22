@@ -1,5 +1,6 @@
 import Capacitor
 import UIKit
+import WebKit
 
 /// What the iPhone and iPad app adds to the bundled viewer: the share sheet for its files and
 /// links, the map files other apps open in Atlas, and a second copy of what people make. The
@@ -76,8 +77,19 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Deletes one copy, or all of them when no name is given.
+    /// Deletes one copy, or all of them when no name is given. Then what the web view saved of the
+    /// servers it asked goes too, because map pictures show where someone has looked.
     @objc func forget(_ call: CAPPluginCall) {
+        guard call.getString("name") == nil else { return deleteCopies(call) }
+        let saved: Set = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeCookies]
+        DispatchQueue.main.async {
+            WKWebsiteDataStore.default().removeData(ofTypes: saved, modifiedSince: .distantPast) {
+                self.deleteCopies(call)
+            }
+        }
+    }
+
+    private func deleteCopies(_ call: CAPPluginCall) {
         answer(call) { copies in
             let gone = call.getString("name") == nil ? copies : try self.file(for: call, in: copies)
             if FileManager.default.fileExists(atPath: gone.path) { try FileManager.default.removeItem(at: gone) }

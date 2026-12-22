@@ -10,6 +10,7 @@
     "notices:ios": "node ../../scripts/third-party-notices.mjs --scope web,ios --out notices/ios",
     "notices:android": "node ../../scripts/third-party-notices.mjs --scope web,android --gradle android --out notices/android",
     "build": "npm run build:web && npm run sync",
+    "capacitor:copy:after": "node scripts/after-copy.mjs",
     "open:ios": "cap open ios",
     "open:android": "cap open android",
     "test:native": "node --test tests/*.test.mjs"

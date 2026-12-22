@@ -7,6 +7,7 @@ import { restoreHistoryGrant } from './auth/historyGrant.js';
 import { loadCesium } from './cesiumRuntime.js';
 import { restoreNativeMemoryConnection } from './memory/auth.js';
 import { keepData, restoreKeptData } from './native/keptData.js';
+import { hideSplash } from './native/splash.js';
 import { registerServiceWorker } from './pwa/registerServiceWorker.js';
 import { rendererForDevice } from './renderers/rendererForDevice.js';
 import { maybeInstallXREmulator } from './renderers/xr/devEmulator.js';
@@ -16,6 +17,8 @@ import { AppErrorBoundary } from './ui/AppStopped.js';
 // src/pwa/registerServiceWorker.ts and public/sw.js. It never throws (it runs before the
 // viewer mounts, and the viewer works without the worker), so there is no try/catch here.
 registerServiceWorker();
+// index.html has its own loading screen, so the phone apps' launch picture can go.
+hideSplash();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root not found');
@@ -53,9 +56,12 @@ async function restoreWork(): Promise<void> {
   await Promise.race([restored, new Promise((resolve) => setTimeout(resolve, RESTORE_LIMIT_MS))]);
 }
 
-// The rest is ready before the first render too, so the viewer starts on a saved native
-// connection instead of the bundled demo.
-Promise.all([openView(), restoreNativeMemoryConnection(), restoreHistoryGrant(), restoreWork()])
+// Ready before the first render too, so the viewer starts on a saved native connection instead of
+// the bundled demo. The connection comes first: drawings kept for a Memory go back only while this
+// device is connected to it.
+const restored = Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]).then(restoreWork);
+
+Promise.all([openView(), restored])
   .then(([view]) => {
     reactRoot.render(
       <StrictMode>

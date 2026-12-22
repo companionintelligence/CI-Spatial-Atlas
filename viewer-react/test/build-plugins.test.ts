@@ -1,10 +1,11 @@
 /** What a build leaves out, and what it adds (scripts/build-plugins.ts). */
-import { readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Plugin } from 'vite';
-import { controllerModelFiles, withoutHeadsetEmulator } from '../scripts/build-plugins.js';
+import { controllerModelFiles, licenceNotices, withoutHeadsetEmulator } from '../scripts/build-plugins.js';
 
 const require = createRequire(import.meta.url);
 
@@ -58,5 +59,38 @@ describe('the controller models', () => {
     expect(String(files.get('LICENSE.md'))).toMatch(/MIT/);
     const bytes = [...files.values()].reduce((sum, file) => sum + Buffer.byteLength(file), 0);
     expect(bytes).toBeLessThan(5_500_000);
+  });
+});
+
+describe('the licence notices of a phone or desktop app', () => {
+  const plugin = licenceNotices() as Plugin & {
+    configResolved: (config: { root: string; build: { outDir: string } }) => void;
+    writeBundle: () => void;
+  };
+  let dir: string;
+  const build = () => {
+    plugin.configResolved({ root: dir, build: { outDir: 'dist' } });
+    plugin.writeBundle();
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'atlas-notices-'));
+    vi.stubEnv('ATLAS_NOTICES_DIR', dir);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('are the fuller ones made for it', () => {
+    writeFileSync(path.join(dir, 'THIRD-PARTY-NOTICES.txt'), 'everything in the app');
+    writeFileSync(path.join(dir, 'LICENSE.md'), 'ours');
+    build();
+    expect(readdirSync(path.join(dir, 'dist/licenses')).sort()).toEqual(['LICENSE.md', 'THIRD-PARTY-NOTICES.txt']);
+    expect(readFileSync(path.join(dir, 'dist/licenses/THIRD-PARTY-NOTICES.txt'), 'utf8')).toBe('everything in the app');
+  });
+
+  it('stop the build when they were not made', () => {
+    expect(build).toThrow(/THIRD-PARTY-NOTICES\.txt/);
   });
 });

@@ -81,7 +81,7 @@ export function clockWeather(weather: MemoryWeather | null): string[] {
   } else if (weather.illustrative) {
     lines.push('Illustrative weather');
   } else if (weather.attribution) {
-    lines.push('Open-Meteo estimate');
+    lines.push('Meteostat · CC BY 4.0');
   }
   return lines;
 }

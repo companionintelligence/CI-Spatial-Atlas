@@ -66,7 +66,7 @@ import type { ViteEnv } from './basemaps.js';
  * self-hosted terrain than over ion's.
  */
 
-/** Cesium ships a short-lived shared JWT; `main.tsx` clears it. Matches the viewer's own check. */
+/** Cesium ships a short-lived shared JWT; `mapApp.tsx` clears it. Matches the viewer's own check. */
 const PLACEHOLDER_TOKEN = 'your_cesium_ion_token_here';
 
 const readEnv = (): ViteEnv => (import.meta as unknown as { env?: ViteEnv }).env ?? {};

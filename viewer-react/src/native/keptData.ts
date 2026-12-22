@@ -17,7 +17,7 @@ interface Copies {
   keep(copy: { name: string; text: string }): Promise<void>;
   kept(): Promise<{ names: string[] }>;
   readKept(copy: { name: string }): Promise<{ text: string }>;
-  /** Deletes the copy with this name, or every copy. */
+  /** Deletes the copy with this name, or every copy and what the web view saved of other servers. */
   forget(copy: { name?: string }): Promise<void>;
 }
 

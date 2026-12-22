@@ -20,12 +20,12 @@ const config: CapacitorConfig = {
   appId: 'com.companionintelligence.atlas',
   appName: 'Companion Atlas',
   webDir: '../dist',
-  // OpenStreetMap's tile servers ask an app to say what it is.
+  // Public map servers ask an app to say what it is.
   appendUserAgent: 'CompanionAtlas (+https://atlas.ci.computer)',
   server: {
     // Android serves the bundle from https://localhost (iOS: capacitor://localhost).
     // Companion-Memory allows both out of the box (nativeAppOrigins in
-    // backend/apps/api/src/main.ts, with credentials), so a Memory server needs no
+    // backend/apps/api/src, with credentials), so a Memory server needs no
     // CORS_ALLOWED_ORIGINS entry for this shell.
     androidScheme: 'https',
     // No errorPath: Capacitor would show that page after any failed or cancelled load, on iOS too.

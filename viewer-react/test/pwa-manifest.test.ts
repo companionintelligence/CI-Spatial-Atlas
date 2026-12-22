@@ -322,7 +322,7 @@ describe('where the viewer is served from', () => {
     expect(nginxConf).not.toMatch(/^\s*types\s*\{/m);
   });
 
-  it('writes an nginx config with balanced braces and both exact-match rules ahead of the SPA fallback', () => {
+  it('writes an nginx config with balanced braces and both exact-match rules ahead of the catch-all', () => {
     expect(nginxConf).toContain('server {');
     expect(nginxConf.split('{')).toHaveLength(nginxConf.split('}').length);
     const at = (needle: string) => nginxConf.indexOf(needle);

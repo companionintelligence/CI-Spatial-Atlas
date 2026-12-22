@@ -2,6 +2,7 @@ import { displayPlaceName } from '../model/browse.js';
 import { VisitDetails } from './xr/VisitDetails.js';
 import { ChapterPicker } from '../ui/ChapterPicker.js';
 import { ConnectMemorySheet } from '../ui/ConnectMemorySheet.js';
+import { memoryConnectAvailable } from '../memory/available.js';
 import { coversPlace } from '../offline/maps.js';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useXRSessionModeSupported } from '@react-three/xr';
@@ -212,7 +213,7 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
         <aside id="atlas-xr-flat-controls" aria-label="Globe controls" onKeyDown={event => {
           if (event.key === 'Escape') setPanel(null);
         }}>
-          {!fromMemory && <button type="button" onClick={() => {
+          {!fromMemory && memoryConnectAvailable() && <button type="button" onClick={() => {
             setPanel(null); setConnectOpen(true);
           }}>Connect memories</button>}
           <strong>Explore Earth</strong>

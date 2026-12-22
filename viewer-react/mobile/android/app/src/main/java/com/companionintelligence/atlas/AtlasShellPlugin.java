@@ -10,6 +10,7 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.AtomicFile;
 import android.util.Base64;
+import android.webkit.CookieManager;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResult;
@@ -220,7 +221,10 @@ public class AtlasShellPlugin extends Plugin {
         }
     }
 
-    /** Deletes one copy, or all of them when no name is given. */
+    /**
+     * Deletes one copy, or all of them when no name is given. Then what the web view saved of the
+     * servers it asked goes too, because map pictures show where someone has looked.
+     */
     @PluginMethod
     public void forget(PluginCall call) {
         File[] files = copies().listFiles();
@@ -230,8 +234,18 @@ public class AtlasShellPlugin extends Plugin {
                 if (call.getString("name", file.getName()).equals(file.getName())) gone &= file.delete();
             }
         }
-        if (gone) call.resolve();
-        else call.reject("The copies couldn’t be deleted.");
+        if (!gone) {
+            call.reject("The copies couldn’t be deleted.");
+            return;
+        }
+        if (call.getString("name") != null) {
+            call.resolve();
+            return;
+        }
+        getBridge().executeOnMainThread(() -> {
+            getBridge().getWebView().clearCache(true);
+            CookieManager.getInstance().removeAllCookies(removed -> call.resolve());
+        });
     }
 
     private File copies() {

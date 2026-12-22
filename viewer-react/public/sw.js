@@ -1,12 +1,14 @@
 // Companion Atlas's service worker.
 //
-// It does two things and nothing else:
+// It does three things and nothing else:
 //
 //   1. It gives the browser the fetch handler some of them still look for before
 //      they offer to install the app (public/manifest.webmanifest has the rest).
 //   2. When a page load cannot reach the network at all (offline, or the host
 //      is down), it answers with /offline/ instead of the browser's error page. For
 //      /headset/, which people see only from inside VR, that is /offline/headset/.
+//   3. When someone taps a nearby alert, it brings Atlas to the front and tells the page
+//      which memory it was about. Chrome on Android shows alerts only through a worker.
 //
 // What it deliberately does NOT do, because each of these has stranded visitors on
 // a stale build somewhere else, or would hold something it should never hold:
@@ -98,4 +100,19 @@ self.addEventListener('fetch', (event) => {
   if (PRECACHE.includes(url.pathname)) {
     event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
   }
+});
+
+self.addEventListener('notificationclick', (event) => {
+  const nearbyMemory = event.notification.data?.memoryId;
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(async ([page]) => {
+      if (!page) {
+        await self.clients.openWindow('/');
+        return;
+      }
+      page.postMessage({ nearbyMemory });
+      await page.focus();
+    })
+  );
 });

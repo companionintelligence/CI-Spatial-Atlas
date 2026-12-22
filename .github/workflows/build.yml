@@ -248,6 +248,7 @@ jobs:
           }
           expect /healthz 200
           expect /headset/ 200 text/html
+          expect /headset/manifest.webmanifest 200 application/manifest+json
           expect /map-credits.html 200 text/html
           expect /cesium/Assets/approximateTerrainHeights.json 200 application/json
           # Android reads this one, and takes nothing but JSON.

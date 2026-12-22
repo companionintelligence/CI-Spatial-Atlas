@@ -11,7 +11,7 @@
 //   bubblewrap update --skipVersionUpgrade      # reads the icons and the manifest from the live site
 //   node ../scripts/patch-quest-twa.mjs
 //   bubblewrap build --signingKeyPath=<key outside this repository> --signingKeyAlias=atlas-quest
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -62,7 +62,7 @@ export function patchManifest(text) {
   return steps.reduce((xml, [pattern, replacement, what]) => replaceOnce(xml, pattern, replacement, what), text);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const files = [
     [join(PROJECT, 'build.gradle'), patchGradle],
     [join(PROJECT, 'src/main/AndroidManifest.xml'), patchManifest],

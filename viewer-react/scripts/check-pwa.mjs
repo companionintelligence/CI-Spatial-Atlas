@@ -28,7 +28,7 @@
 //
 //   node viewer-react/scripts/check-pwa.mjs     # the source, and dist/ if it has been built
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -322,7 +322,7 @@ export function assertPwa({ publicDir = PUBLIC_DIR, dist = null } = {}) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const built = existsSync(join(DIST_DIR, 'index.html'));
   try {
     assertPwa({ dist: built ? DIST_DIR : null });

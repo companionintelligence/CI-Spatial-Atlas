@@ -48,7 +48,9 @@ function HeadsetStory({ again }: { again: () => void }) {
     return <StatusCard heading="Couldn’t load this story" lines={['Check the connection, then try again.']} actions={[tryAgain]} />;
   }
   return isMemoryAuthError(view.error)
-    ? <StatusCard heading="Sign in to Memory" lines={['Leave Atlas, open the browser on this headset', `and sign in at ${window.location.host}.`]}
+    // A browser keeps a sign-in in its own tab, so this page cannot have one.
+    ? <StatusCard heading="See your memories in the browser"
+        lines={['Open the browser on this headset, go to', `${window.location.host}, connect there and choose Enter VR.`]}
         actions={[sampleTrip, tryAgain]} />
     : <StatusCard heading="Couldn’t reach Memory" lines={['Check that it is running and connected.']}
         actions={[tryAgain, sampleTrip]} />;
