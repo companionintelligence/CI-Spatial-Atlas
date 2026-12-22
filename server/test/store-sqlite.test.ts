@@ -30,7 +30,7 @@ describe('container SQLite store', () => {
     const story = await store.createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'alice' } });
     const media = { id: 'photo-1', kind: 'image', uri: 'https://example.test/photo.jpg' } as MediaItem;
     const scene = { id: 'scene-1', title: 'Arrival' } as Scene;
-    expect(await store.addMedia(story.id, media)).toEqual(media);
+    expect(await store.addMedia(story.id, [media])).toEqual([media]);
     expect(await store.addScene(story.id, scene)).toEqual(scene);
     const job = await store.enqueue('ingest', story.id);
     await store.update(job.id, { state: 'succeeded', progress: 1 });

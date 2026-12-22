@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { MediaItem, Scene, Story } from './schema.js';
 import {
-  InMemoryStore, jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryStore,
+  InMemoryStore, jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryStore, type StorySummary,
 } from './store.js';
 import { listStoriesSql, STORY_OWNER, STORY_VISIBILITY } from './story-sql.js';
 
@@ -84,17 +84,13 @@ export class SqliteStore implements StoryStore, JobStore {
 
   async getStory(id: string): Promise<Story | null> { return this.story(id); }
 
-  async listStories(query?: StoryListQuery): Promise<Story[]> {
+  async listStories(query?: StoryListQuery): Promise<StorySummary[]> {
     const { sql, values } = listStoriesSql(query);
-    return this.stories(sql, values);
+    return this.db.prepare(sql).all(...values) as unknown as StorySummary[];
   }
 
   async storiesOwnedBy(subject: string): Promise<Story[]> {
-    return this.stories(`SELECT doc FROM stories WHERE ${STORY_OWNER} = ?`, [subject]);
-  }
-
-  private stories(sql: string, values: string[]): Story[] {
-    const rows = this.db.prepare(sql).all(...values) as Array<{ doc: string }>;
+    const rows = this.db.prepare(`SELECT doc FROM stories WHERE ${STORY_OWNER} = ?`).all(subject) as Array<{ doc: string }>;
     return rows.map(({ doc }) => JSON.parse(doc) as Story);
   }
 
@@ -124,11 +120,11 @@ export class SqliteStore implements StoryStore, JobStore {
     });
   }
 
-  async addMedia(storyId: string, media: MediaItem): Promise<MediaItem | null> {
+  async addMedia(storyId: string, media: MediaItem[]): Promise<MediaItem[] | null> {
     return this.transact(() => {
       const story = this.story(storyId);
       if (!story) return null;
-      story.media.push(media);
+      story.media.push(...media);
       story.updatedAt = now();
       this.db.prepare('UPDATE stories SET updated_at = ?, doc = ? WHERE id = ?')
         .run(story.updatedAt, JSON.stringify(story), storyId);

@@ -22,6 +22,7 @@ import {
   canWrite,
   devAuthBypassAllowed,
   isAuthenticated,
+  listenHost,
   verifyBearer,
 } from '../src/auth.js';
 import { startIssuer, type Issuer } from './jwks-harness.js';
@@ -58,6 +59,14 @@ describe('devAuthBypassAllowed', () => {
     ['an empty opt-in', { ATLAS_ALLOW_DEV_AUTH: '' }],
   ])('refuses the bypass with %s', (_label, env) => {
     expect(devAuthBypassAllowed(env)).toBe(false);
+  });
+});
+
+describe('listenHost', () => {
+  it('answers only this computer while the bypass is on, unless told otherwise', () => {
+    expect(listenHost(noIssuer({ NODE_ENV: 'development' }))).toBe('127.0.0.1');
+    expect(listenHost(noIssuer({ NODE_ENV: 'development', HOST: '0.0.0.0' }))).toBe('0.0.0.0');
+    expect(listenHost({ COMPANION_OIDC_ISSUER: 'https://hub.ci.localhost/api/auth' })).toBe('0.0.0.0');
   });
 });
 

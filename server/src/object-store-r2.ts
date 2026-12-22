@@ -13,12 +13,21 @@
  * reused unchanged from object-store.ts.
  */
 
+import { NO_SUCH_RANGE } from './object-store.js';
+
 export async function r2Put(bucket: R2Bucket, key: string, body: ArrayBuffer, contentType: string): Promise<void> {
   await bucket.put(key, body, { httpMetadata: { contentType } });
 }
 
-export async function r2Get(bucket: R2Bucket, key: string) {
-  return bucket.get(key);
+/** `range` comes from `oneRange`. The answer's own `range` then says which part it holds. */
+export async function r2Get(bucket: R2Bucket, key: string, range?: string) {
+  try {
+    return await bucket.get(key, range ? { range: new Headers({ range }) } : undefined);
+  } catch (err) {
+    // R2's code for a part that begins after the end (developers.cloudflare.com/r2/api/error-codes).
+    if (range && err instanceof Error && err.message.endsWith('(10039)')) return NO_SUCH_RANGE;
+    throw err;
+  }
 }
 
 export async function r2List(bucket: R2Bucket, prefix: string): Promise<string[]> {

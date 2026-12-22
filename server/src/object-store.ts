@@ -398,8 +398,24 @@ export function parseEndpoint(endpoint: string): { endPoint: string; port: numbe
 
 export interface StoredObject {
   stream: Readable;
+  /** The bytes in `stream`. */
   size: number;
   contentType: string;
+  /** Which part of the file this is, as a `content-range` header says it. Absent for the whole file. */
+  contentRange?: string;
+}
+
+/** The answer to a part that begins after the end of the file. */
+export const NO_SUCH_RANGE = 'no such range';
+
+/**
+ * A `Range` header that asks for one part of a file. Apple's players ask for a video only in parts,
+ * and give up on a server that answers with the whole of it. Any other `Range` gets the whole file,
+ * which HTTP allows.
+ */
+export function oneRange(header: string | undefined): string | undefined {
+  const [, start, end] = /^bytes=(\d+)-(\d*)$/.exec(header?.trim() ?? '') ?? [];
+  return start && (!end || Number(end) >= Number(start)) ? `bytes=${start}-${end}` : undefined;
 }
 
 /**
@@ -415,8 +431,8 @@ export interface ObjectStore {
   describe(): string;
   put(key: string, body: Buffer, contentType: string): Promise<void>;
   /** Null when the object is absent, so the route can answer 404 rather than
-   *  turning a missing file into a 500. */
-  get(key: string): Promise<StoredObject | null>;
+   *  turning a missing file into a 500. `range` comes from `oneRange`. */
+  get(key: string, range?: string): Promise<StoredObject | typeof NO_SUCH_RANGE | null>;
   /** Every key that starts with `prefix`. */
   list(prefix: string): Promise<string[]>;
   /** Remove objects. One that is already gone is not an error, so a delete that

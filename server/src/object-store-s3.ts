@@ -22,6 +22,7 @@ import {
 import type { Readable } from 'node:stream';
 
 import {
+  NO_SUCH_RANGE,
   normaliseContentType,
   objectStoreConfigFromEnv,
   parseEndpoint,
@@ -76,12 +77,13 @@ export function s3ObjectStore(config: ObjectStoreConfig): ObjectStore {
         await upload();
       }
     },
-    async get(key) {
+    async get(key, range) {
       let res;
       try {
-        res = await client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key }));
+        res = await client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key, Range: range }));
       } catch (err) {
         if (isNotFound(err)) return null;
+        if (range && (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 416) return NO_SUCH_RANGE;
         throw err;
       }
       if (!res.Body || res.ContentLength === undefined) {
@@ -93,6 +95,7 @@ export function s3ObjectStore(config: ObjectStoreConfig): ObjectStore {
         // Trust what we recorded at upload time; fall back to a type no browser
         // will ever render as a document rather than guessing from the key.
         contentType: normaliseContentType(res.ContentType) ?? 'application/octet-stream',
+        contentRange: res.ContentRange,
       };
     },
     async list(prefix) {

@@ -60,7 +60,9 @@ import {
   keyBelongsTo,
   mediaKindFor,
   newObjectKey,
+  NO_SUCH_RANGE,
   normaliseContentType,
+  oneRange,
   readCapped,
   storageUnavailableMessage,
   type ObjectStore,
@@ -221,12 +223,15 @@ export function registerMediaRoutes(app: FastifyInstance, deps: MediaDeps, authe
 
     let object;
     try {
-      object = await store.get(key);
+      object = await store.get(key, oneRange(req.headers.range));
     } catch (err) {
       req.log.error({ err, store: store.describe() }, 'media fetch failed');
       return reply.code(502).send({ error: 'storage_unavailable' });
     }
     if (!object) return reply.code(404).send({ error: 'not_found' });
+    reply.header('accept-ranges', 'bytes');
+    if (object === NO_SUCH_RANGE) return reply.code(416).send({ error: 'no_such_range' });
+    if (object.contentRange) reply.code(206).header('content-range', object.contentRange);
 
     return reply
       .header('content-type', object.contentType)

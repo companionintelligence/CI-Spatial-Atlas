@@ -50,7 +50,8 @@ export class CiMemoryConnector {
     private readonly baseUrl = process.env.CI_MEMORY_URL ?? '',
     /** Optional service token (Hub-injected). Per-request Portal tokens take precedence. */
     private readonly serviceToken = process.env.CI_MEMORY_TOKEN ?? '',
-    /** Optional service API key for CI-Server deployments using x-api-key. */
+    /** Optional service API key for CI-Server deployments using x-api-key. Only a request without a
+     *  sign-in uses it: the stdio MCP server, and a development stack. */
     private readonly serviceApiKey = process.env.CI_MEMORY_API_KEY ?? '',
   ) {}
 
@@ -70,7 +71,8 @@ export class CiMemoryConnector {
       endpoint,
       origin,
       token: token || this.serviceToken || undefined,
-      apiKey: this.serviceApiKey || undefined,
+      // The key opens the operator's memories, so it never goes along with somebody else's sign-in.
+      apiKey: token ? undefined : this.serviceApiKey || undefined,
     };
   }
 

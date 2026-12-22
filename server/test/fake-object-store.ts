@@ -11,7 +11,15 @@
  */
 import { Readable } from 'node:stream';
 
-import type { ObjectStore, StoredObject } from '../src/object-store.js';
+import { NO_SUCH_RANGE, type ObjectStore, type StoredObject } from '../src/object-store.js';
+
+/** Where the part that a `Range` header asks for begins and ends, or null when that is after the end of the file. */
+export function partOf(size: number, range: string): { offset: number; length: number; contentRange: string } | null {
+  const [offset, last] = range.replace('bytes=', '').split('-');
+  const start = Number(offset);
+  const end = Math.min(last ? Number(last) : Infinity, size - 1);
+  return start > end ? null : { offset: start, length: end - start + 1, contentRange: `bytes ${start}-${end}/${size}` };
+}
 
 export interface FakeObjectStore extends ObjectStore {
   keys(): string[];
@@ -30,11 +38,18 @@ export function fakeObjectStore(): FakeObjectStore {
       if (failure) throw failure;
       objects.set(key, { body: Buffer.from(body), contentType });
     },
-    async get(key): Promise<StoredObject | null> {
+    async get(key, range): Promise<StoredObject | typeof NO_SUCH_RANGE | null> {
       if (failure) throw failure;
       const found = objects.get(key);
       if (!found) return null;
-      return { stream: Readable.from([found.body]), size: found.body.length, contentType: found.contentType };
+      const part = range ? partOf(found.body.length, range) : { offset: 0, length: found.body.length, contentRange: undefined };
+      if (!part) return NO_SUCH_RANGE;
+      return {
+        stream: Readable.from([found.body.subarray(part.offset, part.offset + part.length)]),
+        size: part.length,
+        contentType: found.contentType,
+        contentRange: part.contentRange,
+      };
     },
     async list(prefix) {
       if (failure) throw failure;

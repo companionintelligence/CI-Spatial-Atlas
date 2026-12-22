@@ -50,6 +50,17 @@ describe('queryLocatedMedia', () => {
     expect(sent.variables.first).toBe(50);
   });
 
+  it('names a signed file of a Memory by the path that serves it', async () => {
+    const signed = '/companion/00000000-0000-4000-8000-000000000001?X-Amz-Expires=300&X-Amz-Signature=s1';
+    const fetchImpl = mockFetch({ data: { search: { edges: [{ node: {
+      __typename: 'EventType', id: 'evt_1', locationCoordinates: { type: 'Point', coordinates: [-9.1366, 38.7077] },
+      previewUrl: signed, mediaUrl: signed, mediaContentType: 'image/jpeg',
+    } }] } } });
+    const [photo] = await queryLocatedMedia({ endpoint, fetchImpl });
+    expect(photo!.uri).toBe(`http://localhost:3030/static${signed}`);
+    expect(photo!.thumbnailUri).toBe(photo!.uri);
+  });
+
   it('throws on a GraphQL error payload', async () => {
     const cfg: CiMemoryClientConfig = { endpoint, fetchImpl: mockFetch({ errors: [{ message: 'boom' }] }) };
     await expect(queryLocatedMedia(cfg)).rejects.toThrow(/boom/);

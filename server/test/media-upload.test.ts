@@ -110,6 +110,18 @@ describe('a file goes in and a usable URL comes back', () => {
     expect(down.headers['cache-control']).toBe('private, max-age=3600');
   });
 
+  it('serves one part of a file, the only way Apple plays a video', async () => {
+    const api = build();
+    const up = await api.inject({ method: 'POST', url: '/api/media', headers: IMAGE, payload: JPEG });
+    const read = (range: string) => api.inject({ method: 'GET', url: new URL(up.json().url).pathname, headers: { range } });
+
+    const part = await read('bytes=2-');
+    expect(part.statusCode).toBe(206);
+    expect(part.headers).toMatchObject({ 'accept-ranges': 'bytes', 'content-range': 'bytes 2-7/8', 'content-length': '6' });
+    expect(part.rawPayload.equals(JPEG.subarray(2))).toBe(true);
+    expect((await read('bytes=8-9')).statusCode).toBe(416);
+  });
+
   it('a video keeps its own kind, so a caller can build the right MediaItem', async () => {
     const api = build();
     const res = await api.inject({

@@ -48,6 +48,7 @@ RUN npm ci --no-audit --no-fund --omit=dev --workspace server \
 FROM ${ATLAS_REGISTRY}/denoland/deno:debian-2.9.9@sha256:e67caa938875cd44bfa65eb1eca61b5a3f8468da63180d0bdbec293523af3458 AS runtime
 WORKDIR /app/server
 ENV NODE_ENV=production
+ENV HOST=0.0.0.0
 ENV ATLAS_DB_PATH=/data/atlas.db
 # Same layout as the npm workspace: hoisted packages in /app/node_modules, the
 # story-schema workspace at /app/packages/story-schema (linked from

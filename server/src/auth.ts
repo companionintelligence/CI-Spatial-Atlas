@@ -262,6 +262,14 @@ export function assertAuthSafeToBoot(env: NodeJS.ProcessEnv = process.env): void
 }
 
 /**
+ * The address to listen on. With authentication off every request runs as the developer, so only this
+ * computer may ask. A container has to answer from outside itself, so the image sets HOST.
+ */
+export function listenHost(env: NodeJS.ProcessEnv = process.env): string {
+  return env.HOST || (oidcConfigFromEnv(env) ? '0.0.0.0' : '127.0.0.1');
+}
+
+/**
  * Verify an `Authorization: Bearer …` header and return its auth context.
  *
  * `env` defaults to `process.env` for the Fastify entry point (index.ts);

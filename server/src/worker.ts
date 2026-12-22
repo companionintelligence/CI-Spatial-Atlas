@@ -33,6 +33,7 @@
  */
 
 import { Hono, type Context, type Next } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 
 import {
   canRead,
@@ -58,16 +59,19 @@ import {
   keyBelongsTo,
   mediaKindFor,
   newObjectKey,
+  NO_SUCH_RANGE,
   normaliseContentType,
+  oneRange,
   uploadLimitsFromEnv,
 } from './object-store.js';
 import { r2Delete, r2Get, r2List, r2Put } from './object-store-r2.js';
 import { exchangeAuthorizationCode } from './oidc-exchange.js';
 import { ingest, reconstruct, type ReconstructBackend } from './pipeline.js';
-import { isAddMediaBody, isAddSceneBody } from './request-bodies.js';
+import { isAddMediaBody, isAddSceneBody, isCreateStoryBody, MAX_JSON_BYTES } from './request-bodies.js';
 import type { MediaItem, Scene, Story } from './schema.js';
 import { D1Store } from './store-d1.js';
 import { listStoriesFor, storyFor } from './story-view.js';
+import { VERSION } from './version.js';
 
 export interface Env {
   DB: D1Database;
@@ -294,6 +298,10 @@ app.use('/api/*', async (c, next) => {
   await next();
 });
 
+const jsonLimit = bodyLimit({ maxSize: MAX_JSON_BYTES, onError: (c) => c.json({ error: 'body_too_large' }, 413) });
+app.use('/api/stories/*', jsonLimit);
+app.use('/api/oidc/*', jsonLimit);
+
 async function requireAuth(c: AppContext, next: Next) {
   const auth = c.get('auth');
   if (!isAuthenticated(auth)) return c.json({ error: 'unauthenticated' }, 401);
@@ -301,7 +309,7 @@ async function requireAuth(c: AppContext, next: Next) {
   await next();
 }
 
-app.get('/healthz', (c) => c.json({ ok: true, service: 'companion-atlas', version: '0.3.3' }));
+app.get('/healthz', (c) => c.json({ ok: true, service: 'companion-atlas', version: VERSION }));
 
 // ── Browser sign-in: the Portal's code is redeemed here, not in the page ──
 // The viewer posts the code it was given with its PKCE verifier. The Portal is called
@@ -394,14 +402,20 @@ app.get('/api/media/o/*', async (c) => {
   const key = requestedKey(c);
   if (!isUploadKey(key)) return c.json({ error: 'not_found' }, 404);
 
-  const object = await r2Get(c.env.MEDIA, key);
+  const range = oneRange(c.req.header('range'));
+  const object = await r2Get(c.env.MEDIA, key, range);
   if (!object) return c.json({ error: 'not_found' }, 404);
+  if (object === NO_SUCH_RANGE) return c.json({ error: 'no_such_range' }, 416, { 'accept-ranges': 'bytes' });
 
+  const part = range && object.range && 'offset' in object.range ? object.range : undefined;
+  const { offset = 0, length = object.size - offset } = part ?? {};
   return new Response(object.body, {
-    status: 200,
+    status: part ? 206 : 200,
     headers: {
+      ...(part && { 'content-range': `bytes ${offset}-${offset + length - 1}/${object.size}` }),
+      'accept-ranges': 'bytes',
       'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream',
-      'content-length': String(object.size),
+      'content-length': String(length),
       // Two independent guards against an uploaded file being interpreted
       // as a document on this origin — see media.ts for the full reasoning.
       'x-content-type-options': 'nosniff',
@@ -438,8 +452,8 @@ app.get('/api/stories', async (c) =>
 );
 
 app.post('/api/stories', requireAuth, async (c) => {
-  const body = await c.req.json<{ title?: string; description?: string }>().catch(() => null);
-  if (!body?.title) return c.json({ error: 'title_required' }, 400);
+  const body: unknown = await c.req.json().catch(() => null);
+  if (!isCreateStoryBody(body)) return c.json({ error: 'invalid_body' }, 400);
   const auth = c.get('auth');
   const store = new D1Store(c.env.DB);
   const story = await store.createStory({
@@ -481,7 +495,7 @@ app.post('/api/stories/:id/media', requireAuth, async (c) => {
   const body: unknown = await c.req.json().catch(() => null);
   if (!isAddMediaBody(body)) return c.json({ error: 'invalid_body' }, 400);
   const { media } = await ingest({ sources: body.sources, hints: { defaultLocation: body.defaultLocation } });
-  for (const m of media) await store.addMedia(story.id, m);
+  await store.addMedia(story.id, media);
 
   let job: string | undefined;
   if (body.reconstruct && body.reconstruct !== 'none') {
@@ -502,7 +516,7 @@ app.post('/api/stories/:id/scenes', requireAuth, async (c) => {
   const body: unknown = await c.req.json().catch(() => null);
   if (!isAddSceneBody(body)) return c.json({ error: 'invalid_body' }, 400);
   const scene: Scene = {
-    id: `scene_${Date.now()}`,
+    id: `scene_${crypto.randomUUID()}`,
     title: body.title,
     narrative: body.narrative,
     time: body.time,

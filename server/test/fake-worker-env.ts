@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import type { Env } from '../src/worker.js';
+import { partOf } from './fake-object-store.js';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -72,12 +73,21 @@ export function fakeR2(): FakeR2 {
         reach();
         objects.set(key, { bytes, httpMetadata });
       },
-      async get(key: string) {
+      async get(key: string, options?: { range?: Headers }) {
         reach();
         const found = objects.get(key);
-        return found
-          ? { body: new Response(found.bytes).body, size: found.bytes.byteLength, httpMetadata: found.httpMetadata }
-          : null;
+        if (!found) return null;
+        const size = found.bytes.byteLength;
+        const range = options?.range?.get('range');
+        const part = range ? partOf(size, range) : { offset: 0, length: size };
+        if (!part) throw new Error('get: The requested range is not satisfiable (10039)');
+        const { offset, length } = part;
+        return {
+          body: new Response(found.bytes.slice(offset, offset + length)).body,
+          size,
+          range: { offset, length },
+          httpMetadata: found.httpMetadata,
+        };
       },
       async list({ prefix, cursor }: { prefix: string; cursor?: string }) {
         reach();

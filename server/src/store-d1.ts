@@ -16,10 +16,15 @@
 
 import { randomUUID } from 'node:crypto';
 import type { MediaItem, Scene, Story } from './schema.js';
-import { jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryStore } from './store.js';
+import {
+  jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryStore, type StorySummary,
+} from './store.js';
 import { listStoriesSql, STORY_OWNER } from './story-sql.js';
 
 const now = () => new Date().toISOString();
+
+/** How often a change is tried when others change the same story at that moment. One of them gets through each time. */
+const CHANGE_TRIES = 20;
 
 export class D1Store implements StoryStore, JobStore {
   constructor(private readonly db: D1Database) {}
@@ -55,29 +60,42 @@ export class D1Store implements StoryStore, JobStore {
     return row ? (JSON.parse(row.doc) as Story) : null;
   }
 
-  async listStories(query?: StoryListQuery): Promise<Story[]> {
+  async listStories(query?: StoryListQuery): Promise<StorySummary[]> {
     const { sql, values } = listStoriesSql(query);
-    return this.stories(sql, values);
+    const { results } = await this.db.prepare(sql).bind(...values).all<StorySummary>();
+    return results ?? [];
   }
 
   async storiesOwnedBy(subject: string): Promise<Story[]> {
-    return this.stories(`SELECT doc FROM stories WHERE ${STORY_OWNER} = ?`, [subject]);
-  }
-
-  private async stories(sql: string, values: string[]): Promise<Story[]> {
-    const { results } = await this.db.prepare(sql).bind(...values).all<{ doc: string }>();
+    const { results } = await this.db
+      .prepare(`SELECT doc FROM stories WHERE ${STORY_OWNER} = ?`)
+      .bind(subject)
+      .all<{ doc: string }>();
     return (results ?? []).map((r) => JSON.parse(r.doc) as Story);
   }
 
+  /**
+   * Change a story as it is at that moment. D1 has no transaction that spans a read and a write, so
+   * the write goes through only while the story is still the one that was read, and otherwise starts
+   * again from the new one.
+   */
+  private async change(id: string, edit: (story: Story) => Partial<Story>): Promise<Story | null> {
+    for (let tries = 0; tries < CHANGE_TRIES; tries++) {
+      const row = await this.db.prepare('SELECT doc FROM stories WHERE id = ?').bind(id).first<{ doc: string }>();
+      if (!row) return null;
+      const story = JSON.parse(row.doc) as Story;
+      const next: Story = { ...story, ...edit(story), id, updatedAt: now() };
+      const { meta } = await this.db
+        .prepare('UPDATE stories SET updated_at = ?, doc = ? WHERE id = ? AND doc = ?')
+        .bind(next.updatedAt, JSON.stringify(next), id, row.doc)
+        .run();
+      if (meta.changes) return next;
+    }
+    throw new Error(`Story ${id} did not hold still for a change`);
+  }
+
   async updateStory(id: string, patch: Partial<Story>): Promise<Story | null> {
-    const existing = await this.getStory(id);
-    if (!existing) return null;
-    const next: Story = { ...existing, ...patch, id, updatedAt: now() };
-    await this.db
-      .prepare('UPDATE stories SET updated_at = ?, doc = ? WHERE id = ?')
-      .bind(next.updatedAt, JSON.stringify(next), id)
-      .run();
-    return next;
+    return this.change(id, () => patch);
   }
 
   async deleteStory(id: string): Promise<boolean> {
@@ -119,28 +137,12 @@ export class D1Store implements StoryStore, JobStore {
       .run();
   }
 
-  async addMedia(storyId: string, media: MediaItem): Promise<MediaItem | null> {
-    const story = await this.getStory(storyId);
-    if (!story) return null;
-    story.media.push(media);
-    story.updatedAt = now();
-    await this.db
-      .prepare('UPDATE stories SET updated_at = ?, doc = ? WHERE id = ?')
-      .bind(story.updatedAt, JSON.stringify(story), storyId)
-      .run();
-    return media;
+  async addMedia(storyId: string, media: MediaItem[]): Promise<MediaItem[] | null> {
+    return (await this.change(storyId, (story) => ({ media: [...story.media, ...media] }))) && media;
   }
 
   async addScene(storyId: string, scene: Scene): Promise<Scene | null> {
-    const story = await this.getStory(storyId);
-    if (!story) return null;
-    story.scenes.push(scene);
-    story.updatedAt = now();
-    await this.db
-      .prepare('UPDATE stories SET updated_at = ?, doc = ? WHERE id = ?')
-      .bind(story.updatedAt, JSON.stringify(story), storyId)
-      .run();
-    return scene;
+    return (await this.change(storyId, (story) => ({ scenes: [...story.scenes, scene] }))) && scene;
   }
 
   async enqueue(kind: JobKind, storyId?: string): Promise<Job> {

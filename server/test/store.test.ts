@@ -34,14 +34,14 @@ describe('InMemoryStore', () => {
   it('adds media + scenes, and returns null for a missing story', async () => {
     const story = await s.createStory({ title: 'T' });
     const media = { id: 'm', kind: 'image', uri: 'u' } as MediaItem;
-    expect((await s.addMedia(story.id, media))?.id).toBe('m');
+    expect(await s.addMedia(story.id, [media])).toEqual([media]);
     expect((await s.getStory(story.id))!.media).toHaveLength(1);
 
     const scene = { id: 'sc', title: 'a' } as Scene;
     expect((await s.addScene(story.id, scene))?.id).toBe('sc');
     expect((await s.getStory(story.id))!.scenes).toHaveLength(1);
 
-    expect(await s.addMedia('missing', media)).toBeNull();
+    expect(await s.addMedia('missing', [media])).toBeNull();
     expect(await s.addScene('missing', scene)).toBeNull();
   });
 
@@ -94,10 +94,25 @@ describe.each([
 
     const first = await store.listStories();
     const { id, updatedAt } = first[STORY_PAGE - 1];
-    const second = await store.listStories({ after: { id, updatedAt: updatedAt! } });
+    const second = await store.listStories({ after: { id, updatedAt } });
     expect(first).toHaveLength(STORY_PAGE);
     expect(first[0].id).toBe(made[0]);
     expect(ids([...first, ...second]).sort()).toEqual([...made].sort());
+  });
+
+  it('keeps every change when several arrive at the same moment', async () => {
+    const { id } = await story('public', 'alice');
+    const photos = ['a', 'b', 'c'].map((name) => ({ id: name, kind: 'image', uri: name }) as MediaItem);
+    await Promise.all([
+      ...photos.map((photo) => store.addMedia(id, [photo])),
+      store.addScene(id, { id: 'arrival', title: 'Arrival' } as Scene),
+      store.updateStory(id, { access: { visibility: 'private', oidcSubject: 'alice' } }),
+    ]);
+
+    const kept = (await store.getStory(id))!;
+    expect(ids(kept.media).sort()).toEqual(['a', 'b', 'c']);
+    expect(ids(kept.scenes)).toEqual(['arrival']);
+    expect(kept.access?.visibility).toBe('private');
   });
 
   it('lists the public stories and the reader’s own', async () => {
@@ -106,7 +121,9 @@ describe.each([
     await story('private');
 
     expect(ids(await store.listStories({ reader: 'alice' })).sort()).toEqual([mine.id, open.id].sort());
-    expect(ids(await store.listStories({ reader: 'anonymous' }))).toEqual([open.id]);
+    expect(await store.listStories({ reader: 'anonymous' })).toEqual([
+      { id: open.id, title: 'Trip', scenes: 0, updatedAt: open.updatedAt, visibility: 'public', owner: 'bob' },
+    ]);
     expect(ids(await store.storiesOwnedBy('alice'))).toEqual([mine.id]);
   });
 

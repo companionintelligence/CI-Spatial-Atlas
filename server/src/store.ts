@@ -36,18 +36,28 @@ export interface StoryListQuery {
   after?: { updatedAt: string; id: string };
 }
 
+/** What a list tells about one story. */
+export interface StorySummary {
+  id: string;
+  title: string;
+  scenes: number;
+  updatedAt: string;
+  visibility: NonNullable<Story['access']>['visibility'] | null;
+  owner: string | null;
+}
+
 export interface StoryStore {
   createStory(input: Partial<Story> & Pick<Story, 'title'>): Promise<Story>;
   getStory(id: string): Promise<Story | null>;
   /** One page of stories, the latest change first. */
-  listStories(query?: StoryListQuery): Promise<Story[]>;
+  listStories(query?: StoryListQuery): Promise<StorySummary[]>;
   storiesOwnedBy(subject: string): Promise<Story[]>;
   updateStory(id: string, patch: Partial<Story>): Promise<Story | null>;
   /** Deletes the story and its jobs. */
   deleteStory(id: string): Promise<boolean>;
   /** Deletes every row kept for one account. */
   deleteAccount(subject: string): Promise<void>;
-  addMedia(storyId: string, media: MediaItem): Promise<MediaItem | null>;
+  addMedia(storyId: string, media: MediaItem[]): Promise<MediaItem[] | null>;
   addScene(storyId: string, scene: Scene): Promise<Scene | null>;
 }
 
@@ -99,12 +109,20 @@ export class InMemoryStore implements StoryStore, JobStore {
     return this.stories.get(id) ?? null;
   }
 
-  async listStories({ reader, after }: StoryListQuery = {}): Promise<Story[]> {
+  async listStories({ reader, after }: StoryListQuery = {}): Promise<StorySummary[]> {
     return [...this.stories.values()]
       .filter((s) => reader === undefined || s.access?.visibility === 'public' || s.access?.oidcSubject === reader)
       .filter((s) => !after || newestFirst(s, after) > 0)
       .sort(newestFirst)
-      .slice(0, STORY_PAGE);
+      .slice(0, STORY_PAGE)
+      .map((s) => ({
+        id: s.id,
+        title: s.title,
+        scenes: s.scenes.length,
+        updatedAt: s.updatedAt ?? '',
+        visibility: s.access?.visibility ?? null,
+        owner: s.access?.oidcSubject ?? null,
+      }));
   }
 
   async storiesOwnedBy(subject: string): Promise<Story[]> {
@@ -128,10 +146,10 @@ export class InMemoryStore implements StoryStore, JobStore {
     for (const story of await this.storiesOwnedBy(subject)) await this.deleteStory(story.id);
   }
 
-  async addMedia(storyId: string, media: MediaItem): Promise<MediaItem | null> {
+  async addMedia(storyId: string, media: MediaItem[]): Promise<MediaItem[] | null> {
     const story = this.stories.get(storyId);
     if (!story) return null;
-    story.media.push(media);
+    story.media.push(...media);
     story.updatedAt = now();
     return media;
   }

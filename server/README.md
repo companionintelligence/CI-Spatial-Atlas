@@ -78,7 +78,8 @@ make unfinished reconstruction jobs run.
   last one. An `unlisted` story opens for whoever has its link and is in nobody
   else's list.
 - Somebody else's story comes without the owner's account id and without the
-  camera data that came with a photo.
+  camera data that came with a photo. The address of a photo uploaded before 1.0.0
+  still holds that id.
 - `DELETE /api/media/o/<key>` deletes one upload, `DELETE /api/stories/<id>` a
   story with the uploads only it used, and `DELETE /api/account` all stories,
   jobs and uploads of the caller. A browser may keep a copy of a photo for up to
@@ -88,10 +89,12 @@ make unfinished reconstruction jobs run.
 
 See [`../.env.default`](../.env.default) for `CI_MEMORY_URL`, optional
 `CI_MEMORY_TOKEN` / `CI_MEMORY_API_KEY`, `OPENCLAW_URL`,
-`HERMES_URL`, `COMPANION_OIDC_*`, and `S3_*`.
+`HERMES_URL`, `COMPANION_OIDC_*`, and `S3_*`. The token and the key serve only requests
+without a sign-in: a signed-in caller reaches the Memory with their own token alone.
 `ATLAS_VIEWER_BASE_URL` has to be the address people open the viewer at, because a
 sign-in that comes back to any other address is refused.
 With no OIDC issuer set, auth is off and every request runs as a single dev subject.
+The server then answers only this computer, unless `HOST` names another address.
 The server refuses to start that way unless `NODE_ENV` is `development` or `test`, or
 `ATLAS_ALLOW_DEV_AUTH=1` is set (`assertAuthSafeToBoot` in `src/auth.ts`). The Cloudflare
 Worker refuses such requests instead (see below).
@@ -126,7 +129,9 @@ it the Worker refuses every `/api/*` request with a 500, the same rule
 server, applied per-request since a Worker has no boot phase.
 
 ```sh
-npm run build          # from the repo root — builds viewer-react/dist
+# From the repo root. The website's licence notices list the Quest package too, because that app is the website.
+node scripts/third-party-notices.mjs --scope web,quest --strict --out /tmp/atlas-notices
+ATLAS_NOTICES_DIR=/tmp/atlas-notices npm run build   # builds viewer-react/dist
 cd server
 npx wrangler d1 migrations apply ci-atlas-prod --remote   # first: the new code needs its tables
 npm run deploy         # wrangler deploy

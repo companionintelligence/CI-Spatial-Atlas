@@ -2,7 +2,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { NO_SUCH_RANGE, type StoredObject } from '../src/object-store.js';
 import { s3ObjectStore } from '../src/object-store-s3.js';
+import { partOf } from './fake-object-store.js';
 
 /**
  * A stand-in for a path-style S3 endpoint that has just been started: it has no
@@ -89,9 +91,19 @@ describe('s3ObjectStore against an S3-shaped endpoint', () => {
         refuse(res, 'NoSuchKey');
         return;
       }
+      const { range } = req.headers;
+      const part = range ? partOf(object.body.length, range) : { offset: 0, length: object.body.length, contentRange: '' };
+      if (!part) {
+        answer(res, 416, '<Error><Code>InvalidRange</Code><Message>The requested range is not satisfiable</Message></Error>');
+        return;
+      }
       res
-        .writeHead(200, { 'Content-Type': object.contentType, 'Content-Length': object.body.length })
-        .end(object.body);
+        .writeHead(range ? 206 : 200, {
+          'Content-Type': object.contentType,
+          'Content-Length': part.length,
+          ...(part.contentRange && { 'Content-Range': part.contentRange }),
+        })
+        .end(object.body.subarray(part.offset, part.offset + part.length));
       return;
     }
     res.writeHead(405).end();
@@ -109,14 +121,20 @@ describe('s3ObjectStore against an S3-shaped endpoint', () => {
     const body = Buffer.from('a small test image, byte for byte');
     await store().put('media/test.png', body, 'image/png');
 
-    const got = await store().get('media/test.png');
-    expect(got).not.toBeNull();
-    expect(got!.size).toBe(body.length);
-    expect(got!.contentType).toBe('image/png');
+    const got = (await store().get('media/test.png')) as StoredObject;
+    expect(got.size).toBe(body.length);
+    expect(got.contentType).toBe('image/png');
+    expect(got.contentRange).toBeUndefined();
+    expect(Buffer.concat(await got.stream.toArray()).equals(body)).toBe(true);
+  });
 
-    const chunks: Buffer[] = [];
-    for await (const chunk of got!.stream) chunks.push(chunk as Buffer);
-    expect(Buffer.concat(chunks).equals(body)).toBe(true);
+  it('reads back one part of a file, and says so when there is no such part', async () => {
+    await store().put('u/a/1.mp4', Buffer.from('0123456789'), 'video/mp4');
+
+    const part = (await store().get('u/a/1.mp4', 'bytes=2-4')) as StoredObject;
+    expect(part).toMatchObject({ size: 3, contentRange: 'bytes 2-4/10' });
+    expect((await part.stream.toArray()).join('')).toBe('234');
+    expect(await store().get('u/a/1.mp4', 'bytes=10-')).toBe(NO_SUCH_RANGE);
   });
 
   it('makes the bucket on the first upload, and only then', async () => {

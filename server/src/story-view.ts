@@ -19,8 +19,8 @@ export async function listStoriesFor(reader: AuthContext, store: StoryStore, aft
   const everyone = reader.scopes.includes('*');
   const stories = await store.listStories({ reader: everyone ? undefined : reader.subject, after: cursor(after) });
   return stories
-    .filter((s) => canList(s.access?.visibility, s.access?.oidcSubject, reader))
-    .map((s) => ({ id: s.id, title: s.title, scenes: s.scenes.length, updatedAt: s.updatedAt }));
+    .filter((s) => canList(s.visibility ?? undefined, s.owner ?? undefined, reader))
+    .map(({ id, title, scenes, updatedAt }) => ({ id, title, scenes, updatedAt }));
 }
 
 function cursor(after: unknown): StoryListQuery['after'] {

@@ -40,10 +40,12 @@ import { canRead, canWrite, isAuthenticated, type AuthContext } from './auth.js'
 import { sceneInstantFromTime } from './compose.js';
 import type { SuiteConnectors } from './connectors.js';
 import { ingest, reconstruct } from './pipeline.js';
+import { MAX_DESCRIPTION, MAX_TITLE } from './request-bodies.js';
 import { LayerAttribution, LayerFormat } from './schema.js';
 import type { Layer, MediaItem, Scene, Story } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
 import { listStoriesFor, storyFor } from './story-view.js';
+import { VERSION } from './version.js';
 
 export interface AtlasDeps {
   store: StoryStore & JobStore;
@@ -92,7 +94,7 @@ export const MCP_MAX_TOOL_INPUT_ELEMENTS = 10_000;
 export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
   const { store, connectors, viewerBaseUrl, apiBaseUrl, auth } = deps;
   const server = new McpServer(
-    { name: 'companion-atlas', version: '0.3.3' },
+    { name: 'companion-atlas', version: VERSION },
     { maxToolInputElements: MCP_MAX_TOOL_INPUT_ELEMENTS },
   );
 
@@ -114,9 +116,9 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       title: 'Create story',
       description: 'Create a new, empty 4D scrapbook story and return its id.',
       inputSchema: {
-        title: z.string().describe('Human-readable story title'),
-        description: z.string().optional(),
-        author: z.string().optional()
+        title: z.string().min(1).max(MAX_TITLE).describe('Human-readable story title'),
+        description: z.string().max(MAX_DESCRIPTION).optional(),
+        author: z.string().max(MAX_TITLE).optional()
       }
     },
     async ({ title, description, author }) => {
@@ -172,7 +174,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       if ('refusal' in gate) return gate.refusal;
 
       const { media } = await ingest({ sources, hints: { defaultLocation } });
-      for (const m of media) await store.addMedia(storyId, m);
+      await store.addMedia(storyId, media);
 
       let job: string | undefined;
       if (backend && backend !== 'none') {
@@ -231,7 +233,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
       const scene: Scene = {
-        id: `scene_${Date.now()}`,
+        id: `scene_${crypto.randomUUID()}`,
         title,
         narrative,
         time,

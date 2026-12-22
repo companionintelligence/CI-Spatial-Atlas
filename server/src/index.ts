@@ -12,7 +12,7 @@
  */
 
 import { buildApi, type ApiDeps } from './api.js';
-import { assertAuthSafeToBoot } from './auth.js';
+import { assertAuthSafeToBoot, listenHost } from './auth.js';
 import { corsPolicyFromEnv } from './cors.js';
 import { createConnectors } from './connectors.js';
 import { registerMcpRoute } from './mcp-http.js';
@@ -31,7 +31,7 @@ try {
 }
 
 const PORT = Number(process.env.PORT ?? 8787);
-const HOST = process.env.HOST ?? '0.0.0.0';
+const HOST = listenHost();
 
 const deps: ApiDeps = {
   store: apiStoreFromEnv(),

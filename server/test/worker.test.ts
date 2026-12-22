@@ -154,6 +154,25 @@ describe('uploads', () => {
     expect(await store.reserveUpload('all-of-it', 'user_alice', 1024 ** 3, 1024 ** 3)).toBe(true);
   });
 
+  it('can be read in parts, the only way Apple plays a video', async () => {
+    const env = deployment();
+    const { key } = (await (await call(env, '/api/media', upload(alice))).json()) as { key: string };
+    const read = (range?: string) => call(env, `/api/media/o/${key}`, { headers: range ? { range } : {} });
+
+    const part = await read('bytes=0-1');
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe(`bytes 0-1/${JPEG.length}`);
+    expect(part.headers.get('content-length')).toBe('2');
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(JPEG.slice(0, 2));
+    expect((await read(`bytes=${JPEG.length}-`)).status).toBe(416);
+
+    for (const range of [undefined, 'bytes=-2', 'bytes=0-1,4-5', 'bytes=3-1']) {
+      const whole = await read(range);
+      expect([whole.status, whole.headers.get('accept-ranges')], range).toEqual([200, 'bytes']);
+      expect((await whole.arrayBuffer()).byteLength, range).toBe(JPEG.length);
+    }
+  });
+
   it('can be deleted by the person who made them, and by nobody else', async () => {
     const media = fakeR2();
     const env = deployment({ MEDIA: media.bucket });
@@ -276,6 +295,18 @@ describe('a body that is not what the route takes is a 400', () => {
     const res = await call(env, `/api/stories/${id}/${route}`, post(body, alice));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'invalid_body' });
+  });
+});
+
+describe('a new story', () => {
+  it.each([
+    [201, { title: 'Trip', description: 'Two weeks' }],
+    [400, { title: ' ' }],
+    [400, { title: 'x'.repeat(301) }],
+    [400, { title: 'Trip', description: 1 }],
+    [413, { title: 'Trip', description: 'x'.repeat(1024 * 1024) }],
+  ])('is a %i for %.60j', async (status, body) => {
+    expect((await call(deployment(), '/api/stories', post(body, alice))).status).toBe(status);
   });
 });
 

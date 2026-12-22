@@ -49,10 +49,11 @@ import { registerMediaRoutes } from './media.js';
 import { objectStoreConfigFromEnv, uploadLimitsFromEnv, type ObjectStore, type UploadLimits } from './object-store.js';
 import { exchangeAuthorizationCode, type TokenExchangeEnv } from './oidc-exchange.js';
 import { ingest, reconstruct } from './pipeline.js';
-import { isAddMediaBody, isAddSceneBody } from './request-bodies.js';
+import { isAddMediaBody, isAddSceneBody, isCreateStoryBody } from './request-bodies.js';
 import type { MediaItem, Scene } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
 import { listStoriesFor, storyFor } from './story-view.js';
+import { VERSION } from './version.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -141,7 +142,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     return story;
   }
 
-  app.get('/healthz', async () => ({ ok: true, service: 'companion-atlas', version: '0.3.3' }));
+  app.get('/healthz', async () => ({ ok: true, service: 'companion-atlas', version: VERSION }));
 
   // ── Browser sign-in: the Portal's code is redeemed here, not in the page ──
   // The same exchange the Worker runs (oidc-exchange.ts), for the local Fastify server.
@@ -183,11 +184,11 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     listStoriesFor(req.auth, store, req.query.after),
   );
 
-  app.post<{ Body: { title: string; description?: string } }>(
+  app.post<{ Body: unknown }>(
     '/api/stories',
     { preHandler: authenticated },
     async (req, reply) => {
-      if (!req.body?.title) return reply.code(400).send({ error: 'title_required' });
+      if (!isCreateStoryBody(req.body)) return reply.code(400).send({ error: 'invalid_body' });
       const story = await store.createStory({
         title: req.body.title,
         description: req.body.description,
@@ -245,7 +246,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
       const { body } = req;
       if (!isAddMediaBody(body)) return reply.code(400).send({ error: 'invalid_body' });
       const { media } = await ingest({ sources: body.sources, hints: { defaultLocation: body.defaultLocation } });
-      for (const m of media) await store.addMedia(req.params.id, m);
+      await store.addMedia(req.params.id, media);
       let job: string | undefined;
       if (body.reconstruct && body.reconstruct !== 'none') {
         const j = await reconstruct(
@@ -270,7 +271,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
       const { body } = req;
       if (!isAddSceneBody(body)) return reply.code(400).send({ error: 'invalid_body' });
       const scene: Scene = {
-        id: `scene_${Date.now()}`,
+        id: `scene_${crypto.randomUUID()}`,
         title: body.title,
         narrative: body.narrative,
         time: body.time,

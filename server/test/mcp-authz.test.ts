@@ -139,16 +139,15 @@ describe('authenticated MCP callers are scoped to what they own', () => {
   it('atlas_create_story records the verified subject as owner', async () => {
     const out = await call(ALICE, 'atlas_create_story', { title: 'Mine' });
     expect(out.isError).toBe(false);
-    const [story] = await store.listStories();
-    expect(story.access).toMatchObject({ visibility: 'private', oidcSubject: 'user_alice' });
+    expect(await store.listStories()).toMatchObject([{ visibility: 'private', owner: 'user_alice' }]);
   });
 
   it('a caller-supplied `author` cannot claim ownership', async () => {
     // `author` is a display name; identity comes only from the verified token.
     await call(MALLORY, 'atlas_create_story', { title: 'Mine', author: 'user_alice' });
-    const [story] = await store.listStories();
+    const [story] = await store.storiesOwnedBy('user_mallory');
     expect(story.author).toBe('user_alice');
-    expect(story.access?.oidcSubject).toBe('user_mallory');
+    expect(await store.storiesOwnedBy('user_alice')).toEqual([]);
   });
 
   it('an ownerless story is writable only by `*`', async () => {
