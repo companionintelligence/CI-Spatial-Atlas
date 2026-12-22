@@ -57,6 +57,10 @@ export function useDeviceLocation({
 }: {
   viewer: Cesium.Viewer | null;
   memories?: readonly LocatedMemory[];
+  /** The first fix after the person turned "Show my location" on. */
+  onFirstFix?: (at: DevicePosition) => void;
+  /** They tapped an alert about this memory. */
+  onAlertOpened?: (memoryId: string) => void;
 }): DeviceLocation {
   const [locating, setLocating] = useState(false);
   const [nearby, setNearby] = useState(false);
