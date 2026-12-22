@@ -1,56 +1,59 @@
 # Third-party software
 
-The third-party software inside the Companion Atlas apps, listed from the lockfiles by
+The third-party software inside the Companion Atlas apps, listed by
 [`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs). Development tools that
 do not ship in an app (Vite, TypeScript, the test runners, the Capacitor CLI) and the
 processing server's dependencies are not listed.
 
 | Part | Ships in | Components | Listed from |
 | --- | --- | ---: | --- |
-| Web viewer | the website, the viewer image, and inside every app | 165 npm packages | `package-lock.json`: the runtime dependencies of `viewer-react` and of the workspace packages it uses, and packages the build copies files from |
+| Web viewer | the website, which the Quest app opens, the viewer image, and inside every other app | 165 npm packages | `package-lock.json`: the runtime dependencies of `viewer-react` and of the workspace packages it uses, and packages the build copies files from |
 | Desktop | the Windows, macOS and Linux installers | 240 Rust crates | `viewer-react/desktop/src-tauri/Cargo.lock`, for each target platform |
 | iOS | the iPhone and iPad app | 9 npm packages, 2 Swift packages | `viewer-react/mobile/package-lock.json`; the Xcode project's `Package.resolved` |
 | Android | the APK and the app bundle | 9 npm packages, 63 Android libraries | `viewer-react/mobile/package-lock.json`; Gradle's `releaseRuntimeClasspath` |
+| Quest | the Meta Quest package, which opens the website in VR | 1 npm package, 12 Android libraries | `QUEST_PACKAGE` in `scripts/third-party-notices.mjs`: what version 1.24.1 of Meta's packaging tool puts in |
 
-The licence texts, with the upstream NOTICE files, are in `THIRD-PARTY-NOTICES.txt`. The
-website and every app carry it in the viewer's `licenses` folder, the desktop installers
-also put it next to the executable (in `Contents/Resources` on macOS), and each release has
-it as a download. [NOTICE.md](NOTICE.md) has the notices that the licences require.
+The license texts, with the upstream NOTICE files, are in `THIRD-PARTY-NOTICES.txt`. The
+website and every app but the Quest app carry it in the viewer's `licenses` folder, and the
+website's copy also covers the Quest package. The desktop installers put it next to the
+executable too (in `Contents/Resources` on macOS), and each release has it as a download.
+[NOTICE.md](NOTICE.md) has the notices that the licenses require.
 
-## Licences
+## Licenses
 
 Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
-| Licence | Web viewer | Desktop | iOS | Android |
-| --- | ---: | ---: | ---: | ---: |
-| MIT | 122 | 61 | 8 | 8 |
-| Apache-2.0 OR MIT |  | 138 |  |  |
-| Apache-2.0 | 18 | 1 |  | 58 |
-| Unicode-3.0 |  | 15 |  |  |
-| ISC | 11 |  | 1 | 1 |
-| Apache-2.0 OR MIT OR Zlib |  | 9 |  |  |
-| BSD-3-Clause | 7 | 2 |  |  |
-| MIT OR Unlicense |  | 5 |  |  |
-| Android SDK License |  |  |  | 4 |
-| 0BSD | 1 |  | 1 | 1 |
-| Apache-2.0 AND MIT |  | 1 | 1 |  |
-| Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT |  | 2 |  |  |
-| (MIT OR Apache-2.0) AND Unicode-3.0 |  | 1 |  |  |
-| 0BSD OR Apache-2.0 OR MIT |  | 1 |  |  |
-| Apache-2.0 AND BSD-3-Clause | 1 |  |  |  |
-| Apache-2.0 OR CC0-1.0 OR MIT-0 |  | 1 |  |  |
-| Apache-2.0 OR MPL-2.0 | 1 |  |  |  |
-| BSD-3-Clause AND MIT |  | 1 |  |  |
-| BSD-3-Clause OR MIT |  | 1 |  |  |
-| CC-BY-4.0 AND MIT | 1 |  |  |  |
-| CC0-1.0 | 1 |  |  |  |
-| MIT AND Zlib | 1 |  |  |  |
-| MPL-2.0 |  | 1 |  |  |
-| OFL-1.1 | 1 |  |  |  |
+| License | Web viewer | Desktop | iOS | Android | Quest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MIT | 122 | 61 | 8 | 8 |  |
+| Apache-2.0 OR MIT |  | 138 |  |  |  |
+| Apache-2.0 | 18 | 1 |  | 58 | 12 |
+| Unicode-3.0 |  | 15 |  |  |  |
+| ISC | 11 |  | 1 | 1 |  |
+| Apache-2.0 OR MIT OR Zlib |  | 9 |  |  |  |
+| BSD-3-Clause | 7 | 2 |  |  |  |
+| MIT OR Unlicense |  | 5 |  |  |  |
+| Android SDK License |  |  |  | 4 |  |
+| 0BSD | 1 |  | 1 | 1 |  |
+| Apache-2.0 AND MIT |  | 1 | 1 |  |  |
+| Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT |  | 2 |  |  |  |
+| (MIT OR Apache-2.0) AND Unicode-3.0 |  | 1 |  |  |  |
+| 0BSD OR Apache-2.0 OR MIT |  | 1 |  |  |  |
+| Apache-2.0 AND BSD-3-Clause | 1 |  |  |  |  |
+| Apache-2.0 OR CC0-1.0 OR MIT-0 |  | 1 |  |  |  |
+| Apache-2.0 OR MPL-2.0 | 1 |  |  |  |  |
+| BSD-3-Clause AND MIT |  | 1 |  |  |  |
+| BSD-3-Clause OR MIT |  | 1 |  |  |  |
+| CC-BY-4.0 AND MIT | 1 |  |  |  |  |
+| CC0-1.0 | 1 |  |  |  |  |
+| Meta SDK License AND Apache-2.0 |  |  |  |  | 1 |
+| MIT AND Zlib | 1 |  |  |  |  |
+| MPL-2.0 |  | 1 |  |  |  |
+| OFL-1.1 | 1 |  |  |  |  |
 
 ## Web viewer (npm)
 
-| Package | Version | Licence |
+| Package | Version | License |
 | --- | --- | --- |
 | [`@babel/runtime`](https://www.npmjs.com/package/@babel/runtime/v/7.29.7) | 7.29.7 | MIT |
 | [`@bufbuild/protobuf`](https://www.npmjs.com/package/@bufbuild/protobuf/v/2.12.1) | 2.12.1 | Apache-2.0 AND BSD-3-Clause |
@@ -220,7 +223,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 ## Desktop (Rust crates)
 
-| Crate | Version | Licence | Platforms |
+| Crate | Version | License | Platforms |
 | --- | --- | --- | --- |
 | [`adler2`](https://crates.io/crates/adler2/2.0.1) | 2.0.1 | 0BSD OR Apache-2.0 OR MIT | macos |
 | [`aho-corasick`](https://crates.io/crates/aho-corasick/1.1.5) | 1.1.5 | MIT OR Unlicense | all |
@@ -433,7 +436,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`webkit2gtk`](https://crates.io/crates/webkit2gtk/2.0.2) | 2.0.2 | MIT | linux |
 | [`webkit2gtk-sys`](https://crates.io/crates/webkit2gtk-sys/2.0.2) | 2.0.2 | MIT | linux |
 | [`webview2-com`](https://crates.io/crates/webview2-com/0.39.1) | 0.39.1 | MIT | windows |
-| [`webview2-com-sys`](https://crates.io/crates/webview2-com-sys/0.39.1) | 0.39.1 | MIT; links the Microsoft WebView2 loader (WebView2LoaderStatic.lib): WebView2 SDK licence (BSD-3-Clause style) | windows |
+| [`webview2-com-sys`](https://crates.io/crates/webview2-com-sys/0.39.1) | 0.39.1 | MIT; links the Microsoft WebView2 loader (WebView2LoaderStatic.lib): WebView2 SDK license (BSD-3-Clause style) | windows |
 | [`winapi-util`](https://crates.io/crates/winapi-util/0.1.11) | 0.1.11 | MIT OR Unlicense | windows |
 | [`window-vibrancy`](https://crates.io/crates/window-vibrancy/0.8.1) | 0.8.1 | Apache-2.0 OR MIT | macos, windows |
 | [`windows`](https://crates.io/crates/windows/0.62.2) | 0.62.2 | Apache-2.0 OR MIT | windows |
@@ -467,7 +470,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 ### Capacitor shell (npm)
 
-| Package | Version | Licence |
+| Package | Version | License |
 | --- | --- | --- |
 | [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
 | [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.6.0) | 8.6.0 | MIT |
@@ -481,7 +484,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 ### Swift packages
 
-| Package | Version | Licence |
+| Package | Version | License |
 | --- | --- | --- |
 | [`capacitor-swift-pm`](https://github.com/ionic-team/capacitor-swift-pm/tree/8.6.0) | 8.6.0 | Apache-2.0 AND MIT |
 | [`ion-ios-geolocation`](https://github.com/ionic-team/ion-ios-geolocation/tree/3.0.0) | 3.0.0 | MIT |
@@ -490,7 +493,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 ### Capacitor shell (npm)
 
-| Package | Version | Licence |
+| Package | Version | License |
 | --- | --- | --- |
 | [`@capacitor/android`](https://www.npmjs.com/package/@capacitor/android/v/8.6.0) | 8.6.0 | MIT |
 | [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
@@ -504,7 +507,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 ### Android libraries (Maven)
 
-| Library | Version | Licence |
+| Library | Version | License |
 | --- | --- | --- |
 | [`androidx.activity:activity`](https://developer.android.com/jetpack/androidx) | 1.11.0 | Apache-2.0 |
 | [`androidx.activity:activity-ktx`](https://developer.android.com/jetpack/androidx) | 1.11.0 | Apache-2.0 |
@@ -570,6 +573,31 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`org.jetbrains.kotlinx:kotlinx-coroutines-play-services`](https://github.com/Kotlin) | 1.10.2 | Apache-2.0 |
 | [`org.jspecify:jspecify`](https://jspecify.dev) | 1.0.0 | Apache-2.0 |
 
+## Quest
+
+### Code from the packaging tool (npm)
+
+| Package | Version | License |
+| --- | --- | --- |
+| [`@meta-quest/bubblewrap-core`](https://www.npmjs.com/package/@meta-quest/bubblewrap-core/v/1.24.1) | 1.24.1 | Apache-2.0 |
+
+### Android libraries (Maven)
+
+| Library | Version | License |
+| --- | --- | --- |
+| [`androidx.annotation:annotation`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
+| [`androidx.arch.core:core-common`](https://developer.android.com/jetpack/androidx) | 2.0.0 | Apache-2.0 |
+| [`androidx.browser:browser`](https://developer.android.com/jetpack/androidx) | 1.4.0 | Apache-2.0 |
+| [`androidx.collection:collection`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
+| [`androidx.concurrent:concurrent-futures`](https://developer.android.com/jetpack/androidx) | 1.0.0 | Apache-2.0 |
+| [`androidx.core:core`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
+| [`androidx.interpolator:interpolator`](https://developer.android.com/jetpack/androidx) | 1.0.0 | Apache-2.0 |
+| [`androidx.lifecycle:lifecycle-common`](https://developer.android.com/jetpack/androidx) | 2.0.0 | Apache-2.0 |
+| [`androidx.lifecycle:lifecycle-runtime`](https://developer.android.com/jetpack/androidx) | 2.0.0 | Apache-2.0 |
+| [`androidx.versionedparcelable:versionedparcelable`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
+| [`com.google.guava:listenablefuture`](https://github.com/google/guava) | 1.0 | Apache-2.0 |
+| [`com.meta.androidbrowserhelper:androidbrowserhelper`](https://github.com/meta-quest/bubblewrap) | 2.5.0 | Meta SDK License AND Apache-2.0 |
+
 ---
 
-_Generated by [`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs) (web: 165 npm packages, desktop: 240 crates, ios: 9 npm packages, ios: 2 Swift packages, android: 9 npm packages, android: 63 Android libraries). Regenerate it rather than editing it: after `npm install` at the root and in viewer-react/mobile and `npx cap sync android`, run `node scripts/third-party-notices.mjs --scope web,desktop,ios,android --gradle viewer-react/mobile/android --docs`._
+_Generated by [`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs) (web: 165 npm packages, desktop: 240 crates, ios: 9 npm packages, ios: 2 Swift packages, android: 9 npm packages, android: 63 Android libraries, quest: 12 Android libraries). Regenerate it rather than editing it: after `npm install` at the root and in viewer-react/mobile and `npx cap sync android`, run `node scripts/third-party-notices.mjs --scope web,desktop,ios,android,quest --gradle viewer-react/mobile/android --docs`._

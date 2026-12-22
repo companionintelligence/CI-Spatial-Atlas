@@ -32,6 +32,15 @@ test('the Store package opens the files that the installers register', () => {
   assert.deepEqual(types, config.bundle.fileAssociations.flatMap(({ ext }) => ext));
 });
 
+test('the Store package may ask for a position, and names its capabilities in the order Windows takes', () => {
+  const [, list] = /<Capabilities>([^]*)<\/Capabilities>/.exec(manifest(config, 'x64', env));
+  assert.deepEqual([...list.matchAll(/<([\w:]+) Name="([^"]+)"\/>/g)].map(([, kind, name]) => [kind, name]), [
+    ['Capability', 'internetClient'],
+    ['rescap:Capability', 'runFullTrust'],
+    ['DeviceCapability', 'location'],
+  ]);
+});
+
 test('the Store package holds the app, its licences and an icon of every size', () => {
   const made = mkdtempSync(path.join(tmpdir(), 'atlas-msix-test-'));
   // `npm run notices` writes the real ones. Any file will do here.

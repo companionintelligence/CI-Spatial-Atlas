@@ -6,7 +6,7 @@ name: Mobile Release
 #
 # Manual dispatch only (org CI policy: no push, pull_request or schedule triggers):
 #   gh workflow run mobile-release.yml --ref main
-#   gh workflow run mobile-release.yml --ref main -f mode=upload -f platform=ios -f version_name=1.0 -f build_number=5
+#   gh workflow run mobile-release.yml --ref main -f mode=upload -f platform=ios
 #
 # mode:
 #   dry-run (default)  builds the release configurations, reads no signing secrets and keeps
@@ -18,7 +18,8 @@ name: Mobile Release
 # Nothing here submits for App Store review or releases to Google Play production.
 #
 # Version and build number come from viewer-react/mobile/ios/version.xcconfig, which both stores
-# read. version_name and build_number replace them for one run.
+# read. A store takes a build number once, so raise it there before every upload. version_name and
+# build_number replace the two for one run.
 #
 # xcode_version picks the Xcode on the runner: 27.x builds on the xcode-27 runner and 26.x on
 # macos-26. App Store Connect needs the iOS 26 SDK now and the iOS 27 SDK from April 2027.
@@ -63,7 +64,7 @@ on:
           - android
         default: both
       version_name:
-        description: 'Version shown in the stores, such as 1.0. Empty keeps version.xcconfig.'
+        description: 'Version shown in the stores, such as 1.0.0. Empty keeps version.xcconfig.'
         type: string
         default: ''
       build_number:

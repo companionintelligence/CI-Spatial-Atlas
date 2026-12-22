@@ -110,14 +110,15 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Sign-on for the web build (docs/DISCOVERY.md, "Sign-on"). These identify the
-      # public client and its redirect, so they are plain values, not secrets. All three
-      # are needed together: the viewer shows "Sign in with Companion" only when set.
+      # The Quest app opens this site instead of carrying the viewer, so the site's notices
+      # name the software in that package too.
+      - name: Third-party notices
+        run: node scripts/third-party-notices.mjs --scope web,quest --strict --out "$RUNNER_TEMP/notices"
+
       - name: Build viewer-react
         run: npm run build
         env:
-          # The build then fails on any licence it cannot account for.
-          ATLAS_NOTICES_STRICT: '1'
+          ATLAS_NOTICES_DIR: ${{ runner.temp }}/notices
           VITE_CESIUM_ION_TOKEN: ${{ inputs.deploy && secrets.VITE_CESIUM_ION_TOKEN || '' }}
           VITE_ARCGIS_API_KEY: ${{ inputs.deploy && secrets.VITE_ARCGIS_API_KEY || '' }}
           # The existing key works for Embed. Keep direct billed services
@@ -125,16 +126,15 @@ jobs:
           VITE_GOOGLE_MAPS_API_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_DIRECT_KEY || '' }}
           VITE_GOOGLE_STREET_TILES_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_STREET_TILES_KEY || '' }}
           VITE_GOOGLE_MAPS_EMBED_KEY: ${{ inputs.deploy && (secrets.VITE_GOOGLE_MAPS_EMBED_KEY || secrets.VITE_GOOGLE_MAPS_API_KEY) || '' }}
-          VITE_OIDC_ISSUER: https://hub.ci.computer/api/auth
-          VITE_OIDC_CLIENT_ID: companion-atlas
-          VITE_OIDC_REDIRECT_URI: https://atlas.ci.computer/
 
       # Every copy of the viewer carries its licence and those of the software in it.
       - name: Check the licence notices
         run: |
           set -euo pipefail
           test -s viewer-react/dist/licenses/LICENSE.md
-          grep -q '^Web viewer (npm packages):' viewer-react/dist/licenses/THIRD-PARTY-NOTICES.txt
+          notices=viewer-react/dist/licenses/THIRD-PARTY-NOTICES.txt
+          grep -q '^Web viewer (npm packages):' "$notices"
+          grep -q '^Quest app: Android libraries (Maven):' "$notices"
 
       - name: Bundle the Worker (dry run)
         if: ${{ !inputs.deploy }}
@@ -166,13 +166,26 @@ jobs:
         if: inputs.deploy
         run: |
           set -euo pipefail
+          get() { curl --fail --silent --show-error --retry 5 --retry-all-errors "$@"; }
           check() {
-            type=$(curl --fail --silent --show-error --retry 5 --retry-all-errors --output /dev/null --write-out '%{content_type}' "https://atlas.ci.computer$1")
+            type=$(get --output /dev/null --write-out '%{content_type}' "https://atlas.ci.computer$1")
             case "$type" in "$2"*) ;; *) echo "::error::$1 answers as $type, not $2"; exit 1 ;; esac
           }
           check /headset/ text/html
           check /headset/manifest.webmanifest application/manifest+json
           check /.well-known/assetlinks.json application/json
+
+          # viewer-react/public/_headers asks Cloudflare to keep its Web Analytics script out of the pages.
+          # It would add it only for a request that asks for HTML, as a browser does.
+          page=$(get --header 'Accept: text/html' \
+            --user-agent 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/41.0 Chrome/140.0.0.0 VR Safari/537.36' \
+            https://atlas.ci.computer/headset/)
+          case "$page" in
+            *cloudflareinsights*)
+              echo "::error::The deploy worked, but Cloudflare adds its Web Analytics script to /headset/. The Quest app opens that page, and its store listing says there is no analytics. In the Cloudflare dashboard, open the ci.computer zone and add a configuration rule for atlas.ci.computer with 'Disable Real User Monitoring (RUM)'. Section 7 of viewer-react/mobile/STORE_SUBMISSION.md says where."
+              exit 1
+              ;;
+          esac
 
       - name: Summarize
         if: always()

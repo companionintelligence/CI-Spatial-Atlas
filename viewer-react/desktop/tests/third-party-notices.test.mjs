@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -127,6 +127,36 @@ test('a new version of a Swift package fails a strict run until its licence file
     const errors = run.stderr.split('\n').filter((line) => line.startsWith('error: swift '));
     assert.equal(errors.length, 1, `only the changed package: ${errors.join('\n')}`);
     assert.ok(errors[0].startsWith(`error: swift ${name} 9.9.9: `) && errors[0].endsWith(`scripts/licenses/swift/${name}@9.9.9.txt`), errors[0]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Meta's agreement asks for its copyright line, and its helper is built on Google's, which is
+// under Apache-2.0.
+test("the Quest notices carry the terms of Meta's and Google's code in the package", () => {
+  const data = collect('quest');
+  const texts = new Map(data.texts.map((t) => [t.id, t.body]));
+  const helper = data.components.find((c) => c.name === 'com.meta.androidbrowserhelper:androidbrowserhelper');
+  const terms = helper.texts.map((id) => texts.get(id)).join('\n');
+  assert.match(terms, /^Copyright © Meta Platform Technologies, LLC and its affiliates\. All rights reserved\.$/m);
+  assert.match(terms, /Copyright 2019 Google LLC/);
+  assert.match(terms, /Apache License\s+Version 2\.0/);
+});
+
+test('the Quest package turns on no feature, which could add a library that the notices do not list', () => {
+  const { features } = JSON.parse(readFileSync(path.join(root, 'viewer-react/quest/twa-manifest.json'), 'utf8'));
+  assert.deepEqual(features, {}, 'add the libraries of the feature to QUEST_PACKAGE in scripts/third-party-notices.mjs');
+});
+
+test('NOTICE.md and THIRD_PARTY.md are not rewritten from only some of the apps', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'atlas-notices-'));
+  try {
+    for (const file of ['scripts/third-party-notices.mjs', 'scripts/licenses']) cpSync(path.join(root, file), path.join(dir, file), { recursive: true });
+    const run = spawnSync(process.execPath, [path.join(dir, 'scripts/third-party-notices.mjs'), '--scope', 'quest', '--docs'], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /web, desktop, ios, android/);
+    assert.ok(!existsSync(path.join(dir, 'NOTICE.md')) && !existsSync(path.join(dir, 'THIRD_PARTY.md')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,7 +1,7 @@
-// What the release workflows do with key material, which branch and tag they publish from, and what
-// their gated triggers carry, checked by running the workflows' own step text with the platform
-// tools stubbed. Nothing is signed or uploaded. Run by `npm run test:ci`. TEST_BASH=/bin/bash runs
-// the steps under that shell.
+// What the release workflows do with key material, which branch and tag they publish from, what a
+// deploy checks on the live site, and what their gated triggers carry, checked by running the
+// workflows' own step text with the platform tools stubbed. Nothing is signed, uploaded or fetched.
+// Run by `npm run test:ci`. TEST_BASH=/bin/bash runs the steps under that shell.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -291,10 +291,11 @@ test('the bundle-signing step gives the key passwords to jarsigner alone', () =>
 
 // --- which branch and tag may publish -----------------------------------------------------------
 
-test('signing, uploading and deploying run only from main; a dry run goes from any branch', () => {
+test('signing, uploading, publishing and deploying run only from main; a dry run goes from any branch', () => {
   const guards = [
     [step(workflow('mobile-release.yml'), 'Sign and upload only from main'), 'MODE', ['sign', 'upload'], 'dry-run'],
     [step(workflow('deploy-cloudflare.yml'), 'Deploy only from main'), 'DEPLOY', ['true'], 'false'],
+    [step(workflow('publish-image.yml'), 'Publish only from main'), 'PUBLISH', ['true'], 'false'],
   ];
   const dir = scratch();
   const status = (guard, name, value, ref) => run(script(guard), dir, { PATH: process.env.PATH, [name]: value, GITHUB_REF: ref }).status;
@@ -310,13 +311,13 @@ test('signing, uploading and deploying run only from main; a dry run goes from a
   }
 
   // The guard is the first step, so nothing is checked out, built or read before it.
-  for (const [name, first] of [['mobile-release.yml', 'Sign and upload only from main'], ['deploy-cloudflare.yml', 'Deploy only from main']]) {
+  for (const [name, first] of [['mobile-release.yml', 'Sign and upload only from main'], ['deploy-cloudflare.yml', 'Deploy only from main'], ['publish-image.yml', 'Publish only from main']]) {
     const steps = workflow(name).split('\n').filter((line) => /^ {6}- /.test(line));
     assert.equal(steps[0], `      - name: ${first}`);
   }
 });
 
-test('publishing an image moves :latest only for the newest release, and only from main', () => {
+test('publishing an image waits for the branch and the tag, and moves :latest only for the newest release', () => {
   const dir = scratch();
   const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
   const git = (...args) => assert.equal(spawnSync('git', args, { cwd: dir, env }).status, 0, `git ${args.join(' ')}`);
@@ -327,19 +328,34 @@ test('publishing an image moves :latest only for the newest release, and only fr
   const jobs = workflow('publish-image.yml').split('\n  publish-api:\n');
   assert.equal(jobs.length, 2, 'one job for each image');
   for (const job of jobs) {
+    assert.match(job, /\n {4}needs: preflight\n/);
     const compute = script(step(job, 'Compute tags'));
-    const tags = (tag, ref) => {
+    const tags = (tag) => {
       const output = path.join(dir, 'output');
       writeFileSync(output, '');
-      const result = run(compute, dir, { ...env, IMAGE_NAME: 'registry/image', INPUT_TAG: tag, GITHUB_REF: ref, GITHUB_OUTPUT: output });
+      const result = run(compute, dir, { ...env, IMAGE_NAME: 'registry/image', INPUT_TAG: tag, GITHUB_OUTPUT: output });
       assert.equal(result.status, 0, result.stderr);
       return /^tags=(.*)$/m.exec(readFileSync(output, 'utf8'))[1].split(',').slice(1);
     };
-    assert.deepEqual(tags('v0.10.0', 'refs/heads/main'), ['registry/image:v0.10.0', 'registry/image:latest']);
-    assert.deepEqual(tags('v0.9.0', 'refs/heads/main'), ['registry/image:v0.9.0'], 'an older release');
-    assert.deepEqual(tags('v0.10.1-rc.1', 'refs/heads/main'), ['registry/image:v0.10.1-rc.1'], 'a release candidate');
-    assert.deepEqual(tags('feat/x', 'refs/heads/main'), ['registry/image:feat-x'], 'a branch');
-    assert.deepEqual(tags('v0.10.0', 'refs/heads/feat/x'), ['registry/image:v0.10.0'], 'dispatched from a branch');
+    assert.deepEqual(tags('v0.10.0'), ['registry/image:v0.10.0', 'registry/image:latest']);
+    assert.deepEqual(tags('v0.9.0'), ['registry/image:v0.9.0'], 'an older release');
+    assert.deepEqual(tags('v0.10.1-rc.1'), ['registry/image:v0.10.1-rc.1'], 'a release candidate');
+    assert.deepEqual(tags('feat/x'), ['registry/image:feat-x'], 'a branch');
+  }
+});
+
+test('an image is not published under a release tag that names another version', () => {
+  const dir = scratch();
+  writeFileSync(path.join(dir, 'package.json'), '{"version":"1.2.3"}');
+  const check = script(step(workflow('publish-image.yml'), 'Check the tag against the version'));
+  const result = (tag) => run(check, dir, { PATH: process.env.PATH, INPUT_TAG: tag });
+  for (const tag of ['v1.2.3', 'v1.2.3-rc.1', 'feat/x', '435a457']) {
+    assert.equal(result(tag).status, 0, `${tag}: ${result(tag).stderr}`);
+  }
+  for (const tag of ['v1.2.4', 'v1.2.30', 'v1.3.0-rc.1']) {
+    const { status, stdout } = result(tag);
+    assert.equal(status, 1, tag);
+    assert.match(stdout, /^::error::.*1\.2\.3/m, tag);
   }
 });
 
@@ -349,6 +365,31 @@ test('every action is pinned to a commit, with its version beside it', () => {
       assert.match(line, /uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*$/, name);
     }
   }
+});
+
+// --- the live site ------------------------------------------------------------------------------
+
+test('a deploy reports a measurement script that the live headset page gets on its way to a browser', () => {
+  const check = script(step(workflow('deploy-cloudflare.yml'), 'Check the headset page'));
+  // Like the live site: only a request that asks for HTML gets the page with the script in it.
+  const site = (page) => `case "$*" in
+  *'%{content_type}'*/headset/) printf 'text/html; charset=utf-8' ;;
+  *'%{content_type}'*/headset/manifest.webmanifest) printf application/manifest+json ;;
+  *'%{content_type}'*/.well-known/assetlinks.json) printf application/json ;;
+  *'Accept: text/html'*Mozilla/*/headset/) echo '${page}' ;;
+  *) echo '<title>Companion Atlas</title>' ;;
+esac`;
+  const result = (page) => {
+    const dir = scratch();
+    const stub = tools(dir, { fake: { curl: site(page) } });
+    return run(check, dir, stepEnv(dir, stub));
+  };
+  const clean = result('<title>Companion Atlas</title>');
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+
+  const measured = result('<script defer src="https://static.cloudflareinsights.com/beacon.min.js"></script>');
+  assert.equal(measured.status, 1);
+  assert.match(measured.stdout, /^::error::.*Web Analytics.*atlas\.ci\.computer/m);
 });
 
 // --- the phone builds ---------------------------------------------------------------------------

@@ -47,9 +47,10 @@ name: Native Release
 #   Always   LICENSE.md, THIRD-PARTY-NOTICES.txt (merged from the builds) and SHA256SUMS.txt.
 #
 # The tag's X.Y.Z must equal the desktop version (tauri.conf.json) and the Android versionName
-# (viewer-react/mobile/ios/version.xcconfig). With publish, the tag must not exist yet: the
-# release creates it on the commit that was built, and the publish job checks again right before
-# it does.
+# (viewer-react/mobile/ios/version.xcconfig). `npm run test:ci`, which the first job runs, checks
+# that every other place with a version agrees with them. With publish, the tag must not exist yet:
+# the release creates it on the commit that was built, and the publish job checks again right
+# before it does.
 #
 # The repository is public and anyone can unpack these binaries, so the builds are keyless:
 # no VITE_* value at all (no Cesium ion token, no Google Maps key, no Memory URL or token,
@@ -180,7 +181,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::The tag must look like v0.2.0 or v0.2.0-rc.1, not '$TAG'."
+            echo "::error::The tag must look like v1.0.0 or v1.0.0-rc.1, not '$TAG'."
             exit 1
           fi
           version="${TAG#v}"
@@ -1661,24 +1662,32 @@ jobs:
             echo
             echo "## What the apps do, and what they don't do yet"
             echo
-            echo "- They need no server and no account. They open the bundled sample journey, labelled Demo data, on maps that need no key: EOX's satellite, street and terrain maps, NASA imagery, and an offline Natural Earth globe. The satellite map shows about 10 metres per pixel, so a single street looks soft."
+            echo "- They need no server and no account. They open a journey that comes with the app, labeled Sample journey, on maps that need no key: satellite, streets and terrain from EOX, a daily picture from NASA, and a globe inside the app that works offline. The satellite map shows about 10 meters per pixel, so a single street looks soft."
             echo "- Scrapbooks estimate travel from the time and distance between stops. You can correct a suggestion or hide a connection. The dashed line shows an estimate."
-            echo "- Timeline playback, place search, weather, KML, KMZ, GPX and GeoJSON import, KML export, and scrapbook and scene authoring work without a backend. What you author is kept on the device."
-            echo "- No map keys are built in, so there is no Cesium World Terrain, no photoreal 3D buildings and no Street View."
+            echo "- Timeline playback, place search, weather, and scrapbook and scene authoring work without a backend. The apps open KML, KMZ, GPX, GeoJSON and Atlas story files, and export KML and story JSON. What you author is kept on the device."
+            echo "- No map keys are built in, so there is no Cesium World Terrain, no photoreal 3D buildings and no Street View inside Atlas. A Street View link opens Google Maps in your browser."
             echo "- **Desktop:** it cannot connect to Companion Memory yet, and WebXR is not available in it. A double click on a KML, KMZ, GPX or GeoJSON file can open it in Atlas."
             if [ -n "$apk" ]; then
-              echo "- **Android:** Connect to Companion Memory takes the address of a Memory server you run, over HTTPS. It is experimental and has not been tested against a live server. Show my location and Nearby memories work while the app is open."
+              echo "- **Android:** Connect to Companion Memory takes an approval in Companion, or the address of a Memory server you run, over HTTPS. It is experimental and has not been tested against a live server. Show my location and Nearby memory alerts work while the app is open."
             fi
             echo "- Links in stories and map credits open in your browser."
             echo "- The release workflow checked the packages. Physical device testing of this build is still pending."
             echo
             echo "## Installing"
             echo
-            echo "### If you used 0.3.3 or earlier on a computer"
+            echo "### If you used 0.3.3 or earlier"
             echo
-            echo "The app has a new identity since then, so it does not see a map you made in the old version. Before you install this one, open **Import & export** in the old version and choose **Export story JSON**. Then open that file in this version. Keep the originals of photos you added."
+            echo "This version replaces the old app and does not bring along a map you made in it."
+            echo
+            echo "- **Windows and Linux:** before you install this version, open **Import & export** in the old one and choose **Export story JSON**. Then open that file in this version. Keep the originals of photos you added."
+            echo "- **macOS:** the old version cannot save a file. Rename it in Applications before you copy this one there, and keep it as long as you need the map you made in it."
+            if [ -n "$apk" ]; then
+              echo "- **Android:** the old version was signed with another key, so uninstall it first. That deletes what you made in it."
+            fi
             echo
             echo "### Windows"
+            echo
+            echo "The installer makes Atlas the app that opens KML, KMZ, GPX and GeoJSON files. To use another one, choose it in **Settings > Apps > Default apps**."
             echo
             if [ "$WINDOWS_SIGNED" = true ]; then
               echo "The app and its installers carry an Authenticode signature. The installer downloads Microsoft Edge WebView2 if Windows does not have it."
@@ -1721,9 +1730,9 @@ jobs:
               echo "Android installs an update only when it is signed with the same key as the installed app. A later build signed with a different key will not install over this one: you would have to uninstall this version first, which deletes the app's data on the phone, such as drafts, the scrapbook and a saved Memory connection."
             fi
             echo
-            echo "## Licences"
+            echo "## Licenses"
             echo
-            echo "Companion Atlas is licensed under the PolyForm Noncommercial License 1.0.0 (\`LICENSE.md\`). \`THIRD-PARTY-NOTICES.txt\` lists the third-party software in these apps with its licence texts, and where to get the source of the MPL-2.0 components. Each app carries both files too."
+            echo "Companion Atlas is licensed under the PolyForm Noncommercial License 1.0.0 (\`LICENSE.md\`). \`THIRD-PARTY-NOTICES.txt\` lists the third-party software in these apps with its license texts, and where to get the source of the MPL-2.0 components. Each app carries both files too."
           } > notes.md
           cat notes.md
 

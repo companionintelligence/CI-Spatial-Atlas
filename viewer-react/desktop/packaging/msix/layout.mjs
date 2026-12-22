@@ -78,6 +78,8 @@ export function manifest(config, architecture, env) {
   <Capabilities>
     <Capability Name="internetClient"/>
     <rescap:Capability Name="runFullTrust"/>
+    <!-- A packaged app has to name this before Windows lets it ask for a position. Device capabilities come last. -->
+    <DeviceCapability Name="location"/>
   </Capabilities>
   <Applications>
     <Application Id="Atlas" Executable="${EXECUTABLE}" EntryPoint="Windows.FullTrustApplication">
