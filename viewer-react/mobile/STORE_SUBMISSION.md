@@ -16,12 +16,12 @@ These need a person with the company's accounts. None can be done from this repo
 | Store | Once |
 |---|---|
 | All | Publish the [privacy policy](https://ci.computer/privacy/companion-atlas) and [support](https://ci.computer/support/companion-atlas) pages. Reviewers open both. |
-| All | Give reviewers a Companion Memory with sample memories and an account on it, for the optional connection. It must be v2026.12.1 or later, or the sign-in ends after about five minutes. |
+| All | Give reviewers a Companion Memory with sample memories and an account on it, for the optional connection. It must be v2026.12.15 or later, because an older one does not accept **Connect with Companion**. For an address and a password v2026.12.1 is enough; before that, the sign-in ends after about five minutes. |
 | Apple | Accept the current agreements, answer the EU trader question, and give a review contact (name, phone, email). |
 | Apple, for the Mac | Add the macOS platform to the app record. Make a Mac Installer Distribution certificate, and a Mac App Store profile for `com.companionintelligence.atlas`. |
 | Google Play | Create the app, accept Play App Signing, make an upload key and keep it out of git, and make a service account for uploads. |
 | Microsoft | Open a Partner Center account and reserve the name. Copy the three names on its Product identity page into the repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME`. |
-| Meta Horizon | Create the app **before 15 January 2027** (section 9), make a signing key, and answer the privacy questions. |
+| Meta Horizon | Create the app **before 15 January 2027** (section 9), make a signing key, and answer the privacy questions. Before you submit it, keep Cloudflare's measurement script off the website (section 7). |
 | GitHub | Protect `main` and the `production` environment before adding any signing secret. |
 
 ## 2. Listing
@@ -49,7 +49,7 @@ The Mac app is a second platform on the same App Store record. Its description a
 | App Store, iPhone | 1206 x 2622 or 1179 x 2556 (required), 1320 x 2868 (recommended). PNG or JPEG without transparency, up to 10 |
 | App Store, iPad | 2064 x 2752 |
 | Mac App Store | 1280 x 800, 1440 x 900, 2560 x 1600 or 2880 x 1800, up to 10 |
-| Google Play | Icon 512 x 512, feature graphic 1024 x 500, 4 to 8 phone pictures at 1080 x 1920, at least 4 for tablets |
+| Google Play | Icon 512 x 512, feature graphic 1024 x 500, 4 to 8 phone pictures at 1080 x 1920, at least 4 for tablets. From April 2027 also three for foldables: the inner screen at 1:1 and at 4:3, and the outer screen at 10:16. Play takes them already |
 | Microsoft | At least one PNG at 1366 x 768 or larger, four suggested; logo 300 x 300 |
 | Meta Horizon | Five from inside the headset view at 2560 x 1440. Covers 2560 x 1440, 1440 x 1440, 1008 x 1440 and 1080 x 360, hero 3000 x 900, icon 512 x 512. All PNG without transparency. Optional: a background and a transparent foreground for the spatial icon, 512 x 512 each |
 
@@ -69,13 +69,18 @@ credit in the picture. A photo under CC BY or CC BY-SA needs its own credit ther
 | Photon by komoot (place search) | When the person looks a place up, types with **Places** chosen, or asks for a pin's address | The words, with the area of the open memory to about 10 km; for a pin, its place to about 11 m |
 | Wikipedia | On request | A place, rounded to about a kilometer |
 | Meteostat | On request | A weather station and a year |
+| Google Maps, in the person's browser | When they open it from **Street View** | The place of the stop, the place they looked up, or the middle of the map, to about a meter |
 | The person's Memory | After they connect one | Sign-in, what they ask to see, and a scrapbook or the open map when they save it there |
 | Companion Portal (`hub.ci.computer`) | After they choose the Companion approval | Sign-in; its token carries name, email and account id |
-| Hosts named in a story or a layer someone opens | When it is shown | Nothing more |
+| Hosts named in a story or a layer someone opens | When it is shown; for a map layer, also as the map moves | For a map layer, which squares of the map. Otherwise nothing more |
 
-There are no analytics, crash reports, ads or tracking. The device's own position is read only after the person turns
-it on and only while Atlas is on screen. It is never saved or sent. **Show my location** also moves the map there once, so the
-map service is asked for pictures of that area. Opened map files are read on the device.
+The apps have no analytics, crash reports, ads or tracking. The website can differ: Cloudflare can add a script to its
+pages that measures how they load. The Quest app shows the website, so section 7 says how to keep that script off.
+
+The device's own position is read only after the person turns it on and only while Atlas is on screen. It is never saved or
+sent. **Show my location** also moves the map there once, so the map service is asked for pictures of that area. Atlas
+remembers the last map view on the device. That can be the area around the person, if they go there on the map themselves.
+The view that Atlas opens at their position is not kept. Opened map files are read on the device.
 
 A Memory password goes only to that Memory and is never kept. The Memory then makes a key for the device, which it lists as
 "Companion Atlas (iOS)" or "Companion Atlas (Android)". That key, or the Companion approval, stays in the Keychain, or on
@@ -115,7 +120,8 @@ a way for people who cannot sign in.
 
 **Microsoft.** The app can reach personal information: yes, with the policy address above. **Meta.** Atlas uses no
 Platform SDK feature that returns user data, so no Data Use Checkup. The Quest app shows the live website, which also
-uses Cesium ion and Google; the policy covers both.
+uses Cesium ion and Google; the policy covers both. The listing says that there is no analytics. That is true only once
+Cloudflare's script is off the website, so take that step in section 7 first.
 
 ## 4. Age rating
 
@@ -175,7 +181,8 @@ To build and sign on a Mac instead, see the [mobile README](README.md).
 is the app. Deploy it first; after that only a new name, icon, version or packaging needs an upload. Its settings are in
 [`../quest/twa-manifest.json`](../quest/twa-manifest.json): put the app id from the Horizon dashboard in `applicationId`,
 and raise `appVersionCode` for every upload. Keep the signing key outside the repository. The packaging step was written
-against version 1.24.1 of Meta's tool (`npm i -g @meta-quest/bubblewrap-cli`):
+against version 1.24.1 of Meta's tool (`npm i -g @meta-quest/bubblewrap-cli`). After a new version of the tool, compare its
+libraries with `QUEST_PACKAGE` in `scripts/third-party-notices.mjs`.
 
 ```sh
 cd viewer-react/quest
@@ -200,6 +207,20 @@ Android does not trust the app with the page:
 }]
 ```
 
+**Before you submit the Quest app, check that the website has no measurement script.** Cloudflare adds one to a site's
+pages, and on 2026-12-21 the live pages had it. From 1.0.0 on, [`../public/_headers`](../public/_headers) asks Cloudflare to
+send the pages unchanged, which [keeps the script out](https://developers.cloudflare.com/web-analytics/faq/).
+`deploy-cloudflare.yml` looks at the live page after each deploy and ends with an error if the script is there. To look
+yourself, ask the way a browser does, because a plain `curl` never gets the script. This has to print 0:
+
+```sh
+curl -s -H 'Accept: text/html' https://atlas.ci.computer/headset/ | grep -c cloudflareinsights
+```
+
+If it prints more, add a
+[configuration rule](https://developers.cloudflare.com/rules/configuration-rules/create-dashboard/) to the website's zone in
+the Cloudflare dashboard: hostname `atlas.ci.computer`, setting **Disable Real User Monitoring (RUM)**.
+
 ## 8. Before pressing Submit
 
 1. The build number is new, and the build has been opened on a real device of each kind the listing names.
@@ -207,6 +228,7 @@ Android does not trust the app with the page:
 3. The reviewer's Memory answers from outside the company network, and its account still works.
 4. The listing text is true for this build: file types, map styles, number of stops.
 5. The pictures show this build.
+6. For the Quest app, the website carries no measurement script (section 7).
 
 **What reviewers may ask about**
 
@@ -219,15 +241,20 @@ Android does not trust the app with the page:
   > installs no service, driver or start-up item.
 
 - **Microsoft 11.16 (live generative AI).** The desktop app can polish a caption, or draft one from a photo, with a model
-  that the person runs in Ollama on the same computer. The description says so. Say it in Partner Center too, and name
-  Help > Support as the way to report a problem.
-- **Google Play, precise location.** From 27 January 2027 Play asks for a declaration. Use "area-specific
-  actions" and this text:
+  that the person runs in Ollama on the same computer. On Windows, Ollama answers Atlas only after `OLLAMA_ORIGINS` is set
+  to `http://tauri.localhost` and Ollama has been restarted. The description says both. Say them in Partner Center too, so
+  that a tester can try it, and name Help > Support as the way to report a problem.
+- **Google Play, precise location.** Play Console asks for a declaration, which is required from 27 January 2027
+  ([Google's page](https://support.google.com/googleplay/android-developer/answer/17033915)). Choose "area-specific
+  actions" and use this text:
 
   > Nearby memories: while Atlas is open and the person has switched this on, Atlas compares the phone's position with the
-  > places in their own memories, on the device, and shows an alert within 300 metres. An approximate position covers about 3 square
-  > kilometres, so it cannot tell whether the person is that close. The position is kept in memory. It is never
-  > stored, sent or read in the background.
+  > places in their own memories, on the device, again and again as they move, and shows an alert within 300 meters. An
+  > approximate position covers about 3 square kilometers, so it cannot tell whether the person is that close. The location
+  > button is meant for a position at one moment, and on Android 16 and earlier it asks for this same permission. The
+  > position is kept in memory. It is never stored, sent or read in the background. Atlas remembers the last map view on the
+  > phone. That can be the area around the person, if they go there on the map themselves. The view that Atlas opens at
+  > their position is not kept.
 
   On screen the switch is called "Nearby memory alerts". If Google refuses, build without the feature; the
   [mobile README](README.md) says how, under "Precise location".
@@ -243,4 +270,6 @@ Android does not trust the app with the page:
 | 1 February 2027 | Apple | Developer ID certificates from Apple's first authority expire | Sign with one from the G2 authority; the release warns about an older one |
 | 15 February 2027 | Google Play | A limit on memory use, for example 2 GB on phones with 4 GB | Not measured yet |
 | April 2027 | Apple | Built with the iOS 27 SDK; pictures for iPhone Duo with the 27.1 SDK | The release uses Xcode 27 |
-| August 2027 | Google Play | Target API 37 | Now 36 |
+| April 2027 | Google Play | Three foldable pictures (section 2), and an app that fills a foldable's screen and keeps its state when the phone folds | To do. Not tried on a foldable yet |
+| April 2027 | Google Play | A sign-in that comes back on a new phone without a tap (Restore Credentials) | To do. Today a sign-in stays on one phone (section 5) |
+| August 2027 | Google Play | Target API 37. From then on Google requires its location button wherever a precise position is needed only for a moment | Now 36. "Show my location" uses an approximate position, so nothing needs the button |

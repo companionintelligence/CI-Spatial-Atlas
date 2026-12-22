@@ -335,10 +335,11 @@ The server runs without any of them. What is missing is in
 | `dev` | schema build, then `vite` in `viewer-react` | Dev server on `127.0.0.1:4174` |
 | `build` | schema build, then `tsc --noEmit && vite build` | Typecheck + production bundle |
 | `preview` | `vite preview` in `viewer-react` | Serve the production build locally |
-| `test` | Vitest in `viewer-react` + `server` | The fast gate |
+| `test` | schema build, then Vitest in `packages/story-schema`, `viewer-react` and `server` | The fast gate |
 | `typecheck` | schema build, then `tsc --noEmit` in `server` | Type-only check |
 | `lint:canon` | `ci-lint-canon .` | Brand colour and naming lint |
 | `account:new` | `tsx scripts/new-account.ts` | Write a local, git-ignored `.companion-atlas-account.json` |
+| `test:ci` | `node --test` on `scripts/ci` and the offline map server | Checks the release scripts and workflows, and that every version agrees. Needs no `npm install` |
 
 Every script has a `deno task` twin in [`deno.json`](../deno.json).
 `packages/story-schema` must be built before anything that imports

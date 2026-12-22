@@ -32,10 +32,12 @@ you choose. Without them the `storage` service stops and the rest still runs.
 # .env.dev
 COMPANION_OIDC_ISSUER=https://hub.ci.localhost/api/auth   # a local Portal
 CI_MEMORY_URL=http://localhost:3030/graphql               # a local Memory
-CI_MEMORY_API_KEY=                                        # a Memory key that may read
+CI_MEMORY_API_KEY=                                        # a Memory key, for requests without a sign-in
 ```
 
-The API needs the key to read memories: a Portal token for `companion-atlas` may only add them (§2).
+A signed-in person's request reaches the Memory with their own token and nothing else. A Memory takes a
+`companion-atlas` token only for captures (§2), so the API cannot read or save for that person yet. The
+key is for requests without a sign-in, such as those of the MCP server on stdio.
 Signing in works only when `VITE_OIDC_REDIRECT_URI` is the viewer's own address,
 `http://localhost:4174/`, which the dev stack gives the API as `ATLAS_VIEWER_BASE_URL`.
 
@@ -45,8 +47,8 @@ The Portal (better-auth `oidcProvider`, issuer `<portal>/api/auth`) knows Atlas 
 
 | Client | What it is for | What a Memory lets it do |
 |---|---|---|
-| `companion-atlas` | Code and PKCE sign-in in the web viewer, and calls to the Atlas server | Add memories |
-| `companion-atlas-history` | The approval behind **Connect memories**: a code the person approves in the Portal, where they pick one Memory | Read the history of that Memory |
+| `companion-atlas` | Code and PKCE sign-in in the web viewer, and calls to the Atlas server | Send captures, which Atlas does not do yet |
+| `companion-atlas-history` | The approval behind **Connect with Companion**: a code the person approves in the Portal, where they pick one Memory | Read the history of that Memory |
 
 - **Atlas server** ✅ [`server/src/auth.ts`](../server/src/auth.ts) checks a `companion-atlas` token
   against the Portal's published keys, its issuer and its audience. Ed25519 tokens are checked with
@@ -54,13 +56,12 @@ The Portal (better-auth `oidcProvider`, issuer `<portal>/api/auth`) knows Atlas 
   ([`server/src/portal-ml-dsa.ts`](../server/src/portal-ml-dsa.ts)). The viewer asks for an ML-DSA-65
   token only when the Memory's `/api/health` lists it
   ([`viewer-react/src/auth/tokenAlg.ts`](../viewer-react/src/auth/tokenAlg.ts)).
-- **Connect memories** 🟡 [`viewer-react/src/auth/historyGrant.ts`](../viewer-react/src/auth/historyGrant.ts)
+- **Connect with Companion** 🟡 [`viewer-react/src/auth/historyGrant.ts`](../viewer-react/src/auth/historyGrant.ts)
   asks the Portal for a code, sends the person to approve it, and uses the token only at the Memory
   that the Portal names. A browser keeps it for the tab, and the phone apps keep it in secure storage.
 - **Sign in with Companion** 🟡 [`viewer-react/src/auth/portalReturn.ts`](../viewer-react/src/auth/portalReturn.ts)
-  is offered by the web viewer when the build sets `VITE_OIDC_*` and a Memory asks for a sign-in. The
-  phone and desktop apps have no address the Portal can return to, so their builds leave `VITE_OIDC_*`
-  unset.
+  is offered by a web viewer that is built for one Memory (`VITE_MEMORY_URL` and `VITE_OIDC_*`) when that
+  Memory asks for a sign-in. The hosted site and the phone and desktop apps leave `VITE_OIDC_*` unset.
 - **A Memory's own email and password** ✅ [`viewer-react/src/memory/auth.ts`](../viewer-react/src/memory/auth.ts)
   signs in to a server address the person enters, without the Portal. In the phone apps the Memory then
   makes a key for the device ([`deviceKey.ts`](../viewer-react/src/auth/deviceKey.ts)), because its
@@ -86,8 +87,9 @@ Memory answers GraphQL at `/graphql` (port 3030 directly, `/api/graphql` behind 
 
 A Hub installs Atlas from the `ci-atlas` listing in CI-Marketplace (`apps/ci-atlas`), which is the only
 description of it: the viewer image, pinned by digest, with a folder for saved maps and an optional map
-operator key ([`OFFLINE-MAPS.md`](OFFLINE-MAPS.md)). The person enters their Memory's address in Atlas,
-and that Memory must allow the address Atlas is served from (§5).
+operator key ([`OFFLINE-MAPS.md`](OFFLINE-MAPS.md)). This copy cannot open a Memory yet: the Portal does not
+answer its address, and the `ci-memory` listing lets only `https://atlas.ci.computer` in (§5). It shows
+the sample, people's own maps and saved maps.
 
 The API image (`companion-atlas-api`) is not in the listing, so a Hub's assistant cannot make stories
 yet. To add it, the listing needs `hub_integration` for the issuer and the Memory, and `agents` for the

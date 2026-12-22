@@ -6,7 +6,7 @@ WHAT YOU CAN DO
 - Play a journey forwards or backwards, change the speed, or jump to a date.
 - View the globe in 3D, tilt it, or switch to a flat map.
 - Make a map of your own with notes, pins and outlines.
-- Open KML, KMZ, GPX, GeoJSON and Atlas story files from the File menu or the Finder, or drop them on the globe. Export to KML or an Atlas story.
+- Open KML, KMZ, GPX, GeoJSON and Atlas story files from the File menu, or drop them on the globe. KML, KMZ, GPX and GeoJSON files also open from the Finder. Export to KML or an Atlas story.
 - Write scenes and present them as a guided journey.
 - Collect stops in a scrapbook.
 - Choose satellite, street or terrain maps, and add layers such as the past day's earthquakes.
@@ -20,7 +20,7 @@ YOUR DATA
 - Map pictures, place search, weather and Wikipedia articles come from outside services. Each one receives only what it needs to answer, such as the map area or the words you search for.
 
 GOOD TO KNOW
-- Maps, search and lookups need an internet connection. A simple globe is built in for when you are offline.
+- Maps, place search and lookups need an internet connection. A simple globe is built in for when you are offline.
 - Past weather comes from a nearby weather station, so it may not match the exact place.
 - Pictures inside KMZ files are not shown.
 - This version does not connect to Companion Memory.

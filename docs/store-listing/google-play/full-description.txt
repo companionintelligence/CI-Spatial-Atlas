@@ -16,7 +16,7 @@ WHAT YOU CAN DO
 
 YOUR DATA
 - You don't need an account.
-- Your map, your drawings and the files you open stay on your device until you remove them.
+- Your own map, its drawings and the files you open on it stay on your device until you remove them.
 - There is no advertising and no analytics.
 - Map pictures, place search, weather and Wikipedia articles come from outside services. Each one receives only what it needs to answer, such as the map area or the words you search for.
 
@@ -24,7 +24,7 @@ COMPANION MEMORY (OPTIONAL)
 If you have a Companion Memory server, you can connect it to see the places and photos stored there.
 
 GOOD TO KNOW
-- Maps, search and lookups need an internet connection. A simple globe is built in for when you are offline.
+- Maps, place search and lookups need an internet connection. A simple globe is built in for when you are offline.
 - Past weather comes from a nearby weather station, so it may not match the exact place.
 - Pictures inside KMZ files are not shown.
 - Companion Atlas is for personal, noncommercial use.

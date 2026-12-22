@@ -3,11 +3,11 @@
 Tauri 2 packages the Atlas viewer for macOS, Windows and Linux. It bundles the
 built viewer and does not run a Companion Memory server.
 
-The app opens the bundled sample journey, labelled Demo data, and the map files
-and stories you give it. It does not offer Connect to Companion Memory yet: a
-Memory answers a fixed list of app addresses, and this app's are not on it
-(`viewer-react/src/memory/available.ts`). WebXR needs a browser or a headset, so
-it is not available here either.
+The app opens the bundled trip, labelled "Sample journey", a map of your own,
+and the map files and stories you give it. It does not offer Connect to Companion
+Memory yet: a Memory answers a fixed list of app addresses, and this app's are
+not on it (`viewer-react/src/memory/available.ts`). WebXR needs a browser or a
+headset, so it is not available here either.
 
 ```sh
 npm install                  # at the repository root, see its README
@@ -78,8 +78,12 @@ the web bundle and the app:
 The identifier is `com.companionintelligence.atlas` on every channel, the same as
 in the phone apps. The web view keeps what people make under that name, so
 another one would open an empty app. That happened once: up to 0.3.3 it was
-`computer.ci.atlas`. People who made a map in such a version export it there as
-story JSON and open that file in the new one.
+`computer.ci.atlas`. The installers go by the product name, which has not changed,
+so the new app replaces such a version and starts empty. On Windows and Linux,
+people who made a map there export it as story JSON before they install the new
+app, and open that file in it. On a Mac the old version cannot save an export: it
+has no handler for downloads. There they rename the old app before they copy the
+new one to Applications, and keep it as long as they need that map.
 
 ## The window and the menus
 
@@ -116,9 +120,13 @@ Exports are ordinary downloads (`src-tauri/src/downloads.rs`):
 ## Opening files
 
 The app offers to open KML, KMZ, GPX and GeoJSON files (`bundle.fileAssociations`
-in `tauri.conf.json`) and leaves the system's own choice of app alone. A file can
-come from a double click, Open With, File > Open on macOS, or a name on the
-command line. `src-tauri/src/opened_files.rs` keeps it until the page takes it
+in `tauri.conf.json`). On macOS and Linux, and in the Microsoft Store package, it
+only joins the apps that a person can choose. The `.exe` and `.msi` installers go
+further: they register Atlas as the default app for these files without asking,
+because `rank` in that file counts only on macOS.
+
+A file can come from a double click, Open With, File > Open on macOS, or a name on
+the command line. `src-tauri/src/opened_files.rs` keeps it until the page takes it
 (`viewer-react/src/native/desktopShell.ts`). The page can only ask for the next
 file. It never names a path. The app refuses files over 512 MB, which would take
 more memory than the page has.
@@ -147,8 +155,9 @@ Scripts still come only from the app itself (`'self'`) or the blobs it makes.
 Maps and data come over `https:`. Plain `http:` reaches only this computer, for
 photo captions by [Ollama](https://ollama.com) at `http://127.0.0.1:11434`; on
 macOS `src-tauri/Info.plist` allows it too. Ollama answers the app on macOS and
-Linux by default. On Windows it has to be started with
-`OLLAMA_ORIGINS=http://tauri.localhost`.
+Linux by default. On Windows it refuses until the environment variable
+`OLLAMA_ORIGINS` is set to `http://tauri.localhost` and Ollama has been restarted.
+The caption editor names the setting when it gets no answer.
 
 ## Store packages
 

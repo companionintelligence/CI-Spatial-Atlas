@@ -18,5 +18,5 @@ If you have a Companion Memory server, open atlas.ci.computer in the headset's b
 GOOD TO KNOW
 - Atlas needs an internet connection.
 - There is no advertising and no analytics.
-- Map pictures and Wikipedia articles come from outside services. Each one receives only what it needs to answer.
+- Map pictures come from outside services. Each one receives only what it needs to answer, such as the area you look at.
 - Companion Atlas is for personal, noncommercial use.

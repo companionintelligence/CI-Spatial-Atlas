@@ -74,7 +74,7 @@ method and event those use.
 |---|---|---|
 | Saving an export (a download link does nothing in a web view) | the share sheet, with Save to Files | the system's "save as" screen |
 | Sharing a link | the share sheet | the share sheet |
-| Opening a KML, KMZ, GPX or GeoJSON file from another app | Open in Atlas, or Share | Open with, or Share |
+| Opening a KML, KMZ, GPX or GeoJSON file from another app | Open in Atlas, or Share | Share for all four. Open with for KML and KMZ, because Android has no type for the other two |
 | Back | no system gesture for an app to answer | closes the panel on top; with none open, Android takes the gesture and shows the home screen behind the app |
 | A second copy of drawings, scenes, scrapbook drafts and added files, because a phone that runs low on space may clear a web view's storage | files in Application Support | files in the app's private storage |
 | The sign-in | the Keychain, for this device and this install only | a file, encrypted with a key that stays in the phone's Keystore |
@@ -247,11 +247,12 @@ Little, now that Capacitor 8's own template uses API 36, AGP 8.13.0 and UIScene:
   iOS 27 simulators, and the page stays blank.
 - **`ios.contentInset: 'never'`**: the page pads its bars itself with `env(safe-area-inset-*)`.
 - **`MainActivity` answers when Android ends the web view's process**, which happens when memory runs
-  low. It starts the activity again, once. A page that ends within 30 seconds of that closes the app.
+  low. It starts the activity again, once, and hands it a file that was opened in the meantime. A page
+  that ends within 30 seconds of that closes the app.
 - **Folding, resizing and a new text size don't restart the app** (`configChanges` in the manifest),
   because a restart loads the globe again.
 - **The launch screen** shows the mark until the page has its own loading screen
-  (`viewer-react/src/native/splash.ts`), and for 1.5 seconds at the longest.
+  (`viewer-react/src/native/splash.ts`), and for 3 seconds at the longest.
 - **Android system bars.** Targeting 36 forces edge-to-edge. `windowBackground`
   (`values/colors.xml`, `values/styles.xml`) paints the bar strips the app's dark colour
   instead of white, `SystemBars.style: 'DARK'` keeps their icons light, and the page pads
@@ -277,9 +278,11 @@ The forms, the listing, the privacy answers and what only the owner can do are i
 - **Android.** Release builds are minified and shrunk with R8; `proguard-rules.pro` keeps the
   WebView bridge, and `res/raw/keep.xml` what only `capacitor.config.ts` names. Backups, transfers to a
   new phone (`xml/data_extraction_rules.xml`) and cleartext traffic are off. Keystores are git-ignored.
-- **Precise location.** Only the nearby memory alerts need it, so the app asks for approximate until
-  someone turns them on. Google may turn the feature down. Then set `VITE_ATLAS_NEARBY=off` for the web
-  build, and in `AndroidManifest.xml` change the `ACCESS_FINE_LOCATION` line to
+- **Precise location.** Only the nearby memory alerts need it, so on Android 12 and later the app asks
+  for approximate until someone turns them on. Android 7 to 11 and iOS have one question for both, and
+  the position is then precise, unless someone turns that off on an iPhone. Google may turn the feature
+  down. Then set `VITE_ATLAS_NEARBY=off` for the web build, and in `AndroidManifest.xml` change the
+  `ACCESS_FINE_LOCATION` line to
   `<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />`.
 - **One version source.** `ios/version.xcconfig`. `MARKETING_VERSION` is the name on both
   stores. `CURRENT_PROJECT_VERSION` is the iOS build number and the Android `versionCode`, so

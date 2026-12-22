@@ -1,15 +1,16 @@
 Companion Atlas is a globe viewer. You do not need to sign in to review it, and it has no purchases and no ads.
 
 TO TRY IT
-1. Open the app. The card at the top says "Sample journey". Tap "Play journey". A fictional trip plays in time order.
-2. Pause it, then use the bar at the bottom to step through the stops, change the speed or choose a date.
-3. Tap the clock at the top to browse the stops. Tap a stop with a photo to enlarge it.
+1. Open the app. On the card that says "Sample journey", tap "Play journey". A fictional trip plays in time order.
+2. Pause it, or step with the arrows. Then close it with the X at the top. After that, the bar at the bottom plays the stops forwards or backwards, changes the speed and jumps to a date.
+3. Tap the clock at the top to browse the stops, and tap one with a photo. On a small screen, tap its small card to open it. Then tap the photo to enlarge it.
 4. Tap the layers symbol at the top to change the map or add a layer.
-5. Tap "Start my own map" on the card. The three dots at the top then offer "Draw on the globe", to add a note, and "Import & export", to open a KML, KMZ, GPX or GeoJSON file.
+5. Tap the three dots at the top, then "My own map". The three dots then offer "Draw on the globe", to add a note, and "Import & export", to open a KML, KMZ, GPX or GeoJSON file.
 
 NATIVE FEATURES
-- In the layers panel, "Show my location" asks for location when it is turned on. The position is used only while the app is open, is kept in memory, and is not sent or stored.
-- "Nearby memory alerts", in the same place, asks for notifications when it is turned on, and for location if that was not answered yet. It posts a local alert when the device is within 300 m of a stop, only while the app is open.
+- "Show my location" is in the panel of step 4, under "Display". It asks for location when it is turned on, and moves the map there once. The position is used only while the app is open, is kept in memory, and is not sent or stored. The map loads pictures of the area around it from its map service.
+- Atlas remembers the last map view on the device. That can be the area around the person, if they go there on the map themselves. The view that Atlas opens at their position is not kept.
+- "Nearby memory alerts", in the same place, asks for notifications when it is turned on, and for location if that was not answered yet. It posts a local alert when the device is within 300 m of a stop, only while the app is open. Several stops share one alert, and a tap on it opens the nearest.
 - KML, KMZ, GPX and GeoJSON files can be opened in Atlas from other apps. Exports and links go through the system share sheet.
 - An optional Companion Memory sign-in is kept in the device's secure storage.
 
@@ -22,6 +23,7 @@ Everything above works without it. It connects the app to a server that the pers
 
 THIRD-PARTY CONTENT
 - Satellite map: EOxCloudless 2016, CC BY 4.0. Street and terrain maps: EOX::Maps. EOX's site invites applications to use both with credit and a link (https://maps.eox.at). Daily and night pictures: NASA GIBS, open data.
+- Layers that the person can add: OpenTopoMap and OpenSeaMap, both CC BY-SA, and maps and earthquakes from the U.S. Geological Survey, public domain. Each shows its credit on the map.
 - The built-in globe is NASA's Blue Marble.
 - Place search: Photon, using OpenStreetMap data (ODbL).
 - Weather: Meteostat, CC BY 4.0. Articles: Wikipedia, CC BY-SA 4.0, linked. Both are requested only when the person taps the button.

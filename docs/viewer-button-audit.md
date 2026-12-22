@@ -63,4 +63,4 @@ This is a record of 2 November 2026. Controls added or renamed since then are no
 
 - The phone top bar stays icon-only. Labels would need another 12px of height, and every icon has a title.
 - The projection cycle button on phones reads "2D" or "3D". It is the phone's compact form of the segmented control.
-- The Sign in with Companion button stays on the Memory sign-in screen. It needs the `VITE_OIDC_*` values in a production build, and the browser token exchange needs its CORS fix deployed first.
+- The Sign in with Companion button shows only in a build for one Memory, which sets `VITE_MEMORY_URL` and the `VITE_OIDC_*` values. A Memory takes its token only for captures, so it opens no history yet.

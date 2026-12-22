@@ -29,7 +29,7 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 | | |
 |---|---|
 | **Try it** | [atlas.ci.computer](https://atlas.ci.computer), or a [desktop / Android pre-release](#desktop-and-android-pre-releases) |
-| **Version** | 0.3.3 pre-release (2026-12-21) — see [`CHANGELOG.md`](CHANGELOG.md) |
+| **Version** | 1.0.0 — see [`CHANGELOG.md`](CHANGELOG.md) |
 | **Stack** | TypeScript · React + **Resium/CesiumJS** (desktop + mobile) · React-Three-Fiber + `@react-three/xr` (WebXR) · Fastify / Hono + MCP SDK (server) · Tauri 2 (desktop) · Capacitor 8 (iOS + Android) · Docker Compose |
 | **License** | [PolyForm Noncommercial 1.0.0](LICENSE.md) — free for personal, research and nonprofit use; see [§ License](#license) |
 
@@ -54,7 +54,7 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
   with `?renderer=cesium` or `?renderer=xr`. `/headset/` is the headset globe
   on a page of its own that opens in VR by itself.
 - **Many inputs, one `Story`.** Load a URL, a local draft or a Memory query, or
-  import KML, GPX, GeoJSON or an Atlas story file. GPX waypoints, routes and
+  import KML, KMZ, GPX, GeoJSON or an Atlas story file. GPX waypoints, routes and
   track segments reach both the web and WebXR views. Any
   `companion.atlas/story@1` document loads via `?story=<url>`; legacy Atlas
   *and* CI-Earth-2 documents both normalize through `loadStory`.
@@ -64,13 +64,14 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 - **Rooftop and Street View.** 3D buildings load on demand and fly to the
   selected memory in one click; Atlas keeps an aerial view where no height is
   available. **Street View** opens an interactive panorama inside Atlas where
-  Google coverage exists.
+  Google coverage exists. Without a Google key it links to Google Maps instead.
 - **Companion Memory.** Choose **Connect memories** and approve history access
   in Companion. An interruption keeps the pending approval usable until it
   expires. A manually entered server is a separate connection and never
-  receives the Companion history grant. When a Memory advertises ML-DSA-65 on
-  `/api/health`, sign-in asks Portal for a post-quantum token and falls back to
-  Ed25519 if the Memory refuses it ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
+  receives the Companion history grant. The separate sign-in of a viewer built for
+  one Memory opens no history yet. It asks the Portal for a post-quantum token when
+  that Memory lists ML-DSA-65 on `/api/health`, and for an Ed25519 one after a
+  refusal ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 - **Spatial scrapbook.** Collect memories into a draft, let the Companion curate
   it, and save it back to Memory as a shareable story.
 - **Timeline playback.** Scrub or play the journey in time order with day/night
@@ -189,8 +190,8 @@ npm install
 npm run dev
 ```
 
-Visit `http://127.0.0.1:4174`. With no configuration the viewer renders the
-bundled sample journey on offline imagery and labels it as demo data.
+Visit `http://127.0.0.1:4174`. With no configuration the viewer opens the
+bundled trip, labelled "Sample journey", on EOX's satellite map.
 
 Under [Deno](https://deno.com) 2.9+, `deno.json` mirrors every package's npm
 scripts as tasks (root, `server/`, `packages/story-schema/`, `viewer-react/`):
@@ -296,7 +297,7 @@ a sample journey, labelled as one, and the files you import.
 | Windows 10 and 11 (x64), Windows 11 on ARM | `.exe` installer; `.msi` for administrators | If unsigned: in SmartScreen, click More info, then Run anyway. |
 | macOS 13.3 or later | universal `.dmg` (Apple silicon and Intel) | If not notarized: open the app once and close the message, then go to System Settings > Privacy & Security and click Open Anyway. |
 | Linux, x86_64 and ARM64 | `.deb` (Ubuntu 22.04, Debian 12 and later) or `.rpm` (Fedora, openSUSE) | Installs WebKitGTK 4.1 as a dependency. |
-| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. The ones up to 0.3.3 have throwaway keys, so uninstall them first. |
+| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. The ones up to 0.3.3 have throwaway keys, so uninstall them first. That deletes what you made in them. |
 
 Windows and macOS files are signed only when the release is run with signing;
 unsigned ones end in `_unsigned`, and each release's notes say what is signed.
@@ -304,12 +305,18 @@ Each release includes `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` and
 `SHA256SUMS.txt`.
 
 The desktop app opens the sample journey, a map of your own, and your KML, KMZ,
-GPX, GeoJSON and story files. It does not connect to Companion Memory yet. If
-you used 0.3.3 or earlier, export your story as JSON there first: the app has a
-new identity and starts empty. On Android, **Connect to Companion Memory**
-reaches a Memory server you run, over HTTPS; it is experimental. These are
+GPX, GeoJSON and story files. It does not connect to Companion Memory yet. On
+Android, **Connect to Companion Memory** takes an approval in Companion, or the
+address of a Memory server you run, over HTTPS; it is experimental. These are
 pre-releases, not store builds. Details:
 [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md).
+
+**If you used 0.3.3 or earlier on a computer,** the new app replaces it and
+starts empty, because it has a new identity. On Windows and Linux, open
+**Import & export** in the old version and choose **Export story JSON** before
+you install the new one. Then open that file in the new app. On a Mac the old
+version cannot save a file. Rename it in Applications before you copy the new
+app there, and keep it as long as you need the map you made in it.
 
 ### iOS and Android (Capacitor)
 
@@ -376,9 +383,10 @@ visitor's cookies, so that they also arrive behind a Hub's sign-in.
 **An installed Atlas starts at `/`, so it loses URL parameters.** Every launch
 from the home screen drops them, `?memory=` and `?story=` included. An address that the person
 enters under **Connect memories** is kept on the device and used at the next
-launch; one that came from a link is not. The same goes for an Atlas on a Companion
-Hub: it opens the sample until the person enters an address, unless its bundle was
-built with `VITE_MEMORY_URL` (a build argument in `viewer-react/Dockerfile`).
+launch; one that came from a link is not. A bundle built with `VITE_MEMORY_URL`
+(a build argument in `viewer-react/Dockerfile`) opens that Memory every time. The
+copy on a Companion Hub is built without it, and cannot open the Memory of that
+Hub yet ([`docs/INTEGRATION.md`](docs/INTEGRATION.md), section 4).
 
 The image's nginx config serves `/sw.js` with `Cache-Control: no-cache` and
 both manifests as `application/manifest+json`. To check
@@ -443,7 +451,7 @@ publishes unless asked.
 | [`critical-recovery.yml`](.github/workflows/critical-recovery.yml) | Pull requests, nightly, manual | Focused story-persistence, Memory import and authorization tests |
 | [`build.yml`](.github/workflows/build.yml) | Manual | Full test suites, viewer build, and both container images (built and booted, not pushed) |
 | [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker; with `deploy=true`, which works only from `main`, applies D1 migrations and deploys to atlas.ci.computer |
-| [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; pushes with `publish=true`. `:latest` moves only when the newest `vX.Y.Z` is published from `main` |
+| [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; with `publish=true`, which works only from `main`, pushes them. `:latest` moves only for the newest `vX.Y.Z` |
 | [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux, on x64 and ARM64 |
 | [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build. No later build can update the APK |
 | [`mobile-release.yml`](.github/workflows/mobile-release.yml) | Manual | App Store IPA and Play app bundle; `mode=sign` signs and `mode=upload` sends to TestFlight and Play internal testing, both only from `main` |
@@ -458,9 +466,10 @@ gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publ
 ```
 
 Each release is a `vX.Y.Z` tag, and the tag must match the version in every
-`package.json`, `viewer-react/desktop` and
-`viewer-react/mobile/ios/version.xcconfig` (see the head of
-[`CHANGELOG.md`](CHANGELOG.md)).
+`package.json`, `viewer-react/desktop`,
+`viewer-react/mobile/ios/version.xcconfig`,
+`viewer-react/quest/twa-manifest.json` and `server/src/version.ts` (see the head
+of [`CHANGELOG.md`](CHANGELOG.md)). A test compares them.
 
 ### Agent customization files
 

@@ -8,8 +8,8 @@ store forms stay in [`viewer-react/mobile/STORE_SUBMISSION.md`](../viewer-react/
 
 | Where | What people get | Route | What stands in the way |
 |---|---|---|---|
-| Web, and the installable web app | The full viewer at `atlas.ci.computer` | `deploy-cloudflare.yml` | Nothing. Production is one version behind |
-| Companion Hub | The viewer, with offline maps | Images, then `CI-Marketplace` | Listing still names the earlier version |
+| Web, and the installable web app | The full viewer at `atlas.ci.computer` | `deploy-cloudflare.yml` | Nothing. Production still runs an earlier version |
+| Companion Hub | The viewer, with offline maps | Images, then `CI-Marketplace` | Listing still names the earlier version, and promises a connection to the Hub's Memory that does not work yet |
 | iPhone and iPad | The Capacitor app | App Store, record already open | Privacy and support pages, listing, review |
 | Android phones, tablets, foldables, Chromebooks | The Capacitor app | Google Play | App record, upload key, screenshots |
 | Samsung Galaxy phones | The same Android app | Galaxy Store, after Play | Seller account. Use the Play-signed file |
@@ -36,9 +36,10 @@ These are the defaults the work follows. Each can still be changed by the owner.
    the App Store record. The Quest package is `com.companionintelligence.atlas.quest`.
 3. **Version 1.0.0, build 9 or later, everywhere.** The App Store record is already 1.0. Build 8 went
    out in a test APK, and a number is never used twice.
-4. **Connect to Companion Memory** is part of the phone apps, the web and the Hub. The desktop app hides
-   it until Companion Memory accepts the desktop app's address. `VITE_ATLAS_CONNECT=off` makes a build
-   without it, in case a store asks for one.
+4. **Connect to Companion Memory** is part of the phone apps and the web. The copy on a Hub cannot open
+   that Hub's Memory yet, because neither the Portal nor the Memory answers its address. The desktop app
+   hides it until Companion Memory accepts the desktop app's address. `VITE_ATLAS_CONNECT=off` makes a
+   build without it, in case a store asks for one.
 5. **Your own map comes first.** Without an account a person can start a map, open KML, KMZ, GPX and
    GeoJSON files, draw, and find it all there the next time.
 6. **Nothing leaves the device unannounced.** Place search says where the words go, a pin's address is
@@ -67,7 +68,8 @@ These are the defaults the work follows. Each can still be changed by the owner.
 - Create and keep the signing keys, and put them in the protected `production` environment. Limit that
   environment to `main` with a required reviewer before the first secret goes in.
 - Approve the privacy policy, the support page and the store terms.
-- Give reviewers a demo Memory account that stays online, or choose the build without Connect.
+- Give reviewers a demo account on a Companion Memory that stays online, v2026.12.15 or later, or choose
+  the build without Connect.
 - Answer the age-rating, privacy and content questions, and press Submit.
 - Try the apps on real hardware: an iPhone, an iPad, an Android phone, a foldable, a Windows PC, a Linux
   desktop, a Quest 3S and a Quest 3.
@@ -80,5 +82,5 @@ These are the defaults the work follows. Each can still be changed by the owner.
 | 2027-01-27 | Google Play asks why an app needs precise location |
 | 2027-02-01 | Developer ID certificates from Apple's old authority stop signing; Google asks for the trader status |
 | 2027-02-15 | Google Play limits memory use |
-| April 2027 | iOS 27 SDK for App Store uploads. On Google Play, foldable quality and sign-in restore |
+| April 2027 | iOS 27 SDK for App Store uploads. On Google Play, three foldable pictures, an app that fits a foldable, and a sign-in that comes back on a new phone |
 | August 2027 | Google Play asks for target API 37, which means Capacitor 9 |

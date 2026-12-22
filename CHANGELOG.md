@@ -4,8 +4,94 @@ Notable changes to Companion Atlas. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); dates are UTC. This project
 follows [Semantic Versioning](https://semver.org/) from 0.2.0 on. Each release is a
 git tag `vX.Y.Z` (`v0.1.0` and `v0.1.1` predate this policy) and sets the same
-version in every `package.json`, in `viewer-react/desktop` and in
-`viewer-react/mobile/ios/version.xcconfig`.
+version in every `package.json`, in `viewer-react/desktop`, in
+`viewer-react/mobile/ios/version.xcconfig`, in `viewer-react/quest/twa-manifest.json`
+and in `server/src/version.ts`. A test compares them.
+
+## 1.0.0 — unreleased
+
+The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS and Windows, with downloads for Linux, next to the web.
+
+### Added
+- **Your own map.** "Start my own map" opens an empty map. Its notes, drawings, scenes and files stay on the device and are there at the next start. The phone apps keep a second copy, because a phone can clear a web page's storage.
+- **KMZ files.** Atlas opens what Google Earth and My Maps export, without unzipping it first.
+- **Files, sharing and Back in the apps.** Exports go through the share sheet on iPhone and iPad and the file picker on Android, links through the system's share sheet, and KML, KMZ, GPX and GeoJSON files open in Atlas from other apps. Android's Back closes the top panel.
+- **About Atlas**, with the privacy policy, support, map, weather and photo credits, software licences and the version.
+- **Delete everything on this device**, in About Atlas. An account on a Companion Memory can be deleted from the connected view, and its only administrator is asked who takes over.
+- **Report this story**, for a story that somebody shared.
+- **Straight into VR.** `/headset/` opens Atlas in VR on a Quest 3 or 3S, and the new Quest app shows that page. Waiting, an empty Memory and a lost connection are said inside VR, each with something to do next.
+- **Every control in VR is also a row** in the list on your other hand: recenter, next and previous stop, play, route, comfort settings and leaving. The list works with controllers, with hands, and by looking and pinching. The comfort settings let you choose the hand that points.
+- The installed web app opens KML, KMZ, GPX and GeoJSON files in Chrome and Edge on a computer.
+- The desktop app opens map files from the file manager, has a menu bar and remembers its window. On the Mac it asks where to save an export. On Windows the installers make it the default app for these files. There are ARM64 builds for Windows and Linux.
+- **A credit for your own layers.** The form that adds a layer has a field for it, and the map shows it.
+- The Atlas server can delete an uploaded file, a story with its files, and everything it keeps for an account.
+
+### Changed
+- **The maps come from EOX.** Satellite, streets and terrain need no key now. Esri asks for an account, which an app from a store cannot carry; set `VITE_ARCGIS_API_KEY` to use Esri's pictures. OpenStreetMap's own tile server and CARTO's dark layer are gone. The satellite map ends at ten meters a pixel, so journeys and searches stop a little higher, where it is sharp.
+- **Places are looked up only when you ask.** Typing in the search box looks through the memories on the device. "Look up … on the map" and "Find the address" say where they send it.
+- **Signing in from a phone lasts.** The Companion approval opens over the app and stays for as long as you open Atlas at least once a week. It needs Companion Memory v2026.12.15 or later. After a password sign-in, a Memory from v2026.12.1 on gives the phone a key of its own. "Disconnect" ends it on the server too, and so does a new sign-in. Atlas says so when it could not.
+- On Android 12 and later, Atlas asks for an approximate position. Only nearby alerts ask for a precise one, when you turn them on.
+- The map draws less while nothing moves, which saves battery. When it stops with an error it says so and offers to reload.
+- The headset view no longer downloads the map's engine, which was three quarters of its code. Controller models come from Atlas and not from another site, and the emulated headset for developers is out of every build.
+- The desktop app has a new identity, `com.companionintelligence.atlas`, so it starts empty, and it replaces an earlier pre-release. On Windows and Linux, open the old one and save your scrapbook with **Export story JSON** before you install this one. On a Mac the old version cannot save a file. Rename it in Applications before you copy this one there, and keep it as long as you need the map you made in it.
+- iPhone and iPad need iOS 16.4, Android needs Android System WebView 111, and the Mac app needs macOS 13.3.
+- The Android test builds had a throwaway key. Uninstall one before you install this version, and connect once more. That deletes what you made in it.
+- **For servers.** Compose stores uploads in RustFS instead of MinIO, whose free images stopped getting fixes, and needs a login that you choose. Files in an old MinIO volume stay there, so copy them yourself. The API image runs as its own user. `hub/` is gone: Hubs install Atlas from the Marketplace. The hosted API keeps up to 1 GB of uploads per account and limits how often an account can change something.
+
+### Fixed
+- "Play journey" stopped the map on iPhones, and on other phones whose graphics lack one kind of blending, as soon as a stop had clouds.
+- Map credits show in full on phones, and the controls keep clear of them.
+- Photo cards on the globe no longer slip under the title of the journey, and cards within one city say what each photo shows.
+- The North Pole no longer looks like a hole in the map.
+- "Earth today" was empty for every day after November 2, when the satellite behind it stopped sending pictures. It now uses the next one.
+- A layer that does not load says so, with what to check.
+- On an iPhone or iPad, one tap is enough to go from the Map panel to another button. Buttons no longer stay lit after a tap.
+- The map's credits are easier to read over light ground, and a place search no longer lists a city twice. It also finds postcodes and house numbers, and says when it could not ask.
+- The date and time fields no longer overlap on an iPhone.
+- Notes from two maps no longer replace each other when you bring one map into another, and two open windows of Atlas keep each other's notes and scenes.
+- A story opened from a link stays apart from your own map. It showed your notes and scenes, and what you drew on it went into your map.
+- A pin, line or area drawn from far away was saved more than a kilometer below the ground.
+- A click on a note opens all of it without the drawing tools.
+- When one of several files cannot be opened, Atlas says which. KML files whose tags have a prefix open.
+- Drawing works on a phone: the panel is smaller, "Finish" stays in sight, and closing the panel keeps a pin, line or area that is complete.
+- Exports did nothing on iPhone, iPad, Android and the Mac.
+- Photos and videos from a private Memory stopped opening after five minutes. Atlas now asks the Memory for a new link. Photos imported from a Memory open again too.
+- Videos uploaded to Atlas play on Apple devices, and two changes made to a story at the same moment are both kept.
+- Captions from your own Ollama work in the desktop app. On Windows, Ollama first has to allow it: set `OLLAMA_ORIGINS` to `http://tauri.localhost` and restart Ollama. Only one copy of the app runs, so two can no longer overwrite each other.
+- "Nearby memory alerts" can be turned on in the Windows app.
+- Links and embeds copied in an app opened nothing on another device.
+- Place search failed in every language but English, German and French.
+- Fields and buttons are large enough for a finger, the phone apps follow the text size set on the phone, and a phone on its side keeps its title and controls.
+- The scene editor and the "Add a note" tool work on a phone.
+- When Android ends the globe to free memory, Atlas opens it again instead of closing, with the file you opened in the meantime.
+- Nearby alerts come as one, which counts the memories around you and opens the nearest. Every memory used to send its own.
+- "Show my location" notices when you switch Location on for the phone afterwards. The phone apps also stop reading your location when Atlas loads its page again, which could go on until you closed the app.
+- Saving a photo with a long press no longer closes the iPhone app.
+- A map file opened from another app is added once. GeoJSON opens on iOS 16 and 17, and GPX and GeoJSON shared from other Android apps reach Atlas.
+- Atlas offered sign-ins that could not work. "Sign in with Companion" is gone from atlas.ci.computer, because it never opened a Memory. "Connect with Companion" shows only where Companion answers, which a copy of Atlas on a Hub is not yet, and it says why a Memory did not let Atlas in.
+- An address that does not exist answers 404 instead of the viewer.
+- A short trigger press in VR counted twice, so switches flipped back. A pinch on the list also turned the globe, and a list that had faded out still took presses.
+- The headset's own recenter button brings the globe and its cards back, and a journey waits while the headset's menu is open.
+- Android phones and tablets could open the headset view instead of the map.
+- When Atlas cannot start, it blames the connection only when there is none.
+- `ATLAS_CORS_ORIGINS` matches the phone and desktop apps, and no longer accepts `Origin: null`.
+
+### Security
+- A token or API key leaves the address bar once Atlas has read it, and share links and embed code never carry one.
+- A photo loses its place and camera details before it is uploaded.
+- A phone's sign-in stays on that phone and is gone when the app is deleted. On Android it is never saved without encryption.
+- A page that another site frames is treated as an embed: it opens the shared story and nothing else.
+- Credits that come with a story, a layer or a 3D model are shown as plain text, links and small pictures.
+- A shared story cannot name a map layer that has Atlas prepare millions of squares and stops it.
+- Unlisted stories no longer show in other people's lists, and a shared story no longer says whose account it is, for photos uploaded from now on.
+- An Atlas server that has a Memory key of its own (`CI_MEMORY_API_KEY`) no longer uses it for the requests of people who signed in. Without a sign-in service set, the server answers only the computer it runs on, unless `HOST` says otherwise.
+- After "Show my location", Atlas does not remember a map view near you.
+- The website sends security headers on every page, and asks Cloudflare not to add its measurement script.
+- Cesium 1.148.1 (DOMPurify 3.5.1) and Vite 7.3.8.
+
+### Releases
+- Signing, uploading, publishing and deploying run only from `main`, never with a throwaway Android key, and `:latest` moves only for the newest release. An image is published only under the version it contains. Every action is pinned to a commit.
+- Every app and the website carry the licences of the software in them, and name the sources of the photographs, the globe picture and the weather data. The Quest app opens the website, which lists the software of that package too.
 
 ## 0.3.3 — 2026-12-21
 

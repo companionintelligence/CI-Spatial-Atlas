@@ -2,13 +2,13 @@ Companion Atlas is a globe viewer. It has no account, no sign-in, no purchases a
 
 TO TRY IT
 1. Open the app. On the left it says "Sample journey". Click "Play journey". A fictional trip plays in time order.
-2. Pause it, then use the bar at the bottom to step through the stops, change the speed or choose a date.
+2. Pause it, or step with the arrows. Then close it with the X at the top. After that, the bar at the bottom plays the stops forwards or backwards, changes the speed and jumps to a date.
 3. Click "Memories" at the top to browse the stops. Click a stop with a photo, then the photo, to enlarge it.
 4. Click "Map" at the top to change the map or add a layer.
-5. Click "Start my own map" on the left. The three dots at the top then offer "Draw on the globe", to add a note, and "Import & export".
+5. Click the three dots at the top, then "My own map". The three dots then offer "Draw on the globe", to add a note, and "Import & export".
 
 FILES
-- File > Open, Open With in the Finder, and a file dropped on the globe all open KML, KMZ, GPX, GeoJSON and Atlas story files.
+- File > Open and a file dropped on the globe open KML, KMZ, GPX, GeoJSON and Atlas story files. Open With in the Finder offers Atlas for KML, KMZ, GPX and GeoJSON.
 - "Import & export" saves a map as KML or as an Atlas story. A save panel asks where to put it.
 
 ENTITLEMENTS
@@ -18,6 +18,7 @@ ENTITLEMENTS
 
 THIRD-PARTY CONTENT
 - Satellite map: EOxCloudless 2016, CC BY 4.0. Street and terrain maps: EOX::Maps. EOX's site invites applications to use both with credit and a link (https://maps.eox.at). Daily and night pictures: NASA GIBS, open data.
+- Layers that the person can add: OpenTopoMap and OpenSeaMap, both CC BY-SA, and maps and earthquakes from the U.S. Geological Survey, public domain. Each shows its credit on the map.
 - The built-in globe is NASA's Blue Marble.
 - Place search: Photon, using OpenStreetMap data (ODbL).
 - Weather: Meteostat, CC BY 4.0. Articles: Wikipedia, CC BY-SA 4.0, linked. Both are requested only when the person clicks the button.

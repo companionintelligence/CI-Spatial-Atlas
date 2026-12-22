@@ -2,7 +2,7 @@
 
 How the viewer chooses the Memory it reads, the ways to sign in to one, and how to try this on your own computer. [`INTEGRATION.md`](INTEGRATION.md) covers the settings on the other side, in the Portal and in Memory.
 
-**Status (2026-12-21).** Everything here is built and has tests that use stand-in servers. Companion Portal knows both Atlas clients: `companion-atlas`, whose tokens may only add memories, and `companion-atlas-history`, the approval behind **Connect with Companion**, which reads the history of the one Memory the person picks. What is still missing or unproven is [at the end](#not-done-yet).
+**Status (2026-12-21).** Everything here is built and has tests that use stand-in servers. Companion Portal knows both Atlas clients: `companion-atlas`, whose tokens may only send captures, and `companion-atlas-history`, the approval behind **Connect with Companion**, which reads the history of the one Memory the person picks. What is still missing or unproven is [at the end](#not-done-yet).
 
 ## Which Memory the viewer opens
 
@@ -23,12 +23,12 @@ Build credentials (`VITE_MEMORY_TOKEN`, `VITE_MEMORY_API_KEY`) go only to the Me
 
 | Way | What Atlas may do | How long it lasts |
 |---|---|---|
-| **Connect with Companion** | Read the photos and places of one Memory | Until the person disconnects or removes it in Companion. A browser keeps it for the tab |
+| **Connect with Companion** | Read the photos and places of one Memory | As long as the person opens Atlas at least once a week, until they disconnect or remove it in Companion. A browser keeps it for the tab |
 | A Memory address, email and password | Read and save | In the phone apps until the person disconnects. In a browser, a few minutes |
-| **Sign in with Companion** on the load screen, if the build sets `VITE_OIDC_*` | Add memories | The tab |
+| **Sign in with Companion** on the load screen, if the build sets `VITE_OIDC_*` and `VITE_MEMORY_URL` | Nothing yet: a Memory takes this token only for captures, and Atlas sends none | The tab |
 | `?memory=<url>&token=<jwt>` or `&apiKey=<key>` | What the token or key allows | The tab. The token or key leaves the address bar once read, and never goes into a share link or embed code |
 
-**Disconnect** ends the approval or the device's key on the server and removes it from the device. If the server cannot be reached, it is still removed here, and Atlas says where to end it. **Delete everything on this device**, in About Atlas, also deletes maps, drafts and settings.
+**Disconnect** ends the approval or the device's key on the server and removes it from the device. If the server cannot be reached, it is still removed here, and Atlas says where to end it. A new connection ends the one it replaces in the same way. **Delete everything on this device**, in About Atlas, also deletes maps, drafts and settings.
 
 A build with `VITE_ATLAS_CONNECT=off` offers no connection at all, and neither does the desktop app.
 
@@ -36,9 +36,11 @@ A build with `VITE_ATLAS_CONNECT=off` offers no connection at all, and neither d
 
 [`historyGrant.ts`](../viewer-react/src/auth/historyGrant.ts) asks the Portal for a code and shows the page where the person approves it and picks a Memory. The phone apps open that page over the app. Atlas then asks the Portal which Memory was picked and sends the token only there, over HTTPS. An address that was pasted, built in or found through a Hub never receives it.
 
+It needs Companion Memory v2026.12.15 or later and an account on that Memory; otherwise the Memory refuses the token. A Memory that answers only on its own computer, such as the desktop app's, cannot be opened this way. The Portal answers only the phone apps, `https://atlas.ci.computer` and port 4174 of this computer, so on any other address Atlas offers just the form for a Memory's address.
+
 The query leaves out descriptions and the ids of people, and the first load takes the newest 200 located memories ([`memoryLimit`](#part-of-a-memory) changes that).
 
-A browser keeps the approval in the tab's `sessionStorage`. The phone apps also keep it in secure storage, with a code that still waits for approval, so closing the app during the approval loses nothing.
+A browser keeps the approval in the tab's `sessionStorage`. Its refresh token works once, so a duplicated tab asks the others for newer tokens before it renews. The phone apps also keep it in secure storage, with a code that still waits for approval, so closing the app during the approval loses nothing.
 
 ### An address, an email and a password
 
@@ -48,7 +50,7 @@ Atlas accepts the address of a Memory page (`/memory?view=list`) or of its API (
 
 ### Sign in with Companion
 
-With all three `VITE_OIDC_*` variables set, the load screen offers this when a Memory asks for a sign-in ([`portalReturn.ts`](../viewer-react/src/auth/portalReturn.ts)). It is an authorization code with PKCE. The Atlas server trades the code (`POST /api/oidc/token`), so the page never calls the Portal's token address. The token may only add memories, so this cannot open a history. Leave the variables unset in phone and desktop builds, which have no address the Portal can return to.
+With all three `VITE_OIDC_*` variables set, the load screen offers this when the Memory named in `VITE_MEMORY_URL` asks for a sign-in ([`portalReturn.ts`](../viewer-react/src/auth/portalReturn.ts)). No other Memory gets the token, because it is valid at more than one and a link can name any address. It is an authorization code with PKCE. The Atlas server trades the code (`POST /api/oidc/token`), so the page never calls the Portal's token address. A Memory takes this token only for captures, so today it opens no history and saves no story. Leave the variables unset on a site for people's own Memories, such as the hosted one, and in phone and desktop builds, which have no address the Portal can return to.
 
 ## Letting a Memory answer
 
@@ -100,7 +102,7 @@ Atlas drafts a caption from the visit, the weather and a nearby place. The capti
 - **Polish with on-device AI** appears in a browser that has a language model of its own.
 - **Polish with local AI** and **Describe photo with local AI** need [Ollama](https://ollama.com) with a model on the same computer, for example `gemma3:1b` for text and `gemma4:e4b` for pictures. A phone or headset cannot use the Ollama of another computer.
 
-To let the hosted site use your Ollama, start it with the site's exact address:
+Ollama answers pages of the same computer and the desktop app on macOS and Linux. To let the hosted site use yours, start it with the site's exact address. For the desktop app on Windows that is `http://tauri.localhost`.
 
 ```sh
 OLLAMA_HOST=127.0.0.1:11434 OLLAMA_ORIGINS=https://atlas.ci.computer OLLAMA_NO_CLOUD=1 ollama serve
