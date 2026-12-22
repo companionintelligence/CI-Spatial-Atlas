@@ -74,6 +74,7 @@ import { isFramableBounds, type GeoPlace } from './memory/geocode.js';
 import { useFileDrop } from './interop/useFileDrop.js';
 import { onFileLaunched } from './interop/launchedFiles.js';
 import { rememberShortcuts, shortcutsEnabled } from './ui/shortcuts.js';
+import { watchCreditHeight } from './ui/creditHeight.js';
 import { useMediaQuery } from './ui/useMediaQuery.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
@@ -234,6 +235,7 @@ export function AtlasApp() {
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
   const [viewer, setViewer] = useState<Cesium.Viewer | null>(null);
+  useEffect(() => watchCreditHeight(viewer), [viewer]);
   const [tilted, setTilted] = useState(false);
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
@@ -1381,10 +1383,10 @@ export function AtlasApp() {
     },
   });
   drawn.current = draw.items;
-  // The tools arm only after the render that switches them on, so choose this one then.
+  // The tools arm only once the globe is ready and they are switched on, so choose this one then.
   const startNote = useRef(false);
   useEffect(() => {
-    if (!drawing || !startNote.current) return;
+    if (!drawing || !draw.ready || !startNote.current) return;
     startNote.current = false;
     draw.setMode('note');
   }, [drawing, draw]);

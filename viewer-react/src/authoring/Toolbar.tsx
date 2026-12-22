@@ -245,9 +245,9 @@ export function AuthoringToolbar({
   // into the story, and "Cancel" abandons a reading rather than a shape.
   const drawing = mode !== 'idle' && !measuring;
   // Wherever a number is printed, the control that chooses its units is
-  // reachable — and nowhere else, because a Units row over the select tool
-  // governs nothing on screen.
-  const showUnits = measuring || drawing || !!measurement;
+  // reachable — and nowhere else, because a Units row over the select tool, a
+  // marker or a note governs nothing on screen.
+  const showUnits = measuring || mode === 'line' || mode === 'polygon' || !!measurement;
 
   return (
     <section className="atlas-draw" aria-label="Drawing tools">
@@ -313,21 +313,6 @@ export function AuthoringToolbar({
           <RedoIcon aria-hidden="true" />
           <span>Redo</span>
         </button>
-      </div>
-
-      {/* Capture is not a drawing mode — it reads the camera and creates a
-          scene from it (`AtlasApp.captureSceneFromDraw`), the same act as the
-          Scenes panel's own "Scene from this view" button. It sits here
-          because this is the panel a person is in when they are building a
-          story, and it costs one click without switching panels. */}
-      <div className="draw-row">
-        <button type="button" className="draw-action" onClick={onCaptureCamera}>
-          <CameraViewIcon aria-hidden="true" />
-          <span>Capture this view</span>
-        </button>
-        {capturedCamera ? (
-          <p className="draw-note" role="status">{capturedCamera}</p>
-        ) : null}
       </div>
 
       {measuring || measurement ? (
@@ -478,9 +463,12 @@ export function AuthoringToolbar({
                 id={`${ids}-note-first`}
                 className="draw-input"
                 type="text"
+                enterKeyHint="done"
                 value={noteText}
                 placeholder="What happened here?"
                 onChange={(e) => onNoteText(e.target.value)}
+                // Puts a phone's keyboard away, which covers the globe the note goes on.
+                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
               />
             </div>
           )}
@@ -749,6 +737,22 @@ export function AuthoringToolbar({
           </label>
         </div>
       ) : null}
+
+      {/* Capture is not a drawing mode — it reads the camera and creates a
+          scene from it (`AtlasApp.captureSceneFromDraw`), the same act as the
+          Scenes panel's own "Scene from this view" button. It sits here
+          because this is the panel a person is in when they are building a
+          story, and it costs one click without switching panels. Last, because
+          on a phone the fields of the tool in use need the room above it. */}
+      <div className="draw-row">
+        <button type="button" className="draw-action" onClick={onCaptureCamera}>
+          <CameraViewIcon aria-hidden="true" />
+          <span>Capture this view</span>
+        </button>
+        {capturedCamera ? (
+          <p className="draw-note" role="status">{capturedCamera}</p>
+        ) : null}
+      </div>
     </section>
   );
 }
