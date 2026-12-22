@@ -1,6 +1,5 @@
 # Companion Atlas — Consolidation Plan (CI-Earth-2 → Companion-Atlas)
 
-> **Private & Confidential — Property of Lifescope Inc. Do not distribute.**
 > Status: **in progress.** The unified schema **package** (Phase 0) is **built and
 > verified in isolation** on this branch (`tsc` clean + 23 Vitest tests green);
 > wiring the server and viewer to it is a later, breaking step (see Phase 0

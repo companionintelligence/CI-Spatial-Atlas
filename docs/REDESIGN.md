@@ -1,6 +1,5 @@
 # Companion Atlas — UX Redesign: "your memories in space & time"
 
-> **Private & Confidential — Property of Lifescope Inc.**
 > Direction doc + build plan for the total UI/UX rethink. Grounded in: the
 > **XR Time Machine** product vision (ci.computer), **CI-Common** (`@companionintelligence/ui`
 > + tokens), **CI-Server MemoryPage** (Map/Timeline/Gallery/Graph), the two XR viewers

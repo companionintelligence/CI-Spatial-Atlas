@@ -22,7 +22,7 @@ Yes. Open a pull request on this repository.
 
 ### Can I sell Companion Atlas?
 
-No. Selling Companion Atlas, including cloud-hosted instances or paid support for those products, is not permitted. For commercial partnership questions, email partner@companionintelligence.com.
+No. Selling Companion Atlas, including cloud-hosted instances or paid support for those products, is not permitted. For commercial partnership questions, email hello@ci.computer.
 
 ### Does this license apply to the rest of Companion Intelligence?
 
@@ -30,4 +30,4 @@ No. Companion Portal stays a separate commercial product. Most other Companion I
 
 ### Unsure whether your use case is allowed?
 
-Email support@companionintelligence.com.
+Email hello@ci.computer.

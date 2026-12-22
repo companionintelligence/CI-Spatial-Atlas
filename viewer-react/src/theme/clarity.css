@@ -576,6 +576,9 @@
   .atlas-app :is(.laym-eye, .laym-btn, .io-close, .io-remove, .sc-close, .sc-mini, .sb-close, .lb-close, .dismiss-memory, .draw-action, .draw-unit, .draw-measure-mode-btn) {
     min-width: 44px; min-height: 44px;
   }
+  .atlas-app .memory-detail .memory-head button,
+  .atlas-app .atlas-interop :is(.io-minimize, .io-peek button) { min-height: 44px; }
+  .atlas-app .memory-detail .memory-head :is(.dismiss-memory, .memory-collapse) { width: 44px; height: 44px; }
   /* A layer's name needs the width its larger buttons take, so they go below it. */
   .atlas-app .laym-row { grid-template-columns: 44px 1fr; grid-template-areas: 'eye name' 'eye meta' '. actions' 'slider slider'; }
   .atlas-app .laym-actions { justify-self: end; }

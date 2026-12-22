@@ -1088,7 +1088,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-insp-peek-arrow { flex: none; font-size: 20px; line-height: 1; color: var(--atlas-aqua); }
 
   .atlas-app .atlas-interop { max-height: min(42dvh, 360px); }
-  .atlas-app .atlas-interop.is-compact { height: 88px; max-height: 88px; overflow: hidden; }
+  .atlas-app .atlas-interop.is-compact { height: auto; max-height: none; overflow: hidden; }
   .atlas-app .atlas-interop.is-compact .io-section { display: none; }
   .atlas-app .atlas-interop.is-compact .io-peek { display: flex; }
   .atlas-app .atlas-interop .io-minimize {

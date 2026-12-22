@@ -341,12 +341,12 @@ cache after install. Its one job is to show `/offline/` when a page load cannot
 reach the network.
 
 **An installed Atlas starts at `/`, so it loses URL parameters.** Every launch
-from the home screen drops `?memory=`, `?token=`, `?apiKey=` and `?story=`,
-which is how CI-Hub wires a per-install Memory server into the static bundle
-(see `hub/docker-compose.json`). An Atlas installed from a Hub install therefore
-opens on the demo story unless the bundle was built with `VITE_MEMORY_URL` (a
-build argument in `viewer-react/Dockerfile`). Remembering the Memory URL between
-launches is an open product decision.
+from the home screen drops them, `?memory=` and `?story=` included. An address that the person
+enters under **Connect memories** is kept on the device and used at the next
+launch; one that came from a link is not. A Hub install passes its Memory as
+`?memory=` (see `hub/docker-compose.json`), so an Atlas installed from there opens
+the sample until the person enters the address, unless the bundle was built with
+`VITE_MEMORY_URL` (a build argument in `viewer-react/Dockerfile`).
 
 The image's nginx config serves `/sw.js` with `Cache-Control: no-cache` and
 `/manifest.webmanifest` as `application/manifest+json`. To check
@@ -475,4 +475,4 @@ Companion Atlas integrates with or is inspired by — those projects retain thei
 own licenses.
 
 For licensing inquiries or support: [support documentation](https://docs.ci.computer/docs/troubleshooting/getting-help)
-or **team@ci.computer**.
+or **hello@ci.computer**.
