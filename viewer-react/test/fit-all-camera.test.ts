@@ -43,6 +43,13 @@ describe('fit all located story points', () => {
     expect(requestRender).toHaveBeenCalledOnce();
   });
 
+  it('uses it on the flat map with height too, where a sphere showed a part of the places only', () => {
+    const flat = cameraIn(Cesium.SceneMode.SCENE2D), high = cameraIn(Cesium.SceneMode.COLUMBUS_VIEW);
+    for (const { viewer } of [flat, high]) fitAllCamera(viewer, places, false);
+    expect(high.flyToBoundingSphere).not.toHaveBeenCalled();
+    expect(high.flyTo.mock.lastCall?.[0]).toEqual(flat.flyTo.mock.lastCall?.[0]);
+  });
+
   it('keeps the shortest arc for places across the date line', () => {
     const { viewer, flyTo } = cameraIn(Cesium.SceneMode.SCENE2D);
     fitAllCamera(viewer, [Cesium.Cartesian3.fromDegrees(179, 10), Cesium.Cartesian3.fromDegrees(-179, 12)], true);

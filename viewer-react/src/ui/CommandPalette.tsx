@@ -1,4 +1,5 @@
-import { coordinatePlace, matchesMemory, terms } from '../model/browse.js';
+import { coordinatePlace, matchesMemory, matchesPlace, terms } from '../model/browse.js';
+import { placeLine, type FilePlace } from '../story/filePlaces.js';
 import { mediaThumb } from '../model/atlasModel.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GlobeIcon, PinIcon, SearchIcon } from './icons.js';
@@ -8,8 +9,9 @@ import { PlaceSearchNotice } from './PlaceSearchNotice.js';
 import './CommandPalette.css';
 
 /**
- * A row in the palette. Memories come from the loaded story; places come from
- * the geocoder and exist only for as long as the query that found them. A
+ * A row in the palette. Memories come from the loaded story, and so do the
+ * `own` places, which are no memories. Every other place comes from
+ * the geocoder and exists only for as long as the query that found it. A
  * `lookup` row offers to ask the geocoder, and stands where its places will.
  *
  * One flat list, not two: the keyboard, `aria-activedescendant` and the
@@ -20,6 +22,7 @@ import './CommandPalette.css';
  */
 export type PaletteItem =
   | { kind: 'memory'; id: string; label: string; sub: string; memory: AtlasMemory }
+  | { kind: 'own'; id: string; label: string; sub: string; place: FilePlace }
   | { kind: 'place'; id: string; label: string; sub: string; place: GeoPlace }
   | { kind: 'lookup'; id: string; label: string; sub: string };
 
@@ -68,6 +71,7 @@ export type PlaceState =
   /** The browser itself says there is no network, so nothing was reachable. */
   | 'offline';
 
+const NONE: readonly FilePlace[] = [];
 const LIST_ID = 'atlas-cmdk-list';
 const optId = (i: number) => `atlas-cmdk-opt-${i}`;
 const STATUS_ID = 'atlas-cmdk-status';
@@ -108,6 +112,13 @@ export function paletteItems(
     });
   }
   return items;
+}
+
+/** Rows for the places on the map that are no memories. They are searched here, and nobody is asked. */
+export function ownPlaceItems(places: readonly FilePlace[], query: string): PaletteItem[] {
+  const words = terms(query);
+  return places.filter((place) => matchesPlace(place, words))
+    .map((place) => ({ kind: 'own', id: `o:${place.id}`, label: place.name, sub: placeLine(place), place }));
 }
 
 export interface PaletteGroup {
@@ -283,9 +294,10 @@ export function holdNear(held: HeldNear, open: boolean, live: NearBias | undefin
 export function paletteStatus(items: readonly PaletteItem[], state: PlaceState): string | undefined {
   if (state === 'searching') return 'Searching places…';
   if (state === 'offline') return 'Places can’t be searched while you are offline.';
-  if (state === 'unreachable') return 'No places found. The place search may be unavailable.';
+  const own = items.some((item) => item.kind === 'own');
+  if (state === 'unreachable') return `No ${own ? 'other ' : ''}places found. The place search may be unavailable.`;
   // The memories on screen are no answer to somebody who asked for places.
-  if (items.length > 0) return state === 'none' ? 'No matching places.' : undefined;
+  if (items.length > 0) return state !== 'none' ? undefined : own ? 'No other places found.' : 'No matching places.';
   // Nothing at all. `idle` means the geocoder was not asked, so promising it
   // searched places would be a lie.
   return state === 'idle' ? 'No matches' : 'No matching memories or places.';
@@ -295,11 +307,14 @@ export function paletteStatus(items: readonly PaletteItem[], state: PlaceState):
  *  memory or place by keyboard. Implemented as an ARIA
  *  combobox+listbox (focus stays on the input; the active option is announced
  *  via aria-activedescendant) inside a focus-trapped modal dialog. */
-export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlace, near }: {
+export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSelect, onSelectOwnPlace, onSelectPlace, near }: {
   open: boolean;
   memories: AtlasMemory[];
+  /** What the map holds besides memories: mostly places from a file that have no date. */
+  ownPlaces?: readonly FilePlace[];
   onClose: () => void;
   onSelect: (m: AtlasMemory) => void;
+  onSelectOwnPlace?: (place: FilePlace) => void;
   /**
    * Fly the camera to a geocoded place. Optional, and its absence turns the
    * geocoder off entirely rather than showing rows that do nothing when
@@ -449,10 +464,15 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
     () => {
       if (!open) return [];
       const local = scope === 'place' ? [] : paletteItems(memories, [], query);
+      const own = scope === 'memory' ? [] : ownPlaceItems(ownPlaces, query);
       const remote = scope === 'memory' ? [] : lookup === 'offer' ? [lookupItem(query)] : paletteItems([], places, query);
-      return [...(scope === 'both' && placesEnabled ? local.slice(0, 6) : local), ...remote];
+      return [
+        ...(scope === 'both' && placesEnabled ? local.slice(0, 6) : local),
+        ...own.slice(0, scope === 'both' ? 6 : 200),
+        ...remote,
+      ];
     },
-    [open, scope, query, memories, places, placesEnabled, lookup],
+    [open, scope, query, memories, ownPlaces, places, placesEnabled, lookup],
   );
   const groups = useMemo(() => paletteGroups(items), [items]);
   const status = !query.trim() && scope === 'place' ? 'Try a city, street address or latitude and longitude.'
@@ -465,6 +485,7 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
   const run = (it: PaletteItem | undefined) => {
     if (!it) return;
     if (it.kind === 'memory') onSelect(it.memory);
+    else if (it.kind === 'own') onSelectOwnPlace?.(it.place);
     else if (it.kind === 'place') onSelectPlace?.(it.place);
     else {
       setAsked(query);
@@ -475,6 +496,9 @@ export function CommandPalette({ open, memories, onClose, onSelect, onSelectPlac
 
   // Handled on the dialog so it works regardless of which descendant has focus.
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Enter and the arrows belong to the list of words that a Japanese or Chinese keyboard offers.
+    // Safari ends that list before it reports the key, and marks it with the code 229.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Tab') {
       const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('input,button,a'));
       const offset = controls.indexOf(document.activeElement as HTMLElement) + (e.shiftKey ? -1 : 1);

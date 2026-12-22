@@ -35,6 +35,16 @@ const SHAPE_WORD: Record<string, string> = { marker: 'marker', note: 'note', lin
 /** What people see for each kind of drawing: a polygon is an "area" everywhere. */
 export const shapeWord = (type?: string): string => (type && SHAPE_WORD[type]) || 'shape';
 
+/** A note's on-globe label is the pin's neighbourhood, not the place to read
+ *  the whole thing — an unbounded label crowds out everything drawn near it,
+ *  and a long one runs off past a dozen other pins. The full text is one
+ *  click away (see `NoteCard`, docked the same way a place or a memory is). */
+export const NOTE_LABEL_MAX_CHARS = 20;
+
+export function cropNoteLabel(text: string, most = NOTE_LABEL_MAX_CHARS): string {
+  return text.length > most ? `${text.slice(0, most).trimEnd()}…` : text;
+}
+
 /**
  * `measure` is a mode, and it is deliberately NOT in `DRAW_MODES`.
  *

@@ -7,6 +7,11 @@ describe('what a screen reader says about the map', () => {
     expect(mapName(1, '3d')).toBe('Globe with 1 memory. Open Memories for a list.');
   });
 
+  it('counts the places that a file brought without a date', () => {
+    expect(mapName(0, '3d', 12)).toBe('Globe with 12 places. Open Memories for a list.');
+    expect(mapName(3, '2d', 1)).toBe('Map with 3 memories and 1 place. Open Memories for a list.');
+  });
+
   it('does not send anyone to an empty list', () => {
     expect(mapName(0, '3d')).toBe('Globe with no memories yet');
   });

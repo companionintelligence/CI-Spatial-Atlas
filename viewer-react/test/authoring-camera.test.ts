@@ -167,6 +167,12 @@ describe('the place a view shows', () => {
     expect(placeInView({ lon: 5, lat: 6, height: 9_000_000, pitch: -30 })).toEqual({ lon: 5, lat: 6 });
   });
 
+  it('is the point of a view that gives a distance, whatever way it looks', () => {
+    expect(placeInView({ lon: 5, lat: 50, range: 90_000, pitch: -40 })).toEqual({ lon: 5, lat: 50 });
+    // The flight goes by the distance too when a view has both.
+    expect(placeInView({ lon: 5, lat: 50, height: 300, range: 90_000, heading: 90, pitch: -40 })).toEqual({ lon: 5, lat: 50 });
+  });
+
   it('is the place a view names, and nothing without one', () => {
     expect(placeInView({ location: { lat: 1, lon: 2 }, range: 500, pitch: -30 })).toEqual({ lat: 1, lon: 2 });
     expect(placeInView({ heading: 10 })).toBeUndefined();

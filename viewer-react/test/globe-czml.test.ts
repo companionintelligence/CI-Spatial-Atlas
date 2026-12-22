@@ -11,6 +11,26 @@ import { keepForGlobe } from '../src/renderers/globeCzml.js';
 
 const NONE: ReadonlySet<string> = new Set();
 
+describe('what is left out', () => {
+  const track = {
+    id: 'walk', type: 'track', title: 'Walk',
+    path: Array.from({ length: 5 }, (_, i) => ({ lat: 46 + i / 100, lon: 7, time: `2026-05-04T08:0${i}:00Z` })),
+  };
+  const line = { id: 'ferry#2', type: 'line', positions: [{ lat: 0, lon: 0 }, { lat: 1, lon: 1 }] };
+  const packets = storyToCzml({ id: 's', title: 'S', items: [track, line], media: [], scenes: [], layers: [] } as unknown as Story).czml as { id: string }[];
+  const kept = (...leftOut: string[]) => packets.filter((p) => keepForGlobe(p, NONE, { leftOut: new Set(leftOut) })).map((p) => p.id);
+
+  it('is every piece of a track, and nothing else', () => {
+    expect(kept().filter((id) => id.startsWith('walk')).length).toBeGreaterThan(2);
+    expect(kept('walk')).toEqual(['document', 'ferry#2']);
+  });
+
+  it('is found by an id that looks like a piece of a track', () => {
+    expect(kept('ferry#2').some((id) => id.startsWith('ferry'))).toBe(false);
+    expect(kept('ferry#2')).toContain('walk');
+  });
+});
+
 describe('keepForGlobe', () => {
   it('keeps the document packet, which carries the clock', () => {
     expect(keepForGlobe({ id: 'document' }, NONE)).toBe(true);

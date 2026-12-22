@@ -130,9 +130,6 @@ export const InfoIcon = (p: P) => (
 export const LockIcon = (p: P) => (
   <svg {...S(p)}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
 );
-export const HomeIcon = (p: P) => (
-  <svg {...S(p)}><path d="M4 11 12 4l8 7" /><path d="M6 10v10h12V10" /></svg>
-);
 export const SaveIcon = (p: P) => (
   <svg {...S(p)}><path d="M5 4h11l3 3v13H5z" /><path d="M8 4v5h7V4M8 20v-6h8v6" /></svg>
 );

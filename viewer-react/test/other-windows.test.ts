@@ -1,8 +1,9 @@
-import { createElement } from 'react';
+import { createElement, StrictMode, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Item, Scene } from '@companion-atlas/story';
 import { writeItems } from '../src/authoring/persist.js';
 import { useAuthoring, type AuthoringControl } from '../src/authoring/useAuthoring.js';
+import { useLayers } from '../src/layers/index.js';
 import { useScenes, writeScenes, type SceneControl } from '../src/scenes/index.js';
 import { useScrapbook } from '../src/scrapbook/useScrapbook.js';
 import { mount } from './mount.js';
@@ -19,7 +20,8 @@ const wrote = (key: string | null) => window.dispatchEvent(Object.assign(new Eve
 
 function use<T>(hook: () => T): { current: () => T; unmount: () => void } {
   let latest: T;
-  const { unmount } = mount(createElement(() => { latest = hook(); return null; }));
+  // As on the development server, where React runs every effect of a new page twice.
+  const { unmount } = mount(createElement(StrictMode, null, createElement(() => { latest = hook(); return null; })));
   return { current: () => latest, unmount };
 }
 
@@ -68,6 +70,58 @@ it('scrapbook drafts, without writing back what was only read', async () => {
   await vi.waitFor(() => expect(writes).toEqual([key]));
   expect(JSON.parse(stored.get(key)!).memoryIds).toEqual(['harbor', 'market']);
   book.unmount();
+});
+
+it('scrapbook drafts that somebody clears, right after the first stop too', async () => {
+  const book = use(() => useScrapbook('trip'));
+  book.current().add('harbor');
+  await vi.waitFor(() => expect(book.current().count).toBe(1));
+  book.current().clear();
+  await vi.waitFor(() => expect(book.current().count).toBe(0));
+  book.unmount();
+  const again = use(() => useScrapbook('trip'));
+  expect(again.current().count).toBe(0);
+  again.unmount();
+});
+
+it('layers, which a start does not write back', async () => {
+  const key = 'atlas.layers.v1';
+  const kept = () => JSON.parse(stored.get(key)!).layers.map(({ name }: { name: string }) => name);
+  const city = (name: string) => [`https://tiles.example/${name}/{z}/{x}/{y}.png`, { name }] as const;
+  const here = use(() => useLayers(null));
+  const there = use(() => useLayers(null));
+  await there.current().addByUrl(...city('London'));
+  await vi.waitFor(() => expect(kept()).toEqual(['London']));
+  wrote(key);
+  await vi.waitFor(() => expect(here.current().layers).toHaveLength(1));
+  await here.current().addByUrl(...city('Paris'));
+  await vi.waitFor(() => expect(kept()).toEqual(['London', 'Paris']));
+  there.unmount();
+  here.unmount();
+
+  writes = [];
+  const next = use(() => useLayers(null));
+  await vi.waitFor(() => expect(next.current().layers).toHaveLength(2));
+  expect(writes).toEqual([]);
+  next.unmount();
+});
+
+it('layers, each person’s in their own place', async () => {
+  let signIn!: (who: string) => void;
+  const stack = use(() => {
+    const [who, setWho] = useState<string | null>(null);
+    signIn = setWho;
+    return useLayers(who);
+  });
+  await stack.current().addByUrl('https://tiles.example/a/{z}/{x}/{y}.png', { name: 'Before signing in' });
+  await vi.waitFor(() => expect(writes).toEqual(['atlas.layers.v1']));
+  stored.set('atlas.layers.v1:ben', JSON.stringify({ v: 1, layers: [] }));
+  writes = [];
+  signIn('ben');
+  await vi.waitFor(() => expect(stack.current().layers).toEqual([]));
+  // Not even for a moment, while Ben's list was being read.
+  expect(writes).toEqual([]);
+  stack.unmount();
 });
 
 it('the draft of their own map, which an earlier version kept under the id of the file on it', async () => {

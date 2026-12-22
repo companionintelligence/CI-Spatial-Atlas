@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import type { GeoPath, GeoPoint, Item } from '@companion-atlas/story';
 import {
+  cropNoteLabel,
   editableVertices,
   itemAnchor,
   previewPath,
@@ -97,6 +98,59 @@ const css = (hex: string | undefined, fallback: Cesium.Color): Cesium.Color => {
   }
 };
 
+/** The words beside a pin. */
+export const pinLabel = (text: string): Cesium.LabelGraphics.ConstructorOptions => ({
+  text,
+  font: '600 13px Manrope, sans-serif',
+  fillColor: FG,
+  showBackground: true,
+  backgroundColor: INK.withAlpha(0.72),
+  backgroundPadding: new Cesium.Cartesian2(8, 5),
+  pixelOffset: new Cesium.Cartesian2(0, -16),
+  verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+  disableDepthTestDistance: ON_TOP,
+});
+
+/** What a marker or a note looks like, without the words. */
+export function pinGraphics(
+  item: Item & { type: 'marker' | 'note' }, selected: boolean, icon: string | null | undefined,
+): Pick<Cesium.Entity.ConstructorOptions, 'point' | 'billboard'> {
+  if (item.type === 'note') {
+    return {
+      point: {
+        pixelSize: selected ? 10 : 7,
+        color: selected ? MINT : AQUA_LIGHT,
+        outlineColor: INK,
+        outlineWidth: 2,
+        disableDepthTestDistance: ON_TOP,
+      },
+    };
+  }
+  // Mirrors `czml.ts`: a billboard needs a loadable image, so an icon
+  // that did not resolve falls back to a point rather than making
+  // Cesium's `fetchImage` log a rejection for every marker on screen.
+  const image = resolveIconUrl(icon, item.color ?? '#72ddd4');
+  return image
+    ? {
+        billboard: {
+          image,
+          width: selected ? 34 : 28,
+          height: selected ? 34 : 28,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          disableDepthTestDistance: ON_TOP,
+        },
+      }
+    : {
+        point: {
+          pixelSize: selected ? 15 : 11,
+          color: css(item.color, AQUA_LIGHT),
+          outlineColor: selected ? MINT : INK,
+          outlineWidth: 2,
+          disableDepthTestDistance: ON_TOP,
+        },
+      };
+}
+
 /**
  * Draw one committed item.
  *
@@ -111,49 +165,14 @@ const css = (hex: string | undefined, fallback: Cesium.Color): Cesium.Color => {
  * (`fillOpacity: 0`, how KML's `<fill>0</fill>` arrives) clickable, since a
  * fully transparent fill is not pickable.
  */
-/** A note's on-globe label is the pin's neighbourhood, not the place to read
- *  the whole thing — an unbounded label crowds out everything drawn near it,
- *  and a long one runs off past a dozen other pins. The full text is one
- *  click away (see `NoteCard`, docked the same way a place or a memory is). */
-export const NOTE_LABEL_MAX_CHARS = 20;
-
-export function cropNoteLabel(text: string): string {
-  return text.length > NOTE_LABEL_MAX_CHARS
-    ? `${text.slice(0, NOTE_LABEL_MAX_CHARS).trimEnd()}…`
-    : text;
-}
-
 export function addItemEntities(ds: Cesium.CustomDataSource, item: Item, selected: boolean): void {
   switch (item.type) {
     case 'marker': {
-      const color = css(item.color, AQUA_LIGHT);
-      const image = resolveIconUrl(item.icon, item.color ?? '#72ddd4');
       ds.entities.add({
         id: itemEntityId(item.id),
         name: item.title ?? item.id,
         position: toCartesian(item.position),
-        // Mirrors `czml.ts`: a billboard needs a loadable image, so an icon
-        // that did not resolve falls back to a point rather than making
-        // Cesium's `fetchImage` log a rejection for every marker on screen.
-        ...(image
-          ? {
-              billboard: {
-                image,
-                width: selected ? 34 : 28,
-                height: selected ? 34 : 28,
-                verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                disableDepthTestDistance: ON_TOP,
-              },
-            }
-          : {
-              point: {
-                pixelSize: selected ? 15 : 11,
-                color,
-                outlineColor: selected ? MINT : INK,
-                outlineWidth: 2,
-                disableDepthTestDistance: ON_TOP,
-              },
-            }),
+        ...pinGraphics(item, selected, item.icon),
       });
       break;
     }
@@ -162,24 +181,8 @@ export function addItemEntities(ds: Cesium.CustomDataSource, item: Item, selecte
         id: itemEntityId(item.id),
         name: item.title ?? item.id,
         position: toCartesian(item.position),
-        point: {
-          pixelSize: selected ? 10 : 7,
-          color: selected ? MINT : AQUA_LIGHT,
-          outlineColor: INK,
-          outlineWidth: 2,
-          disableDepthTestDistance: ON_TOP,
-        },
-        label: {
-          text: cropNoteLabel(item.text),
-          font: '600 13px Manrope, sans-serif',
-          fillColor: FG,
-          showBackground: true,
-          backgroundColor: INK.withAlpha(0.72),
-          backgroundPadding: new Cesium.Cartesian2(8, 5),
-          pixelOffset: new Cesium.Cartesian2(0, -16),
-          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-          disableDepthTestDistance: ON_TOP,
-        },
+        ...pinGraphics(item, selected, null),
+        label: pinLabel(cropNoteLabel(item.text)),
       });
       break;
     }

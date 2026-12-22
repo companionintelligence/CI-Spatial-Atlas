@@ -107,7 +107,7 @@ flowchart TD
 | `src/AtlasApp.tsx` | Composition root — story state, selection, playback, panel wiring |
 | `src/story/useStory.ts` | Resolves the `Story` from Memory, a published URL, or the bundled sample |
 | `src/model/atlasModel.ts` | `Story` → the view-model the UI renders (`AtlasMemory`, place summaries, time-of-day) |
-| `src/memory/client.ts` | CI-Server GraphQL: located `search()` in, `createEvent` story write-back out |
+| `src/memory/client.ts` | CI-Server GraphQL: located `search()` in, stories out with `createEvent`, `updateEvent` and, for a deleted one, `restoreEvent` |
 | `src/renderers/CesiumStoryViewer.tsx` | Resium `<Viewer>` + `<CzmlDataSource>` from `storyToCzml`, one `<Cesium3DTileset>` per tileset |
 | `src/renderers/xr/` | The WebXR globe: locomotion, sky shell, memory pins, wrist menu, Street View plates |
 | `src/ui/` | Shell, rail, inspector, place card, time machine, command palette, lightbox |
@@ -432,8 +432,9 @@ stores and API in containers, the viewer on the host for HMR.
   `NODE_ENV === 'production'` alone would fail open on an unset `NODE_ENV`,
   which is the likeliest shape of the misconfiguration, so absence of proof is
   treated as deployed. The stdio MCP entry
-  ([`server/src/mcp-stdio.ts`](../server/src/mcp-stdio.ts)) is exempt by design —
-  there the local process is the trust boundary and the store is per-process.
+  ([`server/src/mcp-stdio.ts`](../server/src/mcp-stdio.ts)) is exempt by design:
+  there the local process is the trust boundary, because whoever can start it can
+  already read the file that `ATLAS_DB_PATH` names.
   What is still outstanding:
   - **Portal scopes are parsed but not mapped.** `*` is the only scope
     honoured; ownership carries the model. Mapping CI-Portal's scope

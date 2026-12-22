@@ -18,9 +18,10 @@ import {
   type LayerFormat,
 } from './model.js';
 import { layerFromCatalog, type CatalogEntry } from './catalog.js';
-import { readLayers, writeLayers, type LayerStorage } from './store.js';
+import { keyFor, readLayers, writeLayers, type LayerStorage } from './store.js';
 import { draftLayer, probeLayerFormat, sniffLayerFormat, type LayerDraftResult } from './sniff.js';
 import { adoptStoryLayers, toStoryLayers, withStoryLayers } from './story.js';
+import { useOtherWindows } from '../story/otherWindows.js';
 import type { Layer, Story } from '@companion-atlas/story';
 
 /**
@@ -54,6 +55,8 @@ export interface LayerControl {
   outsideWindow: AtlasLayer[];
   /** The clock time the stack is being judged against, or null if untimed. */
   timeMs: number | null;
+  /** Where the story is at that time. */
+  lon?: number;
   addByUrl: (url: string, opts?: AddLayerOptions) => Promise<LayerDraftResult>;
   addFromCatalog: (entry: CatalogEntry) => AtlasLayer;
   /**
@@ -114,6 +117,8 @@ export interface LayerControl {
 export interface UseLayersOptions {
   /** Current clock time, for the availability filter. */
   timeMs?: number | null;
+  /** Where the story is at that time. A daily picture has the date of the place. */
+  lon?: number;
   /** Injected in tests. */
   storage?: LayerStorage | null;
   fetchImpl?: typeof fetch;
@@ -124,7 +129,7 @@ export interface UseLayersOptions {
  *   gets its own bucket rather than no persistence — see `store.ts`.
  */
 export function useLayers(scope: string | null, opts: UseLayersOptions = {}): LayerControl {
-  const { timeMs = null, storage, fetchImpl } = opts;
+  const { timeMs = null, lon, storage, fetchImpl } = opts;
   const [layers, setLayers] = useState<AtlasLayer[]>([]);
   const [busy, setBusy] = useState(false);
   // Storage is read once per scope and written on every change; keep the
@@ -176,12 +181,34 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
     setDismissed((prev) => (prev.has(url) ? new Set([...prev].filter((u) => u !== url)) : prev));
   }, []);
 
-  // The account id arrives after the auth round trip, so (re)hydrate when the
-  // scope resolves — the same reason `useScrapbook` re-reads on its scope.
+  /** Whose layers these are, and the person's own ones as they were last read or written. Those are
+   *  not written again, or they could undo what another window wrote since. */
+  const kept = useRef({ scope, own: '[]' });
+  /** React may run an effect twice for one page, the second time after the layers were read. */
+  const looked = useRef(layers);
+
+  // Before the effect that reads: what this one looks at belongs to the layers that were on screen.
   useEffect(() => {
+    if (looked.current === layers) return;
+    looked.current = layers;
+    // Only the user's own layers are persisted. The stack is account-scoped —
+    // "the sources I keep going back to" — and a story's layers are the story's:
+    // writing them here grafted every visited document's sources onto the user's
+    // stack for ever, and `toStory` then folded them into saves of entirely
+    // different stories. They cost nothing to lose, because opening the document
+    // adopts them again.
+    const mine = layers.filter(isUserLayer);
+    const own = JSON.stringify(mine);
+    if (own === kept.current.own) return;
+    kept.current.own = own;
+    writeLayers(kept.current.scope, mine, storageRef.current);
+  }, [layers]);
+
+  const readAgain = useCallback(() => {
     // `undefined` means "use localStorage"; an explicit `null` means "do not
     // persist at all", which is how a test opts out.
     const stored = readLayers(scope, storageRef.current);
+    kept.current = { scope, own: JSON.stringify(stored) };
     setLayers((prev) => {
       // Layers adopted from the open story are not in *any* bucket (see the
       // write effect), so a wholesale replace at sign-in would wipe them off the
@@ -191,16 +218,10 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
       return adopted.length ? adopted.reduce((acc, l) => appendLayer(acc, l), stored) : stored;
     });
   }, [scope]);
-
-  useEffect(() => {
-    // Only the user's own layers are persisted. The stack is account-scoped —
-    // "the sources I keep going back to" — and a story's layers are the story's:
-    // writing them here grafted every visited document's sources onto the user's
-    // stack for ever, and `toStory` then folded them into saves of entirely
-    // different stories. They cost nothing to lose, because opening the document
-    // adopts them again.
-    writeLayers(scope, layers.filter(isUserLayer), storageRef.current);
-  }, [layers, scope]);
+  // The account id arrives after the auth round trip, so (re)hydrate when the
+  // scope resolves — the same reason `useScrapbook` re-reads on its scope.
+  useEffect(readAgain, [readAgain]);
+  useOtherWindows(keyFor(scope), readAgain);
 
   const addFromCatalog = useCallback((entry: CatalogEntry) => {
     const layer = layerFromCatalog(entry);
@@ -288,12 +309,12 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
   const storyLayers = useMemo(() => toStoryLayers(layers), [layers]);
   const toStory = useCallback((s: Story | null) => withStoryLayers(s, layers), [layers]);
   const outsideWindow = useMemo(
-    () => layersOutsideWindow(layers.filter((l) => l.visible), timeMs),
-    [layers, timeMs],
+    () => layersOutsideWindow(layers.filter((l) => l.visible), timeMs, lon),
+    [layers, timeMs, lon],
   );
 
   return {
-    layers, stack, count: layers.length, outsideWindow, timeMs,
+    layers, stack, count: layers.length, outsideWindow, timeMs, lon,
     addByUrl, addFromCatalog, mergeStoryLayers, claimedUrls, storyLayers, toStory,
     remove, toggle, setVisible, setOpacity, rename, raise, lower, moveTo, clear,
     busy,

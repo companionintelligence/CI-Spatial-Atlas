@@ -77,6 +77,17 @@ describe('scrapbook globe', () => {
     expect(ds.entities.getById('atlas-traveler')!.position!.getValue(date(HOUR))).toBeUndefined();
     expect(travelPose(legs, HOUR)).toBeUndefined();
   });
+  it('draws every way of a scrapbook, and leaves out the ways within the home town of a connected Memory', () => {
+    // Twenty minutes between stops about a kilometer apart, up and down one road.
+    const day = Array.from({ length: 80 }, (_, i) => stop('s' + i, 0.01 * (i % 20) + 0.0001 * i, i / 3));
+    const points = (scrapbook: boolean) => {
+      const ds = new Cesium.CustomDataSource('journey');
+      addTravelLayer(ds, travelLegs(day), scrapbook);
+      return ds.entities.values.flatMap(e => e.polyline?.positions?.getValue(date(0)) as Cesium.Cartesian3[] ?? []).length;
+    };
+    expect(points(true)).toBe(80);
+    expect(points(false)).toBe(0);
+  });
   it('does not emit a path or cursor for a long gap even with a selected mode', () => {
     const legs = travelLegs(applyTravelEdits([stops[1]!, stop('c', 0.67, 30)], [edit]));
     const ds = new Cesium.CustomDataSource('journey');

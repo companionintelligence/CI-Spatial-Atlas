@@ -62,7 +62,7 @@ describe('detectFormat', () => {
 
   it('catches a KMZ by its zip magic even when named .kml', () => {
     const zipHead = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
-    expect(detectFormat('tour.kml', 'PKgarbage', zipHead)).toBe('kmz');
+    expect(detectFormat('tour.kml', 'PK\x03\x04garbage', zipHead)).toBe('kmz');
   });
 
   it('does not claim arbitrary XML is KML', () => {
@@ -193,6 +193,10 @@ describe('summarise', () => {
 describe('fileStem', () => {
   it('makes a filesystem-safe name and never an empty one', () => {
     expect(fileStem('Reykjavík: Day One!', 'x')).toBe('reykjavik-day-one');
+    expect(fileStem('Market → Harbor · May 1–3, 2024', 'x')).toBe('market-harbor-may-1-3-2024');
+    expect(fileStem('東京の旅 — がんばれ', 'x')).toBe('東京の旅-がんばれ');
+    expect(fileStem(' ../../etc/passwd ', 'x')).toBe('etcpasswd');
+    expect(fileStem(`${'a'.repeat(59)} b`, 'x')).toBe('a'.repeat(59));
     expect(fileStem('///', 'atlas-story')).toBe('atlas-story');
     expect(fileStem(undefined, 'atlas-story')).toBe('atlas-story');
   });

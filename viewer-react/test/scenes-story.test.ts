@@ -2,11 +2,10 @@
  * The export-only merge, and the trap it exists to stay clear of.
  *
  * `deriveModel` maps **scenes** into the globe's memories when a story has any,
- * and only projects located entities when it has none. So an authored scene
- * that reaches the rendered story collapses a 500-memory archive to one pin per
- * scene — silently. The first test below is the guard for that, expressed the
- * only way a unit test can express it: by running the real `deriveModel` over
- * the merged story and showing what would happen.
+ * and only projects located entities when it has none, or none but views that
+ * someone saved in Atlas. Those have to stand beside a 500-memory archive when
+ * its export is opened again, and must not take its place. The first test below
+ * runs the real `deriveModel` over the merged story to show it.
  *
  * Everything after it is the merge itself: a Memory archive with no scenes of
  * its own, and a `?story=` document that has some and did not ask for the
@@ -43,19 +42,16 @@ const archive = story({
   })),
 });
 
-describe('the globe must never see an authored scene', () => {
-  it('projects every located memory before the merge, and only the scenes after', () => {
-    // This is the failure the whole design is arranged around. `deriveModel`
-    // reads `story.scenes.length > 0` as "this story is a deck", so merging
-    // three authored scenes into the *rendered* story would leave the user
-    // looking at three pins where their archive used to be.
+describe('the memories of a story that was exported with saved views', () => {
+  it('are all listed, and the views beside them', () => {
     expect(deriveModel(archive).memories).toHaveLength(6);
-
     const authored = [scene('atlas-scene-a'), scene('atlas-scene-b'), scene('atlas-scene-c')];
     const merged = withAuthoredScenes(archive, authored)!;
-    expect(deriveModel(merged).memories).toHaveLength(3);
+    expect(deriveModel(merged).memories).toHaveLength(9);
+    // Somebody's journey is told by its stops alone, also with a view of theirs in it.
+    expect(deriveModel({ ...merged, scenes: [scene('sb-mem-1'), ...authored] }).memories).toHaveLength(4);
 
-    // …and the story the renderer is given is untouched, by identity.
+    // The story that the globe draws is untouched, by identity.
     expect(archive.scenes).toEqual([]);
   });
 

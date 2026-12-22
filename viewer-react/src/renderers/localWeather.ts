@@ -127,19 +127,20 @@ export function mountLocalWeather(
       const radius = 2_400 + 32_000 * Math.sqrt((i + 0.5) / count) * (0.79 + 0.21 * Math.sin(i * 127));
       const offset = new Cesium.Cartesian3(
         Math.cos(angle) * radius, Math.sin(angle) * radius, 1_800 + (i % 4) * 500);
-      const width = 3_800 + (i % 5) * 1_300, height = 1_000 + (i % 4) * 400;
+      const width = 5_000 + (i % 5) * 1_700, height = 2_200 + (i % 4) * 900;
       positions.push(Cesium.Matrix4.multiplyByPoint(enu, offset, offset));
       clouds.add({
         position: offset,
         scale: new Cesium.Cartesian2(width, height),
-        maximumSize: new Cesium.Cartesian3(width, height, height),
-        color: Cesium.Color.WHITE.withAlpha(0.49),
+        // Not meters: how much of Cesium's cloud pattern one cloud shows. Meters drew ellipses full of fine lines.
+        maximumSize: new Cesium.Cartesian3(width / 250, height / 250, height / 250),
+        color: Cesium.Color.WHITE.withAlpha(0.7),
         slice: 0.25 + (i % 5) * 0.08,
       });
     }
     const bounds = Cesium.BoundingSphere.fromPoints(positions);
     // Half of the widest cloud, and a little more.
-    bounds.radius += 5_000;
+    bounds.radius += 6_500;
     cloudLayer = scene.primitives.add(boundedClouds(clouds, bounds));
   }
   const particles = !reducedMotion && preset.precipitation.intensity > 0
@@ -157,7 +158,7 @@ export function mountLocalWeather(
       clouds.show = weight > 0;
       for (let i = 0; i < clouds.length && weight > 0; i++) {
         const cloud = clouds.get(i);
-        const opacity = weight * (0.32 + (i % 4) * 0.07);
+        const opacity = weight * (0.6 + (i % 4) * 0.07);
         if (Math.abs(cloud.color.alpha - opacity) > 0.025) {
           cloud.color = Cesium.Color.WHITE.withAlpha(opacity);
         }

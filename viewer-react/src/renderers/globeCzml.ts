@@ -21,7 +21,13 @@ export interface CzmlLike {
   billboard?: unknown;
 }
 
+/** The item that a packet belongs to: a track is drawn in pieces, `<id>#way` and `<id>#<first point>`. */
+export const itemOfPacket = (id: string): string => id.replace(/#(?:way|\d+)$/, '');
+
 /**
+ * `leftOut` are items that something else on the globe draws, or that are switched
+ * off under "What's shown".
+ *
  * `passthroughIds` are story items with no scene of their own. `deriveModel`
  * builds the memory list from `story.scenes`, so an item that no scene
  * references has no pin representing it — dropping its packet here would mean
@@ -36,11 +42,14 @@ export interface CzmlLike {
 export function keepForGlobe(
   packet: CzmlLike,
   passthroughIds: ReadonlySet<string>,
-  opts: { showImages?: boolean } = {},
+  opts: { showImages?: boolean; leftOut?: ReadonlySet<string> } = {},
 ): boolean {
   // The document packet carries the clock. Without it the viewer has no
   // timeline to scrub.
   if (packet.id === 'document') return true;
+
+  const id = String(packet.id);
+  if (opts.leftOut?.has(id) || opts.leftOut?.has(itemOfPacket(id))) return false;
 
   // 3D models and the moving point of a track have never had a pin equivalent.
   if (packet.model !== undefined || (packet.position as { epoch?: unknown } | undefined)?.epoch !== undefined) return true;
@@ -54,5 +63,5 @@ export function keepForGlobe(
 
   // Anything else — points, billboards, labels — is a located memory the pin
   // layer redraws interactively, unless it is one of the sceneless items above.
-  return packet.id !== undefined && passthroughIds.has(String(packet.id));
+  return packet.id !== undefined && passthroughIds.has(id);
 }

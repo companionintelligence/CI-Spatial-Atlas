@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import type { GeoPoint } from '@companion-atlas/story';
+import { parsePickedId, PIN_PREFIX } from './ids.js';
 
 /**
  * Turning a pixel into a place on the planet.
@@ -142,6 +143,60 @@ export function pickEntityId(viewer: Cesium.Viewer, windowPosition: Cesium.Carte
   const picked = viewer.scene.pick(windowPosition) as { id?: { id?: unknown } } | undefined;
   const id = picked?.id?.id;
   return typeof id === 'string' ? id : null;
+}
+
+/** The layers whose pins can be pressed. */
+const PIN_LAYERS = new Set(['atlas-memories', 'atlas-places', 'atlas-pins', 'atlas-authoring']);
+/** How far from a pin a finger still means it, in pixels: half the size that a target for fingers should have. */
+const FINGER = 22;
+/** The maps whose last press came from a finger. */
+const fingers = new WeakSet<HTMLCanvasElement>();
+const scratchPixel = new Cesium.Cartesian2();
+
+/** Remembers what the map is pressed with, which Cesium's own click does not tell. */
+export function notePointer(canvas: HTMLCanvasElement, { pointerType }: Pick<PointerEvent, 'pointerType'>): void {
+  if (pointerType === 'touch') fingers.add(canvas);
+  else fingers.delete(canvas);
+}
+
+/**
+ * What a press on the map means: what lies under it or, for a finger, the pin next to it. A pin is a few
+ * pixels wide and under the fingertip. Everything that answers a press asks here, so that no two of them
+ * take the same press for different pins.
+ */
+export function pressedEntity(viewer: Cesium.Viewer, at: Cesium.Cartesian2): Cesium.Entity | null {
+  if (!viewer || viewer.isDestroyed()) return null;
+  const { scene, clock, dataSources } = viewer;
+  const hit = (scene.pick(at) as { id?: Cesium.Entity } | undefined)?.id ?? null;
+  const isPin = (entity: Cesium.Entity) => {
+    if (typeof entity.id !== 'string' || !entity.position) return false;
+    const kind = parsePickedId(entity.id)?.kind;
+    return kind === 'item' || kind === 'memory' || kind === 'place' || entity.id.startsWith(PIN_PREFIX);
+  };
+  if (!fingers.has(scene.canvas)) return hit;
+  if (hit) {
+    // The handles of a chosen shape have a press of their own.
+    const kind = typeof hit.id === 'string' ? parsePickedId(hit.id)?.kind : undefined;
+    if (isPin(hit) || (kind && kind !== 'item')) return hit;
+  }
+
+  let nearest: Cesium.Entity | null = null;
+  let least = FINGER * FINGER;
+  for (let i = 0; i < dataSources.length; i += 1) {
+    const source = dataSources.get(i);
+    if (!PIN_LAYERS.has(source.name)) continue;
+    for (const pin of source.entities.values) {
+      if (!pin.isShowing || !(pin.point || pin.billboard) || !isPin(pin)) continue;
+      const position = pin.position!.getValue(clock.currentTime, scratchCartesian);
+      const spot = position && scene.cartesianToCanvasCoordinates(position, scratchPixel);
+      if (!spot) continue;
+      const away = (spot.x - at.x) ** 2 + (spot.y - at.y) ** 2;
+      if (away > least) continue;
+      least = away;
+      nearest = pin;
+    }
+  }
+  return nearest ?? hit;
 }
 
 /**

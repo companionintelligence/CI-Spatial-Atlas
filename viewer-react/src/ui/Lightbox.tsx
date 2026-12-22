@@ -37,7 +37,8 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
   // a dialog-scoped handler would go dead once focus falls back to <body>.
   useEffect(() => {
     if (!memory) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // Handled here, so that the app leaves the memory open that the photo belongs to.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
     // Native video controls have their own keyboard stops. Keep them reachable
     // and redirect only focus that actually leaves this dialog.
     const onFocus = (e: FocusEvent) => {

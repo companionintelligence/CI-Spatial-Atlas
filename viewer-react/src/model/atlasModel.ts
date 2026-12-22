@@ -257,8 +257,10 @@ export function deriveModel(story: Story): AtlasModel {
   // surface (scrapbook / inspector / time-machine / globe) still populates.
   // On someone's own map, a view they saved is one more memory and does not
   // stand for all the others: the places that no scene shows are listed too.
-  if (memories.length === 0 || story.id === OWN_MAP) {
-    const shown = new Set(scenes.flatMap(sceneHighlightIds));
+  // So does an exported file whose scenes are all such views.
+  if (story.id === OWN_MAP || scenes.every((sc) => sc.id.startsWith('atlas-scene-'))) {
+    // A scene without a place has no pin, and what it shows keeps its own.
+    const shown = new Set(scenes.filter((sc) => placeInView(sc.camera)).flatMap(sceneHighlightIds));
     const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; timeEstimated?: boolean; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number; sourceKind?: string; itemType?: string; weather?: unknown }[] = [];
     for (const e of entities) {
       const pos = 'position' in e ? e.position : undefined;

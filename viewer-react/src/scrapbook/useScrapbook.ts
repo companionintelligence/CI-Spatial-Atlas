@@ -2,11 +2,9 @@ import { readCaptions, maxCaptionLength, type Caption } from './captions.js';
 import { useOtherWindows } from '../story/otherWindows.js';
 import { isTravelEdit, type TravelEdit, type TravelChoice } from '../story/travelDisplay.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Visibility } from '@companion-atlas/story';
 
 export interface ScrapbookDraft {
   title: string;
-  visibility: Visibility;
   memoryIds: string[];
   /** The Companion has curated this set (narratives + agent provenance). Reset
    *  whenever the set changes, since the curation was written for the old one. */
@@ -16,7 +14,7 @@ export interface ScrapbookDraft {
 }
 
 const PREFIX = 'atlas.scrapbook.v1';
-const EMPTY: ScrapbookDraft = { title: '', visibility: 'private', memoryIds: [], curated: false };
+const EMPTY: ScrapbookDraft = { title: '', memoryIds: [], curated: false };
 
 const keyFor = (scope: string | null) => (scope ? `${PREFIX}:${scope}` : PREFIX);
 
@@ -29,7 +27,6 @@ function read(scope: string | null, before?: string): ScrapbookDraft {
       const memoryIds = Array.isArray(p.memoryIds) ? p.memoryIds.filter((x): x is string => typeof x === 'string') : [];
       return {
         title: typeof p.title === 'string' ? p.title : '',
-        visibility: p.visibility === 'unlisted' || p.visibility === 'public' ? p.visibility : 'private',
         memoryIds, captions: readCaptions(p.captions, memoryIds),
         curated: p.curated === true,
         travel: Array.isArray(p.travel) ? p.travel.filter(isTravelEdit) : [],
@@ -41,7 +38,7 @@ function read(scope: string | null, before?: string): ScrapbookDraft {
 
 /**
  * The user's scrapbook draft — which memories they've collected, what the
- * journey is called, who may see it, and whether the Companion has curated it.
+ * journey is called, and whether the Companion has curated it.
  * Survives reloads via localStorage.
  *
  * Drafts are **scoped to the story they collect from** (`scope` = the story id).
@@ -56,7 +53,7 @@ export function useScrapbook(scope: string | null, before?: string) {
   const owned = keyFor(scope) + (before ?? '');
   const [owner, setOwner] = useState(owned);
   const [draft, setDraft] = useState<ScrapbookDraft>(() => scope ? read(scope, before) : EMPTY);
-  /** The draft as it was read. It is not written back, or it could undo what another window wrote since. */
+  /** The draft as it was last read or written. It is not written again, or it could undo what another window wrote since. */
   const stored = useRef(draft);
   const readAgain = () => {
     stored.current = scope ? read(scope, before) : EMPTY;
@@ -72,6 +69,7 @@ export function useScrapbook(scope: string | null, before?: string) {
 
   useEffect(() => {
     if (!scope || draft === stored.current) return; // don't persist against the unscoped key
+    stored.current = draft;
     try { localStorage.setItem(keyFor(scope), JSON.stringify(draft)); } catch { /* quota/private mode */ }
   }, [draft, scope]);
 
@@ -101,14 +99,13 @@ export function useScrapbook(scope: string | null, before?: string) {
       ],
     }));
   }, []);
-  const clear = useCallback(() => setDraft((d) => ({ ...EMPTY, visibility: d.visibility })), []);
+  const clear = useCallback(() => setDraft(EMPTY), []);
   const setTitle = useCallback((title: string) => setDraft((d) => ({ ...d, title })), []);
-  const setVisibility = useCallback((visibility: Visibility) => setDraft((d) => ({ ...d, visibility })), []);
   const setCurated = useCallback((curated: boolean) => setDraft((d) => ({ ...d, curated })), []);
   const has = useCallback((id: string) => draft.memoryIds.includes(id), [draft.memoryIds]);
 
   return {
-    draft, add, remove, clear, setTravel, setCaption, setTitle, setVisibility, setCurated, has,
+    draft, add, remove, clear, setTravel, setCaption, setTitle, setCurated, has,
     count: draft.memoryIds.length,
   };
 }

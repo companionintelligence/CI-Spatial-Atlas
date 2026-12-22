@@ -2,6 +2,7 @@ import * as Cesium from 'cesium';
 import type { Story } from '@companion-atlas/story';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../story/travel.js';
+import { routeLines } from '../story/routeLines.js';
 import { canTrace, estimatedPosition, isScrapbook } from '../story/travelDisplay.js';
 
 /** The existing CZML layer owns timed tracks. Never draw a second invented
@@ -14,40 +15,30 @@ export function scrapbookPlan(story: Story | null, memories: AtlasMemory[], live
 
 const TRACE_HEIGHT = 30;
 
+type Located = AtlasMemory & { lat: number; lon: number };
+
 /** One dashed polyline per uninterrupted run. A missing location, a time
- * jump or an explicit skip must split geometry, even on a round trip. */
-export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[]) {
+ * jump or an explicit skip must split geometry, even on a round trip.
+ * `everyStop`: see `routeLines`. */
+export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[], everyStop = false) {
   const amber = Cesium.Color.fromCssColorString('#c5e8dc');
-  const at = (m: AtlasMemory) => Cesium.Cartesian3.fromDegrees(m.lon!, m.lat!, TRACE_HEIGHT);
-  let last: AtlasMemory | undefined;
-  let positions: Cesium.Cartesian3[] = [];
-  let runs = 0;
-  const flush = () => {
-    if (positions.length) ds.entities.add({
-      id: 'atlas-estimate-' + runs++,
-      name: 'Estimated connection',
-      polyline: {
-        positions, width: 3, arcType: Cesium.ArcType.GEODESIC,
-        granularity: Cesium.Math.toRadians(0.15),
-        material: new Cesium.PolylineDashMaterialProperty({
-          color: amber, gapColor: Cesium.Color.TRANSPARENT, dashLength: 14,
-        }),
-        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12_800_000),
-      },
-    });
-    positions = [];
-  };
-  for (const leg of legs) {
-    if (!canTrace(leg)) continue;
-    if (leg.from !== last) {
-      flush();
-      positions.push(at(leg.from));
-    }
-    positions.push(at(leg.to));
-    last = leg.to;
-  }
-  flush();
-  if (!runs) return;
+  const material = new Cesium.PolylineDashMaterialProperty({
+    color: amber, gapColor: Cesium.Color.TRANSPARENT, dashLength: 14,
+  });
+  const runs = routeLines(
+    legs.filter(canTrace).map((leg) => [leg.from as Located, leg.to as Located] as const), everyStop);
+  if (!runs.length) return;
+  runs.forEach((run, i) => ds.entities.add({
+    id: `atlas-estimate-${i}`,
+    name: 'Estimated connection',
+    polyline: {
+      positions: run.map((m) => Cesium.Cartesian3.fromDegrees(m.lon, m.lat, TRACE_HEIGHT)),
+      width: 3, arcType: Cesium.ArcType.GEODESIC,
+      granularity: Cesium.Math.toRadians(0.15),
+      material,
+      distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12_800_000),
+    },
+  }));
   ds.entities.add({
     id: 'atlas-traveler', name: 'Estimated position',
     position: new Cesium.CallbackPositionProperty((time, result) => {

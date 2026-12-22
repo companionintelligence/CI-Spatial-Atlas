@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { storyEntities, timelineBounds, type Story } from '@companion-atlas/story';
+import { storyEntities, timelineBounds, type Item, type Story } from '@companion-atlas/story';
 import { framePoints, importedOverlayIds, localStoryBase } from '../src/story/localStory.js';
 import { importFiles, importText, type ImportedFile } from '../src/interop/importFile.js';
 import { resolveImportedStory, summarise, withImported } from '../src/interop/useImported.js';
@@ -59,18 +59,38 @@ describe('local files over the bundled demo', () => {
     expect(resolve([]).baseStory).toBe(sample);
   });
 
-  it('lays files over somebody else’s story, and leaves its name, clock and scenes alone', () => {
+  it('lays files over somebody else’s story, and leaves its name and scenes alone', () => {
     const file = importText('album.json', JSON.stringify(album));
     const connected = resolve([file], false);
     expect(connected.usingLocalStory).toBe(false);
-    expect(connected.baseStory).toMatchObject({ id: sample.id, title: sample.title, timeline: sample.timeline, scenes: [] });
-    expect(ids(connected.baseStory!.items)).toEqual(['demo-pin', 'buoy', 'print']);
+    expect(connected.baseStory).toMatchObject({ id: sample.id, title: sample.title, scenes: [] });
+    // The stop that shows the photo is there already. The other one is a pin.
+    expect(ids(connected.baseStory!.items)).toEqual(['demo-pin', 'buoy', 'print', 'stop-early']);
+    expect(connected.importedItems.at(-1)).toMatchObject({ title: 'Arrival', description: 'Tying up', position: { lat: 9, lon: 11 } });
     // The photo is a memory of that story, which has no scenes. The Images checkbox shows it as a picture too.
+    expect(ids(deriveModel(connected.baseStory!).memories)).toEqual(['stop-early', 'print']);
     expect(drawn(connected)).toEqual(['buoy', 'print']);
     const told = { ...sample, scenes: [{ id: 'theirs', title: 'Theirs', camera: { location: { lat: 1, lon: 2 } } }] };
     const over = resolve([file], false, told);
     expect(ids(deriveModel(over.baseStory!).memories)).toEqual(['theirs']);
-    expect(drawn(over)).toEqual(['buoy', 'print']);
+    expect(drawn(over)).toEqual(['buoy', 'print', 'stop-early']);
+  });
+
+  it('lets the clock of somebody else’s story reach what the files bring, and no further', () => {
+    const walk = (day: string): Item => ({
+      id: 'walk', type: 'track', path: [9, 11].map((hour) => ({ lat: 1, lon: 2, time: `${day}T${String(hour).padStart(2, '0')}:00:00Z` })),
+    });
+    const range = (items: Item[], base: Story = sample) => timelineBounds(withImported(base, items)!);
+    const { start, stop } = sample.timeline!;
+    expect(range([walk('2019-05-01')])).toEqual({ start: '2019-05-01T09:00:00.000Z', stop });
+    expect(range([walk('2026-07-01')])).toEqual({ start, stop: '2026-07-01T11:00:00.000Z' });
+    // Within it, or without a date that can be read, it stays the very same.
+    const noted = { ...sample, timeline: { ...sample.timeline!, multiplier: 60 } };
+    const bench: Item = { id: 'bench', type: 'marker', position: { lat: 1, lon: 2 } };
+    for (const item of [walk('2026-03-14'), bench, { ...bench, time: 'last summer' }]) {
+      expect(withImported(noted, [item])!.timeline).toBe(noted.timeline);
+    }
+    expect(withImported(noted, [walk('2019-05-01')])!.timeline).toMatchObject({ multiplier: 60 });
   });
 
   it('retains media metadata and unpinned features without authored scenes', () => {
@@ -175,6 +195,13 @@ describe('local files over the bundled demo', () => {
     expect(ids(deriveModel(baseStory!).memories)!.sort()).toEqual(['print', 'view']);
     // Somebody's story is told by its scenes alone.
     expect(ids(deriveModel({ ...exported, id: 'book' } as Story).memories)).toEqual(['view']);
+  });
+
+  it('goes on listing a photo that a scene without a place shows', () => {
+    const slide = { id: 'slide', title: 'A quiet evening', mediaIds: ['print'] };
+    const memories = (scene: object) => ids(deriveModel({ ...album, id: 'local-imports', scenes: [scene] } as Story).memories)!.sort();
+    expect(memories(slide)).toEqual(['print', 'slide']);
+    expect(memories({ ...slide, camera: { lat: 9, lon: 10, height: 900 } })).toEqual(['slide']);
   });
 
   it('uses the imported track as the story and clock, without demo items', () => {

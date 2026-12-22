@@ -67,6 +67,20 @@ describe('buildMemoryLayer: the journey route', () => {
     expect(shown.entities.getById('mem:a')?.label).toBeTruthy();
   });
 
+  it('is one line for a trip somebody makes again and again, and no web of lines over their home town', () => {
+    const memories = Array.from({ length: 300 }, (_, i) => mem(i % 30
+      ? { id: `m${i}`, lat: 37.77 + 0.03 * Math.sin(i), lon: -122.43 + 0.03 * Math.cos(i * 1.3), timeMs: i }
+      : { id: `m${i}`, lat: 48.85, lon: 2.35, timeMs: i }));
+    const ds = buildMemoryLayer(memories, null, true);
+    const lines = ds.entities.values.filter((e) => e.polyline);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.polyline!.positions!.getValue(Cesium.JulianDate.now())).toHaveLength(2);
+    expect(ds.entities.values.filter((e) => e.point && e.id.startsWith('mem:'))).toHaveLength(300);
+    // One switch for all lines: see `bindPinVisibility`.
+    ds.entities.getById('atlas-route')!.show = false;
+    expect(lines[0]!.isShowing).toBe(false);
+  });
+
   it('never draws a route for fewer than two located memories, regardless of showRoute', () => {
     const one = buildMemoryLayer([mem({ id: 'a', lat: 0, lon: 0, timeMs: 1000 })], null, true);
     expect(one.entities.values.filter((e) => e.polyline)).toHaveLength(0);

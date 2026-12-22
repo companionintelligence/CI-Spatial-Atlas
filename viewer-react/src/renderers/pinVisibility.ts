@@ -15,7 +15,7 @@ export function pinVisible(scene: View, position: Cesium.Cartesian3): boolean {
  * when the eye moves. Drawing and device layers edit positions in place. */
 export function bindPinVisibility(
   source: Cesium.CustomDataSource, scene: View, fixedLayer = false,
-  layout?: (time: Cesium.JulianDate) => void,
+  layout?: (time: Cesium.JulianDate) => void, room?: ReturnType<typeof pinRoom>,
 ) {
   const eye = new Cesium.Cartesian3();
   const scratch = new Cesium.Cartesian3();
@@ -24,14 +24,20 @@ export function bindPinVisibility(
   const traveler = source.entities.getById('atlas-traveler');
   source.update = (time) => {
     const moved = mode !== scene.mode || !Cesium.Cartesian3.equals(eye, scene.camera.positionWC);
-    if (moved || !fixedLayer) {
+    if (room?.changed() || moved || !fixedLayer) {
       mode = scene.mode;
       Cesium.Cartesian3.clone(scene.camera.positionWC, eye);
-      for (const pin of source.entities.values) {
-        if (pin === traveler || !(pin.point || pin.label || pin.billboard)) continue;
+      room?.clear();
+      const show = (pin: Cesium.Entity) => {
         const position = pin.position?.getValue(time, scratch);
-        const visible = !!position && pinVisible(scene, position);
+        const visible = !!position && pinVisible(scene, position) && (!room || room.take(position));
         if (pin.show !== visible) pin.show = visible;
+      };
+      const id = room?.first();
+      const first = id ? source.entities.getById(id) : undefined;
+      if (first) show(first);
+      for (const pin of source.entities.values) {
+        if (pin !== first && pin !== traveler && (pin.point || pin.label || pin.billboard)) show(pin);
       }
       // The legacy route is raised by 30 m. Avoid floating across a rooftop.
       if (route) route.show = mode !== Cesium.SceneMode.SCENE3D || scene.camera.positionCartographic.height >= 3000;
@@ -42,6 +48,66 @@ export function bindPinVisibility(
     }
     layout?.(time);
     return true;
+  };
+}
+
+/** Pins closer together than this, in pixels, are drawn as one. */
+const APART = 10;
+/** Two pins in one square of this size are always too close, so a square holds one at the most. */
+const SQUARE = APART / Math.SQRT2;
+
+/**
+ * Shows as many pins as the screen has room for: `first` before all others, then in their order.
+ * The rest comes out as one goes closer. The edges of hundreds of pins in one town are drawn over
+ * each other's middles, and all that was left of them was a black spot.
+ */
+export function pinRoom(scene: Cesium.Scene, first: () => string | null = () => null) {
+  const view = new Cesium.Matrix4();
+  const projection = new Cesium.Matrix4();
+  const at = new Cesium.Cartesian2();
+  let id: string | null | undefined;
+  let width = 0, height = 0, columns = 0, rows = 0;
+  let xs = new Float32Array(0), ys = xs;
+  return {
+    first,
+    /** Whether the pins are at other places on the screen than the last time. */
+    changed(): boolean {
+      const { camera, canvas } = scene;
+      const matrix = camera.frustum.projectionMatrix;
+      if (id === first() && width === canvas.clientWidth && height === canvas.clientHeight &&
+        Cesium.Matrix4.equals(view, camera.viewMatrix) && Cesium.Matrix4.equals(projection, matrix)) return false;
+      id = first();
+      Cesium.Matrix4.clone(camera.viewMatrix, view);
+      Cesium.Matrix4.clone(matrix, projection);
+      if (width !== canvas.clientWidth || height !== canvas.clientHeight) {
+        width = canvas.clientWidth;
+        height = canvas.clientHeight;
+        columns = Math.ceil(width / SQUARE);
+        rows = Math.ceil(height / SQUARE);
+        xs = new Float32Array(columns * rows);
+        ys = new Float32Array(columns * rows);
+      }
+      return true;
+    },
+    /** Before all pins take a place again. */
+    clear() { xs.fill(NaN); },
+    /** Takes a place on the screen, unless another pin has it. Outside the screen there is always room. */
+    take(position: Cesium.Cartesian3): boolean {
+      if (!scene.cartesianToCanvasCoordinates(position, at)) return true;
+      const { x, y } = at;
+      if (!(x >= 0 && y >= 0 && x < width && y < height)) return true;
+      const column = Math.floor(x / SQUARE), row = Math.floor(y / SQUARE);
+      for (let j = Math.max(0, row - 2); j <= Math.min(rows - 1, row + 2); j += 1) {
+        for (let i = Math.max(0, column - 2); i <= Math.min(columns - 1, column + 2); i += 1) {
+          const k = j * columns + i;
+          // An empty square is NaN, which is never closer than anything.
+          if ((xs[k]! - x) ** 2 + (ys[k]! - y) ** 2 < APART ** 2) return false;
+        }
+      }
+      xs[row * columns + column] = x;
+      ys[row * columns + column] = y;
+      return true;
+    },
   };
 }
 

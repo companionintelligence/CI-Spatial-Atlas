@@ -10,16 +10,19 @@
 import { storyToKml, type Story } from '@companion-atlas/story';
 import { saveFromShell } from '../native/atlasShell.js';
 
-/** Strip a title down to something a filesystem and a Content-Disposition
- *  header will both accept, without ending up with an empty name. */
+/** A title as the name of a file: the letters and numbers of any language, and no accents on Latin
+ *  ones. Dashes stay, or "May 1–3" would be May 13. */
 export function fileStem(title: string | undefined, fallback: string): string {
   const cleaned = (title ?? '')
     .normalize('NFKD')
-    .replace(/[^\w\s.-]+/g, '')
-    .trim()
-    .replace(/\s+/g, '-')
+    .replace(/([a-z])\p{M}+/giu, '$1')
+    .normalize('NFC')
+    .replace(/[\p{Dash}\s]+/gu, '-')
+    .replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-.]+/, '')
     .toLowerCase();
-  return cleaned.slice(0, 60) || fallback;
+  return [...cleaned].slice(0, 60).join('').replace(/[-.]+$/, '') || fallback;
 }
 
 /**

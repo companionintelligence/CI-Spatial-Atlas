@@ -68,6 +68,8 @@ export interface InteropPanelProps {
    */
   onMemoryImported: (result: MemoryImport) => void;
   onConnectMemory?: () => void;
+  /** Play a journey that Atlas saved to the Memory earlier. */
+  onOpenStory?: (story: Story) => void;
   /** Link to store on an exported story event. Already scrubbed of `?memory=`
    *  and `?token=` — a share URL is a public artifact. */
   shareUrl?: () => string | undefined;
@@ -86,7 +88,7 @@ export interface InteropPanelProps {
 
 export function InteropPanel({
   open, onClose, story, files, kept = false, onImported, onRemoveFile, onClearImported, onFrameImported,
-  memory, onMemoryImported, onConnectMemory, shareUrl, uploadPosition, onShare,
+  memory, onMemoryImported, onConnectMemory, onOpenStory, shareUrl, uploadPosition, onShare,
 }: InteropPanelProps) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -235,7 +237,7 @@ export function InteropPanel({
 
       {memory?.historyScope ? (
         <p className="io-hint">Your approved connection shows located history on the globe. To import more from Memory or save to it, connect with a separate Memory account.</p>
-      ) : (memory || onConnectMemory) && <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} />}
+      ) : (memory || onConnectMemory) && <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} onOpenStory={onOpenStory} />}
 
       {files.length > 0 && (
         <section className="io-section">

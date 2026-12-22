@@ -9,10 +9,13 @@ import { coversPlace, savedMap, serverMaps, rememberMap, type MapPack } from './
 import { BootScreen } from './ui/BootScreen.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
-import { buildScrapbookStory, curateJourney, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
+import { buildScrapbookStory, curateJourney, scrapbookId, storyEntities, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
 import { useStory } from './story/useStory.js';
 import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
+import { drawnByTools, filePlaces, isFilePlace, isHidden } from './story/filePlaces.js';
+import { isPin } from './renderers/filePins.js';
+import { northUp, tiltView } from './renderers/turnView.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera } from './renderers/fitAllCamera.js';
 import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
@@ -102,8 +105,8 @@ const PLAYBACK_SECONDS = 45;
 /**
  * The current URL with credentials stripped. `?token=` is a bearer token,
  * `?apiKey=` is a server credential, and `?memory=` is a private server address
- * — none belongs on the clipboard or persisted into a household-visible
- * event's `metadata.shareUrl`.
+ * — none belongs on the clipboard or in the `metadata.shareUrl` of a saved
+ * journey.
  */
 function safeShareUrl(): string {
   try {
@@ -134,6 +137,13 @@ const toEntry = (m: AtlasMemory): ScrapbookEntry => ({
 
 const NOT_KEPT = 'Not everything could be kept on this device. Export your map before you close Atlas.';
 
+/** The set from before for as long as it holds the same ids, so that nothing is built again for it. */
+function useSameSet(ids: ReadonlySet<string>): ReadonlySet<string> {
+  const last = useRef(ids);
+  if (ids.size !== last.current.size || [...ids].some((id) => !last.current.has(id))) last.current = ids;
+  return last.current;
+}
+
 /** Takes the way back from XR out of the address, so that a reload opens the map as it was left. */
 function dropXRReturn(): void {
   const url = new URL(location.href);
@@ -145,10 +155,10 @@ function dropXRReturn(): void {
  * Companion Atlas — a social scrapbook and memory time machine. A CI-branded
  * frame around the Cesium memory globe: collect memories into a scrapbook, let
  * the Companion curate them into a journey, play it through time, and save it
- * back into Companion Memory (which is what shares it). See docs/REDESIGN.md.
+ * back into Companion Memory. See docs/REDESIGN.md.
  */
 export function AtlasApp() {
-  const { story: loadedStory, photoClocks, setPhotoClock, error, loading, source, isSample, memory, historyGrantActive } = useStory();
+  const { story: loadedStory, photoClocks, setPhotoClock, error, loading, source, isSample, memory, partial, historyGrantActive } = useStory();
   // Reading mode. One decision for the whole shell rather than a `&&` per
   // surface — the surface list is an exhaustive union, so adding a panel forces
   // a decision about whether an embed shows it. See embed/embedMode.ts.
@@ -443,6 +453,8 @@ export function AtlasApp() {
   const startPresent = useCallback((advance = false) => { setGuided(advance); setSearchedPlace(null); setOpenDrawer(null); setJournalOpen(false); setPresenting(true); }, []);
   const [drawing, setDrawing] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ s: 'idle' });
+  /** Counts the edits: the journey can change while it is being saved. */
+  const edits = useRef(0);
   const lastSync = useRef(0);
   const flownToRef = useRef<string | null>(null);
   const introDone = useRef(false);
@@ -459,9 +471,12 @@ export function AtlasApp() {
   // Scope the draft to the story it collects from — memory ids only mean
   // something within one story, so a global draft counted memories the current
   // story can't resolve. Their own map has one draft, whatever files are on it.
-  const sb = useScrapbook(baseStory && source === 'memory'
-    ? localHandoffScope(baseStory, source, memory) : usingLocalStory ? OWN_MAP : baseStory?.id ?? null,
-    usingLocalStory ? baseStory?.id : undefined);
+  const sb = useScrapbook(
+    baseStory && source === 'memory' ? localHandoffScope(baseStory, source, memory)
+      : usingLocalStory ? OWN_MAP : sharedStory ? ownWork : baseStory?.id ?? null,
+    // Where version 0.3.3 and earlier kept it.
+    usingLocalStory ? imported.files.find((file) => file.story)?.story?.id
+      : sharedStory && baseStory?.id !== OWN_MAP ? baseStory?.id : undefined);
 
   // Detail opens only for a memory the reader chooses. An implicit featured
   // memory left a stale inspector over the map after Explore or a time scrub.
@@ -643,7 +658,7 @@ export function AtlasApp() {
   // A tab can close during a long transfer. Resume at the chosen place,
   // never at an arbitrary point on the arc between memories.
   const arrival = useRef<{ id: string; pose: Camera } | null>(null);
-  const flyTo = useCallback((m: AtlasMemory) => {
+  const flyTo = useCallback((m: Pick<AtlasMemory, 'id' | 'lat' | 'lon'>) => {
     if (!viewer || viewer.isDestroyed() || m.lat == null || m.lon == null) return;
     // Preserve a reader's close-up when choosing another nearby moment. From
     // orbit, arrive at regional scale rather than the old 1,800 km altitude,
@@ -705,12 +720,18 @@ export function AtlasApp() {
   }, [viewer, reduceMotion]);
 
   const flyToPlace = useCallback((p: Place) => {
-    if (!viewer || viewer.isDestroyed() || p.latitude == null || p.longitude == null) return;
+    if (!viewer || viewer.isDestroyed() || !story || p.latitude == null || p.longitude == null) return;
+    if (isFilePlace(p)) {
+      if (isPin(p)) { flyTo({ id: p.id, lat: p.latitude, lon: p.longitude }); return; }
+      const points = framePoints({ ...story, items: [p.item], media: [], scenes: [] });
+      fitAllCamera(viewer, points.map((at) => Cesium.Cartesian3.fromDegrees(at.lon, at.lat)), reduceMotion);
+      return;
+    }
     void viewer.camera.flyTo({
       destination: Cesium.Cartesian3.fromDegrees(p.longitude, p.latitude, 120_000),
       duration: reduceMotion ? 0 : 1.6,
     });
-  }, [viewer, reduceMotion]);
+  }, [viewer, story, reduceMotion, flyTo]);
 
   // One switch, two places to reach it: the layers menu (where map layers
   // live) and the time bar (where the moment lives). Same state, so they can
@@ -718,6 +739,13 @@ export function AtlasApp() {
   const toggleSun = useCallback(() => setSunLighting((v) => !v), []);
 
   const closePlace = useCallback(() => setFocusedPlace(null), []);
+  const openPlace = useCallback((place: Place) => {
+    setSearchedPlace(null);
+    setViewContext('free');
+    setFocusedId(null);
+    setFocusedNote(null);
+    setFocusedPlace(place);
+  }, []);
   const togglePlaces = useCallback(() => setShowPlaces((v) => !v), []);
 
   const scrub = useCallback((ms: number) => {
@@ -828,6 +856,15 @@ export function AtlasApp() {
     });
   }, [inspect]);
 
+  const goToPlace = useCallback((place: Place) => {
+    stopMotion();
+    setJournalOpen(false);
+    setOpenDrawer(null);
+    openPlace(place);
+    flyToPlace(place);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.place-card')?.focus({ preventScroll: true }));
+  }, [stopMotion, openPlace, flyToPlace]);
+
   // Turning on "Show my location" takes the map there once. After that only the dot moves.
   showDevice.current = ({ lat, lon }) => {
     if (!viewer || viewer.isDestroyed()) return;
@@ -884,13 +921,14 @@ export function AtlasApp() {
   // "Fit all places": frame the camera on every located memory at once.
   /** What they have drawn, for framing. `draw` itself is created further down. */
   const drawn = useRef<Item[]>([]);
+  const wholeMap = useCallback((): Cesium.Cartesian3[] => {
+    const points = story ? framePoints(drawn.current.length ? mergeAuthoredItems(story, drawn.current) : story) : [];
+    // An empty map is the whole globe.
+    return (points.length ? points : WHOLE_GLOBE).map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat));
+  }, [story]);
   const frameAll = useCallback(() => {
     if (!viewer || viewer.isDestroyed() || !story) return;
     cancelRooftop.current();
-    const points = framePoints(drawn.current.length ? mergeAuthoredItems(story, drawn.current) : story);
-    // An empty map is the whole globe.
-    const positions = (points.length ? points : WHOLE_GLOBE)
-      .map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat));
     pause();
     setOpenDrawer(null);
     setJournalOpen(false);
@@ -901,8 +939,8 @@ export function AtlasApp() {
     setFocusedNote(null);
     setLightbox(null);
     cue('return');
-    fitAllCamera(viewer, positions, reduceMotion);
-  }, [viewer, story, reduceMotion, pause]);
+    fitAllCamera(viewer, wholeMap(), reduceMotion);
+  }, [viewer, story, wholeMap, reduceMotion, pause]);
 
   const zoomGlobe = useCallback((direction: 1 | -1) => {
     if (!viewer || viewer.isDestroyed()) return;
@@ -953,37 +991,8 @@ export function AtlasApp() {
     stopMotion();
     cue('zoom');
     setViewContext(c => c === 'overview' ? 'free' : c);
-    const { camera, scene } = viewer;
-    const overhead = !tilted;
-    if (scene.mode === Cesium.SceneMode.SCENE3D) {
-      const ground = camera.positionCartographic;
-      const fallback = Number.isFinite(ground.latitude) && Number.isFinite(ground.longitude)
-        ? Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude) : null;
-      const target = centerSurface(viewer) || fallback;
-      if (target) {
-        const range = Cesium.Cartesian3.distance(camera.positionWC, target);
-        if (Number.isFinite(range) && range > 0) {
-          const pitch = overhead
-            ? Cesium.Math.toRadians(range > 4_000_000 ? -65 : range > 1_000_000 ? -55 : -45)
-            : -Math.PI / 2;
-          camera.lookAt(target, new Cesium.HeadingPitchRange(camera.heading, pitch, range));
-          camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
-          setTilted(overhead);
-          scene.requestRender();
-          return;
-        }
-      }
-    }
-    camera.setView({
-      destination: Cesium.Cartesian3.clone(camera.position),
-      orientation: {
-        heading: camera.heading,
-        pitch: Cesium.Math.toRadians(overhead ? -45 : -90),
-        roll: 0,
-      },
-    });
-    setTilted(overhead);
-    scene.requestRender();
+    tiltView(viewer, !tilted);
+    setTilted(!tilted);
   }, [viewer, sceneMode, stopMotion, tilted]);
 
   const pointNorth = useCallback(() => {
@@ -992,26 +1001,7 @@ export function AtlasApp() {
     stopMotion();
     cue('zoom');
     setViewContext(c => c === 'overview' ? 'free' : c);
-    const { camera, scene } = viewer;
-    const target = centerSurface(viewer);
-    if (target) {
-      const range = Cesium.Cartesian3.distance(camera.positionWC, target);
-      if (Number.isFinite(range) && range > 0) {
-        const fromTarget = Cesium.Cartesian3.subtract(camera.positionWC, target, new Cesium.Cartesian3());
-        const pitch = scene.mode === Cesium.SceneMode.SCENE3D
-          ? -Math.PI / 2 + Cesium.Cartesian3.angleBetween(fromTarget, target)
-          : camera.pitch;
-        camera.lookAt(target, new Cesium.HeadingPitchRange(0, pitch, range));
-        camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
-        scene.requestRender();
-        return;
-      }
-    }
-    camera.setView({
-      destination: Cesium.Cartesian3.clone(camera.position),
-      orientation: { heading: 0, pitch: camera.pitch, roll: 0 },
-    });
-    scene.requestRender();
+    northUp(viewer);
   }, [viewer, sceneMode, stopMotion]);
 
   const [frameImportVersion, requestFrameImported] = useState(0);
@@ -1175,6 +1165,7 @@ export function AtlasApp() {
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
       });
     } else if (saved?.context === 'overview') {
+      setSceneMode(saved.mode);
       frameAll();
     } else if (pose) {
       setFocusedId(saved?.focus ?? null);
@@ -1309,7 +1300,9 @@ export function AtlasApp() {
   // one browser don't inherit each other's stack. `timeMs` drives the
   // availability window — a layer that only applies to part of the timeline
   // hides itself as the clock leaves its range.
-  const layerControl = useLayers(memory?.url ?? null, { timeMs: Number.isFinite(currentMs) ? currentMs : null });
+  const layerControl = useLayers(memory?.url ?? null, {
+    timeMs: Number.isFinite(currentMs) ? currentMs : null, lon: currentPlace?.lon,
+  });
 
   // Authored scenes. Same account bucket as the layer stack and the drawing
   // tools, so two accounts on one browser never inherit each other's narration.
@@ -1373,7 +1366,9 @@ export function AtlasApp() {
   // screen is `memoryToStory` output or an imported archive, so gating the merge
   // on `loadedStory` is why the layers `draftStory` correctly writes were
   // write-only: saved, and never read back.
-  const openStory = journey ?? memImport?.story ?? loadedStory;
+  // Not a playing journey: it carries the layers of the map that it was made from, and taking those over
+  // again would switch every hidden one on.
+  const openStory = memImport?.story ?? loadedStory;
 
   // A story that arrives carrying layers must put them in the stack, or it
   // renders none of them and says nothing — a layer nobody draws logs nothing.
@@ -1454,14 +1449,14 @@ export function AtlasApp() {
   const journeyBase = useCallback(
     (curated: boolean): Story => {
       const entries = journeySources.map(toEntry);
-      const opts = { visibility: sb.draft.visibility, title: sb.draft.title || undefined };
+      const opts = { title: sb.draft.title || undefined };
       const base = curated ? curateJourney(entries, opts) : buildScrapbookStory(entries, opts);
       const withItems = draw.items.length ? mergeAuthoredItems(base, draw.items) : base;
       // Non-null: `withStoryLayers` (what this wraps) returns null only for a
       // null input, and `base`/`withItems` are never null here.
       return layerControl.toStory(withItems)!;
     },
-    [journeySources, sb.draft.visibility, sb.draft.title, draw.items, layerControl.toStory],
+    [journeySources, sb.draft.title, draw.items, layerControl.toStory],
   );
 
   const draftStory = useCallback(
@@ -1491,12 +1486,17 @@ export function AtlasApp() {
       // differs from Play: an unchecked scene is not a journey stop, but it
       // is still the author's work, and Save must not drop it.
       const remainingScenes = sceneControl.scenes.filter((sc) => !journeySceneIds.has(sc.id));
-      return withAuthoredScenes(journeyBase(curated), remainingScenes, {
+      const base = journeyBase(curated);
+      // With no stop in it, every journey would have the same id and replace the last one in Memory.
+      // Sorted, because the same scenes in another order are still the same journey.
+      const own = journeySources.length ? base
+        : { ...base, id: scrapbookId([...remainingScenes].sort((a, b) => (a.id < b.id ? -1 : 1))) };
+      return withAuthoredScenes(own, remainingScenes, {
         adoptedFrom: sceneControl.adoptedFrom,
       });
     },
     [
-      journeyBase, sbEntries.length, sceneControl.scenes, sceneControl.count,
+      journeyBase, journeySources.length, sbEntries.length, sceneControl.scenes, sceneControl.count,
       sceneControl.adoptedFrom, journeySceneIds,
     ],
   );
@@ -1523,14 +1523,15 @@ export function AtlasApp() {
     // provenance the curator stamped.
     const s = draftStory(sb.draft.curated);
     if (!s || !memory || memory.historyScope) return;
+    const saved = edits.current;
     setSaveState({ s: 'saving' });
     try {
       const r = await saveStoryToMemory(memory, s, { shareUrl: safeShareUrl() });
-      setSaveState({ s: 'done', id: r.id, visibility: sb.draft.visibility });
+      if (edits.current === saved) setSaveState({ s: 'done', id: r.id });
     } catch (e) {
       setSaveState({ s: 'error', msg: e instanceof Error ? e.message : String(e) });
     }
-  }, [draftStory, memory, sb.draft.curated, sb.draft.visibility]);
+  }, [draftStory, memory, sb.draft.curated]);
 
   const downloadScrapbook = useCallback(() => {
     const s = draftStory(sb.draft.curated);
@@ -1582,7 +1583,7 @@ export function AtlasApp() {
       if (target instanceof HTMLElement && target.closest('input, textarea, select, button, a, summary, .memory-detail, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       switch (e.key.toLowerCase()) {
         case '/': e.preventDefault(); setPaletteOpen(true); break;
-        case 'o': e.preventDefault(); if (viewContext === 'overview') setViewContext('free'); setSceneMode((mode) => mode === '3d' ? '2d' : '3d'); break;
+        case 'o': e.preventDefault(); setSceneMode((mode) => mode === '3d' ? '2d' : '3d'); break;
         case 'n': if (sceneMode !== '2d') { e.preventDefault(); pointNorth(); } break;
         case 'r': e.preventDefault(); frameAll(); break;
         case ' ': e.preventDefault(); togglePlay(); break;
@@ -1593,7 +1594,7 @@ export function AtlasApp() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [chrome.topBar, presenting, paletteOpen, connectOpen, memoryOpen, aboutOpen, shortcuts,
-      shareOpen, lightbox, openDrawer, layersOpen, journalOpen, cleanView, sceneMode, viewContext,
+      shareOpen, lightbox, openDrawer, layersOpen, journalOpen, cleanView, sceneMode,
       pointNorth, frameAll, togglePlay, step, pause, focusedId]);
 
   // Opens the share panel rather than copying straight to the clipboard. The
@@ -1620,7 +1621,13 @@ export function AtlasApp() {
 
   // A "Saved" banner must not outlive the thing it described: editing the draft
   // (or clearing it) invalidates the confirmation.
-  useEffect(() => { setSaveState({ s: 'idle' }); }, [sb.draft.memoryIds, sb.draft.title, sb.draft.visibility, sb.draft.captions]);
+  useEffect(() => {
+    edits.current += 1;
+    setSaveState({ s: 'idle' });
+  }, [
+    sb.draft.memoryIds, sb.draft.title, sb.draft.captions, sb.draft.travel, sb.draft.curated,
+    sceneControl.scenes, journeySceneIds, draw.items, layerControl.toStory,
+  ]);
 
   const playPersonJourney = useCallback((g: PersonGroup) => {
     const s = curateJourney(g.memories.map(toEntry), { title: `Memories with ${g.label}`, visibility: 'private' });
@@ -1749,11 +1756,31 @@ export function AtlasApp() {
     ];
     return () => stops.forEach((stop) => stop());
   }, []);
-  const importedIds = useMemo(
-    () => importedOverlayIds(importedItems, baseStory, baseModel?.memories ?? []),
-    [importedItems, baseStory, baseModel],
-  );
-
+  const importedIds = useMemo(() => {
+    // What the author of a linked story drew is with the drawing tools.
+    const shared = sharedStory && loadedStory
+      ? storyEntities(loadedStory).filter((item) => item.source?.kind !== 'manual') : [];
+    return importedOverlayIds([...shared, ...importedItems], baseStory, baseModel?.memories ?? []);
+  }, [sharedStory, loadedStory, importedItems, baseStory, baseModel]);
+  const drawnTwice = useSameSet(useMemo(
+    () => story ? drawnByTools(story, draw.items, journey ?? (isSample ? null : loadedStory)) : new Set<string>(),
+    [story, draw.items, journey, isSample, loadedStory]));
+  /** What came from files or a linked story and is no memory. */
+  const otherPlaces = useMemo(
+    () => story && !journey ? filePlaces(story, importedIds.filter((id) => !drawnTwice.has(id))) : [],
+    [story, journey, importedIds, drawnTwice]);
+  /** The ones that are not switched off. */
+  const shownPlaces = useMemo(
+    () => otherPlaces.filter((place) => !isHidden(place.item, hiddenCategories)), [otherPlaces, hiddenCategories]);
+  const leftOut = useSameSet(useMemo(() => new Set([
+    ...drawnTwice,
+    ...shownPlaces.filter(isPin).map((place) => place.id),
+    ...(story ? storyEntities(story) : []).filter((item) => isHidden(item, hiddenCategories)).map((item) => item.id),
+  ]), [drawnTwice, shownPlaces, story, hiddenCategories]));
+  // Its file can be taken off the map while the card is open.
+  useEffect(() => {
+    setFocusedPlace((place) => isFilePlace(place) && !otherPlaces.some((other) => other.id === place.id) ? null : place);
+  }, [otherPlaces]);
 
   // `scenesOpen` lives in `openDrawer`, declared with its three siblings above.
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
@@ -1843,9 +1870,8 @@ export function AtlasApp() {
    *
    * Only the scene *array* leaves this memo. The merged `Story` exists for the
    * length of one expression and is never bound to anything the globe can
-   * reach: `deriveModel` maps scenes into memories whenever `story.scenes` is
-   * non-empty, so a rendered story carrying three authored scenes would
-   * collapse a 500-memory archive to three pins, silently and with no error.
+   * reach: `deriveModel` makes a memory of every scene, so each view somebody
+   * saved would stand on the globe as one more memory.
    */
   const presentedScenes = useMemo(() => {
     const merged = sceneControl.toStory(story);
@@ -1856,18 +1882,23 @@ export function AtlasApp() {
   /** The story with the drawn shapes and layers. */
   const drawnStory = useMemo(() => {
     // Their own work replaces what has the same id, and a file can use that id for something else.
-    const base = story && usingLocalStory
-      ? withOwnIds(story, idsOf(draw.items, sceneControl.scenes), 'file') : story;
+    const base = !story ? story
+      : journey ? { ...story, items: story.items?.filter((item) => item.source?.kind !== 'manual') }
+        : usingLocalStory ? withOwnIds(story, idsOf(draw.items, sceneControl.scenes), 'file') : story;
     // `story` is still nullable here — the loading/error guards sit below.
     // `toStory` returns its argument unchanged when the stack is empty, so a
     // user with no layers keeps today's object identity and the viewer does not
     // rebuild its CZML data source for nothing.
     return layerControl.toStory(base && draw.items.length ? mergeAuthoredItems(base, draw.items) : base);
-  }, [story, usingLocalStory, draw.items, sceneControl.scenes, layerControl.toStory]);
+  }, [story, journey, usingLocalStory, draw.items, sceneControl.scenes, layerControl.toStory]);
   /** What leaves the app: everything on the globe, and the authored deck. The
    *  scrapbook's own Save is a different artifact with its own scenes, so it
    *  deliberately does not absorb these (see draftStory). */
   const exportStory = useMemo(() => sceneControl.toStory(drawnStory), [drawnStory, sceneControl.toStory]);
+  /** The addresses that the layer panel answers for. The layers of a file were given to it when the file was opened. */
+  const claimedUrls = useMemo(() => imported.layers.length
+    ? new Set([...layerControl.claimedUrls, ...imported.layers.flatMap((layer) => layer.uri ?? [])]) : layerControl.claimedUrls,
+  [imported.layers, layerControl.claimedUrls]);
   const hasUnsavedLocalView = usingLocalStory || hasLocalFiles || draw.items.length > 0 ||
     layerControl.layers.some(isUserLayer) || sceneControl.count > 0 ||
     memImport !== null || journey !== null;
@@ -1877,10 +1908,8 @@ export function AtlasApp() {
     try {
       if (hasUnsavedLocalView && loadedStory && drawnStory && exportStory) {
         // The editor export also contains unchecked scenes. In a running
-        // journey, hand off only what the reader chose. The headset shows scenes
-        // in place of everything else, so a map with stops of its own goes without them.
-        const selected = journey ? withLocalScrapbookPhotos(journey, journeyMedia.current)
-          : !story?.scenes.length && model?.memories.length ? drawnStory : exportStory;
+        // journey, hand off only what the reader chose.
+        const selected = journey ? withLocalScrapbookPhotos(journey, journeyMedia.current) : exportStory;
         await writeLocalHandoff(loadedStory, source, selected, memory);
       } else {
         clearLocalHandoff();
@@ -1890,7 +1919,7 @@ export function AtlasApp() {
     } catch (e) {
       setHandoffError(e instanceof Error ? e.message : 'Could not move local data into VR.');
     }
-  }, [hasUnsavedLocalView, loadedStory, story, model, drawnStory, exportStory, source, journey, memory, visitWeather]);
+  }, [hasUnsavedLocalView, loadedStory, drawnStory, exportStory, source, journey, memory, visitWeather]);
 
   const viewInAR = directViewInAR
     ? () => { void handoffToXR(directViewInAR); }
@@ -1953,6 +1982,7 @@ export function AtlasApp() {
   if (error || !model || !story) {
     return <StoryLoadError error={error} memoryUrl={memory?.url} historyScope={historyGrantActive} />;
   }
+  const placeCount = model.stats.places + otherPlaces.length;
   return (
     <div onPointerDownCapture={chrome.embedded ? undefined : unlockSound} onKeyDownCapture={chrome.embedded ? undefined : unlockSound}
       data-atmosphere={gpu ? 'webgpu' : 'webgl'} className={`atlas-app${chrome.embedded ? ' is-embed' : ''}${cleanView ? ' is-quiet' : ''}`}>
@@ -1989,7 +2019,7 @@ export function AtlasApp() {
         // from every real story and left it reachable only from the bundled
         // demo. `buildDeck` now projects memories when a story has no authored
         // scenes, so the honest question is whether there is anything to show.
-        canPresent={(story.scenes?.length ?? 0) > 0 || model.memories.length > 0}
+        canPresent={presentedScenes.length > 0 || model.memories.length > 0}
         importedCount={imported.items.length}
         authoring={!displaySample}
         interopEnabled={chrome.interop}
@@ -2010,7 +2040,7 @@ export function AtlasApp() {
         // On a phone the panel with the location switches covers this place, so it shows the note itself.
         deviceNote={layersOpen ? null : device.note}
         sceneMode={sceneMode}
-        onSceneMode={(mode) => { if (viewContext === 'overview') setViewContext('free'); setSceneMode(mode); }}
+        onSceneMode={setSceneMode}
         layers={(
           <MapLayers
             open={layersOpen}
@@ -2070,7 +2100,7 @@ export function AtlasApp() {
       )}
       <main className="atlas-stage">
         <CesiumStoryViewer
-          overview={viewContext === 'overview' && !journey && !presenting}
+          overview={viewContext === 'overview' && !journey && !presenting ? wholeMap : null}
           story={story}
           memories={model.memories}
           places={showPlaces ? places : []}
@@ -2095,15 +2125,19 @@ export function AtlasApp() {
           }}
           onViewer={setViewer}
           onPick={draw.mode === 'idle' ? inspect : undefined}
-          onPickPlace={(place) => { setSearchedPlace(null); setViewContext('free'); setFocusedId(null); setFocusedNote(null); setFocusedPlace(place); }}
+          onPickPlace={draw.mode === 'idle' ? openPlace : undefined}
           onHover={setHoveredId}
           onInteract={() => { stopMotion(); setSearchedPlace(null); setViewContext('free'); }}
           layers={offlinePack ? undefined : layerControl.layers}
-          claimedUrls={layerControl.claimedUrls}
+          claimedUrls={claimedUrls}
           sceneMode={sceneMode}
           reduceMotion={reduceMotion}
           timeMs={Number.isFinite(currentMs) ? currentMs : model.timeline.startMs}
+          lon={currentPlace?.lon}
           extraItemIds={importedIds}
+          filePlaces={shownPlaces}
+          focusedPlaceId={isFilePlace(focusedPlace) ? focusedPlace.id : null}
+          leftOut={leftOut}
           journeyLegs={travel}
           hideJourneyRoute={!showTrail || draw.mode === 'note'}
           showImages={!hiddenCategories.has('photo')}
@@ -2143,14 +2177,20 @@ export function AtlasApp() {
             </>}
             <h1>{story.title}</h1>
             {onMyMap && notKept && <p>{NOT_KEPT}</p>}
+            {partial && !memImport && <p>
+              The newest {partial.shown.toLocaleString()} of {partial.total.toLocaleString()} memories with a place.
+            </p>}
             {onMyMap && model.memories.length === 0 ? <>
               {!notKept && <p>{draw.items.length || sceneControl.count || hasLocalFiles ? 'Your drawings and files are kept on this device.'
                 : 'Add notes and drawings, or open a KML, KMZ, GPX or GeoJSON file.'}</p>}
+              {otherPlaces.length > 0 && <button className="browse-moments" onClick={() => setJournalOpen(true)}><ImagesIcon/>
+                {otherPlaces.length.toLocaleString()} {otherPlaces.length === 1 ? 'place' : 'places'} <b>›</b>
+              </button>}
               <button className="browse-moments" onClick={() => toggleDrawer('interop')}><UploadIcon/>Open a file <b>›</b></button>
               {chrome.drawing && <button className="start-journey" onClick={() => { startNote.current = true; setDrawing(true); }}><PencilIcon/>Add a note</button>}
             </> : <>
               <button className="browse-moments" onClick={() => setJournalOpen(true)}><ImagesIcon/>
-                {model.stats.memories.toLocaleString()} {model.stats.memories === 1 ? 'memory' : 'memories'} · {model.stats.places} {model.stats.places === 1 ? 'place' : 'places'} <b>›</b>
+                {model.stats.memories.toLocaleString()} {model.stats.memories === 1 ? 'memory' : 'memories'} · {placeCount.toLocaleString()} {placeCount === 1 ? 'place' : 'places'} <b>›</b>
               </button>
               {displaySample && chrome.interop && <button className="browse-moments" onClick={() => showMyMap(true)}><PencilIcon/>Start my own map <b>›</b></button>}
               {model.memories.length > 0 && <button className="start-journey" onClick={() => startPresent(true)}><PlayIcon/>Play journey</button>}
@@ -2261,7 +2301,6 @@ export function AtlasApp() {
         travel={draftLegs}
         onTravelMode={sb.setTravel}
         title={sb.draft.title}
-        visibility={sb.draft.visibility}
         canSave={!!memory && !memory.historyScope}
         canConnect={canConnect}
         scenes={sceneControl.scenes}
@@ -2271,7 +2310,6 @@ export function AtlasApp() {
         saveState={saveState}
         onClose={closeScrapbook}
         onTitle={sb.setTitle}
-        onVisibility={sb.setVisibility}
         onRemove={sb.remove}
         // Clearing the scrapbook draft while leaving scenes checked into a
         // journey that no longer has a scrapbook draft to go with it would
@@ -2288,6 +2326,7 @@ export function AtlasApp() {
       )}
       {journalOpen && !presenting && chrome.topBar &&
         <AtlasJournal story={story} memories={memoriesNamed} selected={focusedId} onClose={() => setJournalOpen(false)}
+          places={otherPlaces} onPlace={goToPlace}
           sample={displaySample} onSelect={inspectFromList} onPlay={() => startPresent(true)}
           onMedia={(m, group) => { setGallery(group); setLightbox(m); }} />}
       {connectOpen && <ConnectMemorySheet connectedUrl={memory?.url} onClose={() => setConnectOpen(false)} />}
@@ -2299,8 +2338,10 @@ export function AtlasApp() {
       <CommandPalette
         open={paletteOpen}
         memories={memoriesNamed}
+        ownPlaces={otherPlaces}
         onClose={closePalette}
         onSelect={(m) => { inspect(m); closePalette(); }}
+        onSelectOwnPlace={(place) => { goToPlace(place); closePalette(); }}
         // pause() first, for the same reason `inspect` does: the playback
         // fly-through would otherwise yank the camera straight back off the
         // place the user just picked.
@@ -2389,6 +2430,10 @@ export function AtlasApp() {
         memory={memory}
         onMemoryImported={onMemoryImported}
         onConnectMemory={canConnect ? () => setConnectOpen(true) : undefined}
+        onOpenStory={(saved) => {
+          layerControl.mergeStoryLayers(saved.layers, saved.id);
+          playStory(saved, baseModel?.memories ?? []);
+        }}
         // Sharing moved here from the top bar: a link and an iframe snippet are
         // ways of getting a view *out*, which is what this panel is. Passed
         // only when sharing is on, so the button cannot open a panel that the
@@ -2454,7 +2499,7 @@ export function AtlasApp() {
           // The same data question the rail asks — kept identical on purpose,
           // because a Present button that opens an empty deck is the failure
           // this bar exists to avoid.
-          canPresent={(story.scenes?.length ?? 0) > 0 || model.memories.length > 0}
+          canPresent={presentedScenes.length > 0 || model.memories.length > 0}
           onPresent={() => startPresent()}
           presenting={presenting}
           href={window.location.href}

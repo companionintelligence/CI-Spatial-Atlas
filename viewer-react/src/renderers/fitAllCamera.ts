@@ -29,7 +29,7 @@ export function fitAllCamera(viewer: Cesium.Viewer, positions: Cesium.Cartesian3
   // the reader's fit with the old, single-place view.
   if (scene.mode === Cesium.SceneMode.MORPHING) scene.completeMorph();
 
-  if (scene.mode === Cesium.SceneMode.SCENE2D) {
+  if (scene.mode !== Cesium.SceneMode.SCENE3D) {
     // Cesium chooses the smallest enclosing longitude arc, including routes
     // across the date line. A rectangle gives 2D its native top-down framing.
     const bounds = Cesium.Rectangle.fromCartesianArray(positions, scene.globe.ellipsoid);
@@ -63,7 +63,7 @@ export function fitAllCamera(viewer: Cesium.Viewer, positions: Cesium.Cartesian3
   } else {
     const sphere = Cesium.BoundingSphere.fromPoints(positions);
     const radius = scene.globe.ellipsoid.maximumRadius;
-    if (scene.mode === Cesium.SceneMode.SCENE3D && sphere.radius >= radius * 0.65 &&
+    if (sphere.radius >= radius * 0.65 &&
         camera.frustum instanceof Cesium.PerspectiveFrustum && camera.frustum.aspectRatio &&
         camera.frustum.fovy) {
       // For a nearly symmetric round-the-world trip the sphere centre can be

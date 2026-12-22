@@ -162,6 +162,8 @@ export function placeInView(camera: Camera | null | undefined): GeoPoint | undef
   if (camera?.location) return camera.location;
   if (!hasLonLat(camera)) return undefined;
   const { lat, lon } = camera;
+  // With a distance, this is the point that the view turns around, and not where the camera is.
+  if (camera.range != null) return { lat, lon };
   const tilt = (90 + clampPitchDeg(camera.pitch ?? -90)) / DEG; // from straight down
   const reach = (1 + (camera.height ?? DEFAULT_HEIGHT_M) / EARTH_RADIUS_M) * Math.sin(tilt);
   if (tilt >= Math.PI / 2 || !(reach >= 0 && reach < 1)) return { lat, lon };

@@ -54,7 +54,7 @@ import {
   type HistorySummary,
 } from './history.js';
 import { DRAFT_VERTEX_PREFIX, MOVE_HANDLE_ID, VERTEX_PREFIX, parsePickedId } from './ids.js';
-import { pickEntityId, pickEntityPosition, pickGlobePoint } from './pick.js';
+import { pickEntityId, pickEntityPosition, pickGlobePoint, pressedEntity } from './pick.js';
 import {
   applyStyle,
   DEFAULT_STYLE,
@@ -712,7 +712,7 @@ export function createAuthoringController(
   handler.setInputAction((e: { position: Cesium.Cartesian2 }) => {
     if (!destroyed && !enabled && !viewer.isDestroyed()) {
       // The globe shows only the start of a note, so one can be opened without the tools too.
-      const target = parsePickedId(pickEntityId(viewer, e.position));
+      const target = parsePickedId(pressedEntity(viewer, e.position)?.id);
       const item = target?.kind === 'item' ? findItem(items, target.id) : null;
       if (item?.type === 'note') onReadNote?.(item);
     }
@@ -722,7 +722,7 @@ export function createAuthoringController(
       // Idle: a click is a selection. Every layer's entity ids are prefixed, so
       // one pick answers "was that a drawn shape, a memory pin, a place, or
       // nothing at all".
-      const rawId = pickEntityId(viewer, e.position);
+      const rawId = pressedEntity(viewer, e.position)?.id;
       // The prefix tells us which layer owns the hit. The fallback covers the
       // `renderItems: false` wiring, where a drawn shape is rendered by the
       // story's CZML data source under its BARE item id — without it, clicking

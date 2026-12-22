@@ -9,7 +9,10 @@
  * user's back.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { STORY_SCHEMA_ID, storyEntities, type Item, type Layer, type Story } from '@companion-atlas/story';
+import {
+  STORY_SCHEMA_ID, sceneHighlightIds, sceneNarrative, storyEntities, timelineBounds, type Item, type Layer, type Story,
+} from '@companion-atlas/story';
+import { placeInView } from '../authoring/camera.js';
 import { localStoryBase, OWN_MAP } from '../story/localStory.js';
 import { dropFile, keepFile, keptFiles } from '../story/myMap.js';
 import { fileKey, importText, safeIdPrefix, type ImportedFile } from './importFile.js';
@@ -102,9 +105,22 @@ interface Part {
   story?: Story;
 }
 
+/** The stops of a journey, as pins. One that shows something with a place needs none: that is on the map already. */
+function stopsOf(story: Story, items: readonly Item[]): Item[] {
+  const located = new Set(items.filter((item) => 'position' in item && item.position).map((item) => item.id));
+  return story.scenes.flatMap((scene): Item[] => {
+    const position = placeInView(scene.camera);
+    if (!position || sceneHighlightIds(scene).some((id) => located.has(id))) return [];
+    return [{
+      id: `stop-${scene.id}`, type: 'marker', title: scene.title, description: sceneNarrative(scene), time: scene.time, position,
+    }];
+  });
+}
+
 /** Only the bundled sample can give way to a complete local document, or to
  * someone's own map (`mine`), which can be empty.
- * Other sources keep their own scenes, and the files lie over them. */
+ * Other sources keep their own scenes, and the files lie over them. The scenes
+ * of a file are pins there. */
 export function resolveImportedStory(
   base: Story | null,
   sample: boolean,
@@ -120,7 +136,8 @@ export function resolveImportedStory(
   const parts = read.map(({ story, items, key = '' }): Part => {
     if (!story) return { items };
     const own = withOwnIds(story, taken, key);
-    return { story: own, items: own === story ? items : storyEntities(own) };
+    const things = own === story ? items : storyEntities(own);
+    return { story: own, items: usingLocalStory ? things : [...things, ...stopsOf(own, things)] };
   });
   const items = parts.flatMap((part) => part.items);
   return {
@@ -162,6 +179,9 @@ function ownMap(base: Story, parts: Part[]): Story {
  * Two files do not share an id (`fileKey` in `importFile.ts`, and `ownIds.ts`
  * for stories), unless it stands for the same thing in both. So a collision
  * here is something that is on the map already, and this draws it once.
+ *
+ * A story that names its own time range gets a longer one when an item needs
+ * it: the clock could never reach a walk that lies outside, nor show it.
  */
 export function withImported(story: Story | null, items: readonly Item[]): Story | null {
   if (!story || items.length === 0) return story;
@@ -176,7 +196,17 @@ export function withImported(story: Story | null, items: readonly Item[]): Story
   }
   merged.reverse();
 
-  return { ...story, items: merged };
+  const map = { ...story, items: merged };
+  // What has no date does not move the clock.
+  const dated = items.filter((item) => item.type === 'track' || item.time);
+  if (!story.timeline || !dated.length) return map;
+  const { start, stop } = timelineBounds(story);
+  // `createdAt` is what is left when no date can be read.
+  const added = timelineBounds({ ...story, timeline: undefined, createdAt: start, media: [], scenes: [], items: dated });
+  const earlier = Date.parse(added.start) < Date.parse(start);
+  const later = Date.parse(added.stop) > Date.parse(stop);
+  if (!earlier && !later) return map;
+  return { ...map, timeline: { ...story.timeline, start: earlier ? added.start : start, stop: later ? added.stop : stop } };
 }
 
 /** Human summary for the panel and for a toast: "42 places from 2 files". */

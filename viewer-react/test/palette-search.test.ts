@@ -3,6 +3,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import type { GeoPlace } from '../src/memory/geocode.js';
+import type { FilePlace } from '../src/story/filePlaces.js';
+import { all, mount, words } from './mount.js';
 
 /**
  * The ⌘K palette, now that it searches places as well as memories.
@@ -228,6 +230,59 @@ describe('what somebody types stays here until they ask for places', () => {
     expect(html).toContain('href="https://photon.komoot.io/"');
     expect(html).toContain('href="https://www.openstreetmap.org/copyright"');
     expect(palette()).not.toContain('Photon');
+  });
+});
+
+describe('places on the map that are no memories', () => {
+  const own = (id: string, name: string, description?: string): FilePlace => ({
+    id, name, description, latitude: 1, longitude: 2, visitStats: { visitCount: 0 },
+    item: { id, type: 'marker', position: { lat: 1, lon: 2 } },
+  });
+  const ours = [own('cafe', 'Harbor cafe', 'Lemon cake'), own('mill', 'Old mill')];
+
+  it('are found by their name and their text, above what the map service knows', async () => {
+    const { lookupItem, ownPlaceItems, paletteGroups, paletteItems } = await load();
+    expect(ownPlaceItems(ours, 'lemon').map((item) => [item.id, item.label, item.sub])).toEqual([['o:cafe', 'Harbor cafe', 'Pin · Lemon cake']]);
+    expect(ownPlaceItems(ours, '').length).toBe(2);
+    const groups = paletteGroups([...paletteItems([memory('a', 'Harbor day')], [], 'harbor'), ...ownPlaceItems(ours, 'harbor'), lookupItem('harbor')]);
+    expect(groups.map((g) => [g.label, g.rows.map((row) => row.item.kind)])).toEqual([['Memories', ['memory']], ['Places', ['own', 'lookup']]]);
+  });
+
+  it('are an answer, so the search does not say that there is none', async () => {
+    const { ownPlaceItems, paletteStatus } = await load();
+    const rows = ownPlaceItems(ours, 'mill');
+    expect(paletteStatus(rows, 'idle')).toBeUndefined();
+    expect(paletteStatus(rows, 'none')).toBe('No other places found.');
+    expect(paletteStatus(rows, 'unreachable')).toMatch(/^No other places found/);
+  });
+
+  /** The search window, with two places on the map. */
+  async function open() {
+    vi.stubGlobal('document', { activeElement: null, getElementById: () => null });
+    const { CommandPalette } = await load();
+    const onSelectOwnPlace = vi.fn();
+    const { page } = mount(createElement(CommandPalette, {
+      open: true, memories: [], ownPlaces: ours, onClose: () => {}, onSelect: () => {}, onSelectOwnPlace, onSelectPlace: () => {},
+    }));
+    const dialog = all(page, 'div').find((node) => node.props.onKeyDown)!;
+    const press = (key: string, more: object = {}) =>
+      dialog.props.onKeyDown({ key, keyCode: 13, nativeEvent: { isComposing: false }, target: { closest: () => null }, preventDefault: vi.fn(), ...more });
+    return { page, press, onSelectOwnPlace };
+  }
+
+  it('are opened with Enter', async () => {
+    const { page, press, onSelectOwnPlace } = await open();
+    expect(words(page)).toContain('Harbor cafe');
+    press('Enter');
+    expect(onSelectOwnPlace).toHaveBeenCalledExactlyOnceWith(ours[0]);
+  });
+
+  it('are not opened by the Enter that takes a word from the list of a Japanese keyboard', async () => {
+    const { press, onSelectOwnPlace } = await open();
+    press('Enter', { nativeEvent: { isComposing: true } });
+    // Safari has ended the word by the time it reports the key, and marks it with this code.
+    press('Enter', { keyCode: 229 });
+    expect(onSelectOwnPlace).not.toHaveBeenCalled();
   });
 });
 

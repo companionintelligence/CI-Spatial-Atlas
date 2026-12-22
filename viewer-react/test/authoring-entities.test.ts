@@ -6,12 +6,12 @@ import {
   addItemEntities,
   addSelectionHandles,
   createAuthoringDataSource,
-  cropNoteLabel,
-  NOTE_LABEL_MAX_CHARS,
   removeByPrefix,
   updateDraftEntities,
 } from '../src/authoring/entities.js';
-import { addVertex, createDraft, setHover, type DraftState } from '../src/authoring/draft.js';
+import {
+  addVertex, createDraft, cropNoteLabel, NOTE_LABEL_MAX_CHARS, setHover, type DraftState,
+} from '../src/authoring/draft.js';
 import { MOVE_HANDLE_ID, itemEntityId, outlineEntityId, vertexEntityId } from '../src/authoring/ids.js';
 
 /**

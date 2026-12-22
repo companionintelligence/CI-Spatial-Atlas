@@ -57,7 +57,8 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
   import KML, KMZ, GPX, GeoJSON or an Atlas story file. GPX waypoints, routes and
   track segments reach both the web and WebXR views. Any
   `companion.atlas/story@1` document loads via `?story=<url>`; legacy Atlas
-  *and* CI-Earth-2 documents both normalize through `loadStory`.
+  *and* CI-Earth-2 documents both normalize through `loadStory`. Places without a
+  date show their names on the map and have a list of their own under **Memories**.
 - **Imagery, terrain and 3D buildings** from Cesium ion, each degrading on its
   own. With no key at all the globe shows EOX's open satellite mosaic, and a
   NASA Blue Marble ships with the app for when there is no network.
@@ -66,14 +67,15 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
   available. **Street View** opens an interactive panorama inside Atlas where
   Google coverage exists. Without a Google key it links to Google Maps instead.
 - **Companion Memory.** Choose **Connect memories** and approve history access
-  in Companion. An interruption keeps the pending approval usable until it
+  in Companion. Atlas loads the newest 2,000 memories that have a place, and says
+  when there are more. An interruption keeps the pending approval usable until it
   expires. A manually entered server is a separate connection and never
   receives the Companion history grant. The separate sign-in of a viewer built for
   one Memory opens no history yet. It asks the Portal for a post-quantum token when
   that Memory lists ML-DSA-65 on `/api/health`, and for an Ed25519 one after a
   refusal ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 - **Spatial scrapbook.** Collect memories into a draft, let the Companion curate
-  it, and save it back to Memory as a shareable story.
+  it, and save it to Memory. Saving it again updates it there.
 - **Timeline playback.** Scrub or play the journey in time order with day/night
   lighting from the clock. Travel between dated stops is estimated and can be
   corrected or hidden ([`docs/SCRAPBOOK-TRAVEL.md`](docs/SCRAPBOOK-TRAVEL.md)).
@@ -170,7 +172,7 @@ Diagrams of the system, the viewer module map and the processing server are in
 
 ### Prerequisites
 
-- **Node.js 22 or newer** (CI and the container images use Node 22).
+- **Node.js 22.13 or newer** (CI and the container images use Node 22).
 - **A GitHub token with `read:packages`** on `companionintelligence`.
   `@companionintelligence/tokens` and `@companionintelligence/config` come from
   GitHub Packages, so `npm install` fails with a 401 without one:
@@ -256,10 +258,23 @@ visible.
 ```sh
 cd server
 npm install
-npm run dev          # REST + MCP-over-HTTP on :8787
-# or, for a local agent:
-npm run mcp:stdio
+npm run dev
 ```
+
+This serves REST and MCP over HTTP on port 8787. For an agent on the same
+computer, keep the stories in a file that both use:
+
+```sh
+npm run build --prefix ../packages/story-schema
+npm run build
+export ATLAS_DB_PATH="$HOME/companion-atlas/atlas.db"
+claude mcp add companion-atlas -e ATLAS_DB_PATH="$ATLAS_DB_PATH" -- node "$PWD/dist/mcp-stdio.js"
+npm run dev
+```
+
+Links to stories open in the viewer, which `npm run dev` in the repository root
+starts. Without `ATLAS_DB_PATH` the stories an agent makes last only while it
+runs, and their links do not open.
 
 Under Deno, run `deno install` from the repo root first (`server/src` depends on
 the `packages/story-schema` workspace package), then `cd server && deno task dev`.
