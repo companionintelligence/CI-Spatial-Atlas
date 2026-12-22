@@ -899,7 +899,6 @@ body { background: var(--atlas-bg); overflow: hidden; }
     max-height: min(56dvh, 520px);
     padding: 10px 12px; gap: 8px;
   }
-  .io-section { gap: 6px; }
 }
 
 /* One bottom sheet at a time on a phone: while a drawer is open, the memory
@@ -1058,7 +1057,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 /* Phone detail sheets default to a glanceable strip. The map stays touchable
    while a memory is selected or a file has just been imported. */
 .atlas-insp-peek { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 590px) {
   .atlas-insp-peek {
     display: flex; align-items: center; width: 100%; min-height: 56px; flex: none;
     gap: 8px; padding: 9px 12px; border: 0; background: rgba(9, 32, 43, .85);
@@ -1069,7 +1068,8 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-insp-peek-weather { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--primary); }
   .atlas-insp-peek-date { flex: none; font-size: 11px; color: var(--atlas-fg-dim); }
   .atlas-insp-peek-arrow { flex: none; font-size: 20px; line-height: 1; color: var(--atlas-aqua); }
-
+}
+@media (max-width: 760px) {
   .atlas-app .atlas-interop { max-height: min(42dvh, 360px); }
   .atlas-app .atlas-interop.is-compact { height: auto; max-height: none; overflow: hidden; }
   .atlas-app .atlas-interop.is-compact .io-section { display: none; }

@@ -56,5 +56,7 @@
     max-height: max(68px, var(--available));
     overflow-y: auto;
   }
-  .atlas-app:has(.travel-readout):has(.atlas-inspector) .atlas-load { top: calc(var(--content-y) + 124px); }
+}
+@media (max-width: 760px) and (min-height: 591px) {
+  .atlas-app:has(.travel-readout):has(.atlas-inspector) .atlas-load { top: calc(var(--content-y) + 132px); }
 }

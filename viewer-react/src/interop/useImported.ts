@@ -182,14 +182,19 @@ export function withImported(story: Story | null, items: readonly Item[]): Story
 /** Human summary for the panel and for a toast: "42 places from 2 files". */
 export function summarise(files: readonly ImportedFile[]): string {
   const ok = files.filter((f) => !f.error);
-  const count = ok.reduce((n, f) => n + f.items.length, 0);
   const failed = files.length - ok.length;
+  const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+  let scenes = 0;
+  let features = 0;
+  for (const { story, items } of ok) {
+    if (story?.scenes.length) scenes += story.scenes.length;
+    else features += items.length;
+  }
+  const found = [scenes && count(scenes, 'scene'), features && count(features, 'feature')].filter(Boolean).join(' and ');
 
   const parts: string[] = [];
-  const scenes = ok.length === 1 && ok[0]!.story?.scenes.length;
-  if (scenes) parts.push(`${scenes} ${scenes === 1 ? 'scene' : 'scenes'} from 1 file`);
-  else if (count) parts.push(`${count} ${count === 1 ? 'feature' : 'features'} from ${ok.length} ${ok.length === 1 ? 'file' : 'files'}`);
-  else if (ok.length) parts.push(`${ok.length} ${ok.length === 1 ? 'file' : 'files'} with nothing locatable in ${ok.length === 1 ? 'it' : 'them'}`);
+  if (found) parts.push(`${found} from ${count(ok.length, 'file')}`);
+  else if (ok.length) parts.push(`${count(ok.length, 'file')} with nothing locatable in ${ok.length === 1 ? 'it' : 'them'}`);
   if (failed) parts.push(`${failed} failed`);
   return parts.join(' · ') || 'Nothing imported';
 }

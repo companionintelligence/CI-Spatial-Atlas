@@ -125,6 +125,8 @@ describe('local files over the bundled demo', () => {
     it('do not count one that could not be read', () => {
       expect(resolve([trip, broken]).baseStory).toBe(trip.story);
       expect(summarise([trip, broken])).toBe('2 scenes from 1 file · 1 failed');
+      // As the list below it counts them.
+      expect(summarise([trip, walk])).toBe('2 scenes and 2 features from 2 files');
     });
 
     it('put two people’s stories together, and both keep a note that has the same id', () => {

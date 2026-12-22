@@ -43,4 +43,11 @@ describe('Journey time controls', () => {
     expect(rulerLabels(stops, first, last, 200).map(m => m.fraction)).toEqual([0, 1]);
     expect(rulerLabels(stops, first, first, 600)).toEqual([]);
   });
+
+  it('leaves out the time zone where it would run into the last label', () => {
+    const labels = (width: number) => rulerLabels([], first, first + 3 * 86_400_000, width).map(m => m.label);
+    expect(labels(290)).toEqual(['Mar 14 · 8:00 AM UTC', 'Mar 17 · 8:00 AM']);
+    expect(labels(230)).toEqual(['Mar 14 · 8:00 AM', 'Mar 17 · 8:00 AM']);
+    expect(labels(165)).toEqual(['Mar 14 · 8:00 AM UTC']);
+  });
 });

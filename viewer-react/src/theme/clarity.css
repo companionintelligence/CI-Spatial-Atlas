@@ -6,7 +6,6 @@
 .tm-play { box-shadow: none; }
 .atlas-app .atlas-inspector .atlas-insp-actions { order: 0; }
 .atlas-app .atlas-inspector .atlas-insp-actions .atlas-btn { flex: 1 1 0; }
-.atlas-app .atlas-interop .io-head { position: sticky; top: 0; z-index: 2; padding: 8px; margin: -8px; border-radius: 9px; background: var(--background); }
 
 /* A scrapbook is a short workspace with real text labels and no dead action
    stack in its empty state. */
@@ -173,6 +172,7 @@
 .atlas-projection .atlas-scenemode { margin: 0; border: 0; background: none; padding: 0; }
 .atlas-projection .atlas-scenemode-btn { height: 33px; min-width: 44px; border-radius: 10px; font-size: 12px; font-weight: 600; }
 .atlas-projection .atlas-scenemode-btn.active { background: var(--tint); color: var(--atlas-amber); box-shadow: none; }
+.atlas-projection .atlas-scenemode-cycle { border: 0; background: none; color: var(--atlas-fg-hi); font: 700 13px/1 var(--atlas-mono); }
 .atlas-projection .atlas-scenemode-cycle::after { display: none; }
 .atlas-app:has(.atlas-presenter) :is(.atlas-mast, .atlas-globe-controls, .route-intro, .atlas-load, .atlas-inspector.memory-detail),
 .atlas-app.is-quiet > :not(.atlas-stage, .atlas-starfield, .atlas-stars, .atlas-aurora),
@@ -209,6 +209,13 @@
 }
 .atlas-load button { color: var(--atlas-amber); margin-left: 10px; }
 .atlas-app:has(.atlas-place-chip, .atlas-journey-chip) .atlas-load { top: calc(var(--content-y) + 48px); }
+/* An open card would hide it: it goes beside the card, or below the small one of a phone. */
+@media (min-width: 761px) and (max-width: 1010px), (max-height: 590px) {
+  .atlas-app:has(.atlas-inspector) .atlas-load { left: auto; right: calc(var(--edge) + var(--atlas-inset-right)); transform: none; }
+}
+@media (max-width: 760px) and (min-height: 591px) {
+  .atlas-app:has(.atlas-inspector) .atlas-load { top: calc(var(--content-y) + 70px); }
+}
 .geo-print {
   --paper-w: 105px; --tail: 23px;
   position: absolute; display: block; border: none; background: none;
@@ -372,7 +379,12 @@
 .atlas-boot .msg { display: grid; justify-items: center; gap: 14px; }
 .atlas-app .time-deck { max-width: min(1420px, calc(100vw - 2 * var(--edge))); }
 
-.atlas-app .atlas-interop .io-head { margin: 0; padding: 0 0 6px; border-radius: 0; }
+.atlas-app .atlas-interop { padding: 14px; gap: 22px; }
+.atlas-app .atlas-interop.is-compact { gap: 10px; }
+/* It stays while the panel scrolls, so it covers the panel's padding too. */
+.atlas-app .atlas-interop .io-head { position: sticky; top: -14px; z-index: 2; margin: -14px -14px -10px; padding: 14px 14px 6px; background: var(--background); }
+.atlas-app .atlas-interop .io-section { gap: 10px; }
+.atlas-app .atlas-interop .io-link { margin-block: -16px; }
 .atlas-app .sb-head b, .atlas-app .io-head b { font: 700 18px var(--font-sans); letter-spacing: -.01em; }
 .atlas-app .sb-empty { display: block; font-size: 13px; line-height: 1.55; }
 .atlas-app .sb-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -553,7 +565,7 @@
 .atlas-presenter .pr-contents { bottom: var(--pr-bar-clear); max-height: calc(100dvh - 60px - var(--pr-bar-clear) - var(--atlas-inset-top)); }
 @media (max-width: 720px) {
   .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right) .pr-card { top: calc(10px + var(--atlas-inset-top)); }
-  .atlas-presenter .pr-exit { top: calc(16px + var(--atlas-inset-top)); right: 15px; }
+  .atlas-presenter .pr-exit { top: calc(16px + var(--atlas-inset-top)); right: calc(15px + var(--atlas-inset-right)); }
   .atlas-presenter .pr-card:not(:has(img)) .pr-card-head { padding-right: 38px; }
 }
 

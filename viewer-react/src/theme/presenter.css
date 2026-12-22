@@ -53,6 +53,10 @@
      stage. Every layout that reaches the bottom edge subtracts this, so the
      bar can never sit on top of a sentence. */
   --pr-bar-clear: calc(var(--pr-bar-h) + var(--pr-gutter) * 2);
+  /* What stands at an edge keeps clear of the status bar and of a cutout. */
+  --pr-top: calc(var(--pr-gutter) + var(--atlas-inset-top));
+  --pr-left: calc(var(--pr-gutter) + var(--atlas-inset-left));
+  --pr-right: calc(var(--pr-gutter) + var(--atlas-inset-right));
 
   position: absolute;
   grid-area: stage; /* mounted as a sibling of <main class="atlas-stage"> */
@@ -175,14 +179,14 @@
 .pr-layout-card-left .pr-card,
 .pr-layout-card-right .pr-card {
   position: absolute;
-  top: var(--pr-gutter);
+  top: var(--pr-top);
   bottom: var(--pr-bar-clear);
   width: min(380px, 34vw);
   max-height: none;
 }
-.pr-layout-card-left .pr-card { left: var(--pr-gutter); }
+.pr-layout-card-left .pr-card { left: var(--pr-left); }
 /* Clear of the exit control, which lives in the same corner. */
-.pr-layout-card-right .pr-card { right: var(--pr-gutter); top: calc(var(--pr-gutter) + 46px); }
+.pr-layout-card-right .pr-card { right: var(--pr-right); top: calc(var(--pr-top) + 46px); }
 
 /* ---- Layout: card-bottom -------------------------------------------------
  * The same card as a band across the foot of the stage, for a scene whose
@@ -191,7 +195,7 @@
  * ------------------------------------------------------------------------- */
 .pr-layout-card-bottom .pr-card {
   position: absolute;
-  left: var(--pr-gutter); right: var(--pr-gutter);
+  left: var(--pr-left); right: var(--pr-right);
   bottom: var(--pr-bar-clear);
   flex-direction: row;
   max-height: 38vh;
@@ -206,7 +210,7 @@
  * author reaches for when the globe is not the point (an opening title, a
  * chapter break, a closing note).
  * ------------------------------------------------------------------------- */
-.pr-layout-fullscreen { pointer-events: auto; display: grid; place-items: center; }
+.pr-layout-fullscreen { pointer-events: auto; display: grid; place-items: center; padding-top: var(--atlas-inset-top); }
 .pr-bg { position: absolute; inset: 0; background: var(--pr-tint); overflow: hidden; }
 .pr-bg-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Legibility, not decoration: white-on-photo fails contrast over a bright sky,
@@ -240,7 +244,8 @@
  * ------------------------------------------------------------------------- */
 .pr-layout-split .pr-card {
   position: absolute; left: 0; top: 0; bottom: 0;
-  width: min(460px, 42vw);
+  width: calc(min(460px, 42vw) + var(--atlas-inset-left));
+  padding: var(--atlas-inset-top) 0 0 var(--atlas-inset-left);
   border-radius: 0; border: 0; border-right: 1px solid var(--atlas-line-2);
   background: linear-gradient(180deg, var(--atlas-bg-2), var(--atlas-bg));
   backdrop-filter: none;
@@ -268,7 +273,7 @@
 
 .pr-exit {
   pointer-events: auto;
-  position: absolute; top: var(--pr-gutter); right: var(--pr-gutter);
+  position: absolute; top: var(--pr-top); right: var(--pr-right);
   width: 38px; height: 38px; border-radius: 10px; cursor: pointer;
   display: grid; place-items: center; font-size: 15px; line-height: 1;
   color: var(--atlas-fg-hi); background: var(--atlas-glass);
@@ -326,7 +331,7 @@
 
 .pr-contents {
   pointer-events: auto;
-  position: absolute; left: var(--pr-gutter); bottom: var(--pr-bar-clear);
+  position: absolute; left: var(--pr-left); bottom: var(--pr-bar-clear);
   width: min(340px, 42vw); max-height: 46vh; overflow-y: auto; overscroll-behavior: contain;
   padding: 8px; border-radius: 14px;
   background: var(--atlas-card); border: 1px solid var(--atlas-line-2);
@@ -402,8 +407,8 @@
   .pr-layout-card-right .pr-card,
   .pr-layout-card-bottom .pr-card,
   .pr-layout-split .pr-card {
-    position: absolute; inset: auto 8px var(--pr-bar-clear) 8px;
-    width: auto; top: auto; max-height: 46vh;
+    position: absolute; inset: auto var(--pr-right) var(--pr-bar-clear) var(--pr-left);
+    width: auto; top: auto; max-height: 46vh; padding: 0;
     flex-direction: column; border-radius: 16px;
     border: 1px solid var(--atlas-line-2);
   }
@@ -411,8 +416,8 @@
   .pr-layout-split .pr-card-img { width: 100%; height: 130px; }
   .pr-layout-split .pr-card-text { padding: 14px 16px 16px; }
   .pr-layout-fullscreen .pr-card { width: calc(100% - 32px); }
-  .pr-contents { left: 8px; right: 8px; width: auto; }
-  .pr-bar { left: 8px; right: 8px; transform: none; justify-content: center; }
+  .pr-contents { left: var(--pr-left); right: var(--pr-right); width: auto; }
+  .pr-bar { left: var(--pr-left); right: var(--pr-right); transform: none; justify-content: center; }
   .pr-contents-btn span { display: none; }
 }
 

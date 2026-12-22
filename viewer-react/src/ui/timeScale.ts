@@ -97,8 +97,12 @@ export function rulerLabels(stops: readonly Stop[], start: number, stop: number,
     : Array.from({ length: intervals - 1 }, (_, i) => beats ? storyTimeAt(beats, (i + 1) / intervals) : start + span * (i + 1) / intervals);
   const first = label(start);
   const last = label(stop);
-  const marks = [{ fraction: 0, label: first + (format === hourMinute || format === seconds ? ' ' + (zone ? civilTime(start, zone).zoneLabel : 'UTC') : '') }];
-  if (width < size * 1.55 || last === first) return marks;
+  const bothEnds = width >= size * 1.55 && last !== first;
+  // Beside two labels the name of the time zone needs more room. The date next to the ruler has it too.
+  const zoneName = (format === hourMinute || format === seconds) && !(bothEnds && width < size * 2.05)
+    ? ' ' + (zone ? civilTime(start, zone).zoneLabel : 'UTC') : '';
+  const marks = [{ fraction: 0, label: first + zoneName }];
+  if (!bothEnds) return marks;
   for (const ms of candidates) {
     const fraction = beats ? storyFraction(beats, ms) : (ms - start) / span;
     const prev = marks[marks.length - 1];
