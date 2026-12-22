@@ -39,7 +39,8 @@ name: Mobile Release
 # signing secrets but none of its upload secrets signs and keeps the signed artifact. A partly
 # configured platform fails and names the missing secrets.
 #
-# The web bundle is built with no VITE_* value, as in native-release.yml.
+# The web bundle is built with no VITE_* value, as in native-release.yml. Only VITE_ATLAS_NEARBY=off and
+# VITE_ATLAS_CONNECT=off, which leave a feature out, may stand in `env` below.
 #
 # This repository is public: run artifacts can be downloaded by any signed-in GitHub user, so they
 # are kept for a week.
@@ -201,7 +202,7 @@ jobs:
 
       - name: Keyless build
         run: |
-          if [ -n "$(env | grep '^VITE_' || true)" ]; then
+          if [ -n "$(env | grep '^VITE_' | grep -vE '^VITE_ATLAS_(NEARBY|CONNECT)=off$' || true)" ]; then
             echo "::error::A VITE_ variable is set. Release builds must not carry keys or tokens."
             exit 1
           fi
@@ -503,7 +504,7 @@ jobs:
 
       - name: Keyless build
         run: |
-          if [ -n "$(env | grep '^VITE_' || true)" ]; then
+          if [ -n "$(env | grep '^VITE_' | grep -vE '^VITE_ATLAS_(NEARBY|CONNECT)=off$' || true)" ]; then
             echo "::error::A VITE_ variable is set. Release builds must not carry keys or tokens."
             exit 1
           fi

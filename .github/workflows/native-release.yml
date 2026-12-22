@@ -295,7 +295,7 @@ jobs:
 
       - name: Keyless build
         run: |
-          if [ -n "$(env | grep '^VITE_' || true)" ]; then
+          if [ -n "$(env | grep '^VITE_' | grep -vE '^VITE_ATLAS_(NEARBY|CONNECT)=off$' || true)" ]; then
             echo "::error::A VITE_ variable is set. Release builds must not carry keys or tokens."
             exit 1
           fi
@@ -1261,7 +1261,7 @@ jobs:
 
       - name: Keyless build
         run: |
-          if [ -n "$(env | grep '^VITE_' || true)" ]; then
+          if [ -n "$(env | grep '^VITE_' | grep -vE '^VITE_ATLAS_(NEARBY|CONNECT)=off$' || true)" ]; then
             echo "::error::A VITE_ variable is set. Release builds must not carry keys or tokens."
             exit 1
           fi

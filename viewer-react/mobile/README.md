@@ -283,8 +283,8 @@ The forms, the listing, the privacy answers and what only the owner can do are i
 - **Precise location.** Only the nearby memory alerts need it, so on Android 12 and later the app asks
   for approximate until someone turns them on. Android 7 to 11 and iOS have one question for both, and
   the position is then precise, unless someone turns that off on an iPhone. Google may turn the feature
-  down. Then set `VITE_ATLAS_NEARBY=off` for the web build, and in `AndroidManifest.xml` change the
-  `ACCESS_FINE_LOCATION` line to
+  down. Then set `VITE_ATLAS_NEARBY=off` for the web build (in `mobile-release.yml`, under `env` at the
+  top), and in `AndroidManifest.xml` change the `ACCESS_FINE_LOCATION` line to
   `<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />`.
 - **One version source.** `ios/version.xcconfig`. `MARKETING_VERSION` is the name on both
   stores. `CURRENT_PROJECT_VERSION` is the iOS build number and the Android `versionCode`, so
