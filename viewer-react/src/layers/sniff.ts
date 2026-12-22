@@ -351,7 +351,7 @@ export function draftLayer(input: LayerDraftInput): LayerDraftResult {
     warnings.push('Cesium draws Gaussian splats packaged as 3D Tiles. A raw .splat/.ply file will not render. Convert it to a tileset.json first.');
   }
   if (!input.attribution?.text) {
-    warnings.push('No attribution set. Most open sources require a credit line, so add one before sharing a story that uses this layer.');
+    warnings.push('It has no credit. Most open sources ask for one. To give it one, remove the layer and add it again with a credit.');
   }
 
   const name = (input.name ?? '').trim() || nameFromUrl(url);

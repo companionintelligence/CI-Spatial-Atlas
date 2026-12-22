@@ -2,7 +2,7 @@
  * What the location feature asks the phone for, with stand-ins for the Capacitor plugins. The
  * rules it follows are in device-location.test.ts.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   locationAvailable,
   locationPermission,
@@ -10,9 +10,11 @@ import {
   onNearbyAlertOpened,
   requestNotificationAccess,
   showNearbyAlert,
+  stopEarlierWatch,
   watchDevicePosition,
 } from '../src/location/platform.js';
 import { nearbyNotice } from '../src/location/logic.js';
+import { deleteDeviceData } from '../src/story/deviceData.js';
 
 type States = { location: string; coarseLocation: string };
 const both = (state: string): States => ({ location: state, coarseLocation: state });
@@ -88,6 +90,70 @@ describe('asking for location on a phone', () => {
     expect(geolocation.watchPosition.mock.calls[0]![0]).toMatchObject({ enableHighAccuracy: false });
     stop();
     expect(geolocation.clearWatch).toHaveBeenCalledWith({ id: 'watch-1' });
+  });
+});
+
+// The plugin goes on with a watch when its page is loaded again, or iOS ends the page's process.
+describe('a watch whose page has ended', () => {
+  beforeEach(() => {
+    const stored = new Map<string, string>();
+    const storage = {
+      get length() { return stored.size; },
+      key: (i: number) => [...stored.keys()][i] ?? null,
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, value); },
+      removeItem: (key: string) => { stored.delete(key); },
+    };
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('sessionStorage', storage);
+  });
+  const watch = () => watchDevicePosition(true, () => {}, () => {});
+
+  it('is stopped by the next page, once', async () => {
+    const { geolocation } = phone('ios', both('granted'));
+    await watch();
+    await stopEarlierWatch();
+    await stopEarlierWatch();
+    expect(geolocation.clearWatch.mock.calls).toEqual([[{ id: 'watch-1' }]]);
+  });
+
+  it('is stopped while location is off for the whole phone, and does not come back with it', async () => {
+    const { geolocation } = phone('ios', both('granted'));
+    await watch();
+    geolocation.checkPermissions.mockRejectedValue(new Error('Location services are not enabled.'));
+    await stopEarlierWatch();
+    expect(geolocation.clearWatch).toHaveBeenCalledWith({ id: 'watch-1' });
+  });
+
+  it('is found even after "Delete everything", which loads that page', async () => {
+    const { geolocation } = phone('ios', both('granted'));
+    await watch();
+    localStorage.setItem('atlas.my-map', '1');
+    await deleteDeviceData();
+    expect(localStorage.getItem('atlas.my-map')).toBeNull();
+    await stopEarlierWatch();
+    expect(geolocation.clearWatch).toHaveBeenCalledWith({ id: 'watch-1' });
+  });
+
+  it('is not looked for when it was stopped on its own page', async () => {
+    const { geolocation } = phone('ios', both('granted'));
+    (await watch())();
+    await stopEarlierWatch();
+    expect(geolocation.clearWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('brings up no question after a new start, as clearWatch on an iPhone would', async () => {
+    const { geolocation } = phone('ios', both('prompt'));
+    await watch();
+    await stopEarlierWatch();
+    expect(geolocation.clearWatch).not.toHaveBeenCalled();
+  });
+
+  it('may be gone already, which Android reports as an error', async () => {
+    const { geolocation } = phone('android', both('granted'));
+    await watch();
+    geolocation.clearWatch.mockRejectedValue(new Error('WatchId not found.'));
+    await expect(stopEarlierWatch()).resolves.toBeUndefined();
   });
 });
 

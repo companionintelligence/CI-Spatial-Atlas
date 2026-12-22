@@ -9,8 +9,12 @@ import { join } from 'node:path';
 const COPIES = { ios: 'ios/App/App/public', android: 'android/app/src/main/assets/public' };
 const FOR_BROWSERS = ['headset', 'offline', 'xr/profiles'];
 
-const copy = COPIES[process.env.CAPACITOR_PLATFORM_NAME];
-if (!copy) throw new Error('Run this through the Capacitor CLI, which says which app it copied to.');
-for (const folder of FOR_BROWSERS) {
-  rmSync(join(import.meta.dirname, '..', copy, folder), { recursive: true, force: true });
+const platform = process.env.CAPACITOR_PLATFORM_NAME;
+// Without a platform in the command the CLI also runs this for "web", which has no copy.
+if (platform !== 'web') {
+  const copy = COPIES[platform];
+  if (!copy) throw new Error('Run this through the Capacitor CLI, which says which app it copied to.');
+  for (const folder of FOR_BROWSERS) {
+    rmSync(join(import.meta.dirname, '..', copy, folder), { recursive: true, force: true });
+  }
 }

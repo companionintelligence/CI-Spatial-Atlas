@@ -105,14 +105,11 @@ describe('no address is an answer, not a failure', () => {
     expect(await reverseGeocode(0, -30, { provider: 'photon' })).toBeNull();
   });
 
-  it('returns null on a non-ok response rather than throwing', async () => {
+  it('throws when the lookup did not work, so that it can be tried again', async () => {
     stub({}, false);
-    expect(await reverseGeocode(1, 2, { provider: 'photon' })).toBeNull();
-  });
-
-  it('returns null when the network throws', async () => {
+    await expect(reverseGeocode(1, 2, { provider: 'photon' })).rejects.toThrow();
     globalThis.fetch = vi.fn(async () => { throw new Error('offline'); }) as unknown as typeof fetch;
-    expect(await reverseGeocode(1, 2, { provider: 'photon' })).toBeNull();
+    await expect(reverseGeocode(1, 2, { provider: 'photon' })).rejects.toThrow('offline');
   });
 
   it('refuses an impossible coordinate without asking anyone', async () => {

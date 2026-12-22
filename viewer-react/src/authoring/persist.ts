@@ -123,9 +123,9 @@ export function readItems(
 }
 
 /**
- * Persist one scope's drawn shapes.
+ * Persist one scope's drawn shapes. False when this device did not take them.
  *
- * Silent on failure: a full quota or a private-mode window must not take the
+ * It does not throw: a full quota or a private-mode window must not take the
  * drawing tools down with it, and the shapes are still on the globe and still
  * in `exportStory` for this session either way. An empty array is *written*,
  * not removed — deleting the last shape is a deliberate act and must survive a
@@ -136,12 +136,13 @@ export function writeItems(
   scope: string | null,
   items: readonly Item[],
   storage: AuthoringStorage | null = defaultStorage(),
-): void {
-  if (!storage) return;
+): boolean {
+  if (!storage) return false;
   try {
     storage.setItem(keyFor(scope), JSON.stringify({ v: 1, items }));
+    return true;
   } catch {
-    /* quota, private mode, or storage disabled — the session still works */
+    return false; // quota, private mode, or storage disabled
   }
 }
 
@@ -163,7 +164,7 @@ export function clearItems(
  * carries, with the stored bucket merged on top.
  *
  * Stored wins on an id collision. Both describe the same drawn shape — the ids
- * are allocated by `nextItemId` and travel with the item into `Scene.itemIds` —
+ * are allocated by `newItemId` and travel with the item into `Scene.itemIds` —
  * and the stored copy is the one that can hold edits made after the last save,
  * because saving is a button and drawing is not. Anything in the story that was
  * never drawn in this browser survives rather than being replaced by an empty

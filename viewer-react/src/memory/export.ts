@@ -31,10 +31,10 @@
  * lossy round-trip is worse than a documented one:
  *
  * 1. **Media bytes are never uploaded.** An exported event *references* the
- *    URL the story held. When that URL is a CI-Server presigned path it expires
- *    (~1 h), so a story exported today and re-imported next week has live pins
- *    and dead images. Uploading bytes needs an object-store endpoint Atlas has
- *    not been given.
+ *    URL the story held. A CI-Server presigned path is good for five minutes.
+ *    Atlas has it signed again while it is connected to that server
+ *    (freshMedia.ts); anywhere else the story has live pins and dead images.
+ *    Uploading bytes needs an object-store endpoint Atlas has not been given.
  * 2. **A story collapses to one anchor point.** `createEvent` takes a single
  *    `Point`; a journey's real extent (a track, a continent of pins) survives
  *    only inside `metadata.story`, so CI-Server's own map shows the story at
@@ -261,7 +261,7 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
   };
 
   const lossy = [
-    'Photos and videos are saved as links to where they are now, not copied, except pictures stored inside a story file. Links to pictures in a Companion Memory expire after about an hour.',
+    'Photos and videos are saved as links to where they are now, not copied, except pictures stored inside a story file. A link to a picture in a Companion Memory opens only in Atlas, while it is connected to that Memory.',
     'Companion Memory shows the story at one place. The whole trip comes back when you open it in Atlas.',
     'Routes and camera moves are kept for Atlas. Other apps will not show them.',
     `In Companion Memory, its sharing is "${sharingLevel}".`,
@@ -438,7 +438,7 @@ export async function exportStoryToMemory(
   // Deliberately after its media: the story event is what a household feed
   // surfaces, so it should not appear before the pins it refers to exist.
   if (opts.signal?.aborted) {
-    return { ok: false, mediaEventIds, placeIds, skipped: plan.skipped, failed, lossy, warnings, error: 'Export cancelled.' };
+    return { ok: false, mediaEventIds, placeIds, skipped: plan.skipped, failed, lossy, warnings, error: 'Export canceled.' };
   }
   report('story', 0, 1, false);
   try {

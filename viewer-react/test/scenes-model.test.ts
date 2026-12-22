@@ -50,9 +50,7 @@ describe('ids', () => {
   });
 
   it('terminates even when the generator keeps repeating itself', () => {
-    // `randomSuffix` falls back to `Math.random` where there is no `crypto`, and
-    // a stubbed or poorly seeded one can repeat. The loop must lengthen rather
-    // than spin.
+    // The id must get longer then, and not spin.
     const seen = new Set(['x']);
     const first = makeSceneId(seen);
     expect(makeSceneId([...seen, first])).not.toBe(first);

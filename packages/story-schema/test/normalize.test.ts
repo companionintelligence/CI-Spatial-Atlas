@@ -62,4 +62,12 @@ describe('loadStory — backward compatibility', () => {
     expect(b.start).toBe('2026-03-14T08:00:00.000Z');
     expect(b.stop).toBe('2026-03-14T09:10:00.000Z');
   });
+
+  it('derives the window of a track with more points than one call may have arguments', () => {
+    const start = Date.parse('2026-03-14T08:00:00Z');
+    const path = Array.from({ length: 600_000 }, (_, i) => (
+      { time: new Date(start + i * 1000).toISOString(), position: { lat: 46, lon: 8 } }));
+    const tour = { ...loadStory(atlas), timeline: undefined, media: [], scenes: [], items: [{ id: 'tour', type: 'track' as const, path }] };
+    expect(timelineBounds(tour)).toEqual({ start: path[0].time, stop: path.at(-1)!.time });
+  }, 60_000);
 });

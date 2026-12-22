@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as Cesium from 'cesium';
 import { Camera as CameraSchema } from '@companion-atlas/story';
 import {
   cameraFromPose,
@@ -7,6 +8,7 @@ import {
   DEFAULT_HEIGHT_M,
   describeCamera,
   normalizeHeadingDeg,
+  placeInView,
   poseFromCamera,
   type CameraPose,
 } from '../src/authoring/camera.js';
@@ -126,6 +128,49 @@ describe('canonical Camera → Cesium pose', () => {
   it('refuses a camera with no location at all', () => {
     expect(poseFromCamera(null)).toBeNull();
     expect(poseFromCamera({ heading: 90 })).toBeNull();
+  });
+});
+
+describe('the place a view shows', () => {
+  /** Where the middle of the picture meets Cesium's own globe. */
+  const middle = (lon: number, lat: number, height: number, heading: number, pitch: number) => {
+    const eye = Cesium.Cartesian3.fromDegrees(lon, lat, height);
+    const [h, p] = [Cesium.Math.toRadians(heading), Cesium.Math.toRadians(pitch)];
+    const look = Cesium.Matrix4.multiplyByPointAsVector(
+      Cesium.Transforms.eastNorthUpToFixedFrame(eye),
+      new Cesium.Cartesian3(Math.sin(h) * Math.cos(p), Math.cos(h) * Math.cos(p), Math.sin(p)), new Cesium.Cartesian3(),
+    );
+    const ray = new Cesium.Ray(eye, look);
+    const hit = Cesium.IntersectionTests.rayEllipsoid(ray, Cesium.Ellipsoid.WGS84)!;
+    const { longitude, latitude } = Cesium.Cartographic.fromCartesian(Cesium.Ray.getPoint(ray, hit.start));
+    return { lon: Cesium.Math.toDegrees(longitude), lat: Cesium.Math.toDegrees(latitude) };
+  };
+
+  it.each([
+    [10.03, 39.9, 5_000, 0, -90],
+    [-122.4, 37.8, 5_000, 30, -45],
+    [151.2, -33.9, 12_000, 250, -20],
+    [179.9, 10, 200_000, 90, -30],
+    [2.3, 48.9, 1_800_000, 135, -60],
+  ])('is the middle of the picture: %f, %f from %d m, heading %d, pitch %d', (lon, lat, height, heading, pitch) => {
+    const place = placeInView({ lon, lat, height, heading, pitch })!;
+    const real = middle(lon, lat, height, heading, pitch);
+    const far = Math.hypot(real.lat - lat, ((real.lon - lon + 540) % 360) - 180);
+    // The Earth is not quite round: within a hundredth of the way from the camera.
+    expect(Math.abs(place.lat - real.lat)).toBeLessThan(far * 0.01 + 1e-6);
+    expect(Math.abs(place.lon - real.lon)).toBeLessThan(far * 0.015 + 1e-6);
+  });
+
+  it('is under the camera when the view looks past the globe', () => {
+    expect(placeInView({ lon: 5, lat: 6, height: 1000, pitch: 0 })).toEqual({ lon: 5, lat: 6 });
+    expect(placeInView({ lon: 5, lat: 6, height: 1000, pitch: 40 })).toEqual({ lon: 5, lat: 6 });
+    expect(placeInView({ lon: 5, lat: 6, height: 9_000_000, pitch: -30 })).toEqual({ lon: 5, lat: 6 });
+  });
+
+  it('is the place a view names, and nothing without one', () => {
+    expect(placeInView({ location: { lat: 1, lon: 2 }, range: 500, pitch: -30 })).toEqual({ lat: 1, lon: 2 });
+    expect(placeInView({ heading: 10 })).toBeUndefined();
+    expect(placeInView(null)).toBeUndefined();
   });
 });
 

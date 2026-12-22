@@ -87,6 +87,19 @@ dialog.mc-dialog {
   text-align: center;
 }
 .mc-body :is(button, a, summary):hover { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+/* A link inside a sentence. */
+.mc-body p a {
+  display: inline;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
 .mc-body :is(button, a, summary, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .mc-body :is(button, a).mc-primary {
   color: var(--primary-foreground);

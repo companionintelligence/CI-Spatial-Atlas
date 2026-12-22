@@ -7,7 +7,7 @@ import { reportStoryHref } from '../src/story/reportStory.js';
 import { pauseWhenHidden } from '../src/ui/sceneAudio.js';
 import { ScrapbookDrawer } from '../src/ui/ScrapbookDrawer.js';
 import { Rail, TopBar } from '../src/ui/Shell.js';
-import { rememberShortcuts, searchKeys, shortcutsEnabled } from '../src/ui/shortcuts.js';
+import { commandKeys, rememberShortcuts, shortcutsEnabled } from '../src/ui/shortcuts.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -148,7 +148,7 @@ describe('keyboard shortcuts', () => {
   });
 
   it('are named as this computer names them', () => {
-    expect(searchKeys('MacIntel')).toBe('⌘K');
-    expect(searchKeys('Win32')).toBe('Ctrl+K');
+    expect(commandKeys('K', 'MacIntel')).toBe('⌘K');
+    expect(commandKeys('K', 'Win32')).toBe('Ctrl+K');
   });
 });

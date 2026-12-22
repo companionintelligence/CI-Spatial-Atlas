@@ -3,7 +3,7 @@
  *
  * The rules are in ./logic.ts and the device calls in ./platform.ts. This file
  * joins them to the viewer: the position watch, the foreground-only rule, the
- * marker on the globe, and the nearby alerts. Everything stays in memory.
+ * marker on the globe, and the nearby alerts. Positions stay in memory.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
@@ -27,6 +27,7 @@ import {
   onNearbyAlertOpened,
   requestNotificationAccess,
   showNearbyAlert,
+  stopEarlierWatch,
   watchDevicePosition,
 } from './platform.js';
 
@@ -90,6 +91,8 @@ export function useDeviceLocation({
   const firstFix = useRef(onFirstFix);
   firstFix.current = onFirstFix;
 
+  useEffect(() => { void stopEarlierWatch(); }, []);
+
   // The watch runs only while location is on AND the page is in the foreground.
   useEffect(() => {
     if (!locating) return undefined;
@@ -107,6 +110,12 @@ export function useDeviceLocation({
       if (retry !== null) window.clearTimeout(retry);
       retry = null;
     };
+    const startLater = () => {
+      retry ??= window.setTimeout(() => {
+        retry = null;
+        void start();
+      }, RETRY_MS);
+    };
 
     const start = async (): Promise<void> => {
       if (!live || stop || starting || !inForeground()) return;
@@ -119,6 +128,11 @@ export function useDeviceLocation({
         const next = statusForLocationAccess(access);
         if (next !== 'waiting') {
           setStatus(next);
+          if (next === 'unavailable') {
+            // Location is off for the whole phone, so nobody was asked yet.
+            mayAsk.current = ask;
+            startLater();
+          }
           return;
         }
         if (!inForeground()) return;
@@ -141,12 +155,7 @@ export function useDeviceLocation({
             // A denial is the user's answer, so it waits for the next tap. Any
             // other failure is retried, because the platform can stop a watch on
             // its own (iOS clears it after a timeout).
-            if (failure !== 'denied' && retry === null) {
-              retry = window.setTimeout(() => {
-                retry = null;
-                void start();
-              }, RETRY_MS);
-            }
+            if (failure !== 'denied') startLater();
           },
         );
         if (!live || !inForeground()) {
@@ -178,16 +187,16 @@ export function useDeviceLocation({
     };
   }, [locating, restarts]);
 
-  // Nearby alerts: each memory at most once per session, and only in the foreground.
+  // Nearby alerts: each memory at most once per session, and only in the foreground. One alert
+  // counts them all and opens the nearest, because dozens can lie at one address.
   const tooRough = nearby && position !== null && tooRoughForNearby(position);
   useEffect(() => {
     if (!nearby || !position || tooRough || !inForeground()) return;
     const fresh = takeUnannounced(announced.current, nearbyMemories(position, memories));
-    for (const memory of fresh) {
-      showNearbyAlert(memory.id, nearbyNotice(), setOpenedAlert).catch((error: unknown) => {
-        console.warn('[atlas] could not show a nearby alert', error);
-      });
-    }
+    if (!fresh[0]) return;
+    showNearbyAlert(fresh[0].id, nearbyNotice(fresh.length), setOpenedAlert).catch((error: unknown) => {
+      console.warn('[atlas] could not show a nearby alert', error);
+    });
   }, [nearby, position, tooRough, memories]);
 
   useEffect(() => {
@@ -304,7 +313,8 @@ export function useDeviceLocation({
       // Location goes on whatever they allowed: the map can show an approximate position, and a
       // refusal has a note to show.
       if (locatingRef.current) setRestarts((n) => n + 1);
-      else switchOn(false);
+      // Nobody was asked while location is off for the whole phone.
+      else switchOn(access === 'unavailable');
     }).finally(() => { asking.current = false; });
   }, [nearby, switchOn]);
 

@@ -7,9 +7,14 @@
  * is kept is the text as it was read, so a later version of Atlas reads it with its own importer.
  */
 import { readItems } from '../authoring/persist.js';
+import { fileKey } from '../interop/importFile.js';
+import { forgetCopy } from '../native/keptData.js';
 import { readScenes } from '../scenes/persist.js';
+import { openingFiles } from './openingFiles.js';
 
 const CHOICE = 'atlas.my-map';
+/** The number of the newest file that stays off the map, because the person opened Atlas without its files. */
+const LEFT_OUT = 'atlas.left-out';
 const DB = 'companion-atlas-my-map';
 const FILES = 'files';
 
@@ -40,7 +45,13 @@ function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB, 1);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(FILES, { autoIncrement: true }).createIndex('fileName', 'fileName');
+      const files = request.result.createObjectStore(FILES, { autoIncrement: true });
+      files.createIndex('fileName', 'fileName');
+      // Count on from the time, not from 1. After the phone cleared the storage, a new file must not
+      // take the number of an old one, which comes back under it from the app's copy.
+      const now = Date.now();
+      files.add({}, now);
+      files.delete(now);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -70,20 +81,98 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
   return done;
 }
 
-/** Every file kept here, oldest first. None when this device cannot say. */
+const leftOut = (): number => Number(localStorage.getItem(LEFT_OUT));
+const onMap = (): IDBKeyRange => IDBKeyRange.lowerBound(leftOut(), true);
+
+/** Every file kept here that goes on the map, oldest first. None when this device cannot say. */
 export const keptFiles = (): Promise<KeptFile[]> =>
-  inTurn(() => inFiles<KeptFile[]>('readonly', (files) => files.getAll())).catch(() => []);
-
-/** Keep a file. False when it could not be: storage is off, or full. */
-export const keepFile = (file: KeptFile): Promise<boolean> =>
-  inTurn(() => inFiles('readwrite', (files) => files.add(file))).then(() => true, () => false);
-
-/** Forget every kept file with this name. */
-export const dropFile = (fileName: string): Promise<void> =>
   inTurn(async () => {
-    const keys = await inFiles('readonly', (files) => files.index('fileName').getAllKeys(fileName));
-    for (const key of keys) await inFiles('readwrite', (files) => files.delete(key));
-  }).catch(() => undefined);
+    if (!await inFiles('readonly', (files) => files.count(onMap()))) return [];
+    openingFiles();
+    return inFiles<KeptFile[]>('readonly', (files) => files.getAll(onMap()));
+  }).catch(() => []);
 
-export const dropAllFiles = (): Promise<void> =>
-  inTurn(() => inFiles('readwrite', (files) => files.clear())).catch(() => undefined);
+/** The kept files with this name, each with its number. */
+async function named(fileName: string): Promise<[number: number, text: string][]> {
+  let numbers!: IDBRequest<IDBValidKey[]>;
+  const files = await inFiles<KeptFile[]>('readonly', (store) => {
+    const names = store.index('fileName');
+    // In the same transaction, or another tab could remove a file in between and shift them.
+    numbers = names.getAllKeys(fileName);
+    return names.getAll(fileName);
+  });
+  return files.map(({ text }, i) => [numbers.result[i] as number, text]);
+}
+
+/** Keep a file, unless it is on the map already. False when it could not be: storage is off, or full. */
+export const keepFile = (file: KeptFile): Promise<boolean> =>
+  inTurn(async () => {
+    if ((await named(file.fileName)).some(([number, text]) => number > leftOut() && text === file.text)) return;
+    openingFiles();
+    await inFiles('readwrite', (files) => files.add(file));
+  }).then(() => true, () => false);
+
+/** Delete files, and then the copies a phone app made of them. */
+const drop = (choose: () => Promise<number[]>): Promise<void> =>
+  inTurn(async () => {
+    const numbers = await choose();
+    for (const number of numbers) await inFiles('readwrite', (files) => files.delete(number));
+    return numbers;
+  }).then((numbers) => { for (const number of numbers) forgetCopy(number); }, () => undefined);
+
+/** Forget a file. Another one with the same name stays. */
+export const dropFile = ({ fileName, key }: { fileName: string; key?: string }): Promise<void> =>
+  drop(async () => (await named(fileName)).filter(([, text]) => fileKey(fileName, text) === key).map(([number]) => number));
+
+/** Open Atlas without the files kept so far, from the next start until `putLeftOutBack`. */
+export const leaveFilesOut = (): Promise<void> =>
+  inTurn(async () => {
+    const numbers = await inFiles('readonly', (files) => files.getAllKeys());
+    localStorage.setItem(LEFT_OUT, String(numbers.at(-1) ?? 0));
+  });
+
+export const putLeftOutBack = (): void => localStorage.removeItem(LEFT_OUT);
+
+export interface LeftOutFile { number: number; fileName: string }
+
+/** The files Atlas opened without, oldest first. By name only, since the text of one may be what the device can't take. */
+export const leftOutFiles = (): Promise<LeftOutFile[]> =>
+  inTurn(async () => {
+    const found: LeftOutFile[] = [];
+    if (leftOut()) await inFiles('readonly', (files) => {
+      const names = files.index('fileName').openKeyCursor();
+      names.onsuccess = () => {
+        const at = names.result;
+        if (!at) return;
+        const number = at.primaryKey as number;
+        if (number <= leftOut()) found.push({ number, fileName: at.key as string });
+        at.continue();
+      };
+      return names;
+    });
+    return found.sort((a, b) => a.number - b.number);
+  }).catch(() => []);
+
+export const dropLeftOut = (number: number): Promise<void> => drop(async () => [number]);
+
+/**
+ * Put files back that the phone cleared, under the numbers they had. Whoever asks for the files
+ * waits until this is done. `read` gives undefined for a file it cannot get.
+ */
+export const putFilesBack = (numbers: readonly number[], read: (number: number) => Promise<KeptFile | undefined>): Promise<void> =>
+  inTurn(async () => {
+    const present = await inFiles('readonly', (files) => files.getAllKeys());
+    for (const number of numbers.filter((n) => !present.includes(n))) {
+      const file = await read(number);
+      if (file) await inFiles('readwrite', (files) => files.add(file, number));
+    }
+  });
+
+/** Ends when nobody reads or writes the files any more. */
+export const filesSettled = (): Promise<void> => inTurn(async () => {});
+
+/** The numbers of the files on the map, and one of them, for the copy that a phone app keeps. */
+export const keptNumbers = (): Promise<number[]> =>
+  inTurn(() => inFiles('readonly', (files) => files.getAllKeys(onMap()))) as Promise<number[]>;
+export const keptFile = (number: number): Promise<KeptFile | undefined> =>
+  inTurn(() => inFiles<KeptFile | undefined>('readonly', (files) => files.get(number)));

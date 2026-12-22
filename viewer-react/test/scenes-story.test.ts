@@ -14,6 +14,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { STORY_SCHEMA_ID, Story as StorySchema, type Scene, type Story } from '@companion-atlas/story';
+import { importText } from '../src/interop/importFile.js';
+import { sceneFromCamera } from '../src/scenes/model.js';
 import { adoptStoryScenes, withAuthoredScenes } from '../src/scenes/story.js';
 import { deriveModel } from '../src/model/atlasModel.js';
 import { buildDeck } from '../src/ui/sceneDeck.js';
@@ -55,6 +57,14 @@ describe('the globe must never see an authored scene', () => {
 
     // …and the story the renderer is given is untouched, by identity.
     expect(archive.scenes).toEqual([]);
+  });
+
+  it('gives a scene made from a view the place that the view shows, also in the exported file', () => {
+    const view = sceneFromCamera({ lon: 10, lat: 40, height: 5_000, heading: 0, pitch: -45, roll: 0 })!;
+    const file = importText('trip.story.json', JSON.stringify(withAuthoredScenes(story(), [view])));
+    const [memory] = deriveModel(file.story!).memories;
+    expect(memory!.lon).toBeCloseTo(10, 5);
+    expect(memory!.lat).toBeCloseTo(40.045, 3); // five kilometers up and looking down at 45 degrees
   });
 
   it('leaves the story object alone when the deck is empty', () => {
@@ -211,6 +221,13 @@ describe('the clock has to contain the scenes now in it', () => {
     expect(merged.timeline?.end).toBe('2021-01-01T00:00:00.000Z');
     expect(merged.timeline?.stop).toBeUndefined();
   });
+
+  it('takes more scenes than one call may have arguments', () => {
+    const many = Array.from({ length: 150_000 }, (_, i) => scene(`s${i}`, { time: `${2000 + (i % 30)}-06-01T00:00:00Z` }));
+    const merged = withAuthoredScenes(timed, many)!;
+    expect(merged.scenes).toHaveLength(150_000);
+    expect(merged.timeline).toEqual({ start: '2000-06-01T00:00:00.000Z', stop: '2029-06-01T00:00:00.000Z' });
+  }, 60_000);
 
   it('leaves a story with no timeline alone', () => {
     // `timelineBounds` already derives the window from the scenes themselves.

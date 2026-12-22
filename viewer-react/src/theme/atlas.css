@@ -246,7 +246,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-insp-actions { display: flex; gap: 8px; margin-top: 2px; }
 .atlas-btn { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 10px; border-radius: 10px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; border: 1px solid var(--atlas-line-2); background: rgba(4,18,26,.4); color: var(--atlas-fg); }
 .atlas-btn svg { width: 15px; height: 15px; }
-.atlas-btn.primary { background: linear-gradient(135deg, var(--atlas-teal-600), var(--atlas-aqua)); border-color: transparent; color: var(--atlas-ink); box-shadow: 0 6px 22px rgba(0,169,167,.28); }
+.atlas-btn.primary { background: var(--primary); border-color: transparent; color: var(--primary-foreground); }
 
 /* bottom time machine */
 .atlas-timemachine { position: absolute; grid-area: stage; z-index: var(--z-panel); left: 14px; right: 14px; bottom: 14px; height: 92px; background: linear-gradient(180deg, rgba(8,30,40,.82), rgba(5,22,30,.9)); border: 1px solid var(--atlas-line-2); border-radius: 16px; backdrop-filter: blur(18px); box-shadow: var(--atlas-shadow); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 0 14px; }
@@ -382,7 +382,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .sb-title::placeholder { color: var(--atlas-fg-dim); font-weight: 500; }
 .sb-vis { display: flex; gap: 2px; padding: 3px; background: rgba(4,18,26,.6); border: 1px solid var(--atlas-line); border-radius: 999px; }
 .sb-vis button { flex: 1; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--atlas-fg-dim); font: 600 11.5px Manrope, sans-serif; cursor: pointer; }
-.sb-vis button.active { color: var(--atlas-bg); background: linear-gradient(135deg, var(--atlas-teal), var(--atlas-aqua-light)); }
+.sb-vis button.active { color: var(--atlas-bg); background: var(--primary); }
 .sb-empty { margin: 0; font-size: 12px; line-height: 1.55; color: var(--atlas-fg-dim); }
 .sb-empty b { color: var(--atlas-teal); display: inline-flex; align-items: center; gap: 3px; }
 .sb-empty svg { width: 11px; height: 11px; }

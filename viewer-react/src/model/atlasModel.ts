@@ -6,6 +6,7 @@ import { mediaTitle } from './browse.js';
  * into the stats / scrapbook / inspector / time-machine / globe the UI renders.
  */
 import { storyEntities, timelineBounds, sceneNarrative, sceneHighlightIds, type Story, type TravelFromPrevious } from '@companion-atlas/story';
+import { placeInView } from '../authoring/camera.js';
 import { isInlinePhoto } from '../ui/safeUrl.js';
 
 export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
@@ -211,7 +212,7 @@ export function deriveModel(story: Story): AtlasModel {
   const scenes = [...story.scenes].sort((a, b) => timeSpecMs(a.time) - timeSpecMs(b.time));
   let memories: AtlasMemory[] = scenes.map((sc, i) => {
     const ms = timeSpecMs(sc.time);
-    const loc = sc.camera?.location;
+    const loc = placeInView(sc.camera);
     const t = Number.isFinite(ms) ? ms : startMs;
     // Early scrapbook exports gave media a predictable id but left the link
     // off the scene. Never borrow another visit's photo by location.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import { coordinatePlace, matchesMemory, mediaTitle, terms } from '../src/model/browse.js';
-import { clockStamp, clockTarget, daysWithMemories, solarShift } from '../src/model/clockPicker.js';
+import { clockFace, clockStamp, clockTarget, daysWithMemories, solarShift } from '../src/model/clockPicker.js';
 import { weatherScenePreset } from '../src/renderers/historicalAtmosphere.js';
 import { particleField } from '../src/renderers/precipitation.js';
 import { weatherFromMetadata } from '../src/memory/weather.js';
@@ -42,6 +42,8 @@ describe('calendar navigation', () => {
     expect(daysWithMemories(stops, 0).size).toBe(2);
     expect(daysWithMemories(stops, solarShift(15)).get('2024-03-01')).toEqual(stops);
     expect(clockStamp(first, solarShift(-30))).toBe('2024-02-29T21:35');
+    expect(clockFace(first, solarShift(-30))).toMatchObject({ whenDate: 'Feb 29, 2024', whenTime: '9:35 PM' });
+    expect(clockFace(first, 'UTC')).toMatchObject({ whenDate: 'Feb 29, 2024', whenTime: '11:35 PM' });
     expect(clockTarget('2024-03-01T01:00', solarShift(15), first, last)).toBe(Date.parse('2024-03-01T00:00Z'));
   });
 });

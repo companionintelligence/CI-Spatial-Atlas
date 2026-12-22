@@ -17,6 +17,9 @@ public class MainActivity extends BridgeActivity {
     /** When the web view was last replaced. It outlives the activity, which is replaced with it. */
     private static long replacedAt = -LOOP_MS;
 
+    /** What another app opened while there was no page to hand it to. The next activity takes it. */
+    private static Intent waiting;
+
     /** Android ended the web view's process while the app was off screen. */
     private boolean webViewGone;
 
@@ -24,7 +27,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // An activity that comes back still has the intent that first started it. The file in it was
         // opened then.
-        if (savedInstanceState != null) setIntent(new Intent(Intent.ACTION_MAIN));
+        if (savedInstanceState != null) setIntent(waiting == null ? new Intent(Intent.ACTION_MAIN) : waiting);
+        waiting = null;
 
         registerPlugin(AtlasKeychainPlugin.class);
         registerPlugin(AtlasShellPlugin.class);
@@ -62,6 +66,13 @@ public class MainActivity extends BridgeActivity {
     public void onStart() {
         super.onStart();
         if (webViewGone) recreate();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        // Capacitor would tell the page that is gone.
+        if (webViewGone) waiting = intent;
+        else super.onNewIntent(intent);
     }
 
     @Override

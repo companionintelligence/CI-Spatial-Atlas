@@ -55,8 +55,8 @@ export function applyPhotoClocks(source: Story, scope: string, choices: Readonly
     ...(source.items ?? []).map(item => typeof item.time === 'string' ? item.time : item.time?.at ?? item.time?.start),
   ].map(time => Date.parse(time ?? '')).filter(Number.isFinite);
   const timeline = { ...source.timeline,
-    start: new Date(Math.min(...times)).toISOString(),
-    stop: new Date(Math.max(...times)).toISOString() };
+    start: new Date(times.reduce((a, b) => Math.min(a, b))).toISOString(),
+    stop: new Date(times.reduce((a, b) => Math.max(a, b))).toISOString() };
   return { story: { ...source, media, timeline }, clocks };
 }
 

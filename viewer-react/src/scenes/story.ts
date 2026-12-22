@@ -140,8 +140,7 @@ function mergeAlongside(existing: readonly Scene[], usable: ReadonlyMap<string, 
       merged.push(scene);
     }
   }
-  merged.push(...remaining.values());
-  return merged;
+  return [...merged, ...remaining.values()];
 }
 
 /** Reference-equal, element for element. Enough to answer "did the merge change
@@ -175,8 +174,8 @@ function withRoomFor(timeline: Timeline | undefined, scenes: readonly Scene[]): 
   const closeIso = timeline.stop ?? timeline.end;
   const stopMs = closeIso ? Date.parse(closeIso) : NaN;
 
-  const min = Math.min(...times);
-  const max = Math.max(...times);
+  const min = times.reduce((a, b) => Math.min(a, b));
+  const max = times.reduce((a, b) => Math.max(a, b));
   const widenStart = Number.isFinite(startMs) && min < startMs;
   const widenStop = Number.isFinite(stopMs) && max > stopMs;
   if (!widenStart && !widenStop) return {};

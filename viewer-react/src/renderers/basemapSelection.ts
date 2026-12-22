@@ -15,6 +15,15 @@ function creditFloor({ offline }: MountedBasemapLayers, visible: boolean): void 
   if (credit) credit.showOnScreen = visible;
 }
 
+/** Where a Web Mercator map has nothing to show. */
+const NORTH_POLE = Cesium.Rectangle.fromDegrees(-180, 85.0511, 180, 90);
+
+/** Take the floor away there, so that the globe's own color shows (`polarSea`). */
+function cutFloor({ offline }: MountedBasemapLayers, cut: boolean): void {
+  // Cesium reads this in every frame. Its types don't say that it may be missing.
+  if (offline) (offline as { cutoutRectangle?: Cesium.Rectangle }).cutoutRectangle = cut ? NORTH_POLE : undefined;
+}
+
 /** Keep the local floor and user layers while changing the visible basemap. */
 export function selectBasemapLayers(
   collection: Cesium.ImageryLayerCollection,
@@ -38,6 +47,7 @@ export function selectBasemapLayers(
   if (!entry.create || (mounted.ionExpected && entry.id === DEFAULT_BASEMAP)) {
     clearOverlay();
     creditFloor(mounted, entry.id !== DEFAULT_BASEMAP);
+    cutFloor(mounted, false);
     if (mounted.ion) mounted.ion.show = entry.id === DEFAULT_BASEMAP;
     return entry.id === DEFAULT_BASEMAP ? mounted.ion : mounted.offline;
   }
@@ -47,6 +57,7 @@ export function selectBasemapLayers(
   const overlay = new Cesium.ImageryLayer(provider);
   clearOverlay();
   creditFloor(mounted, false);
+  cutFloor(mounted, Boolean(entry.polarSea));
   if (mounted.ion) mounted.ion.show = false;
   // The layer synchronizer may already have run this tick. A late basemap
   // must not cover selected weather, imported tiles or annotations.

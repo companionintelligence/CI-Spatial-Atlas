@@ -137,9 +137,9 @@ export function readScenes(
 }
 
 /**
- * Persist one scope's deck.
+ * Persist one scope's deck. False when this device did not take it.
  *
- * Silent on failure: a full quota or a private-mode window must not take the
+ * It does not throw: a full quota or a private-mode window must not take the
  * scene editor down with it, and the deck is still in memory and still in
  * `exportStory` for this session either way. An empty array is *written*, not
  * removed — deleting the last scene is a deliberate act and must survive a
@@ -150,15 +150,16 @@ export function writeScenes(
   scope: string | null,
   bucket: { scenes: readonly Scene[]; adoptedFrom?: string | null },
   storage: SceneStorage | null = defaultStorage(),
-): void {
-  if (!storage) return;
+): boolean {
+  if (!storage) return false;
   try {
     storage.setItem(
       keyFor(scope),
       JSON.stringify({ v: 1, scenes: bucket.scenes, adoptedFrom: bucket.adoptedFrom ?? null }),
     );
+    return true;
   } catch {
-    /* quota, private mode, or storage disabled — the session still works */
+    return false; // quota, private mode, or storage disabled
   }
 }
 

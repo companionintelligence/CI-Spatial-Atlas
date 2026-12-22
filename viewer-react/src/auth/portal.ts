@@ -7,7 +7,7 @@
  * `${issuer}/oauth2/authorize`. This page never calls the token endpoint: the Atlas
  * server redeems the code there (`exchangeUrl`, `POST /api/oidc/token`), as CI-Server
  * does, so no browser needs a CORS grant on the Portal. Public PKCE client — no secret.
- * The token may add memories and nothing else, so it cannot open a history
+ * A Memory takes the token only for captures, so it cannot open a history
  * (docs/DISCOVERY.md, "Sign in with Companion").
  *
  * This file is the protocol. `auth/portalReturn.ts` drives it: the load screen's

@@ -2,8 +2,8 @@ import { reverseGeocode } from '../memory/geocode.js';
 
 export interface PinAddress {
   label: string;
-  /** `none` is an answer: there is no address in the middle of an ocean. */
-  state: 'idle' | 'looking' | 'found' | 'none';
+  /** `none` is an answer: there is no address in the middle of an ocean. `failed` can be tried again. */
+  state: 'idle' | 'looking' | 'found' | 'none' | 'failed';
 }
 
 export const NO_ADDRESS: PinAddress = { label: '', state: 'idle' };
@@ -50,8 +50,11 @@ export function createPinAddress(onChange: (address: PinAddress) => void) {
       request?.abort();
       const { signal } = request = new AbortController();
       set({ label: '', state: 'looking' });
-      const place = await reverseGeocode(pin.lat, pin.lon, { signal });
-      if (!signal.aborted) set(place ? { label: place.label, state: 'found' } : { label: '', state: 'none' });
+      const answer: PinAddress = await reverseGeocode(pin.lat, pin.lon, { signal }).then(
+        (place) => (place ? { label: place.label, state: 'found' } : { label: '', state: 'none' }),
+        () => ({ label: '', state: 'failed' }),
+      );
+      if (!signal.aborted) set(answer);
     },
     stop() {
       request?.abort();

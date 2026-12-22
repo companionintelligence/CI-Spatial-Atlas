@@ -1,5 +1,5 @@
 /**
- * "Click points" measuring, and the note text a two-step click used to lose.
+ * Measuring between pins, and the note text a two-step click used to lose.
  *
  * Two independent defects, tested together because both are about a click
  * doing the wrong thing to a piece of typed-in state:
@@ -7,7 +7,7 @@
  *   - Measuring between two placed pins used to mean re-clicking the globe
  *     near each one and hoping the terrain under your cursor matched — off by
  *     however much the pin's own screen-space offset and the slope added.
- *     "Click points" mode reads the pin's own position instead, so the
+ *     "Pins" mode reads the pin's own position instead, so the
  *     assertions here prove exactness by making the terrain under the cursor
  *     and the pin it is rendered over disagree by a wide margin, then
  *     checking which one the reading used.

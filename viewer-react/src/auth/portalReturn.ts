@@ -6,6 +6,9 @@
  * VITE_OIDC_CLIENT_ID and VITE_OIDC_REDIRECT_URI, and the Portal must list this
  * client (docs/DISCOVERY.md, "Sign in with Companion"). Without them the email and password form
  * stays the only sign-in, as before.
+ *
+ * The token opens more than one Memory, so it goes only to the one that the build names in
+ * VITE_MEMORY_URL. Any other address may have come with a link.
  */
 import { beginLogin, completeLogin, portalConfigFromEnv, type TokenSet } from './portal.js';
 import { storeMemoryToken } from '../memory/auth.js';
@@ -23,9 +26,9 @@ function session(): Storage | null {
   }
 }
 
-/** True when this build can start a Portal sign-in. */
-export function portalSignInAvailable(env: Record<string, string | undefined>): boolean {
-  return portalConfigFromEnv(env) !== null;
+/** True when this build can start a Portal sign-in for this Memory. */
+export function portalSignInAvailable(env: Record<string, string | undefined>, memoryUrl: string | null | undefined): boolean {
+  return Boolean(memoryUrl) && memoryUrl === env.VITE_MEMORY_URL && portalConfigFromEnv(env) !== null;
 }
 
 /**
@@ -34,7 +37,7 @@ export function portalSignInAvailable(env: Record<string, string | undefined>): 
  */
 export async function startPortalSignIn(env: Record<string, string | undefined>, memoryUrl: string): Promise<void> {
   const cfg = portalConfigFromEnv(env);
-  if (!cfg) throw new Error('Companion sign-in is not set up for this build.');
+  if (!cfg || !portalSignInAvailable(env, memoryUrl)) throw new Error('Companion sign-in is not set up for this Memory.');
   session()?.setItem(RETURN_KEY, memoryUrl);
   await beginLogin(cfg);
 }
@@ -85,7 +88,7 @@ async function completeReturn(env: Record<string, string | undefined>, href: str
   let tokens: TokenSet | null = null;
   try {
     // Ask for an ML-DSA-65 token only when this Memory says it accepts one (ADR 004, decision 6).
-    if (cfg && memoryUrl) {
+    if (cfg && memoryUrl && portalSignInAvailable(env, memoryUrl)) {
       tokens = await completeLogin(cfg, href, { tokenAlg: () => tokenAlgFor(memoryOrigin({ url: memoryUrl })) });
     }
   } finally {

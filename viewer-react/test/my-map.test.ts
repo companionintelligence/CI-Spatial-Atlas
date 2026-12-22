@@ -7,7 +7,7 @@ import { importText } from '../src/interop/importFile.js';
 import { resolveImportedStory } from '../src/interop/useImported.js';
 import { deriveModel } from '../src/model/atlasModel.js';
 import { framePoints } from '../src/story/localStory.js';
-import { dropAllFiles, dropFile, keepFile, keptFiles, opensOnMyMap, rememberMyMap } from '../src/story/myMap.js';
+import { dropFile, keepFile, keptFiles, opensOnMyMap, rememberMyMap } from '../src/story/myMap.js';
 
 const PIN = JSON.stringify({
   type: 'Feature', properties: { name: 'Pier' }, geometry: { type: 'Point', coordinates: [13.4, 52.5] },
@@ -54,21 +54,43 @@ describe('files kept on this device', () => {
     expect(again.items).toEqual(importText('pier.geojson', PIN).items);
   });
 
-  it('are forgotten by name, every copy, even one still being written', async () => {
+  it('are removed one at a time, even one that shares its name or is still being written', async () => {
+    const newer = { fileName: 'pier.geojson', text: PIN.replace('Pier', 'New pier') };
     void keepFile({ fileName: 'pier.geojson', text: PIN });
-    void keepFile({ fileName: 'pier.geojson', text: PIN });
-    void keepFile({ fileName: 'walk.gpx', text: '<gpx/>' });
-    await dropFile('pier.geojson');
-    expect((await keptFiles()).map((file) => file.fileName)).toEqual(['walk.gpx']);
-    await dropAllFiles();
-    expect(await keptFiles()).toEqual([]);
+    void keepFile(newer);
+    await dropFile(importText('pier.geojson', PIN));
+    expect(await keptFiles()).toEqual([newer]);
+  });
+
+  it('are never mixed up, even when another tab removes one at the same moment', async () => {
+    const [first, second, third] = ['First', 'Second', 'Third'].map((name) => ({ fileName: 'pier.geojson', text: PIN.replace('Pier', name) }));
+    for (const file of [first!, second!, third!]) await keepFile(file);
+    const device = indexedDB;
+    let opened = 0;
+    vi.stubGlobal('indexedDB', { open: (name: string, version: number) => {
+      opened += 1;
+      // The other tab gets in after the first look at the files, and removes the oldest.
+      if (opened === 2) device.open(name).onsuccess = (event) => {
+        const files = (event.target as IDBOpenDBRequest).result.transaction('files', 'readwrite').objectStore('files');
+        files.openCursor().onsuccess = (found) => { (found.target as IDBRequest<IDBCursorWithValue>).result.delete(); };
+      };
+      return device.open(name, version);
+    } });
+    await dropFile(importText('pier.geojson', third!.text));
+    expect(await keptFiles()).toEqual([second]);
+  });
+
+  it('are kept once, however often they are opened', async () => {
+    await keepFile({ fileName: 'pier.geojson', text: PIN });
+    expect(await keepFile({ fileName: 'pier.geojson', text: PIN })).toBe(true);
+    expect(await keptFiles()).toHaveLength(1);
   });
 
   it('says so when this device cannot keep one, and still opens', async () => {
     vi.stubGlobal('indexedDB', { open: () => { throw new DOMException('Storage is off', 'SecurityError'); } });
     expect(await keepFile({ fileName: 'pier.geojson', text: PIN })).toBe(false);
     expect(await keptFiles()).toEqual([]);
-    await expect(dropFile('pier.geojson')).resolves.toBeUndefined();
+    await expect(dropFile(importText('pier.geojson', PIN))).resolves.toBeUndefined();
   });
 });
 

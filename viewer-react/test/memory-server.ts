@@ -270,6 +270,10 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
   return state;
 }
 
+/** A media path as CI-Server signs it: without the `/static` its gateway serves it under. */
+export const signedPath = (n: number) =>
+  `/companion/00000000-0000-4000-8000-${String(n).padStart(12, '0')}?X-Amz-Expires=300&X-Amz-Signature=s${n}`;
+
 /** A located photo memory. */
 export function photoEvent(i: number, over: Partial<FakeEvent> = {}): FakeEvent {
   return {
@@ -279,8 +283,8 @@ export function photoEvent(i: number, over: Partial<FakeEvent> = {}): FakeEvent 
     locationCoordinates: { type: 'Point', coordinates: [-122.4 + i * 0.001, 37.77 + i * 0.001] },
     participantEntityIds: [`person-${i % 3}`],
     mediaContentType: 'image/jpeg',
-    previewUrl: `/media/e${i}-thumb.jpg`,
-    mediaUrl: `/media/e${i}.jpg`,
+    previewUrl: signedPath(2 * i),
+    mediaUrl: signedPath(2 * i + 1),
     mediaWidth: 4032,
     mediaHeight: 3024,
     timeSource: 'source',

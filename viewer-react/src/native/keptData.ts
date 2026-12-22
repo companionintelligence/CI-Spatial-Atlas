@@ -25,6 +25,9 @@ const copies = () => nativePlugin<Copies>('AtlasShell');
 
 const COPY_EVERY_MS = 30_000;
 
+/** How long to wait for the app to hand over a copy. */
+const ANSWER_MS = 10_000;
+
 /**
  * The longest file that is copied, in characters. The bridge to the app takes text in one piece
  * and holds it several times over, so a longer one could end the app on a phone with little memory.
@@ -34,39 +37,92 @@ const LONGEST_FILE = 5_000_000;
 
 /** What people make, among the keys of localStorage. The others are settings and connections. */
 const MADE = /^atlas\.((scrapbook|drawn|scenes)\.v1(:|$)|my-map$)/;
-/** The ones filed under the address of a Memory. */
-const ADDRESSED = /^atlas\.(drawn|scenes)\.v1:(?!sample$)/;
+/** The ones filed under the address of a Memory. A shared story has a fingerprint for its address already. */
+const ADDRESSED = /^atlas\.(drawn|scenes)\.v1:(?!sample$|story:)/;
+
+/**
+ * In localStorage after a start that could not read every copy of text: the names of those that are
+ * in order. The next start joins each of the others with what Atlas has stored under its name since.
+ */
+const IN_ORDER = 'atlas.copies-in-order';
 
 let keeping = false;
 let copying: Promise<unknown> = Promise.resolve();
+/** The names in `IN_ORDER`, or undefined when all are. No other copy is written over. */
+let inOrder: Set<string> | undefined;
+let askNoMore = false;
 
 /**
  * Put back what the web view's storage has lost, and nothing else. Runs before the first render,
- * after the saved connection is back. Rejects when it could not finish: `keepData` must not follow
- * then, because it would copy an emptied storage over the good copy.
+ * after the saved connection is back, and ends when the text is back: Atlas saves what it shows, so
+ * it must not start on an emptied store. The added files may take longer. story/myMap.ts has
+ * whoever asks for them wait. A copy that cannot be read stays, and the next start tries again.
  */
 export async function restoreKeptData(): Promise<void> {
   const app = copies();
   if (!app) return;
-  const { names } = await app.kept();
-  const read = async <T>(name: string): Promise<T> => JSON.parse((await app.readKept({ name })).text) as T;
+  const names = await ask(() => app.kept()).then((kept) => kept.names, warn);
+  await restoreText(app, names);
 
-  const present = new Set(storedKeys().map(nameOf));
-  const addressed = connectedMemories().flatMap((url) => [`atlas.drawn.v1:${url}`, `atlas.scenes.v1:${url}`]);
-  for (const name of names.filter((n) => n.startsWith('text-') && !present.has(n))) {
-    const { key = addressed.find((k) => nameOf(k) === name), text } = await read<{ key?: string; text: string }>(name);
-    if (key && localStorage.getItem(key) === null) localStorage.setItem(key, text);
-  }
-
-  const files = names.filter((n) => n.startsWith('file-'));
-  if (!files.length || await inFiles('readonly', (store) => store.count())) return;
-  const lost: { id: number; file: KeptFile }[] = [];
-  for (const name of files) lost.push({ id: idOf(name), file: await read<KeptFile>(name) });
-  // Reading the list has myMap.ts make its database, where that is gone too.
-  await (await import('../story/myMap.js')).keptFiles();
-  const added = await inFiles('readwrite', (store) => lost.map(({ id, file }) => store.add(file, id)).at(-1)!);
-  if (added === undefined) throw new Error('There is no database to put the added files in.');
+  const { putFilesBack } = await import('../story/myMap.js');
+  const numbers = (names ?? []).filter((n) => n.startsWith('file-')).map((n) => Number(n.slice('file-'.length)));
+  void putFilesBack(numbers, (number) => read<KeptFile>(app, `file-${number}`).catch(warn)).catch(warn);
 }
+
+/** @param names Undefined when the app could not say which copies it has. */
+async function restoreText(app: Copies, names: string[] | undefined): Promise<void> {
+  const addressed = connectedMemories().flatMap((url) => [`atlas.drawn.v1:${url}`, `atlas.scenes.v1:${url}`]);
+  const unfinished = localStorage.getItem(IN_ORDER);
+  const fine = new Set(unfinished === null ? storedKeys().map(nameOf) : JSON.parse(unfinished) as string[]);
+  let all = names !== undefined;
+  for (const name of (names ?? []).filter((n) => n.startsWith('text-') && !fine.has(n))) {
+    try {
+      const { key = addressed.find((k) => nameOf(k) === name), text } = await read<{ key?: string; text: string }>(app, name);
+      if (!key) continue; // It belongs to a Memory that this device is not connected to.
+      const since = localStorage.getItem(key);
+      localStorage.setItem(key, since ? JSON.stringify(together(JSON.parse(text), JSON.parse(since))) : text);
+      fine.add(name);
+    } catch (error) {
+      warn(error);
+      all = false;
+    }
+  }
+  inOrder = all ? undefined : fine;
+  if (all) localStorage.removeItem(IN_ORDER);
+  else localStorage.setItem(IN_ORDER, JSON.stringify([...fine]));
+}
+
+/** What was made before the phone cleared the storage, and what was made while the copy could not be read. */
+function together(before: unknown, since: unknown): unknown {
+  if (Array.isArray(before) && Array.isArray(since)) {
+    const idOf = (one: { id?: unknown } | null) => one?.id ?? JSON.stringify(one);
+    const ids = new Set(since.map(idOf));
+    return [...before.filter((one) => !ids.has(idOf(one))), ...since];
+  }
+  if (before && since && typeof before === 'object' && typeof since === 'object') {
+    const old = before as Record<string, unknown>;
+    const now = since as Record<string, unknown>;
+    return Object.fromEntries(Object.keys({ ...old, ...now }).map((key) => [key, together(old[key], now[key])]));
+  }
+  return since || before;
+}
+
+const read = async <T>(app: Copies, name: string): Promise<T> =>
+  JSON.parse((await ask(() => app.readKept({ name }))).text) as T;
+
+/** An app that does not answer is asked no more: Atlas must not wait for it again and again. */
+function ask<T>(call: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const silent = () => { askNoMore = true; reject(new Error('The app did not answer.')); };
+    if (askNoMore) return silent();
+    const timer = setTimeout(silent, ANSWER_MS);
+    call().then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+const warn = (error: unknown): undefined => {
+  console.warn('[atlas] could not put back all that was kept on this device. The next start tries again.', error);
+};
 
 /** Copy what people make from now on. */
 export function keepData(): void {
@@ -91,35 +147,44 @@ export function keepData(): void {
   setInterval(copy, COPY_EVERY_MS);
 }
 
+/** Delete the copy of an added file, because somebody removed the file. */
+export function forgetCopy(number: number): void {
+  // After the round that may be copying it.
+  copying = copying.then(() => copies()?.forget({ name: `file-${number}` })).catch((error: unknown) => {
+    console.warn('[atlas] could not delete the copy of a file that was removed', error);
+  });
+}
+
 /** Delete the copy, and make no more until Atlas starts again. For "Delete everything on this device". */
 export async function forgetKeptData(): Promise<void> {
   keeping = false;
+  askNoMore = true;
   await copying;
+  // The files may still be on their way back, and an open database can't be deleted.
+  await (await import('../story/myMap.js')).filesSettled();
   await copies()?.forget({});
 }
 
 async function copyText(app: Copies, copied: Map<string, string>): Promise<void> {
   for (const key of storedKeys()) {
     const text = localStorage.getItem(key);
-    if (text === null || copied.get(key) === text) continue;
+    if (text === null || copied.get(key) === text || inOrder?.has(nameOf(key)) === false) continue;
     await app.keep({ name: nameOf(key), text: JSON.stringify(ADDRESSED.test(key) ? { text } : { key, text }) });
     copied.set(key, text);
   }
 }
 
-/** An added file never changes, so each is copied once, and its copy goes when the file does. */
+/**
+ * An added file never changes, so each is copied once. A copy goes when somebody removes its file, and
+ * only then: a file that is missing here may be one that the phone cleared.
+ */
 async function copyFiles(app: Copies, copied: Set<string>): Promise<void> {
-  const ids = await inFiles('readonly', (store) => store.getAllKeys());
-  if (!ids) return;
-  const present = ids.map((id) => `file-${id}`);
-  for (const name of [...copied].filter((n) => !present.includes(n))) {
-    await app.forget({ name });
-    copied.delete(name);
-  }
-  for (const name of present.filter((n) => !copied.has(n))) {
-    const file = await inFiles<KeptFile | undefined>('readonly', (store) => store.get(idOf(name)));
-    if (!file) continue;
-    if (file.text.length <= LONGEST_FILE) await app.keep({ name, text: JSON.stringify(file) });
+  const { keptFile, keptNumbers } = await import('../story/myMap.js');
+  for (const number of await keptNumbers()) {
+    const name = `file-${number}`;
+    if (copied.has(name)) continue;
+    const file = await keptFile(number);
+    if (file && file.text.length <= LONGEST_FILE) await app.keep({ name, text: JSON.stringify(file) });
     copied.add(name);
   }
 }
@@ -142,29 +207,4 @@ function nameOf(key: string): string {
     b = Math.imul(b, 33) ^ char.codePointAt(0)!;
   }
   return `text-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
-}
-
-/** The added file's key in the database, out of the name of its copy. */
-const idOf = (name: string): number => Number(name.slice('file-'.length));
-
-/**
- * Work on the added files that story/myMap.ts keeps. Undefined while there is no database: that
- * module makes it, with what it needs inside.
- */
-function inFiles<T>(mode: IDBTransactionMode, work: (files: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('companion-atlas-my-map');
-    request.onupgradeneeded = () => { request.transaction!.abort(); };
-    request.onerror = () => {
-      if (request.error?.name === 'AbortError') resolve(undefined);
-      else reject(request.error);
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction('files', mode);
-      const done = work(tx.objectStore('files'));
-      tx.oncomplete = () => { db.close(); resolve(done.result); };
-      tx.onabort = () => { db.close(); reject(tx.error); };
-    };
-  });
 }

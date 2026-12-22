@@ -12,9 +12,10 @@ import type { AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { weatherScenePreset } from './historicalAtmosphere.js';
 import { mountLocalWeather } from './localWeather.js';
-import { AERIAL_TONE, DEFAULT_BASEMAP, gibsTimesForWindow, offlineImagery, resolveBasemap } from './basemaps.js';
+import { AERIAL_TONE, DEFAULT_BASEMAP, gibsTimesForWindow, offlineImagery, OPEN_SEA, resolveBasemap } from './basemaps.js';
 import { selectBasemapLayers, type MountedBasemapLayers } from './basemapSelection.js';
 import { satelliteTiles, type SatelliteSource } from './openMaps.js';
+import { keepCreditsPlain } from './plainCredits.js';
 import { createTerrain, watchTerrainFailure } from './terrain.js';
 import { watchImageryHealth } from './imageryHealth.js';
 import { fitAllCamera } from './fitAllCamera.js';
@@ -27,6 +28,8 @@ import { createLayerScene, type LayerScene } from '../layers/cesium.js';
 import type { AtlasLayer } from '../layers/model.js';
 import { keepForGlobe, type CzmlLike } from './globeCzml.js';
 import { AppStopped } from '../ui/AppStopped.js';
+
+keepCreditsPlain();
 
 const PLACEHOLDER_TOKEN = 'your_cesium_ion_token_here';
 type Located = AtlasMemory & { lat: number; lon: number };
@@ -329,7 +332,7 @@ export function CesiumStoryViewer({
   weather = null, weatherLocation = null, weatherEffects = true, mapFocus = null,
   buildings = false, overview = false,
   onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable, onBuildingSource, onSatelliteSource,
-  onGlobeStatus, onBasemapUnavailable,
+  onGlobeStatus, onBasemapUnavailable, onFailedLayers,
   layers = [], claimedUrls, timeMs = null, extraItemIds = EMPTY_IDS,
   sceneMode = '3d', reduceMotion = false, hideJourneyRoute = false, journeyLegs, showImages = false,
 }: {
@@ -357,6 +360,8 @@ export function CesiumStoryViewer({
   onSatelliteSource?: (source: SatelliteSource) => void;
   onGlobeStatus?: (status: GlobeStatus) => void;
   onBasemapUnavailable?: (reason: string) => void;
+  /** The ids of the layers that have shown nothing because their source did not answer. */
+  onFailedLayers?: (ids: ReadonlySet<string>) => void;
   onPick?: (m: AtlasMemory) => void;
   onPickPlace?: (p: Place) => void;
   onHover?: (id: string | null) => void;
@@ -464,6 +469,7 @@ export function CesiumStoryViewer({
   const onViewerRef = useRef(onViewer); onViewerRef.current = onViewer;
   const onGlobeStatusRef = useRef(onGlobeStatus); onGlobeStatusRef.current = onGlobeStatus;
   const onBasemapUnavailableRef = useRef(onBasemapUnavailable); onBasemapUnavailableRef.current = onBasemapUnavailable;
+  const onFailedLayersRef = useRef(onFailedLayers); onFailedLayersRef.current = onFailedLayers;
   const onSatelliteSourceRef = useRef(onSatelliteSource); onSatelliteSourceRef.current = onSatelliteSource;
   const onPickRef = useRef(onPick); onPickRef.current = onPick;
   const onPickPlaceRef = useRef(onPickPlace); onPickPlaceRef.current = onPickPlace;
@@ -582,7 +588,7 @@ export function CesiumStoryViewer({
       globe.nightFadeOutDistance = 6 * globe.ellipsoid.maximumRadius;
       globe.nightFadeInDistance = 9 * globe.ellipsoid.maximumRadius;
       globe.vertexShadowDarkness = 0.50;
-      globe.baseColor = Cesium.Color.fromCssColorString('#203651');
+      globe.baseColor = Cesium.Color.fromCssColorString(OPEN_SEA);
       globe.atmosphereLightIntensity = 8;
       globe.loadingDescendantLimit = 8;
       // Skip the default sky at Viewer construction so the same six images
@@ -819,7 +825,7 @@ export function CesiumStoryViewer({
   const layerSceneRef = useRef<LayerScene | null>(null);
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
-    const scene = createLayerScene(viewer);
+    const scene = createLayerScene(viewer, (ids) => onFailedLayersRef.current?.(ids));
     layerSceneRef.current = scene;
     return () => {
       scene.destroy();
@@ -925,6 +931,7 @@ export function CesiumStoryViewer({
     let stopHealth: (() => void) | undefined;
     try {
       const layer = selectBasemapLayers(viewer.imageryLayers, entry, mounted, viewer.clock, gibsTimes);
+      viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString(entry.polarSea ?? OPEN_SEA);
       if (!layer && !entry.create) {
         unavailable();
         return;

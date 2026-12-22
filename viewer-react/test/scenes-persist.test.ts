@@ -47,7 +47,7 @@ describe('round trip', () => {
       scene('b', { camera: { lon: -21.9, lat: 64.1, height: 900, heading: 12, pitch: -35 } }),
       scene('c', { itemIds: ['mem-1', 'mem-2'], audioUrl: 'https://example.test/a.mp3' }),
     ];
-    writeScenes('acct-1', { scenes: deck, adoptedFrom: 'story-9' }, storage);
+    expect(writeScenes('acct-1', { scenes: deck, adoptedFrom: 'story-9' }, storage)).toBe(true);
     const back = readScenes('acct-1', storage);
     expect(back.scenes).toEqual(deck);
     expect(back.adoptedFrom).toBe('story-9');
@@ -156,18 +156,18 @@ describe('a storage that fights back', () => {
       removeItem: () => { throw new Error('SecurityError'); },
     };
     expect(readScenes('a', hostile)).toEqual({ scenes: [], adoptedFrom: null });
-    expect(() => writeScenes('a', { scenes: [scene('x')] }, hostile)).not.toThrow();
+    expect(writeScenes('a', { scenes: [scene('x')] }, hostile)).toBe(false);
     expect(() => clearScenes('a', hostile)).not.toThrow();
   });
 
   it('survives a full quota without taking the editor down', () => {
     const full = { ...fakeStorage(), setItem: () => { throw new Error('QuotaExceededError'); } };
-    expect(() => writeScenes('a', { scenes: [scene('x')] }, full)).not.toThrow();
+    expect(writeScenes('a', { scenes: [scene('x')] }, full)).toBe(false);
   });
 
   it('does nothing at all when there is no storage (SSR, a worker)', () => {
     expect(readScenes('a', null)).toEqual({ scenes: [], adoptedFrom: null });
-    expect(() => writeScenes('a', { scenes: [] }, null)).not.toThrow();
+    expect(writeScenes('a', { scenes: [] }, null)).toBe(false);
     expect(() => clearScenes('a', null)).not.toThrow();
   });
 });

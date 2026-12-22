@@ -7,7 +7,7 @@
  *     they needed to have filled in first. The field now renders above that
  *     instruction, and the instruction itself says what to do next depending
  *     on whether text is already there.
- *   - "Click points" measuring needs a visible way to choose it before the
+ *   - Measuring between pins needs a visible way to choose it before the
  *     first click, exactly like a marker's address box sits above its
  *     coordinates rather than below — a control discovered only after a click
  *     already went the wrong way is too late to help.
@@ -47,6 +47,29 @@ const render = (props: Partial<AuthoringToolbarProps> = {}): string =>
       ...props,
     }),
   );
+
+describe('something to know before going on', () => {
+  it('stands above the tools, and only when there is something', () => {
+    const notice = 'Not everything could be kept on this device.';
+    const html = render({ notice });
+    expect(html).toMatch(/role="alert">.*Not everything could be kept on this device\./);
+    expect(html.indexOf(notice)).toBeLessThan(html.indexOf('draw-mode'));
+    expect(render()).not.toContain('role="alert"');
+  });
+});
+
+describe('the address search says what came of it', () => {
+  it('shows why there are no rows', () => {
+    const html = render({ mode: 'marker', onSearchAddress: noop, onUseAddress: noop, addressNotice: 'No matching places.' });
+    expect(html).toContain('role="status">No matching places.</p>');
+  });
+
+  it('offers a failed lookup again, and not one that found nothing', () => {
+    const pin = { mode: 'marker' as const, draft: { ...snapshot(createDraft('marker')), point: { lat: 1, lon: 2 } }, onFindAddress: noop };
+    expect(render({ ...pin, placeState: 'failed' })).toMatch(/could not be looked up.*Find the address/);
+    expect(render({ ...pin, placeState: 'none' })).not.toContain('Find the address');
+  });
+});
 
 describe('a note\'s text field is typed before the click that needs it, not after', () => {
   it('renders the note text field ahead of "Click the globe to start"', () => {
@@ -99,20 +122,41 @@ describe('a note\'s text field is typed before the click that needs it, not afte
   });
 });
 
+describe('the selected drawing', () => {
+  const selected = (item: object) => render({
+    mode: 'idle', selection: { kind: 'item', id: 'draw-polygon-37f93c90', item: { id: 'draw-polygon-37f93c90', ...item } as never },
+  });
+
+  it('is named by its title, or by what it is, never by its id', () => {
+    const area = selected({ type: 'polygon', positions: [] });
+    expect(area).toContain('Selected: <b>area</b>');
+    expect(area).not.toContain('37f93c90');
+    expect(selected({ type: 'marker', title: 'Desert camp' })).toMatch(/Selected: <b>Desert camp<\/b>(<!-- -->)? · marker/);
+  });
+});
+
+describe('the Finish button', () => {
+  it('is there for a shape that waits for it, and not for a note, which its click places', () => {
+    const staged = (mode: 'marker' | 'note') => render({ mode, noteText: 'A note', draft: { ...snapshot(createDraft(mode)), vertexCount: 1, canFinish: true } });
+    expect(staged('marker')).toContain('>Finish<');
+    expect(staged('note')).not.toContain('>Finish<');
+  });
+});
+
 describe('"click points" measuring is chosen before the first click, not after', () => {
-  it('offers a Free draw / Click points toggle while measuring', () => {
+  it('offers a choice between any points and pins while measuring', () => {
     const html = render({ mode: 'measure' });
-    expect(html).toContain('Free draw');
-    expect(html).toContain('Click points');
-    expect(html).toContain('How to pick points');
+    expect(html).toContain('Any points');
+    expect(html).toContain('Pins');
+    expect(html).toContain('Measure between');
   });
 
   it('marks whichever mode is active', () => {
     const free = render({ mode: 'measure', measureMode: 'free' });
-    expect(free).toMatch(/draw-measure-mode-btn active"[^>]*aria-pressed="true"[^>]*>\s*Free draw/);
+    expect(free).toMatch(/draw-measure-mode-btn active"[^>]*aria-pressed="true"[^>]*>\s*Any points/);
 
     const points = render({ mode: 'measure', measureMode: 'points' });
-    expect(points).toMatch(/draw-measure-mode-btn active"[^>]*aria-pressed="true"[^>]*>\s*Click points/);
+    expect(points).toMatch(/draw-measure-mode-btn active"[^>]*aria-pressed="true"[^>]*>\s*Pins/);
   });
 
   it('describes what a click does, specific to the active mode', () => {
@@ -124,7 +168,7 @@ describe('"click points" measuring is chosen before the first click, not after',
   });
 
   it('does not offer the toggle for any tool other than measure', () => {
-    expect(render({ mode: 'line' })).not.toContain('How to pick points');
-    expect(render({ mode: 'idle' })).not.toContain('How to pick points');
+    expect(render({ mode: 'line' })).not.toContain('Measure between');
+    expect(render({ mode: 'idle' })).not.toContain('Measure between');
   });
 });

@@ -17,6 +17,8 @@ import {
   type LayerFormat,
 } from '../layers/index.js';
 import { LAYER_CATALOG } from '../layers/catalog.js';
+import { usePressOutside } from './pressOutside.js';
+import { safeHref } from './safeUrl.js';
 import '../layers/layers.css';
 import './MapLayers.css';
 
@@ -24,7 +26,7 @@ import './MapLayers.css';
 export function MapLayers({
   open, basemap, satelliteSource, sunLighting, buildings, buildingsAvailable, buildingsError, sceneMode = '3d',
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
-  layers, display, weatherEffects, onWeather, offline, catalog = LAYER_CATALOG,
+  layers, failedLayers, display, weatherEffects, onWeather, offline, catalog = LAYER_CATALOG,
 }: {
   open: boolean;
   offline?: OfflineProps;
@@ -44,6 +46,8 @@ export function MapLayers({
   onClose: () => void;
   /** The layer stack. Omit to render the original basemap-only popover. */
   layers?: LayerControl;
+  /** The ids of the layers whose source has not answered. */
+  failedLayers?: ReadonlySet<string>;
   display?: ReactNode;
   weatherEffects?: boolean;
   onWeather?: () => void;
@@ -54,20 +58,12 @@ export function MapLayers({
   const [tab, setTab] = useState<PanelTab>('basemap');
 
   const [manage, setManage] = useState(false);
+  usePressOutside(open, target => popRef.current?.contains(target) ?? false, onClose);
   useEffect(() => {
     if (!open) { setManage(false); return; }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); popRef.current?.querySelector('button')?.focus(); } };
-    const onDown = (e: PointerEvent) => {
-      if (!popRef.current?.contains(e.target as Node)) onClose();
-    };
     window.addEventListener('keydown', onKey);
-    // `pointerdown` on the document also fires for the Cesium canvas, so a click
-    // on the globe dismisses the panel the same way clicking off any menu does.
-    window.addEventListener('pointerdown', onDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onDown);
-    };
+    return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
   return (
@@ -141,7 +137,7 @@ export function MapLayers({
           {layers && tab === 'layers' && (
             <div role="tabpanel" aria-label="Layers">
               {offline?.active && <p>Layers are paused while viewing a saved area. Choose an online basemap to show them.</p>}
-              <LayerStackPanel control={layers} />
+              <LayerStackPanel control={layers} failed={failedLayers} />
             </div>
           )}
 
@@ -266,7 +262,7 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
 
 // ---- the stack -------------------------------------------------------------
 
-function LayerStackPanel({ control }: { control: LayerControl }) {
+function LayerStackPanel({ control, failed }: { control: LayerControl; failed?: ReadonlySet<string> }) {
   const [query, setQuery] = useState('');
   const shown = useMemo(
     () => control.stack.filter((l) => matchesQuery(l, query)),
@@ -316,6 +312,7 @@ function LayerStackPanel({ control }: { control: LayerControl }) {
               key={layer.id}
               layer={layer}
               control={control}
+              failed={failed?.has(layer.id)}
               /* A filtered list's neighbors may be separated by hidden layers. */
               atTop={i === 0 || !!query.trim()}
               atBottom={i === shown.length - 1 || !!query.trim()}
@@ -327,9 +324,10 @@ function LayerStackPanel({ control }: { control: LayerControl }) {
   );
 }
 
-function LayerRow({ layer, control, atTop, atBottom }: {
+function LayerRow({ layer, control, failed, atTop, atBottom }: {
   layer: AtlasLayer;
   control: LayerControl;
+  failed?: boolean;
   atTop: boolean;
   atBottom: boolean;
 }) {
@@ -337,6 +335,8 @@ function LayerRow({ layer, control, atTop, atBottom }: {
   const outside = !isAvailableAt(layer, control.timeMs);
   const window = describeAvailability(layer.availability);
   const percent = Math.round(layer.opacity * 100);
+  // A layer can come with somebody else's story.
+  const source = safeHref(layer.attribution?.url);
 
   return (
     <li className={`laym-row${layer.visible ? '' : ' is-hidden'}${outside && layer.visible ? ' is-outside' : ''}`}>
@@ -359,10 +359,16 @@ function LayerRow({ layer, control, atTop, atBottom }: {
         {outside && layer.visible && <span className="laym-pill is-outside">Outside the current time</span>}
         {layer.attribution?.text && (
           <span className="laym-credit">
-            {layer.attribution.url
-              ? <a href={layer.attribution.url} target="_blank" rel="noreferrer noopener">{layer.attribution.text}</a>
+            {source
+              ? <a href={source} target="_blank" rel="noreferrer noopener">{layer.attribution.text}</a>
               : layer.attribution.text}
             {layer.attribution.licence && <> · <span className="laym-licence">{layer.attribution.licence}</span></>}
+          </span>
+        )}
+        {failed && layer.visible && !outside && (
+          <span className="laym-failed" role="status">
+            Nothing from this layer has loaded. Check its address, and whether it covers this part of the map.
+            {' '}Its server may also not let other sites read it.
           </span>
         )}
       </span>
@@ -407,6 +413,7 @@ function LayerRow({ layer, control, atTop, atBottom }: {
 
 function AddLayerForm({ control }: { control: LayerControl }) {
   const [url, setUrl] = useState('');
+  const [credit, setCredit] = useState('');
   const [format, setFormat] = useState<LayerFormat | 'auto'>('auto');
   const [error, setError] = useState<{ problem: string; suggestion: string } | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -415,14 +422,15 @@ function AddLayerForm({ control }: { control: LayerControl }) {
     e.preventDefault();
     setError(null);
     setWarnings([]);
-    const result = await control.addByUrl(url, { format });
+    const result = await control.addByUrl(url, { format, credit });
     if (!result.ok) { setError({ problem: result.problem, suggestion: result.suggestion }); return; }
     // Clear the field on success only: a rejected URL is usually one edit away
     // from a good one, and retyping it is the last thing the user wants to do.
     setUrl('');
+    setCredit('');
     setFormat('auto');
     setWarnings(result.warnings);
-  }, [control, url, format]);
+  }, [control, url, credit, format]);
 
   return (
     <form className="laym-form" onSubmit={submit}>
@@ -433,6 +441,13 @@ function AddLayerForm({ control }: { control: LayerControl }) {
         placeholder="https://…/{z}/{x}/{y}.png, tileset.json, .geojson…"
         aria-label="Layer URL"
         onChange={(e) => setUrl(e.target.value)}
+      />
+      <input
+        type="text"
+        value={credit}
+        placeholder="Credit, if its owner asks for one"
+        aria-label="Credit"
+        onChange={(e) => setCredit(e.target.value)}
       />
       <div className="laym-form-row">
         <select
@@ -483,7 +498,7 @@ function CatalogPanel({ control, catalog }: { control: LayerControl; catalog: Ca
         <input
           type="search"
           value={query}
-          placeholder="Search open data: satellite, topo, night, NASA…"
+          placeholder="Satellite, topo, night, NASA…"
           aria-label="Search the layer catalog"
           onChange={(e) => setQuery(e.target.value)}
         />

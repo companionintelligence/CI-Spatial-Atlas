@@ -12,6 +12,6 @@ export function rememberShortcuts(on: boolean): void {
   try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* Lasts until Atlas closes. */ }
 }
 
-/** The keys for search, as this computer names them. */
-export const searchKeys = (platform = globalThis.navigator?.platform ?? ''): string =>
-  (/mac|iphone|ipad/i.test(platform) ? '⌘K' : 'Ctrl+K');
+/** The keys for a command, as this computer names them. */
+export const commandKeys = (key: string, platform = globalThis.navigator?.platform ?? ''): string =>
+  (/mac|iphone|ipad/i.test(platform) ? '⌘' : 'Ctrl+') + key;

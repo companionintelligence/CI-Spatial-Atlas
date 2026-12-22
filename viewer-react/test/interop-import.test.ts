@@ -9,9 +9,10 @@
 import { describe, expect, it } from 'vitest';
 import { detectFormat } from '../src/interop/detectFormat.js';
 import { importText, safeIdPrefix } from '../src/interop/importFile.js';
-import { withImported, summarise } from '../src/interop/useImported.js';
+import { resolveImportedStory, withImported, summarise } from '../src/interop/useImported.js';
 import { fileStem } from '../src/interop/exportFile.js';
-import type { Item, Story } from '@companion-atlas/story';
+import { deriveModel } from '../src/model/atlasModel.js';
+import { storyToCzml, storyToKml, type Item, type Story } from '@companion-atlas/story';
 
 const KML = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Trip</name>
@@ -41,6 +42,7 @@ describe('detectFormat', () => {
   it('reads KML from its root element, not its extension', () => {
     expect(detectFormat('trip.txt', KML)).toBe('kml');
     expect(detectFormat('trip.kml', KML)).toBe('kml');
+    expect(detectFormat('trip.kml', '<?xml version="1.0"?><ns0:kml xmlns:ns0="http://www.opengis.net/kml/2.2">')).toBe('kml');
   });
 
   it('reads GPX by its root element even when the extension is misleading', () => {
@@ -87,7 +89,7 @@ describe('importText', () => {
     expect(result.error).toBeUndefined();
     expect(result.format).toBe('gpx');
     expect(result.items.map((item) => item.type)).toEqual(['marker', 'track']);
-    expect(result.items[1]?.id).toBe('my-route_trk_0_seg_0');
+    expect(result.items[1]?.id).toMatch(/^my-route_trk_0_seg_0-\w+$/);
   });
 
   it('returns malformed JSON as a value, never a throw', () => {
@@ -96,12 +98,52 @@ describe('importText', () => {
     expect(r.error).toBeTruthy();
   });
 
-  it('gives each file its own id prefix so two imports cannot collide', () => {
-    const a = importText('day-one.kml', KML);
-    const b = importText('day-two.kml', KML);
+  it.each([['day-one.kml', 'day-two.kml'], ['京都.kml', '大阪.kml']])('gives %s and %s their own ids so two imports cannot collide', (first, second) => {
+    const a = importText(first, KML);
+    const b = importText(second, KML);
     const overlap = a.items.filter((x) => b.items.some((y) => y.id === x.id));
     expect(overlap).toEqual([]);
   });
+
+  it('gives a file opened again the ids it had', () => {
+    expect(importText('trip.kml', KML)).toEqual(importText('trip.kml', KML));
+  });
+});
+
+describe('files on the map', () => {
+  const sample = { schema: 'companion.atlas/story@1', id: 'atlas-sample', title: 'Sample', items: [], scenes: [] } as unknown as Story;
+  const gpx = (title: string) => GPX.replace('<trk>', `<trk><name>${title}</name>`);
+  const kml = (title: string) => `<kml><Document><Placemark id="1"><name>${title}</name><Point><coordinates>10,50</coordinates></Point></Placemark></Document></kml>`;
+  const geojson = (title: string) => JSON.stringify({
+    type: 'Feature', id: 'stop', properties: { name: title }, geometry: { type: 'Point', coordinates: [10, 50] },
+  });
+
+  it.each([
+    ['2026-12-20.gpx', '2026-12-21.gpx', gpx],
+    ['京都.gpx', '大阪.gpx', gpx],
+    ['Прага.gpx', 'Вена.gpx', gpx],
+    ['Morning_Run.gpx', 'Morning_Run.gpx', gpx],
+    ['day-one.kml', 'day-two.kml', kml],
+    ['stops.geojson', 'stops.geojson', geojson],
+  ])('shows %s and %s, here and in the export', (first, second, write) => {
+    const files = [importText(first, write('first')), importText(second, write('second'))];
+    const { baseStory } = resolveImportedStory(sample, true, { files, items: files.flatMap((f) => f.items), layers: [] });
+    const titles = (all: (string | undefined)[]) => all.filter((title) => title === 'first' || title === 'second');
+    expect(titles(baseStory!.items!.map((item) => item.title))).toEqual(['first', 'second']);
+    const placemarks = [...storyToKml(baseStory!).matchAll(/<Placemark id="([^"]*)">\s*<name>([^<]*)</g)];
+    expect(titles(placemarks.map(([, , title]) => title))).toEqual(['first', 'second']);
+    for (const [, id] of placemarks) expect(id).toMatch(/^[A-Za-z_][A-Za-z0-9._-]*$/);
+  });
+
+  it('shows a track of 36 hours, a point for each second', () => {
+    const start = Date.parse('2026-05-01T06:00:00Z');
+    const points = Array.from({ length: 130_000 }, (_, i) =>
+      `<trkpt lat="46" lon="8"><time>${new Date(start + i * 1000).toISOString()}</time></trkpt>`);
+    const file = importText('tour.gpx', `<gpx><trk><trkseg>${points.join('')}</trkseg></trk></gpx>`);
+    const { baseStory } = resolveImportedStory(sample, true, { files: [file], items: file.items, layers: [] });
+    expect(() => deriveModel(baseStory!)).not.toThrow();
+    expect(storyToCzml(baseStory!).czml.map((packet) => packet.id)).toContain(file.items[0]!.id);
+  }, 60_000);
 });
 
 describe('safeIdPrefix', () => {

@@ -82,7 +82,7 @@ public class AtlasShellPlugin extends Plugin {
         // Capacitor puts the call in the activity's saved state while the save screen is open, so
         // that it survives if Android ends the app meanwhile. Android also ends an app whose state
         // is over about 1 MB, so the contents wait in a file.
-        File waiting = new File(getContext().getCacheDir(), "exports/" + call.getCallbackId());
+        File waiting = new File(exports(), call.getCallbackId());
         try {
             waiting.getParentFile().mkdirs();
             try (OutputStream out = new FileOutputStream(waiting)) {
@@ -107,7 +107,7 @@ public class AtlasShellPlugin extends Plugin {
         if (call == null) {
             // The page was reloaded and then Android ended the app, both behind the save screen.
             if (file != null) {
-                discard(file);
+                if (isEmpty(file)) discard(file);
                 sayNotSaved();
             }
             return;
@@ -119,12 +119,13 @@ public class AtlasShellPlugin extends Plugin {
             return;
         }
         execute(() -> {
+            boolean made = isEmpty(file);
             try {
                 copy(waiting, file);
                 say("Saved " + displayName(file));
                 call.resolve();
             } catch (IOException | RuntimeException e) {
-                discard(file);
+                if (made) discard(file);
                 fail(call, e);
             } finally {
                 waiting.delete();
@@ -222,23 +223,18 @@ public class AtlasShellPlugin extends Plugin {
     }
 
     /**
-     * Deletes one copy, or all of them when no name is given. Then what the web view saved of the
-     * servers it asked goes too, because map pictures show where someone has looked.
+     * Deletes one copy, or all of them when no name is given. Then exports that never reached their
+     * place go too, and what the web view saved of the servers it asked, because map pictures show
+     * where someone has looked.
      */
     @PluginMethod
     public void forget(PluginCall call) {
-        File[] files = copies().listFiles();
-        boolean gone = true;
-        if (files != null) {
-            for (File file : files) {
-                if (call.getString("name", file.getName()).equals(file.getName())) gone &= file.delete();
-            }
-        }
-        if (!gone) {
+        String name = call.getString("name");
+        if (!delete(copies(), name) || (name == null && !delete(exports(), null))) {
             call.reject("The copies couldn’t be deleted.");
             return;
         }
-        if (call.getString("name") != null) {
+        if (name != null) {
             call.resolve();
             return;
         }
@@ -248,8 +244,21 @@ public class AtlasShellPlugin extends Plugin {
         });
     }
 
+    /** Deletes the file with this name, or every file when it is null. False when one is still there. */
+    private static boolean delete(File folder, String name) {
+        File[] files = folder.listFiles((parent, file) -> name == null || name.equals(file));
+        boolean gone = true;
+        if (files != null) for (File file : files) gone &= file.delete();
+        return gone;
+    }
+
     private File copies() {
         return new File(getContext().getFilesDir(), "kept");
+    }
+
+    /** Where an export waits while the person chooses its place. */
+    private File exports() {
+        return new File(getContext().getCacheDir(), "exports");
     }
 
     private AtomicFile copyNamed(PluginCall call) {
@@ -298,7 +307,17 @@ public class AtlasShellPlugin extends Plugin {
         return last == null ? "map" : last;
     }
 
-    /** Removes the empty file the picker made for a save that failed. */
+    /** The file a save screen makes is empty. One with something in it was there before. */
+    private boolean isEmpty(Uri file) {
+        String[] columns = { OpenableColumns.SIZE };
+        try (Cursor row = getContext().getContentResolver().query(file, columns, null, null, null)) {
+            return row != null && row.moveToFirst() && !row.isNull(0) && row.getLong(0) == 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Removes the file the save screen made for a save that failed. */
     private void discard(Uri file) {
         try {
             DocumentsContract.deleteDocument(getContext().getContentResolver(), file);

@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  centerSurface, closeUpPose, markBuildingFailure, detailAt, flyToRooftop, mountAltitudeDetail,
+  centerSurface, clearDistance, closeUpPose, markBuildingFailure, detailAt, flyToRooftop, mountAltitudeDetail,
   registerPhotorealisticSurface, registerBuildingSurface, type RooftopStatus,
 } from '../src/renderers/rooftop.js';
 import { ATLAS_LAYER_TAG } from '../src/layers/cesium.js';
@@ -21,7 +21,7 @@ function setup() {
     pickPositionSupported: true,
   };
   const camera = {
-    heading: Math.PI / 4, cancelFlight: vi.fn(),
+    heading: Math.PI / 4, cancelFlight: vi.fn(), frustum: { fov: Math.PI / 3 },
     flyTo: vi.fn((flight: Parameters<Cesium.Camera['flyTo']>[0]) => flight.complete?.()),
     positionWC: Cesium.Cartesian3.fromDegrees(point.lon, point.lat, 18_000),
     positionCartographic: Cesium.Cartographic.fromDegrees(point.lon, point.lat, 18_000),
@@ -119,8 +119,10 @@ describe('flight to the selected surface', () => {
     expect(Cesium.Cartographic.fromCartesian(flight.destination as Cesium.Cartesian3).height).toBeCloseTo(145);
   });
 
-  it('stays where a coarse map still reads, unless there are buildings to look at', async () => {
-    const { viewer, camera, maps, opts, attach } = setup();
+  it('keeps its distance from a coarse map, unless there are buildings to look at', async () => {
+    const { viewer, scene, camera, maps, opts, attach } = setup();
+    // One that goes all the way down is clear from anywhere.
+    expect(clearDistance(viewer)).toBe(0);
     const height = () => Cesium.Cartographic.fromCartesian(
       camera.flyTo.mock.calls.at(-1)![0].destination as Cesium.Cartesian3).height;
     maps.splice(0, 1,
@@ -128,10 +130,21 @@ describe('flight to the selected surface', () => {
       { show: false, imageryProvider: { maximumLevel: 19 } },
       { show: true, imageryProvider: { maximumLevel: 14 } },
       Object.assign({ show: true, imageryProvider: { maximumLevel: 18 } }, { [ATLAS_LAYER_TAG]: 'sea-marks' }));
+    const clear = clearDistance(viewer);
+    // At that distance one pixel of the map, 9.55 m wide, covers 1.3 of the screen.
+    expect(clear * 2 * Math.tan(Math.PI / 6) / 1280).toBeCloseTo(9.55 / 1.3, 2);
     flyToRooftop(viewer, point, opts);
     await Promise.resolve();
-    expect(height()).toBeCloseTo(1_800, 0);
+    expect(height() / clear).toBeCloseTo(1, 2);
+    // A tall screen is measured along its long side, and shows the same detail from closer.
+    Object.assign(scene.canvas, { clientWidth: 402, clientHeight: 874 });
+    expect(clearDistance(viewer) / clear).toBeCloseTo(874 / 1280, 5);
+    // The picture kept for days without a network is never clear, so there is a limit.
+    maps[2]!.show = false;
+    expect(clearDistance(viewer)).toBe(20_000);
+    maps[2]!.show = true;
     attach(78);
+    expect(clearDistance(viewer)).toBe(0);
     flyToRooftop(viewer, point, opts);
     await vi.waitFor(() => expect(height()).toBeCloseTo(130));
   });

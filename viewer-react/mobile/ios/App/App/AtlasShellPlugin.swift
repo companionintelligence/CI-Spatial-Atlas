@@ -77,8 +77,9 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Deletes one copy, or all of them when no name is given. Then what the web view saved of the
-    /// servers it asked goes too, because map pictures show where someone has looked.
+    /// Deletes one copy, or all of them when no name is given. Then the files on their way in or out
+    /// go too, and what the web view saved of the servers it asked, because map pictures show where
+    /// someone has looked.
     @objc func forget(_ call: CAPPluginCall) {
         guard call.getString("name") == nil else { return deleteCopies(call) }
         let saved: Set = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeCookies]
@@ -91,8 +92,10 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func deleteCopies(_ call: CAPPluginCall) {
         answer(call) { copies in
-            let gone = call.getString("name") == nil ? copies : try self.file(for: call, in: copies)
-            if FileManager.default.fileExists(atPath: gone.path) { try FileManager.default.removeItem(at: gone) }
+            let gone = call.getString("name") == nil ? [copies, self.passing] : [try self.file(for: call, in: copies)]
+            for item in gone where FileManager.default.fileExists(atPath: item.path) {
+                try FileManager.default.removeItem(at: item)
+            }
             return [:]
         }
     }

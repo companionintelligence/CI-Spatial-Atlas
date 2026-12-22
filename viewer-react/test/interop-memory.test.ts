@@ -306,7 +306,7 @@ describe('exportStoryWithReport', () => {
     // photo gone next week" — an export that reports a clean save without it is
     // the thing this feature exists to prevent.
     expect(r.lossy.length).toBeGreaterThan(0);
-    expect(r.lossy.join(' ')).toMatch(/expire/i);
+    expect(r.lossy.join(' ')).toMatch(/opens only in Atlas, while it is connected/i);
   });
 
   it('reports a refused save rather than claiming success', async () => {

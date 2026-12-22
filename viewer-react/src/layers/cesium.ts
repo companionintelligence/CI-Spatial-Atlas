@@ -1,6 +1,8 @@
 import * as Cesium from 'cesium';
 import { guardRootTileStalls, watchTerrainFailure } from '../renderers/terrain.js';
-import { isAvailableAt, sortLayers, type AtlasLayer, type LayerOptions } from './model.js';
+import { safeHref } from '../ui/safeUrl.js';
+import { catalogCredit } from './catalog.js';
+import { isAvailableAt, parseInstant, sortLayers, type AtlasLayer, type LayerOptions } from './model.js';
 
 /**
  * The layer stack → the Cesium scene.
@@ -119,11 +121,18 @@ function urlParam(url: string, name: string): string | undefined {
   return undefined;
 }
 
-/** Cesium cleans the markup before it draws it, so a story's credit cannot bring a script. */
-const creditFor = ({ attribution }: AtlasLayer): Cesium.Credit | undefined => {
+const MARKUP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const asText = (text: string) => text.replace(/[&<>"']/g, (character) => MARKUP[character]!);
+
+/** Cesium reads a credit as HTML. A layer can come with somebody else's story, so its words stay words. */
+const creditFor = ({ attribution, url }: AtlasLayer): Cesium.Credit | undefined => {
   if (!attribution?.text) return undefined;
-  const { text, url, onScreen } = attribution;
-  return new Cesium.Credit(url ? `<a href="${url}">${text}</a>` : text, onScreen !== false);
+  const text = asText(attribution.text);
+  const link = safeHref(attribution.url);
+  return new Cesium.Credit(
+    catalogCredit(url) ?? (link ? `<a href="${asText(link)}">${text}</a>` : text),
+    attribution.onScreen !== false,
+  );
 };
 
 /**
@@ -136,7 +145,9 @@ const creditFor = ({ attribution }: AtlasLayer): Cesium.Credit | undefined => {
 export function resolvedDimensions(layer: AtlasLayer, atMs: number | null | undefined): Record<string, string> | undefined {
   const dims = layer.options?.dimensions;
   if (!layer.options?.followsClock) return dims;
-  const t = atMs == null || !Number.isFinite(atMs) ? Date.now() : atMs;
+  // Without a clock, the newest day there is.
+  const t = atMs == null || !Number.isFinite(atMs)
+    ? Math.min(Date.now(), parseInstant(layer.availability?.stop) ?? Infinity) : atMs;
   return { ...dims, Time: new Date(t).toISOString().slice(0, 10) };
 }
 
@@ -146,6 +157,10 @@ function fingerprint(layer: AtlasLayer, atMs: number | null | undefined): string
   return JSON.stringify([layer.format, layer.url, layer.options ?? null, resolvedDimensions(layer, atMs) ?? null]);
 }
 
+/** The smaller the pictures, the more of them Cesium prepares. A story that names a tiny size must
+ *  not end the page. */
+const tileSize = (pixels: unknown): number => Math.min(4096, Math.max(128, Number(pixels) || 256));
+
 /** Build the imagery provider for a raster layer. Throws on a URL Cesium
  *  refuses; the caller degrades gracefully around it. */
 export function createImageryProvider(layer: AtlasLayer, atMs?: number | null): Cesium.ImageryProvider {
@@ -153,10 +168,9 @@ export function createImageryProvider(layer: AtlasLayer, atMs?: number | null): 
   const credit = creditFor(layer);
   const common = {
     ...(credit ? { credit } : {}),
-    ...(o.minimumLevel != null ? { minimumLevel: o.minimumLevel } : {}),
-    ...(o.maximumLevel != null ? { maximumLevel: o.maximumLevel } : {}),
-    ...(o.tileWidth ? { tileWidth: o.tileWidth } : {}),
-    ...(o.tileHeight ? { tileHeight: o.tileHeight } : {}),
+    ...(o.maximumLevel != null ? { maximumLevel: Math.max(0, Number(o.maximumLevel) || 0) } : {}),
+    ...(o.tileWidth ? { tileWidth: tileSize(o.tileWidth) } : {}),
+    ...(o.tileHeight ? { tileHeight: tileSize(o.tileHeight) } : {}),
   };
 
   switch (layer.format) {
@@ -246,14 +260,42 @@ export function applyDataSourceAlpha(ds: Cesium.DataSource, alpha: number): void
 const authoredColors = new WeakMap<Cesium.ConstantProperty, Cesium.Color>();
 
 /**
+ * Tells whether a map service has shown anything yet. A tile that is missing among
+ * others is normal, and so is a map that covers only its own country: the first
+ * picture that arrives settles it.
+ */
+function watchFirstPicture(provider: Cesium.ImageryProvider, failed: (yes: boolean) => void): void {
+  const { requestImage } = provider;
+  let seen = false;
+  provider.requestImage = function (...tile) {
+    const image = requestImage.apply(this, tile);
+    void image?.then((picture) => {
+      if (!picture || seen) return;
+      seen = true;
+      failed(false);
+    }, () => {});
+    return image;
+  };
+  provider.errorEvent.addEventListener(() => { if (!seen) failed(true); });
+}
+
+/**
  * Mount a stack of layers on a viewer and keep it in step.
  *
  * The returned object is the only handle: it holds every Cesium object it
  * created, so nothing leaks when the component unmounts and nothing else has to
  * know how a WMTS layer differs from a tileset.
+ *
+ * `onFailed` hears which layers have shown nothing because their source did not answer.
  */
-export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
+export function createLayerScene(viewer: Cesium.Viewer, onFailed?: (ids: ReadonlySet<string>) => void): LayerScene {
   const mounted = new Map<string, Mounted>();
+  const failed = new Set<string>();
+  const setFailed = (id: string, yes: boolean) => {
+    if (failed.has(id) === yes) return;
+    if (yes) failed.add(id); else failed.delete(id);
+    onFailed?.(new Set(failed));
+  };
   // Captured before we touch anything, so `destroy()` puts the globe back the
   // way the viewer configured it — Atlas's terrain may be ion's, may be the
   // ellipsoid, and this module must not decide which.
@@ -273,6 +315,7 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
     m.cancelled = true;
     m.stopTerrain?.();
     mounted.delete(id);
+    setFailed(id, false);
     sceneChanged = true;
     if (!viewer.isDestroyed()) {
       if (m.imagery) viewer.imageryLayers.remove(m.imagery, true);
@@ -294,6 +337,19 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
     };
     mounted.set(layer.id, record);
     sceneChanged = true;
+    /** Keeps the layer mounted: trying again on every clock tick would send a storm of requests. */
+    const fail = (reason: unknown) => {
+      if (!alive() || record.cancelled) return;
+      console.error(`[atlas/layers] "${layer.name}" failed to load. The address may be wrong, or the server may not allow cross-origin reads`, reason);
+      setFailed(layer.id, true);
+    };
+    /** For the kinds of layer that take no credit of their own. */
+    const addCredit = () => {
+      const credit = creditFor(layer);
+      if (!credit) return;
+      viewer.creditDisplay.addStaticCredit(credit);
+      record.credit = credit;
+    };
 
     switch (layer.format) {
       case 'xyz':
@@ -301,25 +357,22 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
       case 'wmts':
       case 'wms': {
         try {
-          const imagery = new Cesium.ImageryLayer(createImageryProvider(layer, atMs));
+          const provider = createImageryProvider(layer, atMs);
+          watchFirstPicture(provider, (yes) => { if (!record.cancelled) setFailed(layer.id, yes); });
+          // Not as the provider's own `minimumLevel`. Cesium prepares every square of that level at the
+          // start, and a story with a high one would end the page. The ground is a level behind the map.
+          const lowest = Number(layer.options?.minimumLevel);
+          const imagery = new Cesium.ImageryLayer(provider, lowest > 1 ? { minimumTerrainLevel: lowest - 1 } : {});
           (imagery as unknown as Record<string, unknown>)[ATLAS_LAYER_TAG] = layer.id;
           viewer.imageryLayers.add(imagery);
           record.imagery = imagery;
-        } catch (e) {
-          console.error(`[atlas/layers] "${layer.name}" could not be mounted as ${layer.format}`, e);
-          mounted.delete(layer.id);
-        }
+        } catch (e) { fail(e); }
         return;
       }
       case 'geojson':
       case 'kml':
       case 'czml': {
-        const credit = creditFor(layer);
-        if (credit) {
-          // Vector data sources take no credit of their own, so the obligation
-          // is met by putting it in the same on-screen list the imagery uses.
-          try { viewer.creditDisplay.addStaticCredit(credit); record.credit = credit; } catch { /* older Cesium */ }
-        }
+        addCredit();
         void loadDataSource(layer, viewer)
           .then((ds) => {
             if (!alive() || record.cancelled) return;
@@ -331,9 +384,7 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
             });
             nudge();
           })
-          .catch((e) => {
-            console.error(`[atlas/layers] "${layer.name}" failed to load — the URL may be wrong, or the server may not allow cross-origin reads`, e);
-          });
+          .catch(fail);
         return;
       }
       case '3d-tiles':
@@ -342,13 +393,8 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
         // hands both kinds to a `Cesium3DTileset`; the distinct kind is kept
         // for the story's vocabulary, not for a different loader.
         //
-        // The credit is registered separately rather than passed in: a tileset
-        // takes its credits from its own `asset.copyright`, so a layer whose
-        // attribution we know has to put it on the display itself.
-        const tilesetCredit = creditFor(layer);
-        if (tilesetCredit) {
-          try { viewer.creditDisplay.addStaticCredit(tilesetCredit); record.credit = tilesetCredit; } catch { /* older Cesium */ }
-        }
+        // A tileset names its own source in `asset.copyright`, beside the layer's.
+        addCredit();
         void Cesium.Cesium3DTileset.fromUrl(layer.url, { showCreditsOnScreen: layer.attribution?.onScreen !== false })
           .then((tileset) => {
             if (!alive() || record.cancelled) { tileset.destroy?.(); return; }
@@ -358,12 +404,11 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
             viewer.scene.primitives.add(tileset);
             nudge();
           })
-          .catch((e) => {
-            console.error(`[atlas/layers] tileset "${layer.name}" failed to load`, e);
-          });
+          .catch(fail);
         return;
       }
       case 'quantized-mesh': {
+        addCredit();
         void Cesium.CesiumTerrainProvider.fromUrl(layer.url, { requestVertexNormals: true })
           .then((terrain) => {
             // Only the layer that is still the chosen terrain owner may apply
@@ -378,15 +423,8 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
             });
             nudge();
           })
-          .catch((e) => {
-            // Keep whatever terrain is already mounted. A failed terrain swap
-            // that left the globe with *no* surface would be far worse than a
-            // flat one.
-            if (!alive() || record.cancelled || terrainOwner !== layer.id) return;
-            // Keep this failed mount until the layer is toggled or replaced.
-            // Retrying on every clock tick would send a storm of requests.
-            console.error(`[atlas/layers] terrain "${layer.name}" failed to load; keeping the current terrain`, e);
-          });
+          // The terrain that is already there stays: a globe without a surface would be far worse.
+          .catch(fail);
         return;
       }
     }

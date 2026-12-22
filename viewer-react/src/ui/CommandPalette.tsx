@@ -35,7 +35,7 @@ export function placeLookup(scope: SearchScope, query: string, asked: string | n
   const text = query.trim();
   if (scope === 'memory' || text.length < MIN_QUERY_LENGTH) return 'no';
   // Half of a map position. The whole of it is read here, without asking anyone.
-  if (/^[0-9.,;°+\sNSEW-]+$/i.test(text) && /[0-9]/.test(text)) return 'no';
+  if (/^[+-]?\d{1,3}(?:[.,;°+\sNS-][0-9.,;°+\sNSEW-]*)?$/i.test(text) && Math.abs(parseFloat(text)) <= 90) return 'no';
   return scope === 'place' || asked === query ? 'send' : 'offer';
 }
 

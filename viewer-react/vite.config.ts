@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cesiumOnDemand, controllerModels, licenceNotices, withoutHeadsetEmulator } from './scripts/build-plugins.js';
+import { cesiumOnDemand, controllerModels, hoverForPointers, licenceNotices, withoutHeadsetEmulator } from './scripts/build-plugins.js';
 import { assertPwa } from './scripts/check-pwa.mjs';
 
 // Resolve Cesium wherever it lives — under npm-workspace hoisting it lands in the
@@ -108,6 +108,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     // Shown in About Atlas.
     define: { __ATLAS_VERSION__: JSON.stringify(version) },
+    css: { postcss: { plugins: [hoverForPointers()] } },
     // The oldest browsers the code works in. The phone apps ask for the same (mobile/README.md).
     build: {
       target: ['safari16.4', 'chrome111', 'firefox121', 'edge111'],

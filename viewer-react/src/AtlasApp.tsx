@@ -42,7 +42,7 @@ import { PlaceChip, ScrapbookFrames } from './ui/Overlays.js';
 import { nameUnplacedMemories, placeSummaries } from './model/atlasModel.js';
 import { useWeather } from './story/useWeather.js';
 import { cue, unlockSound, soundEnabled, setSoundEnabled } from './story/sound.js';
-import { centerSurface, flyToRooftop, type RooftopStatus } from './renderers/rooftop.js';
+import { centerSurface, clearDistance, flyToRooftop, type RooftopStatus } from './renderers/rooftop.js';
 import { mountOrbitalLight } from './renderers/orbitalLight.js';
 import { ConnectMemorySheet } from './ui/ConnectMemorySheet.js';
 import { MemoryInspector } from './ui/MemoryInspector.js';
@@ -80,7 +80,7 @@ import { watchCreditHeight } from './ui/creditHeight.js';
 import { useMediaQuery } from './ui/useMediaQuery.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
-import { adjacentMemory, canLocate, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
+import { adjacentMemory, awayFrom, canLocate, fingerprint, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
 import { cameraFromPose, poseFromCamera } from './authoring/camera.js';
 import { useScenes, withAuthoredScenes } from './scenes/index.js';
 import { SceneList } from './scenes/SceneList.js';
@@ -93,7 +93,7 @@ import { saveStoryToMemory } from './memory/client.js';
 import { StoryLoadError } from './ui/StoryLoadError.js';
 import { locationAvailable, nearbyAlertsAvailable } from './location/platform.js';
 import { useDeviceLocation } from './location/useDeviceLocation.js';
-import type { DevicePosition } from './location/logic.js';
+import type { DevicePosition, LatLon } from './location/logic.js';
 
 /** How long a journey should take to play back, whatever its real span. */
 const PLAYBACK_SECONDS = 45;
@@ -131,6 +131,15 @@ const toEntry = (m: AtlasMemory): ScrapbookEntry => ({
   media: m.media,
 });
 
+const NOT_KEPT = 'Not everything could be kept on this device. Export your map before you close Atlas.';
+
+/** Takes the way back from XR out of the address, so that a reload opens the map as it was left. */
+function dropXRReturn(): void {
+  const url = new URL(location.href);
+  for (const key of ['xrReturn', 'xrVisit', 't']) url.searchParams.delete(key);
+  window.history.replaceState(window.history.state, '', url);
+}
+
 /**
  * Companion Atlas — a social scrapbook and memory time machine. A CI-branded
  * frame around the Cesium memory globe: collect memories into a scrapbook, let
@@ -151,8 +160,9 @@ export function AtlasApp() {
   }, []);
   // XR's back link is a one-time seek. An explicit shared link still owns
   // its camera and time, but a VR return must let the next visit resume.
-  const fromXR = useMemo(() => !chrome.embedded && !opened.camera &&
-    new URLSearchParams(window.location.search).get('xrReturn') === 'map', [chrome.embedded, opened]);
+  const xrReturn = useMemo(() => chrome.embedded || opened.camera ? null
+    : new URLSearchParams(window.location.search).get('xrReturn'), [chrome.embedded, opened]);
+  const fromXR = xrReturn === 'map';
   // Offered only where the device can start AR, and never in embeds, which have
   // no top bar. See renderers/useViewInAR.ts.
   const directViewInAR = useViewInAR(chrome.topBar);
@@ -183,7 +193,7 @@ export function AtlasApp() {
   // Without a Memory or a linked story, Atlas opens the sample journey or the
   // person's own map, which is kept on this device. A link to a place in the
   // sample opens the sample, whichever of the two they last chose.
-  const [mine, setMine] = useState(() => chrome.topBar && !opened.camera && opened.timeMs == null && opensOnMyMap());
+  const [mine, setMine] = useState(() => chrome.topBar && !opened.camera && (opened.timeMs == null || !!xrReturn) && opensOnMyMap());
   const onMyMap = isSample && !memImport && mine;
   // Files dropped on the globe are merged into the rendered story rather than
   // kept as a side-channel, so an imported placemark is exportable, collectable,
@@ -201,9 +211,10 @@ export function AtlasApp() {
   /** Somebody else's story, opened from a link. */
   const sharedStory = !isSample && !memImport && source === 'story' ? new URLSearchParams(window.location.search).get('story') : null;
   /** Where drawings and scenes are kept: with the connected Memory, or on this
-   *  device. The sample has a place of its own, which stays empty: their work
-   *  would show there with no way to edit it. */
-  const ownWork = displaySample ? 'sample' : memory?.url ?? null;
+   *  device. A shared story has a place of its own, so that its author's work and
+   *  theirs stay apart. So has the sample, which stays empty: their work would
+   *  show there with no way to edit it. */
+  const ownWork = displaySample ? 'sample' : sharedStory ? `story:${fingerprint(sharedStory)}` : memory?.url ?? null;
   // The scrapbook collects against the *base* story. If that stayed
   // `loadedStory` after an import, every collected id would resolve against a
   // story no longer on screen and the draft would silently empty.
@@ -278,6 +289,12 @@ export function AtlasApp() {
     onFirstFix: useCallback((at: DevicePosition) => showDevice.current(at), []),
     onAlertOpened: useCallback((memoryId: string) => openAlert.current(memoryId), []),
   });
+  /** Where the map went for "Show my location", and the last position after that. */
+  const wentToDevice = useRef<LatLon[]>([]);
+  const lastFix = useRef<DevicePosition | null>(null);
+  lastFix.current = device.position ?? lastFix.current;
+  /** The viewer that is on its way there. */
+  const goingToDevice = useRef<Cesium.Viewer | null>(null);
   const [offlinePack, setOfflinePack] = useState(savedMap);
   const [basemap, setBasemap] = useState<string>(() => offlinePack ? 'saved' : DEFAULT_BASEMAP);
   const [satelliteSource, setSatelliteSource] = useState<SatelliteSource>(() => satelliteTiles().provider);
@@ -362,6 +379,7 @@ export function AtlasApp() {
   const [playbackRate, setPlaybackRate] = useState(1);
   const [globeStatus, setGlobeStatus] = useState<'loading' | 'ready' | 'offline' | 'slow'>('loading');
   const [mapWarning, setMapWarning] = useState<string | null>(null);
+  const [failedLayers, setFailedLayers] = useState<ReadonlySet<string>>(new Set());
   const [weatherEffects, setWeatherEffects] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
   const [showTrail, setShowTrail] = useState(true);
@@ -457,6 +475,7 @@ export function AtlasApp() {
 
   const [sound, setSound] = useState(soundEnabled);
   const [rooftop, setRooftop] = useState<RooftopStatus | null>(null);
+  const [routeIntro, setRouteIntro] = useState<HTMLElement | null>(null);
   const cancelRooftop = useRef<() => void>(() => {});
   const approach = rooftop?.phase === 'sampling' || rooftop?.phase === 'flying';
   useEffect(() => {
@@ -632,7 +651,8 @@ export function AtlasApp() {
     const maxHeight = usingLocalStory ? 12_000 : 18_000;
     const height = offlinePack
       ? (coversPlace(offlinePack, m.lat, m.lon) ? offlinePack.radiusKm * 1400 : 5_000_000)
-      : Number.isFinite(currentHeight) ? Cesium.Math.clamp(currentHeight, 3_000, maxHeight) : maxHeight;
+      : Math.max(clearDistance(viewer),
+        Number.isFinite(currentHeight) ? Cesium.Math.clamp(currentHeight, 3_000, maxHeight) : maxHeight);
     const from = viewer.camera.positionCartographic;
     const angular = Cesium.Cartesian3.angleBetween(
       Cesium.Cartesian3.fromRadians(from.longitude, from.latitude),
@@ -669,11 +689,15 @@ export function AtlasApp() {
     // arrives with a ~10m rectangle and framing it puts the camera inside the
     // roof — the exact case this fallback exists for. The predicate lives with
     // the parsers that produce the boxes, and covers degenerate and
-    // antimeridian-crossing ones too.
+    // antimeridian-crossing ones too. On a map without much detail, a small box is a point as well.
+    const clear = clearDistance(viewer);
+    const framed = b && isFramableBounds(b)
+      && Math.max(b.north - b.south, b.east - b.west) * 111_000 > clear;
     void viewer.camera.flyTo({
-      destination: b && isFramableBounds(b)
+      destination: framed
         ? Cesium.Rectangle.fromDegrees(b.west, b.south, b.east, b.north)
-        : Cesium.Cartesian3.fromDegrees(gp.lon, gp.lat, /^(city|town|administrative|region|state|country)$/.test(gp.kind ?? '') ? 28_000 : 2_400 + Math.max(0, terrain)),
+        : Cesium.Cartesian3.fromDegrees(gp.lon, gp.lat, /^(city|town|administrative|region|state|country)$/.test(gp.kind ?? '')
+          ? 28_000 : Math.max(2_400, clear) + Math.max(0, terrain)),
       duration: reduceMotion ? 0 : 1.6,
     });
   }, [viewer, reduceMotion]);
@@ -794,6 +818,13 @@ export function AtlasApp() {
   // A user-initiated jump: select + pause, so the camera settles on the memory
   // instead of the playback fly-through carrying on.
   const inspect = useCallback((m: AtlasMemory) => { select(m); pause(); }, [select, pause]);
+  /** The list closes and takes the pressed row with it, so the keyboard goes on in the card. */
+  const inspectFromList = useCallback((m: AtlasMemory) => {
+    inspect(m);
+    requestAnimationFrame(() => {
+      for (const part of document.querySelectorAll<HTMLElement>('.atlas-insp-peek, .memory-scroll')) part.focus({ preventScroll: true });
+    });
+  }, [inspect]);
 
   // Turning on "Show my location" takes the map there once. After that only the dot moves.
   showDevice.current = ({ lat, lon }) => {
@@ -803,9 +834,14 @@ export function AtlasApp() {
     setViewContext('free');
     if (phone) setLayersOpen(false);
     cue('fly');
+    wentToDevice.current.push({ lat, lon });
+    goingToDevice.current = viewer;
+    const there = () => { goingToDevice.current = null; };
     viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(lon, lat, 5_000),
+      destination: Cesium.Cartesian3.fromDegrees(lon, lat, Math.max(5_000, clearDistance(viewer))),
       duration: reduceMotion ? 0 : 1.6,
+      complete: there,
+      cancel: there,
     });
   };
   openAlert.current = (memoryId) => {
@@ -986,6 +1022,7 @@ export function AtlasApp() {
     if (previous.local && displaySample) {
       // Removing the final file should also restore the sample camera and clock.
       introDone.current = false;
+      framedImportVersion.current = frameImportVersion;
       return;
     }
     const openedStory = standaloneStory && standaloneStory !== previous.standalone;
@@ -1081,15 +1118,13 @@ export function AtlasApp() {
     if (!loadedStory || new URLSearchParams(location.search).get('xrReturn') !== '1') return;
     let live = true;
     void readLocalHandoff(loadedStory, source, memory).then(saved => {
-      if (!live || !saved || !isScrapbook(saved)) return;
+      if (!live) return;
+      dropXRReturn();
+      if (!saved || !isScrapbook(saved)) return;
       returnTime.current = opened.timeMs ?? Date.parse(saved.timeline?.start ?? '');
       introDone.current = false;
       journeyMapRef.current = new Map(saved.scenes.map(sc => [sc.id, sc.id.replace(/^sb-/, '')]));
       setJourney(saved);
-      const url = new URL(location.href);
-      url.searchParams.delete('xrReturn');
-      url.searchParams.delete('xrVisit');
-      window.history.replaceState(window.history.state, '', url);
     }).catch(() => { if (live) setHandoffError('Could not reopen the local scrapbook.'); });
     return () => { live = false; };
   }, [loadedStory, source, opened.timeMs, memory]);
@@ -1101,13 +1136,7 @@ export function AtlasApp() {
     const { startMs, stopMs } = model.timeline;
     if (!Number.isFinite(startMs) || !Number.isFinite(stopMs)) return;
     introDone.current = true;
-    if (fromXR) {
-      const url = new URL(location.href);
-      url.searchParams.delete('xrReturn');
-      url.searchParams.delete('xrVisit');
-      url.searchParams.delete('t');
-      window.history.replaceState(window.history.state, '', url);
-    }
+    if (fromXR) dropXRReturn();
     const explicit = !openedDone.current && (opened.camera || opened.timeMs != null);
     openedDone.current = true;
     if (journey) {
@@ -1188,9 +1217,13 @@ export function AtlasApp() {
       const { camera } = viewer;
       const { longitude, latitude, height } = camera.positionCartographic;
       const target = arrival.current;
-      const pose = target?.id === anchor.id && viewContext === 'memory' ? target.pose
-        : cameraFromPose({ longitude, latitude, height,
-            heading: camera.heading, pitch: camera.pitch, roll: camera.roll });
+      const arriving = target?.id === anchor.id && viewContext === 'memory' ? target.pose : null;
+      const pose = arriving ?? cameraFromPose({ longitude, latitude, height,
+        heading: camera.heading, pitch: camera.pitch, roll: camera.roll });
+      if (pose && !arriving) {
+        const shown = lastFix.current ? [...wentToDevice.current, lastFix.current] : wentToDevice.current;
+        if (goingToDevice.current === viewer || !awayFrom(pose, shown)) return;
+      }
       if (pose) rememberView(positionKey, { camera: pose, mode: sceneMode, timeMs: currentMs,
         context: viewContext, focus: focusedId, rate: playbackRate }, anchor);
     };
@@ -1348,13 +1381,6 @@ export function AtlasApp() {
     layerControl.mergeStoryLayers(openStory?.layers, openStory?.id);
   }, [openStory, layerControl.mergeStoryLayers]);
 
-  // Layers from a dropped `.story.json`. No story id on purpose: the user
-  // brought the file deliberately, so these are theirs — persisted with the rest
-  // of their stack rather than borrowed from whatever document happens to be open.
-  useEffect(() => {
-    layerControl.mergeStoryLayers(imported.layers);
-  }, [imported.layers, layerControl.mergeStoryLayers]);
-
   // Drawing. The controller owns rendering for what it draws (its own
   // CustomDataSource), which is why `draw.items` are merged into the story for
   // *export* only — feeding them through the story's CZML as well would draw
@@ -1374,6 +1400,7 @@ export function AtlasApp() {
     // also carries 'photo' (the Images checkbox), which no drawn item is ever
     // typed as — harmless to pass through unfiltered.
     hiddenCategories,
+    onItemsChange: (items) => { drawn.current = items; },
     onSelect: (sel) => {
       if (sel?.kind === 'memory' || sel?.kind === 'place') setSearchedPlace(null);
       if (sel?.kind === 'memory') setViewContext('memory');
@@ -1386,8 +1413,11 @@ export function AtlasApp() {
       // place replaces whichever one of those was showing.
       setFocusedNote(sel?.kind === 'item' && sel.item?.type === 'note' ? (sel.item as Item & { type: 'note' }) : null);
     },
+    onReadNote: setFocusedNote,
   });
   drawn.current = draw.items;
+  /** Something on their own map that a full or refused storage did not take. */
+  const notKept = draw.notKept || sceneControl.notKept || files.files.some((file) => file.notKept);
   // The tools arm only once the globe is ready and they are switched on, so choose this one then.
   const startNote = useRef(false);
   useEffect(() => {
@@ -1618,24 +1648,43 @@ export function AtlasApp() {
   }, []);
   const exitPresent = useCallback(() => setPresenting(false), []);
 
-
-  // Dropping files anywhere on the globe imports them. Reported per file so one
-  // bad file in a multi-file drop doesn't lose the rest, and the panel opens so
-  // the outcome — including failures — is visible rather than silent.
   /** Switch between the sample journey and their own map. */
   const showMyMap = useCallback((open: boolean) => {
+    draw.settle();
+    if (journey) {
+      exitJourney();
+      // The other map is framed below. It has no opening flight.
+      introDone.current = true;
+    }
     rememberMyMap(open);
     setMine(open);
     setDrawing(false);
     setOpenDrawer(null);
+    setFocusedNote(null);
+    setFocusedPlace(null);
     requestFrameImported((v) => v + 1);
-  }, []);
+  }, [draw.settle, journey, exitJourney]);
+  /** Close the Draw panel, and keep a shape that is complete. */
+  const stopDrawing = () => { if (draw.settle()) setDrawing(false); };
 
   const addFiles = useCallback((added: ImportedFile[]) => {
-    if (displaySample && added.some((file) => !file.error)) { rememberMyMap(true); setMine(true); }
+    if (displaySample && added.some((file) => !file.error)) showMyMap(true);
     files.add(added);
-  }, [displaySample, files]);
+    // The layers of an Atlas story join their own stack. Only now and not again when the kept file
+    // comes back at the next start, or a layer they removed would come back with it.
+    layerControl.mergeStoryLayers(added.flatMap((file) => file.layers ?? []));
+  }, [displaySample, files, showMyMap, layerControl.mergeStoryLayers]);
 
+  // A file that could not be read or kept has to be heard of, so the panel opens and names it.
+  const reported = useRef(new WeakSet<ImportedFile>());
+  useEffect(() => {
+    const failed = files.files.filter((file) => file.error || file.notKept);
+    if (failed.some((file) => !reported.current.has(file))) setOpenDrawer('interop');
+    for (const file of failed) reported.current.add(file);
+  }, [files.files]);
+
+  // Dropping files anywhere on the globe imports them. Reported per file so one
+  // bad file in a multi-file drop doesn't lose the rest.
   const takeFiles = useCallback(
     async (picked: File[]) => {
       const result = await importFiles(picked);
@@ -1650,7 +1699,7 @@ export function AtlasApp() {
   const takeOpened = useRef(takeFiles);
   takeOpened.current = takeFiles;
   // The app holds on to a file until someone asks for it, so ask once there is a map to put it on.
-  const takesFiles = chrome.interop && !loading && files.ready;
+  const takesFiles = chrome.interop && !loading && !error && files.ready;
   useEffect(() => {
     if (!takesFiles) return undefined;
     const take = (file: File) => void takeOpened.current([file]);
@@ -1670,11 +1719,12 @@ export function AtlasApp() {
       [lightbox !== null, closeLightbox],
       [shareOpen, closeShare],
       [presenting, exitPresent],
-      onPage('.time-jump, .atlas-more[open], .memory-detail.mobile-expanded'),
+      onPage('.atlas-more[open]'),
+      onPage('.time-jump, .memory-detail.mobile-expanded'),
       [layersOpen, () => setLayersOpen(false)],
       [openDrawer !== null, () => setOpenDrawer(null)],
       [journalOpen, () => setJournalOpen(false)],
-      [drawing, () => setDrawing(false)],
+      [drawing, stopDrawing],
       [cleanView, () => setCleanView(false)],
       [focusedNote !== null, closeNote],
       [focusedPlace !== null, closePlace],
@@ -1796,19 +1846,19 @@ export function AtlasApp() {
     [sceneControl.toStory, story],
   );
 
-  /** What leaves the app: everything on the globe — drawn shapes, layers and
-   *  the authored deck. The scrapbook's own Save is a different artifact with
-   *  its own scenes, so it deliberately does not absorb these (see draftStory). */
-  const exportStory = useMemo(
+  /** The story with the drawn shapes and layers. */
+  const drawnStory = useMemo(
     // `story` is still nullable here — the loading/error guards sit below.
     // `toStory` returns its argument unchanged when the stack is empty, so a
     // user with no layers keeps today's object identity and the viewer does not
     // rebuild its CZML data source for nothing.
-    () => sceneControl.toStory(
-      layerControl.toStory(story && draw.items.length ? mergeAuthoredItems(story, draw.items) : story),
-    ),
-    [story, draw.items, layerControl.toStory, sceneControl.toStory],
+    () => layerControl.toStory(story && draw.items.length ? mergeAuthoredItems(story, draw.items) : story),
+    [story, draw.items, layerControl.toStory],
   );
+  /** What leaves the app: everything on the globe, and the authored deck. The
+   *  scrapbook's own Save is a different artifact with its own scenes, so it
+   *  deliberately does not absorb these (see draftStory). */
+  const exportStory = useMemo(() => sceneControl.toStory(drawnStory), [drawnStory, sceneControl.toStory]);
   const hasUnsavedLocalView = usingLocalStory || hasLocalFiles || draw.items.length > 0 ||
     layerControl.layers.some(isUserLayer) || sceneControl.count > 0 ||
     memImport !== null || journey !== null;
@@ -1816,10 +1866,12 @@ export function AtlasApp() {
   const handoffToXR = useCallback(async (navigate: () => void) => {
     setHandoffError(null);
     try {
-      if (hasUnsavedLocalView && loadedStory && exportStory) {
+      if (hasUnsavedLocalView && loadedStory && drawnStory && exportStory) {
         // The editor export also contains unchecked scenes. In a running
-        // journey, hand off only what the reader chose.
-        const selected = journey ? withLocalScrapbookPhotos(journey, journeyMedia.current) : exportStory;
+        // journey, hand off only what the reader chose. The headset shows scenes
+        // in place of everything else, so a map with stops of its own goes without them.
+        const selected = journey ? withLocalScrapbookPhotos(journey, journeyMedia.current)
+          : !story?.scenes.length && model?.memories.length ? drawnStory : exportStory;
         await writeLocalHandoff(loadedStory, source, selected, memory);
       } else {
         clearLocalHandoff();
@@ -1829,7 +1881,7 @@ export function AtlasApp() {
     } catch (e) {
       setHandoffError(e instanceof Error ? e.message : 'Could not move local data into VR.');
     }
-  }, [hasUnsavedLocalView, loadedStory, exportStory, source, journey, memory, visitWeather]);
+  }, [hasUnsavedLocalView, loadedStory, story, model, drawnStory, exportStory, source, journey, memory, visitWeather]);
 
   const viewInAR = directViewInAR
     ? () => { void handoffToXR(directViewInAR); }
@@ -1859,6 +1911,8 @@ export function AtlasApp() {
       if (!viewer || viewer.isDestroyed() || !slide.camera) return;
       const { lon, lat, height, heading, pitch, roll, range } = slide.camera;
       const duration = reduceMotion ? 0 : slide.transition.durationMs / 1000; // already 0 for a cut
+      // The sample was framed on a sharper map. What somebody framed themselves stays as it is.
+      const clear = displaySample ? clearDistance(viewer) : 0;
       if (range != null) {
         void viewer.camera.flyToBoundingSphere(
           new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, height ?? 0), 1),
@@ -1867,7 +1921,7 @@ export function AtlasApp() {
             offset: new Cesium.HeadingPitchRange(
               Cesium.Math.toRadians(heading ?? 0),
               Cesium.Math.toRadians(pitch ?? -35),
-              range,
+              Math.max(range, clear),
             ),
           },
         );
@@ -1883,7 +1937,7 @@ export function AtlasApp() {
         duration,
       });
     },
-    [viewer, pause, scrub, reduceMotion],
+    [viewer, pause, scrub, reduceMotion, displaySample],
   );
 
   if (loading || (onMyMap && !files.ready)) return <BootScreen />;
@@ -1903,7 +1957,7 @@ export function AtlasApp() {
         tools={chrome.rail && (
       <Rail
         onFrameAll={frameAll}
-        onDraw={() => setDrawing((d) => !d)}
+        onDraw={() => (drawing ? stopDrawing() : setDrawing(true))}
         drawing={drawing}
         onPeople={peopleGroups.length ? () => toggleDrawer('people') : undefined}
         peopleOpen={peopleOpen}
@@ -1982,7 +2036,8 @@ export function AtlasApp() {
               {typeof navigator.gpu !== 'undefined' && <label className="vis-row"><input type="checkbox" checked={enhanced}
                 onChange={() => setEnhanced(v => !v)}/>Atmosphere effects</label>}
               {locationAvailable() && <label className="vis-row"><input type="checkbox" checked={device.locating}
-                onChange={device.toggleLocating}/>Show my location</label>}
+                aria-describedby="where-you-are" onChange={device.toggleLocating}/>Show my location</label>}
+              {locationAvailable() && <p className="vis-note" id="where-you-are">Atlas does not save your location. The map loads pictures of the area around you from its map service.</p>}
               {nearbyAlertsAvailable() && <label className="vis-row"><input type="checkbox" checked={device.nearby}
                 onChange={device.toggleNearby}/>Nearby memory alerts</label>}
               {!phone && <label className="vis-row"><input type="checkbox" checked={shortcuts} onChange={toggleShortcuts}/>Keyboard shortcuts</label>}
@@ -1997,6 +2052,7 @@ export function AtlasApp() {
             onToggle={() => { cue('open'); setJournalOpen(false); setOpenDrawer(null); setLayersOpen((o) => !o); }}
             onClose={() => setLayersOpen(false)}
             layers={layerControl}
+            failedLayers={failedLayers}
           />
         )}
       />
@@ -2013,6 +2069,7 @@ export function AtlasApp() {
           onSatelliteSource={setSatelliteSource}
           onGlobeStatus={setGlobeStatus}
           onBasemapUnavailable={(reason) => { chooseMap('natural'); setMapWarning(reason); }}
+          onFailedLayers={setFailedLayers}
           weatherEffects={weatherEffects}
           sunLighting={sunLighting}
           weather={weather}
@@ -2062,21 +2119,22 @@ export function AtlasApp() {
           {!presenting && !focused && viewContext !== 'overview' && <PlaceChip
             memory={viewContext === 'memory' ? currentPlace : null} searchedPlace={searchedPlace} />}
           {!presenting && chrome.scrapbook && showLabels && !focused && !searchedPlace && (
-            <ScrapbookFrames memories={scrapbook} hoveredId={hoveredId} onSelect={inspect} viewer={viewer} />
+            <ScrapbookFrames memories={scrapbook} hoveredId={hoveredId} onSelect={inspect} viewer={viewer} title={routeIntro} />
           )}
         </div>
         {!presenting && chrome.topBar && !focused && !openDrawer && !journalOpen && !drawing &&
           !journey && !searchedPlace && !focusedPlace && !focusedNote && viewContext === 'overview' && (
-          <section className={`route-intro${displaySample ? " sample" : ""}`} aria-label="Current journey">
+          <section ref={setRouteIntro} className={`route-intro${displaySample ? " sample" : ""}`} aria-label="Current journey">
             <span>{displaySample ? 'Sample journey' : onMyMap ? 'On this device' : sharedStory ? 'Shared story' : 'My history'}</span>
             {source === 'memory' && !memImport && model.memories.length === 0 && <>
               <p>No memories with a location yet.</p>
               {chrome.interop && <button className="start-journey" onClick={() => toggleDrawer('interop')}>Import memories</button>}
             </>}
             <h1>{story.title}</h1>
+            {onMyMap && notKept && <p>{NOT_KEPT}</p>}
             {onMyMap && model.memories.length === 0 ? <>
-              <p>{draw.items.length || sceneControl.count || hasLocalFiles ? 'Your drawings and files are kept on this device.'
-                : 'Add notes and drawings, or open a KML, GPX or GeoJSON file.'}</p>
+              {!notKept && <p>{draw.items.length || sceneControl.count || hasLocalFiles ? 'Your drawings and files are kept on this device.'
+                : 'Add notes and drawings, or open a KML, KMZ, GPX or GeoJSON file.'}</p>}
               <button className="browse-moments" onClick={() => toggleDrawer('interop')}><UploadIcon/>Open a file <b>›</b></button>
               {chrome.drawing && <button className="start-journey" onClick={() => { startNote.current = true; setDrawing(true); }}><PencilIcon/>Add a note</button>}
             </> : <>
@@ -2219,7 +2277,7 @@ export function AtlasApp() {
       )}
       {journalOpen && !presenting && chrome.topBar &&
         <AtlasJournal story={story} memories={memoriesNamed} selected={focusedId} onClose={() => setJournalOpen(false)}
-          sample={displaySample} onSelect={inspect} onPlay={() => startPresent(true)}
+          sample={displaySample} onSelect={inspectFromList} onPlay={() => startPresent(true)}
           onMedia={(m, group) => { setGallery(group); setLightbox(m); }} />}
       {connectOpen && <ConnectMemorySheet connectedUrl={memory?.url} onClose={() => setConnectOpen(false)} />}
       {aboutOpen && <AboutAtlas onClose={() => setAboutOpen(false)} />}
@@ -2264,7 +2322,8 @@ export function AtlasApp() {
           // `captureSceneFromDraw`.
           onCaptureCamera={captureSceneFromDraw}
           capturedCamera={sceneCaptureNote}
-          onDone={() => setDrawing(false)}
+          onDone={stopDrawing}
+          notice={notKept ? NOT_KEPT : undefined}
         />
       )}
       {chrome.sceneAuthoring && scenesOpen && (
@@ -2283,6 +2342,7 @@ export function AtlasApp() {
             onMoveTo={sceneControl.moveTo}
             problems={sceneControl.problems}
             onClose={() => closeDrawer('scenes')}
+            notice={notKept ? NOT_KEPT : undefined}
           />
           <SceneEditor
             scene={selectedScene}
@@ -2313,7 +2373,7 @@ export function AtlasApp() {
         kept={onMyMap}
         onImported={addFiles}
         onRemoveFile={files.removeFile}
-        onClearImported={files.clear}
+        onClearImported={() => imported.files.forEach(files.removeFile)}
         onFrameImported={() => requestFrameImported((v) => v + 1)}
         memory={memory}
         onMemoryImported={onMemoryImported}

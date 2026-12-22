@@ -3,7 +3,9 @@ import { useState, type FormEvent } from 'react';
 import { endHistoryGrant } from '../auth/historyGrant.js';
 import { connectionUrlError, signInToMemory } from '../memory/auth.js';
 import { isNativeShell } from '../native/bridge.js';
+import { APPROVAL_LEFT, keyLeft, type StillListed } from '../story/disconnectMemory.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
+import { StillListedDialog } from './DisconnectMemory.js';
 import { historyConnectHref, memoryAddressFromInput } from './memoryConnectHref.js';
 
 /**
@@ -20,6 +22,7 @@ export function ConnectToMemory({ memoryUrl: connected, onCancel }: { memoryUrl?
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [left, setLeft] = useState<StillListed | null>(null);
 
   const openMemories = () => {
     if (connected) window.location.reload();
@@ -43,13 +46,15 @@ export function ConnectToMemory({ memoryUrl: connected, onCancel }: { memoryUrl?
     try {
       const signedIn = await signInToMemory({ memoryUrl, email, password });
       setPassword('');
+      let still = signedIn.left ? keyLeft(signedIn.left) : null;
       if (isNativeShell()) {
         // The new sign-in takes the place of an approval, which would come back once it ends.
-        await endHistoryGrant().catch(() => undefined);
+        if (!await endHistoryGrant().catch(() => true)) still = APPROVAL_LEFT;
         await clearLocalHandoff();
       }
-      if (!signedIn.notice) return openMemories();
-      setNotice(signedIn.notice);
+      if (!signedIn.notice && !still) return openMemories();
+      setNotice(signedIn.notice ?? 'You are signed in.');
+      setLeft(still);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
       setBusy(false);
@@ -60,6 +65,7 @@ export function ConnectToMemory({ memoryUrl: connected, onCancel }: { memoryUrl?
     <div className="mc-flow">
       <p role="status">{notice}</p>
       <button className="mc-primary" type="button" onClick={openMemories}>Open my memories</button>
+      {left && <StillListedDialog title="Signed in" replaced left={left} onDone={() => setLeft(null)}/>}
     </div>
   );
 

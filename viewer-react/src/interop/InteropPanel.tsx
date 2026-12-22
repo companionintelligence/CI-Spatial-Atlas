@@ -45,7 +45,7 @@ export interface InteropPanelProps {
   /** The files belong to a map kept on this device, and are kept with it. */
   kept?: boolean;
   onImported: (files: ImportedFile[]) => void;
-  onRemoveFile: (fileName: string) => void;
+  onRemoveFile: (file: ImportedFile) => void;
   onClearImported: () => void;
   /** Fly the globe to everything that just arrived. */
   onFrameImported?: () => void;
@@ -244,7 +244,7 @@ export function InteropPanel({
           <p className="io-summary">{summarise(files)}</p>
           <ul className="io-list">
             {files.map((f) => (
-              <li key={f.fileName} className={f.error ? 'io-item bad' : 'io-item'}>
+              <li key={f.key} className={f.error ? 'io-item bad' : 'io-item'}>
                 <div className="io-item-main">
                   <span className="io-name" title={f.fileName}>{f.fileName}</span>
                   <span className="io-meta">
@@ -257,7 +257,7 @@ export function InteropPanel({
                 <button
                   className="io-remove"
                   aria-label={`Remove ${f.fileName}`}
-                  onClick={() => onRemoveFile(f.fileName)}
+                  onClick={() => onRemoveFile(f)}
                 >✕</button>
               </li>
             ))}

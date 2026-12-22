@@ -4,8 +4,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Plugin } from 'vite';
-import { controllerModelFiles, licenceNotices, withoutHeadsetEmulator } from '../scripts/build-plugins.js';
+import { preprocessCSS, resolveConfig, type Plugin } from 'vite';
+import { controllerModelFiles, hoverForPointers, licenceNotices, withoutHeadsetEmulator } from '../scripts/build-plugins.js';
 
 const require = createRequire(import.meta.url);
 
@@ -30,6 +30,33 @@ describe('the emulated headset', () => {
     expect(plugin.resolveId('./emulate.js', '/project/src/emulate-something.js')).toBeNull();
     expect(plugin.load(store)).toBeNull();
     expect(plugin.apply).toBe('build');
+  });
+});
+
+describe('hover styles', () => {
+  const styles = async (css: string) => {
+    const config = await resolveConfig({ configFile: false, logLevel: 'silent', css: { postcss: { plugins: [hoverForPointers()] } } }, 'build');
+    return (await preprocessCSS(css, '/atlas/test.css', config)).code.replace(/\s+/g, ' ').trim();
+  };
+
+  // A finger leaves :hover on what it tapped, so a closed panel's button went on looking pressed.
+  it('apply only where a pointer can hover', async () => {
+    expect(await styles('.a:hover { color: red; } .b { color: blue; } .c:hover { color: tan; }')).toBe(
+      '@media (hover: hover) { .a:hover { color: red; } } .b { color: blue; } @media (hover: hover) { .c:hover { color: tan; } }');
+  });
+
+  it('leave the rest of their selectors for everybody', async () => {
+    expect(await styles('.a button:is(:hover, [aria-pressed=true]), .b[open], .c:hover:not(:disabled) { color: red; }')).toBe(
+      '.a button:is([aria-pressed=true]), .b[open] { color: red; } ' +
+      '@media (hover: hover) { .a button:is(:hover, [aria-pressed=true]), .b[open], .c:hover:not(:disabled) { color: red; } }');
+    expect(await styles('.a:is(:hover:not(:disabled), :focus-visible:not(:disabled)) { color: red; }')).toContain(
+      '.a:is(:focus-visible:not(:disabled)) { color: red; } @media');
+    expect(await styles(':is(.a, .b):is(:hover, :hover svg) { color: red; }')).toMatch(/^@media/);
+  });
+
+  it('are left alone where they already ask for such a pointer', async () => {
+    const css = '@media (hover: hover) { .a:hover { color: red; } }';
+    expect(await styles(css)).toBe(css);
   });
 });
 

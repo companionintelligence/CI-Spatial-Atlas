@@ -56,7 +56,16 @@ export interface Basemap {
   attribution?: string;
   /** Colour correction for these pictures, set on the layer that draws them. */
   tone?: Tone;
+  /**
+   * The colour of the sea at the map's northern edge, as it looks on the globe. These maps end at
+   * 85°, and what shows through at the pole is another picture, which reads as a hole. In the south
+   * both are white.
+   */
+  polarSea?: string;
 }
+
+/** What the globe is made of where nothing covers it, and the northern sea of EOX's mosaic. */
+export const OPEN_SEA = '#203651';
 
 type Tone = Partial<Pick<Cesium.ImageryLayer, 'brightness' | 'contrast' | 'saturation' | 'gamma'>>;
 
@@ -162,14 +171,21 @@ const mapbox = (path: string, credit: string, token: string) => () =>
  * but then 3x2 at level 1, while Cesium's geographic scheme asks for 4x2 —
  * valid-looking URLs return HTTP 400 TileOutOfRange near the date line.
  */
-/** Suomi-NPP VIIRS true colour: global, daily, 250 m — the "Earth today" layer. */
-export const GIBS_DEFAULT_LAYER = 'VIIRS_SNPP_CorrectedReflectance_TrueColor';
+/**
+ * VIIRS true colour: global, daily, 250 m — the "Earth today" layer. NOAA-20 has taken these
+ * pictures since 2018-01-05. Suomi NPP has the years before, and stopped on 2026-11-02.
+ */
+const satelliteOn = (day: string): string =>
+  `VIIRS_${day < '2018-01-05' ? 'SNPP' : 'NOAA20'}_CorrectedReflectance_TrueColor`;
 
-/** First date published for the default VIIRS SNPP true-colour layer. */
+/** What a tile address asks for on one day. */
+const gibsDay = (day: string) => ({ Time: day, Satellite: satelliteOn(day) });
+
+/** Suomi NPP's first day. */
 export const GIBS_FIRST_DATE = '2015-11-24';
 
-/** The Web Mercator Level9 matrix set has 9 levels, 0-8. */
-const GIBS_MAX_LEVEL = 8;
+/** The Web Mercator Level9 matrix set counts from 0. */
+const GIBS_MAX_LEVEL = 9;
 
 /**
  * Two UTC days back, `YYYY-MM-DD`.
@@ -210,7 +226,7 @@ export function gibsDailyTimes(from: Date, to: Date): Cesium.TimeIntervalCollect
         start: Cesium.JulianDate.fromDate(dayStart),
         stop: Cesium.JulianDate.fromDate(new Date(start + (i + 1) * DAY)),
         isStopIncluded: false,
-        data: { Time: dayStart.toISOString().slice(0, 10) },
+        data: gibsDay(dayStart.toISOString().slice(0, 10)),
       }),
     );
   }
@@ -246,19 +262,21 @@ export function gibsTimesForWindow(
 const GIBS_CREDIT =
   'Imagery courtesy of <a href="https://earthdata.nasa.gov/gibs">NASA EOSDIS GIBS</a> (public domain)';
 
-const gibs = (layer: string, fallbackDate: string) => (opts: BasemapOptions = {}) => {
+/** `ownLayer` is a deployment's choice. Without one, the day decides the satellite. */
+const gibs = (ownLayer: string | undefined, fallbackDate: string) => (opts: BasemapOptions = {}) => {
   // Cesium throws if exactly one of clock/times is present, and a viewer that
   // passes neither is the common case — so the pair is spread in or left out
   // wholesale, and the static date is only used when no clock is driving.
   const driven = Boolean(opts.clock && opts.times);
+  const day = opts.date ?? fallbackDate;
   return new Cesium.WebMapTileServiceImageryProvider({
     // The `{Time}` placeholder is filled from `dimensions` (or from the clock's
     // current interval when one is attached) — this is why GIBS is a
     // WebMapTileServiceImageryProvider and not a UrlTemplateImageryProvider
     // like everything else here: the URL-template provider has no dimension
     // support, so the date would be frozen at construction.
-    url: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/{Time}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.jpeg`,
-    layer,
+    url: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${ownLayer ?? '{Satellite}'}/default/{Time}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.jpeg`,
+    layer: ownLayer ?? satelliteOn(day),
     style: 'default',
     format: 'image/jpeg',
     tileMatrixSetID: 'GoogleMapsCompatible_Level9',
@@ -269,7 +287,7 @@ const gibs = (layer: string, fallbackDate: string) => (opts: BasemapOptions = {}
     credit: new Cesium.Credit(GIBS_CREDIT, true),
     ...(driven
       ? { clock: opts.clock, times: opts.times }
-      : { dimensions: { Time: opts.date ?? fallbackDate } }),
+      : { dimensions: gibsDay(day) }),
   });
 };
 
@@ -282,7 +300,7 @@ const OSM_CREDIT =
 const ESRI_STREETS_CREDIT =
   'Powered by Esri | Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community';
 
-type Drawn = Pick<Basemap, 'hint' | 'licence' | 'attribution' | 'create'>;
+type Drawn = Pick<Basemap, 'hint' | 'licence' | 'attribution' | 'polarSea' | 'create'>;
 
 /** Streets: the deployment's own tile server, then Esri with a key, then EOX. */
 function streets(env: ViteEnv, esriKey?: string): Drawn {
@@ -304,6 +322,7 @@ function streets(env: ViteEnv, esriKey?: string): Drawn {
     hint: 'OpenStreetMap, drawn by EOX',
     licence: 'ODbL-1.0',
     attribution: credit,
+    polarSea: '#99b3cc',
     create: tiles(eoxTileUrl(layer, env), credit, maximumLevel),
   };
 }
@@ -320,7 +339,6 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
   const esriKey = setting(env, 'VITE_ARCGIS_API_KEY');
   const satellite = satelliteTiles(env);
   const mosaicYear = s2cloudlessYear(setting(env, 'VITE_EOX_S2_LAYER') ?? EOX_DEFAULT_LAYER);
-  const gibsLayer = setting(env, 'VITE_GIBS_LAYER') ?? GIBS_DEFAULT_LAYER;
   const gibsDate = setting(env, 'VITE_GIBS_DATE') ?? gibsDefaultDate();
 
   return [
@@ -337,6 +355,7 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
       licence: satellite.licence,
       attribution: satellite.credit,
       tone: satellite.provider === 'eox' ? MOSAIC_TONE : AERIAL_TONE,
+      polarSea: satellite.provider === 'eox' ? OPEN_SEA : undefined,
       create: tiles(satellite.url, satellite.credit, satellite.maximumLevel),
     },
     { id: 'streets', label: 'Streets', ...streets(env, esriKey) },
@@ -347,6 +366,7 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
       hint: 'Shaded relief, drawn by EOX',
       licence: 'ODbL-1.0',
       attribution: EOX_TERRAIN.credit,
+      polarSea: '#76838e',
       create: tiles(eoxTileUrl(EOX_TERRAIN.layer, env), EOX_TERRAIN.credit, EOX_TERRAIN.maximumLevel),
     },
     {
@@ -355,7 +375,7 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
       hint: 'NASA VIIRS · daily, 250 m',
       licence: 'Public domain (US Government work)',
       attribution: GIBS_CREDIT,
-      create: gibs(gibsLayer, gibsDate),
+      create: gibs(setting(env, 'VITE_GIBS_LAYER'), gibsDate),
     },
     // Appended, and only when a token exists. Offering a basemap that answers
     // every tile request with 401 is worse than not offering it — the globe would
@@ -367,7 +387,7 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
           {
             id: 'dark',
             label: 'Dark',
-            hint: 'Esri dark grey canvas',
+            hint: 'Esri dark gray canvas',
             licence: 'Esri terms of use',
             attribution: ESRI_STREETS_CREDIT,
             create: tiles(arcgisTileUrl('Canvas/World_Dark_Gray_Base', esriKey), ESRI_STREETS_CREDIT, 16),

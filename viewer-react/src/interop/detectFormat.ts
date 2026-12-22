@@ -47,7 +47,7 @@ export function detectFormat(fileName: string, head: string, headBytes?: Uint8Ar
   // avoids claiming every XML file is KML.
   if (/^<\?xml|^<(?:[A-Za-z_][\w.-]*:)?(?:kml|gpx)[\s>]/i.test(trimmed)) {
     if (/<(?:[A-Za-z_][\w.-]*:)?gpx[\s>]/i.test(head)) return 'gpx';
-    if (/<kml[\s>]/i.test(head)) return 'kml';
+    if (/<(?:[A-Za-z_][\w.-]*:)?kml[\s>]/i.test(head)) return 'kml';
     return 'unknown';
   }
 

@@ -102,8 +102,8 @@ export type MeasureMode = 'free' | 'points';
 export const MEASURE_MODES: readonly MeasureMode[] = ['free', 'points'];
 
 export const MEASURE_MODE_LABEL: Record<MeasureMode, string> = {
-  free: 'Free draw',
-  points: 'Click points',
+  free: 'Any points',
+  points: 'Pins',
 };
 
 // Exact definitions, not approximations: the international foot is defined as

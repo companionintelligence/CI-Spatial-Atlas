@@ -11,6 +11,7 @@ import {
   finishDraft,
   isDrawingMode,
   isMeasureMode,
+  needsPoints,
   setHover,
   setMode as setDraftMode,
   snapshot,
@@ -64,7 +65,7 @@ import {
 import {
   findItem,
   moveItem,
-  nextItemId,
+  newItemId,
   removeItem,
   setVertex,
   upsertItem,
@@ -128,6 +129,8 @@ export interface AuthoringControllerOptions {
   onChange?: (items: Item[], change: AuthoringChange) => void;
   /** Fired when the user picks something on the globe, or clears the pick. */
   onSelect?: (selection: AuthoringSelection | null) => void;
+  /** Fired when the user picks a finished note while the tools are off. That selects nothing. */
+  onReadNote?: (note: Item & { type: 'note' }) => void;
   /** Fired as the draft changes, for the toolbar's vertex count and warning. */
   onDraft?: (draft: DraftSnapshot) => void;
   /** Fired when the retained measurement is taken, replaced or cleared. Never
@@ -143,7 +146,7 @@ export interface AuthoringControllerOptions {
   measureMode?: MeasureMode;
   /** Seed style for the first shape. */
   style?: Partial<AuthoringStyle>;
-  /** Id prefix for new items — `draw-polygon-1` by default. */
+  /** Id prefix for new items: `draw` by default, as in `draw-polygon-3f9a2c01`. */
   idPrefix?: string;
   /** Extra ids new shapes must not collide with (the loaded story's). */
   reservedIds?: () => Iterable<string>;
@@ -218,6 +221,11 @@ export interface AuthoringController {
    * place the two diverge. Read `getMeasurement()` for the result.
    */
   finish(opts?: { allowSelfIntersecting?: boolean }): Item | null;
+  /**
+   * The panel is about to close: place the shape in progress if it is complete. False when it was
+   * refused, so that the panel stays for the reason in `draft.warning`. Asked again, it lets go.
+   */
+  settle(): boolean;
   /**
    * Stage a vertex without a click — how the address box places a pin.
    *
@@ -320,7 +328,7 @@ export function createAuthoringController(
   }
 
   const {
-    onChange, onSelect, onDraft, onMeasure, onHistory,
+    onChange, onSelect, onReadNote, onDraft, onMeasure, onHistory,
     idPrefix = 'draw', renderItems = true,
   } = options;
 
@@ -584,7 +592,7 @@ export function createAuthoringController(
     }
     const type = mode === 'note' ? 'note' : mode === 'marker' ? 'marker' : mode;
     const result = finishDraft(draft, {
-      id: nextItemId(type as Item['type'], reservedIds(), idPrefix),
+      id: newItemId(type as Item['type'], reservedIds(), idPrefix),
       style,
       text: noteText,
       title: placeLabel.trim() || undefined,
@@ -641,9 +649,11 @@ export function createAuthoringController(
     return result.item;
   };
 
+  /** The shape that `settle` kept the panel open for. */
+  let refusedVertices: DraftState['vertices'] | null = null;
+
   const finishFailureMessage = (d: DraftState): string => {
-    const need = d.mode === 'polygon' ? 3 : d.mode === 'line' ? 2 : 1;
-    return `A ${d.mode} needs at least ${need} point${need === 1 ? '' : 's'}. You have placed ${d.vertices.length}.`;
+    return `${needsPoints(d.mode)} You have placed ${d.vertices.length}.`;
   };
 
   /**
@@ -700,6 +710,12 @@ export function createAuthoringController(
   // -------------------------------------------------------------------------
 
   handler.setInputAction((e: { position: Cesium.Cartesian2 }) => {
+    if (!destroyed && !enabled && !viewer.isDestroyed()) {
+      // The globe shows only the start of a note, so one can be opened without the tools too.
+      const target = parsePickedId(pickEntityId(viewer, e.position));
+      const item = target?.kind === 'item' ? findItem(items, target.id) : null;
+      if (item?.type === 'note') onReadNote?.(item);
+    }
     if (inert()) return;
 
     if (!isDrawingMode(draft.mode)) {
@@ -758,7 +774,7 @@ export function createAuthoringController(
     // does. Drop it — see DOUBLE_CLICK_PIXELS.
     if (withinDoubleClick(lastVertexWindow, e.position)) return;
 
-    // "Click points": the vertex comes from whatever pin is under the cursor,
+    // "Pins": the vertex comes from whatever pin is under the cursor,
     // not from the terrain beneath it — see `measure.ts`. A click that misses
     // every pin does nothing rather than quietly falling back to a terrain
     // point, which would make the mode toggle meaningless: the very next
@@ -1040,6 +1056,15 @@ export function createAuthoringController(
     getMode: () => draft.mode,
 
     finish: (opts) => commit(opts),
+
+    settle() {
+      if (destroyed || isMeasureMode(draft.mode) || !canFinish(draft)) return true;
+      const { mode, vertices } = draft;
+      // A note without text is no reason to stay.
+      if (commit() || mode === 'note' || vertices === refusedVertices) return true;
+      refusedVertices = vertices;
+      return false;
+    },
 
     setPlaceLabel(label) { placeLabel = label; },
     getPlaceLabel: () => placeLabel,

@@ -63,4 +63,11 @@ describe('historical local time', () => {
     expect(story.media?.[0]?.capturedAt).toBe(raw);
     expect(changePhotoClocks(after.clocks,'mem:one',true,all).size).toBe(0);
   });
+  it('corrects a photo in a history longer than one call may have arguments', () => {
+    const visits = Array.from({ length: 600_000 }, (_, i) => (
+      { id: `v${i}`, type: 'marker' as const, position: { lat: 1, lon: 2 }, time: `${2010 + (i % 10)}-01-01T00:00:00Z` }));
+    const choices = new Set([photoClock(shot,'A',new Set())!.key]);
+    expect(applyPhotoClocks({ ...story, media: [shot], items: visits },'A',choices).story.timeline)
+      .toMatchObject({ start: '2010-01-01T00:00:00.000Z', stop: '2019-01-01T00:00:00.000Z' });
+  }, 60_000);
 });

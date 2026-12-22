@@ -7,8 +7,9 @@
  *   - `includeTypes` is the lowercase slug **`"event"`**, not `"EventType"`
  *     (the capitalized value silently matches zero rows).
  *   - `previewUrl`/`mediaUrl` come back as **relative** presigned paths
- *     (`/companion/…?X-Amz-Signature=…`, ~1h TTL) — prefix with the CI-Server
- *     origin before use.
+ *     (`/companion/…?X-Amz-Signature=…`, good for five minutes). The CI-Server
+ *     origin serves them under `/static`; see `gatewayMediaPath`. An old one can
+ *     be signed again with `REFRESH_MEDIA_QUERY`.
  *   - Local endpoint is `http://localhost:3030/graphql` (or, via the proxy,
  *     `https://ci-server.localhost/api/graphql`); the `:8000` port was stale.
  *
@@ -138,6 +139,14 @@ export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
   }
 `;
 
+/** Sign media links again, at most 100 at a time, in the same order. Null for one that is not the
+ *  caller's file. A `history` token may ask too. */
+export const REFRESH_MEDIA_QUERY = /* GraphQL */ `
+  query AtlasRefreshMedia($urls: [String!]!) {
+    refreshMediaUrls(urls: $urls)
+  }
+`;
+
 /** Idempotent write-back: save a finished story as a located, timestamped
  *  memory. Dedups on (sourceType, sourceSystem, sourceId) server-side. */
 export const SAVE_STORY_MUTATION = /* GraphQL */ `
@@ -238,12 +247,24 @@ function mediaKind(node: MemoryEventNode): MediaItem['kind'] | null {
   return node.previewUrl ? 'image' : null;
 }
 
+const SIGNED_OBJECT = /^\/[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\?([^#]*)/;
+
+/**
+ * Where the gateway serves a signed object: `/static/<bucket>/<uuid>`. Any other path stays as it
+ * is. Only the prefix changes, because encoding the query again can break the signature.
+ */
+export function gatewayMediaPath(path: string): string {
+  const query = SIGNED_OBJECT.exec(path)?.[1];
+  return query && /(?:^|&)X-Amz-Signature=[^&\s]+(?:&|$)/.test(query) ? '/static' + path : path;
+}
+
 /** Resolve a CI-Server relative presigned path against the server origin. */
 function resolveUrl(url: string | null | undefined, origin?: string): string | undefined {
   if (!url) return undefined;
   if (/^https?:\/\//i.test(url)) return url;
-  if (!origin) return url; // caller didn't provide an origin — leave relative
-  return `${origin.replace(/\/$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
+  const path = gatewayMediaPath(url);
+  if (!origin) return path; // caller didn't provide an origin — leave relative
+  return `${origin.replace(/\/$/, '')}${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
 export interface MemoryMapOptions {

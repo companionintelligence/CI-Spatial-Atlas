@@ -59,7 +59,7 @@ test('Both apps offer every AtlasShell method and event the viewer uses', async 
   const swift = await read('ios/App/App/AtlasShellPlugin.swift');
   const java = await read('android/app/src/main/java/com/companionintelligence/atlas/AtlasShellPlugin.java');
 
-  const calls = new Set([...viewer.matchAll(/\bapp\.(\w+)\(/g)].map((m) => m[1]).filter((m) => m !== 'addListener'));
+  const calls = new Set([...viewer.matchAll(/\b(?:app|copies\(\)\?)\.(\w+)\(/g)].map((m) => m[1]).filter((m) => m !== 'addListener'));
   const events = new Set([...viewer.matchAll(/app\.addListener\('(\w+)'/g)].map((m) => m[1]));
   assert.deepEqual([...calls].sort(), ['forget', 'keep', 'kept', 'leave', 'readKept', 'save', 'setBack', 'share']);
   assert.deepEqual([...events].sort(), ['back', 'fileOpened']);
@@ -92,6 +92,46 @@ test('Both apps keep a sign-in with their own plugin, under the name the viewer 
 
   assert.match(controller, /registerPluginInstance\(AtlasKeychainPlugin\(\)\)/);
   assert.match(activity, /registerPlugin\(AtlasKeychainPlugin\.class\);[\s\S]+super\.onCreate/);
+});
+
+// After "does not exist" the viewer starts signed out. After any other error it goes on asking.
+test('Android gives up a sign-in only when nothing can open it again, and deletes none', async () => {
+  const java = await read('android/app/src/main/java/com/companionintelligence/atlas/AtlasKeychainPlugin.java');
+  const get = java.slice(java.indexOf('public void get('), java.indexOf('public void set('));
+  const answers = [...get.matchAll(/catch \(([^)]+) e\) \{[^}]*?call\.reject\("([^"]+)"/g)].map(([, errors, answer]) => [errors, answer]);
+  assert.deepEqual(answers, [
+    ['AEADBadTagException | KeyPermanentlyInvalidatedException', 'Item with given key does not exist'],
+    ['GeneralSecurityException | IOException | RuntimeException', 'The Keystore couldn’t open the saved value.'],
+  ]);
+  assert.match(get, /if \(key == null\) throw new KeyPermanentlyInvalidatedException\(\)/);
+  // A new key replaces the old one, and with it goes every value that was saved.
+  assert.doesNotMatch(get, /\bkey\(\)|generateKey|\.edit\(\)/);
+});
+
+// Capacitor gives a new intent to the page there is, and one whose process has ended opens nothing.
+test('Android keeps what another app opens for the next page when this one is gone', () => {
+  assert.match(activity, /void onNewIntent\(Intent intent\) \{[^}]*if \(webViewGone\) waiting = intent;\s+else super\.onNewIntent\(intent\);/);
+  assert.match(activity, /private static Intent waiting;/, 'it has to outlive the activity');
+  assert.match(activity, /if \(savedInstanceState != null\) setIntent\(waiting == null \? [^:]+ : waiting\);\s+waiting = null;[\s\S]+super\.onCreate/);
+});
+
+// The save screen also offers the files that are there, to write over.
+test('Android never deletes a file of the person’s own after a save that failed', async () => {
+  const java = await read('android/app/src/main/java/com/companionintelligence/atlas/AtlasShellPlugin.java');
+  const write = java.slice(java.indexOf('private void write('), java.indexOf('private void copy('));
+  assert.deepEqual([...write.matchAll(/(.*)discard\(file\);/g)].map((m) => m[1].trim()), ['if (isEmpty(file))', 'if (made)']);
+  // Asked first, because a copy that stops half-way changes the size.
+  assert.match(write, /made = isEmpty\(file\);[\s\S]+copy\(waiting, file\);/);
+  assert.match(java, /!row\.isNull\(0\) && row\.getLong\(0\) == 0/, 'an unknown size reads as 0');
+});
+
+test('Deleting everything on the device takes the files on their way in or out as well', async () => {
+  const java = await read('android/app/src/main/java/com/companionintelligence/atlas/AtlasShellPlugin.java');
+  assert.match(java, /waiting = new File\(exports\(\), /);
+  assert.match(java, /void forget\(PluginCall call\) \{[^}]*name == null && !delete\(exports\(\), null\)/);
+  const swift = await read('ios/App/App/AtlasShellPlugin.swift');
+  assert.match(swift, /let folder = passing\./);
+  assert.match(swift, /func deleteCopies\([\s\S]+?getString\("name"\) == nil \? \[copies, self\.passing\]/);
 });
 
 test('Both apps are offered for the map files Atlas imports', () => {
@@ -133,6 +173,13 @@ test('The iPhone app asks only for what Atlas does', async () => {
   // iOS ends an app that opens the camera without a text for it, so the file picker must not offer it.
   const accept = /INTEROP_ACCEPT = '([^']+)'/.exec(await read('../src/interop/detectFormat.ts'))?.[1];
   assert.doesNotMatch(accept ?? '*/*', /image|video|audio|\*\/\*/);
+});
+
+// "Show my location" takes the map there, so whoever serves the map can tell the area.
+test('The iPhone’s question about location names the map service', () => {
+  const texts = [...plist.matchAll(/<key>NSLocation\w+<\/key>\s*<string>([^<]+)</g)].map((m) => m[1]);
+  assert.equal(texts.length, 2);
+  for (const text of texts) assert.match(text, /area around you from its map service/);
 });
 
 test('The privacy manifest lists what can leave the device, and nothing else', async () => {

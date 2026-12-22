@@ -7,6 +7,7 @@ import { DisconnectMemory } from './DisconnectMemory.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
 import { MemoryDialog } from './MemoryDialog.js';
 import { clearMemoryTokenForUrl, nativeMemoryUrl } from '../memory/auth.js';
+import { companionApprovalAvailable } from '../memory/available.js';
 import { forgetMemoryUrl, memoryAddress, pendingMemoryUrl, rememberedMemoryUrl } from '../story/rememberedMemory.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
 import { isNativeShell } from '../native/bridge.js';
@@ -25,7 +26,8 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false }: 
   const [error, setError] = useState('');
   // A configured Memory takes precedence on startup. Don't offer an approval
   // that would silently reload the previously configured server.
-  const directOnly = Boolean((import.meta as unknown as { env: Record<string, string> }).env.VITE_MEMORY_URL);
+  const configured = Boolean((import.meta as unknown as { env: Record<string, string> }).env.VITE_MEMORY_URL);
+  const directOnly = configured || !companionApprovalAvailable();
   /** A phone's saved sign-in. The sheet can open over the sample, which hides that connection. */
   const signedInTo = connectedUrl || changing ? undefined : nativeMemoryUrl();
   const [view, setView] = useState<View>(signedInTo ? 'signed in' : directOnly || connectedUrl ? 'direct' : 'approval');
@@ -72,7 +74,11 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false }: 
       {view === 'approval' && <HistoryGrantConnect onClose={onClose}/>}
       {view === 'direct' && (isNativeShell() ? <ConnectToMemory/> : (
         <form className="mc-flow" onSubmit={submit}>
-          {connectedUrl && <p>Connected to <b>{memoryHost(connectedUrl)}</b>.</p>}
+          {connectedUrl ? <p>Connected to <b>{memoryHost(connectedUrl)}</b>.</p> : !configured && directOnly && <p>
+            Connect a Companion Memory to see your photos, trips and places on the globe. Its owner has
+            to <a href="https://ci.computer/support/companion-atlas#memory" target="_blank" rel="noopener noreferrer">let
+            this copy of Atlas connect</a> first.
+          </p>}
           <label htmlFor="mc-address">Memory address</label>
           <input id="mc-address" type="url" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false}
             placeholder="https://memory.example.com/memory" value={address} required aria-invalid={!!error}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import {
-  adjacentMemory, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit, type ResumePoint,
+  adjacentMemory, awayFrom, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit, type ResumePoint,
 } from '../src/story/resume.js';
 
 function memory(id: string, timeMs: number, lat = 35.6895, lon = 139.6917): AtlasMemory {
@@ -53,6 +53,21 @@ describe('navigating located history', () => {
     expect(adjacentMemory(visits, 2000, first.id, -1)).toBe(first);
     expect(adjacentMemory(visits, 2000, first.id, 1)).toBe(last);
     expect(adjacentMemory([outside], 2000, null, 1)).toBeUndefined();
+  });
+});
+
+describe('a view that says where this device is', () => {
+  const device = { lat: 48.85837, lon: 2.294481 };
+
+  it('is any view near a place where the map has shown it, from whatever height', () => {
+    expect(awayFrom({ ...device, height: 5_000 }, [device])).toBe(false);
+    expect(awayFrom({ ...device, height: 20_000_000 }, [device])).toBe(false);
+    expect(awayFrom({ lat: 48.9, lon: 2.35, height: 5_000 }, [{ lat: 38.7, lon: -9.1 }, device])).toBe(false);
+  });
+
+  it('is no view elsewhere, and none at all before the map has shown it', () => {
+    expect(awayFrom({ lat: 38.7, lon: -9.1, height: 5_000 }, [device])).toBe(true);
+    expect(awayFrom({ ...device, height: 5_000 }, [])).toBe(true);
   });
 });
 

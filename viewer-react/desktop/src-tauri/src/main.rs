@@ -16,7 +16,9 @@ mod downloads;
 mod menu;
 mod opened_files;
 
-use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
+use tauri::webview::{
+    NewWindowResponse, PermissionKind, PermissionResponse, WebviewWindowBuilder,
+};
 use tauri::{AppHandle, Manager, Runtime, Url};
 use tauri_plugin_window_state::StateFlags;
 
@@ -176,6 +178,12 @@ fn main() {
                     }
                     open_externally(&navigation_app, url);
                     false
+                })
+                // Windows refuses notifications without asking anybody, unless the app answers.
+                // The page wants them only when somebody turns on "Nearby memory alerts".
+                .on_permission_request(|_, kind| match kind {
+                    PermissionKind::Notifications => PermissionResponse::Allow,
+                    _ => PermissionResponse::Default,
                 });
             #[cfg(not(windows))]
             let window = window.on_download(downloads::handler());

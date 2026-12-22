@@ -19,6 +19,7 @@ import {
 import {
   markerEvent,
   photoEvent,
+  signedPath,
   startFakeMemory,
   type FakeMemoryServer,
 } from './memory-server.js';
@@ -44,6 +45,9 @@ describe('import: paging', () => {
     // 101+ simply never appeared — and sorted ascending, the missing ones were
     // the most recent.
     expect(r.story.media).toHaveLength(N);
+    // Memory names its files without the path that serves them.
+    expect(r.story.media![0]!.uri).toBe(`${mem.url}/static${signedPath(1)}`);
+    expect(r.story.media![0]!.thumbnailUri).toBe(`${mem.url}/static${signedPath(0)}`);
     expect(r.stats.media).toBe(N);
     expect(r.stats.totalCount).toBe(N);
     expect(r.stats.pages).toBeGreaterThanOrEqual(3);

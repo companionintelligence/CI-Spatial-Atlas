@@ -3,6 +3,7 @@ package com.companionintelligence.atlas;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import com.getcapacitor.JSObject;
@@ -15,6 +16,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -51,11 +53,17 @@ public class AtlasKeychainPlugin extends Plugin {
             return;
         }
         try {
+            SecretKey key = savedKey();
+            if (key == null) throw new KeyPermanentlyInvalidatedException();
             byte[] bytes = Base64.decode(sealed, Base64.NO_WRAP);
             Cipher cipher = Cipher.getInstance(CIPHER);
-            cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, bytes, 0, IV_BYTES));
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, bytes, 0, IV_BYTES));
             byte[] value = cipher.doFinal(bytes, IV_BYTES, bytes.length - IV_BYTES);
             call.resolve(new JSObject().put("value", new String(value, StandardCharsets.UTF_8)));
+        } catch (AEADBadTagException | KeyPermanentlyInvalidatedException e) {
+            // Its key is gone, or another took its place, so nothing can open it again. The next
+            // sign-in writes over it. Any other error may pass, UnrecoverableKeyException too.
+            call.reject("Item with given key does not exist");
         } catch (GeneralSecurityException | IOException | RuntimeException e) {
             call.reject("The Keystore couldn’t open the saved value.", e);
         }
@@ -84,11 +92,19 @@ public class AtlasKeychainPlugin extends Plugin {
         else call.reject("The value couldn’t be removed.");
     }
 
-    /** The key every value is sealed with, made the first time it is needed. */
-    private static SecretKey key() throws GeneralSecurityException, IOException {
+    /**
+     * Null without a key, and before Android 12 also when the Keystore did not answer. So a read must
+     * not make one, which would take the place of the key there is.
+     */
+    private static SecretKey savedKey() throws GeneralSecurityException, IOException {
         KeyStore keystore = KeyStore.getInstance(KEYSTORE);
         keystore.load(null);
-        SecretKey key = (SecretKey) keystore.getKey(NAME, null);
+        return (SecretKey) keystore.getKey(NAME, null);
+    }
+
+    /** The key every value is sealed with, made the first time it is needed. */
+    private static SecretKey key() throws GeneralSecurityException, IOException {
+        SecretKey key = savedKey();
         if (key != null) return key;
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
         generator.init(

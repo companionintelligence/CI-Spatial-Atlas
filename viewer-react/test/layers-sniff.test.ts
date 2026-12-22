@@ -174,7 +174,7 @@ describe('validating before adding', () => {
     // different tiles; the model's default is reality's, not the library's.
     expect(r.layer.visible).toBe(true);
     expect(r.layer.opacity).toBe(1);
-    expect(r.warnings.join(' ')).toContain('attribution');
+    expect(r.warnings.join(' ')).toContain('It has no credit.');
   });
 
   it('takes an explicit kind over the sniff', () => {

@@ -1,0 +1,71 @@
+import { createElement } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Item, Scene } from '@companion-atlas/story';
+import { writeItems } from '../src/authoring/persist.js';
+import { useAuthoring, type AuthoringControl } from '../src/authoring/useAuthoring.js';
+import { useScenes, writeScenes, type SceneControl } from '../src/scenes/index.js';
+import { useScrapbook } from '../src/scrapbook/useScrapbook.js';
+import { mount } from './mount.js';
+
+// Atlas open twice on the same map: what one window keeps, the other one shows and keeps too.
+
+const pin = (id: string): Item => ({ id, type: 'marker', position: { lat: 1, lon: 2 } });
+const window = new EventTarget();
+let stored: Map<string, string>;
+let writes: string[];
+
+/** What the browser tells every other window after one has written. */
+const wrote = (key: string | null) => window.dispatchEvent(Object.assign(new Event('storage'), { key }));
+
+function use<T>(hook: () => T): { current: () => T; unmount: () => void } {
+  let latest: T;
+  const { unmount } = mount(createElement(() => { latest = hook(); return null; }));
+  return { current: () => latest, unmount };
+}
+
+beforeEach(() => {
+  stored = new Map();
+  writes = [];
+  vi.stubGlobal('window', window);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => { writes.push(key); stored.set(key, value); },
+    removeItem: (key: string) => { stored.delete(key); },
+  });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('drawings', async () => {
+  const draw = use<AuthoringControl>(() => useAuthoring(null, { story: null, enabled: false, scope: null }));
+  writeItems(null, [pin('theirs')]);
+  wrote('atlas.drawn.v1');
+  await vi.waitFor(() => expect(draw.current().items.map((item) => item.id)).toEqual(['theirs']));
+  stored.clear();
+  wrote(null);
+  await vi.waitFor(() => expect(draw.current().items).toEqual([]));
+  draw.unmount();
+});
+
+it('scenes, and nobody else’s', async () => {
+  const scene = (id: string): Scene => ({ id, title: id });
+  const deck = use<SceneControl>(() => useScenes('story:a'));
+  writeScenes('story:b', { scenes: [scene('b')] });
+  wrote('atlas.scenes.v1:story:b');
+  writeScenes('story:a', { scenes: [scene('a')] });
+  wrote('atlas.scenes.v1:story:a');
+  await vi.waitFor(() => expect(deck.current().scenes.map(({ id }) => id)).toEqual(['a']));
+  deck.unmount();
+});
+
+it('scrapbook drafts, without writing back what was only read', async () => {
+  const key = 'atlas.scrapbook.v1:trip';
+  const book = use(() => useScrapbook('trip'));
+  stored.set(key, JSON.stringify({ memoryIds: ['harbor'] }));
+  wrote(key);
+  await vi.waitFor(() => expect(book.current().has('harbor')).toBe(true));
+  expect(writes).toEqual([]);
+  book.current().add('market');
+  await vi.waitFor(() => expect(writes).toEqual([key]));
+  expect(JSON.parse(stored.get(key)!).memoryIds).toEqual(['harbor', 'market']);
+  book.unmount();
+});

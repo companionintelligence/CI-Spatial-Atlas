@@ -5,6 +5,10 @@ type Reference = number | string;
 export const clockStamp = (ms: number, shift: Reference) => typeof shift === 'string'
   ? civilTime(ms, shift).stamp : new Date(ms + shift).toISOString().slice(0, 16);
 
+/** The same moment as the rest of Atlas writes it: "Mar 1, 2026" and "7:40 AM". */
+export const clockFace = (ms: number, shift: Reference) =>
+  typeof shift === 'string' ? civilTime(ms, shift) : civilTime(ms + shift, 'UTC');
+
 /** The displayed solar clock uses longitude, independent of the browser zone.
  * Keep that reference fixed while the picker is open, even across a flight. */
 export const solarShift = (lon?: number) => Math.round((lon ?? 0) * 240_000);

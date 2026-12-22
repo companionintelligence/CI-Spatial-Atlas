@@ -1,3 +1,4 @@
+import { EOX_STREETS, EOX_TERRAIN } from '../renderers/openMaps.js';
 import { draftLayer } from './sniff.js';
 import type {
   AtlasLayer,
@@ -45,6 +46,8 @@ export interface CatalogEntry {
   url: string;
   /** Required here, unlike on a user-added layer — see rule 2 above. */
   attribution: LayerAttribution;
+  /** The credit as HTML, for a source that asks for more than one link on the map. */
+  credit?: string;
   availability?: LayerAvailability;
   options?: LayerOptions;
   /** Extra words the search should match that are not in the name. */
@@ -80,6 +83,7 @@ export const LAYER_CATALOG: CatalogEntry[] = [
       licence: 'ODbL 1.0 (data)',
       url: OSM_TERMS,
     },
+    credit: EOX_STREETS.credit,
     tags: ['osm', 'streets', 'roads', 'vector map'],
   },
   {
@@ -142,16 +146,17 @@ export const LAYER_CATALOG: CatalogEntry[] = [
       licence: 'ODbL 1.0 (data)',
       url: 'https://maps.eox.at/',
     },
+    credit: EOX_TERRAIN.credit,
     tags: ['relief', 'hillshade', 'basemap', 'muted'],
   },
   {
     id: 'gibs-modis-truecolor',
-    name: 'MODIS Terra true colour (daily)',
-    description: 'What the planet actually looked like on a given day, since 2000.',
+    name: 'MODIS Terra true color (daily)',
+    description: 'What the planet actually looked like on a given day, 2000 to 2026.',
     format: 'wmts',
     url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/{Time}/GoogleMapsCompatible_Level9/{TileMatrix}/{TileRow}/{TileCol}.jpg',
     options: {
-      ...restfulWmts('MODIS_Terra_CorrectedReflectance_TrueColor', { maximumLevel: 8 }),
+      ...restfulWmts('MODIS_Terra_CorrectedReflectance_TrueColor', { maximumLevel: 9 }),
       tileMatrixSet: 'GoogleMapsCompatible_Level9',
       // GIBS publishes one granule per day, so the `{Time}` dimension follows
       // the story clock quantised to the day. Without the quantisation the
@@ -160,9 +165,9 @@ export const LAYER_CATALOG: CatalogEntry[] = [
       dimensions: { Time: '2023-06-01' },
       followsClock: true,
     },
-    // Terra's first published imagery. Before this there is no granule to ask
-    // for, and GIBS answers out-of-range dates with an empty tile.
-    availability: { start: '2000-02-24T00:00:00Z' },
+    // Terra's first and last whole days. NASA ended its observations on 2026-12-01:
+    // that day lacks the Pacific, the next one is black, and then there is nothing.
+    availability: { start: '2000-02-24T00:00:00Z', stop: '2026-11-30T23:59:59Z' },
     attribution: {
       text: 'NASA EOSDIS Global Imagery Browse Services (GIBS)',
       licence: 'NASA open data, free to use, credit requested',
@@ -177,7 +182,7 @@ export const LAYER_CATALOG: CatalogEntry[] = [
     format: 'wmts',
     url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/{TileMatrix}/{TileRow}/{TileCol}.jpg',
     options: {
-      ...restfulWmts('VIIRS_CityLights_2012', { maximumLevel: 7 }),
+      ...restfulWmts('VIIRS_CityLights_2012', { maximumLevel: 8 }),
       tileMatrixSet: 'GoogleMapsCompatible_Level8',
     },
     attribution: {
@@ -221,14 +226,14 @@ export const LAYER_CATALOG: CatalogEntry[] = [
   {
     id: 'openseamap',
     name: 'OpenSeaMap seamarks',
-    description: 'Transparent overlay: buoys, lights, harbours and shipping marks.',
+    description: 'Transparent overlay: buoys, lights, harbors and shipping marks.',
     format: 'xyz',
     url: 'https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',
     options: { tilingScheme: 'web-mercator', maximumLevel: 18, transparent: true },
     attribution: {
       text: '© OpenSeaMap contributors',
       licence: 'CC BY-SA 2.0 (tiles) · ODbL 1.0 (data)',
-      url: 'https://www.openseamap.org/index.php?id=impressum',
+      url: 'https://www.openseamap.org/',
     },
     tags: ['sea', 'marine', 'nautical', 'overlay', 'harbour', 'buoys'],
   },
@@ -276,6 +281,10 @@ export const LAYER_CATALOG: CatalogEntry[] = [
  */
 const WITHDRAWN = new Set<unknown>(['osm-standard', 'carto-dark']);
 export const isWithdrawn = (catalogId: unknown): boolean => WITHDRAWN.has(catalogId);
+
+/** The credit of a catalog layer that asks for its own links. Found by address, which a story cannot claim falsely. */
+export const catalogCredit = (url: string): string | undefined =>
+  LAYER_CATALOG.find((entry) => entry.credit && entry.url === url)?.credit;
 
 /** Catalog entries grouped the way the panel lists them, in catalog order. */
 export function catalogByCategory(entries: readonly CatalogEntry[] = LAYER_CATALOG): Array<[LayerCategory, CatalogEntry[]]> {

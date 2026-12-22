@@ -15,7 +15,8 @@ import {
   type ScenePatch,
   type SceneSourceMemory,
 } from './model.js';
-import { readScenes, writeScenes, type SceneStorage } from './persist.js';
+import { useOtherWindows } from '../story/otherWindows.js';
+import { keyFor, readScenes, writeScenes, type SceneStorage } from './persist.js';
 import { adoptStoryScenes, withAuthoredScenes } from './story.js';
 
 /**
@@ -88,6 +89,8 @@ export interface SceneControl {
    * than something that happened because they opened a link.
    */
   adopt: (story: Story | null | undefined) => void;
+  /** The last change did not fit into this device's storage, or that is switched off. */
+  notKept: boolean;
   /** Everything in the deck that would not survive an export, with the field
    *  that caused it. Empty means the deck is safe to save. */
   problems: SceneProblem[];
@@ -118,6 +121,7 @@ export interface UseScenesOptions {
 export function useScenes(scope: string | null, opts: UseScenesOptions = {}): SceneControl {
   const [scenes, setScenesState] = useState<Scene[]>([]);
   const [adoptedFrom, setAdoptedFrom] = useState<string | null>(null);
+  const [notKept, setNotKept] = useState(false);
 
   /** The deck as of *now*, readable from a callback that must not be rebuilt
    *  every time it changes — and the value each mutation derives the next deck
@@ -145,7 +149,7 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
       adoptedRef.current = nextAdopted;
       setAdoptedFrom(nextAdopted);
     }
-    writeScenes(scopeRef.current, { scenes: next, adoptedFrom: adopted }, storageRef.current);
+    setNotKept(!writeScenes(scopeRef.current, { scenes: next, adoptedFrom: adopted }, storageRef.current));
   }, []);
 
   /**
@@ -157,7 +161,7 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
    * not for layers: whatever the user wrote under the previous account is that
    * account's, is already written there, and must not follow them.
    */
-  useEffect(() => {
+  const hydrate = useCallback(() => {
     // `undefined` means "use localStorage"; an explicit `null` means "do not
     // persist at all", which is how a test opts out.
     const bucket = readScenes(scope, storageRef.current);
@@ -166,6 +170,8 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
     setScenesState(bucket.scenes);
     setAdoptedFrom(bucket.adoptedFrom);
   }, [scope]);
+  useEffect(hydrate, [hydrate]);
+  useOtherWindows(keyFor(scope), hydrate);
 
   const create = useCallback((init: SceneInit = {}) => {
     const scene = createScene(init, scenesRef.current.map((s) => s.id));
@@ -253,6 +259,7 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
     setScenes,
     clear,
     adopt,
+    notKept,
     problems,
     toStory,
   };

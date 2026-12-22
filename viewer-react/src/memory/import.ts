@@ -753,7 +753,7 @@ function aborted(title: string, places: Place[], warnings: string[]): MemoryImpo
     placeOfMemory: new Map(),
     stats: { media: 0, markers: 0, places: places.length, stories: 0, pages: 0, truncated: false },
     warnings,
-    error: 'Import cancelled.',
+    error: 'Import canceled.',
   };
 }
 

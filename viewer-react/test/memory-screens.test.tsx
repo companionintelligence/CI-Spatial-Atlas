@@ -52,7 +52,7 @@ const choices = (screen: ReactElement) =>
 beforeEach(() => {
   vi.stubGlobal('sessionStorage', storage());
   vi.stubGlobal('localStorage', storage());
-  openAt('https://atlas.example/');
+  openAt('https://atlas.ci.computer/');
 });
 
 afterEach(async () => {
@@ -80,6 +80,24 @@ describe('a Memory that does not open', () => {
     ]);
   });
 
+  it('says why a Memory may refuse an approval, instead of asking for another one', () => {
+    const tooOld = <StoryLoadError error="Companion Memory returned HTTP 401. Sign in to Companion Memory and reconnect Atlas."
+      memoryUrl={MEMORY} historyScope/>;
+    expect(renderToStaticMarkup(tooOld)).toContain('older than Companion Memory v2026.12.15, or you have no account on it yet');
+    expect(choices(tooOld).slice(0, 3)).toEqual(['Try again', 'Change connection', 'Disconnect']);
+    // Companion itself refusing it is another matter: the approval has ended.
+    const ended = <StoryLoadError error="Companion could not resolve your approved Memory (HTTP 401)." memoryUrl={MEMORY} historyScope/>;
+    expect(choices(ended)[0]).toBe('Renew approval');
+  });
+
+  it('asks for the choice that is missing, not for a renewal', () => {
+    const error = 'No single approved Companion Memory is available. Connect again and select one Memory.';
+    const unchosen = <StoryLoadError error={error} historyScope/>;
+    expect(renderToStaticMarkup(unchosen)).toContain(error);
+    expect(renderToStaticMarkup(unchosen)).not.toContain('needs to be renewed');
+    expect(choices(unchosen)[0]).toBe('Renew approval');
+  });
+
   it('offers no connection where Atlas cannot make one', () => {
     vi.stubGlobal('isTauri', true);
     expect(choices(<StoryLoadError error="Couldn’t load this story"/>)).toEqual(['Try again', 'Explore the sample trip']);
@@ -102,6 +120,11 @@ describe('the connect sheet', () => {
     expect(choices(sheet)).toEqual([
       'Connect with Companion', 'Not now', 'Get Companion Memory', 'Use a Memory address instead',
     ]);
+  });
+
+  it('has only the address form on a copy of Atlas that Companion does not answer, such as on a Hub', () => {
+    openAt('https://atlas.my-hub.example/');
+    expect(choices(sheet)).toEqual(['let this copy of Atlas connect', 'Connect directly']);
   });
 
   it('opens or ends the sign-in this phone keeps, while the sample covers it', async () => {
@@ -135,7 +158,7 @@ describe('an open connection', () => {
     expect(choices(<MemoryConnection url={MEMORY} historyScope onClose={() => {}}/>)).toEqual([
       'Refresh memories', 'Disconnect', 'Manage or delete an account', 'Your Companion account', 'Your account on this Memory',
     ]);
-    openAt(`https://atlas.example/?memory=${encodeURIComponent(MEMORY)}`);
+    openAt(`https://atlas.ci.computer/?memory=${encodeURIComponent(MEMORY)}`);
     const direct = choices(<ConnectMemorySheet connectedUrl={MEMORY} onClose={() => {}}/>);
     expect(direct).toContain('Disconnect from this server');
     expect(direct).toContain('Delete my account');

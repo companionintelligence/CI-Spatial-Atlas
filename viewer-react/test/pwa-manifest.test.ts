@@ -309,9 +309,13 @@ describe('where the viewer is served from', () => {
   const dockerfile = read(here('../Dockerfile'));
   const nginxConf = (/^RUN printf '(server \{[^']*)'/m.exec(dockerfile)?.[1] ?? '').replace(/\\n/g, '\n');
 
-  it('keeps shared caches from holding a stale worker in the container image', () => {
-    // The one-line rule is `location = /sw.js { add_header Cache-Control "no-cache"; }`.
-    expect(dockerfile).toMatch(/location = \/sw\.js \{ add_header Cache-Control "no-cache"; \}/);
+  it('has browsers ask for the worker, the pages and the map engine again in the container image', () => {
+    // In the server block it holds for every location without a header of its own. Without it a browser
+    // may keep the old Atlas for a tenth of the files' age.
+    expect(nginxConf).toMatch(/^ {2}add_header Cache-Control "no-cache";$/m);
+    const kept = nginxConf.split('\n').filter((line) => /^ {2}location .*Cache-Control/.test(line));
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toContain('location ^~ /assets/');
   });
 
   it('serves the manifest as a manifest from the container image, which stock nginx would not', () => {
@@ -322,12 +326,11 @@ describe('where the viewer is served from', () => {
     expect(nginxConf).not.toMatch(/^\s*types\s*\{/m);
   });
 
-  it('writes an nginx config with balanced braces and both exact-match rules ahead of the catch-all', () => {
+  it('writes an nginx config with balanced braces and the manifest ahead of the catch-all', () => {
     expect(nginxConf).toContain('server {');
     expect(nginxConf.split('{')).toHaveLength(nginxConf.split('}').length);
     const at = (needle: string) => nginxConf.indexOf(needle);
-    expect(at('location = /sw.js')).toBeGreaterThan(-1);
-    expect(at('location = /manifest.webmanifest')).toBeGreaterThan(at('location = /sw.js'));
+    expect(at('location = /manifest.webmanifest')).toBeGreaterThan(-1);
     expect(at('location / {')).toBeGreaterThan(at('location = /manifest.webmanifest'));
   });
 });

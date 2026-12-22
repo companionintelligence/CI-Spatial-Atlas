@@ -38,8 +38,7 @@ import type { GeoPoint } from '@companion-atlas/story';
 export interface PickedPoint {
   /** Degrees, with the terrain/surface elevation in `height`. */
   point: GeoPoint;
-  /** Which strategy answered — surfaced so a caller can tell "on the terrain"
-   *  from "on the smooth ellipsoid, because there is no terrain here". */
+  /** Which strategy answered. */
   via: 'globe' | 'depth' | 'ellipsoid';
 }
 
@@ -66,6 +65,15 @@ export function pickGlobePoint(
 ): PickedPoint | null {
   if (!viewer || viewer.isDestroyed()) return null;
   const scene = viewer.scene;
+  /** The smooth ellipsoid, whose surface is at height 0. */
+  const onEllipsoid = (): PickedPoint | null => {
+    const p = toGeoPoint(viewer.camera.pickEllipsoid(windowPosition, scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84, scratchCartesian));
+    return p && { point: { ...p, height: 0 }, via: 'ellipsoid' };
+  };
+
+  // Without terrain the globe IS the ellipsoid. Its tiles only come close: seen from far away they
+  // are flat pieces kilometres below it, and a pin placed on one would lie underground.
+  if (scene.globe?.show && viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider) return onEllipsoid();
 
   // 1. Terrain, via the rendered tiles.
   if (scene.globe && scene.globe.show) {
@@ -91,9 +99,7 @@ export function pickGlobePoint(
   // 3. The smooth ellipsoid. Wrong on relief, but it is the difference between
   //    "the tool works over the ocean and before terrain loads" and "the tool
   //    does nothing and says nothing".
-  const hit = viewer.camera.pickEllipsoid(windowPosition, scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84, scratchCartesian);
-  const p = toGeoPoint(hit);
-  return p ? { point: p, via: 'ellipsoid' } : null;
+  return onEllipsoid();
 }
 
 /** Cartesian3 → degrees, rejecting anything non-finite. */

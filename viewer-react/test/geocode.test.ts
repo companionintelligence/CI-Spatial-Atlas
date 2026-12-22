@@ -149,6 +149,22 @@ describe('Photon (the default)', () => {
     expect(berlin!.id).toBeTruthy();
   });
 
+  it('lists a city once when its region has the same name', async () => {
+    const row = (type: string, lon: number) => ({
+      geometry: { coordinates: [lon, 38.7] },
+      properties: { name: 'Lisbon', country: 'Portugal', type },
+    });
+    stubGeocoder({ features: [row('city', -9.13), row('county', -9.14), {
+      geometry: { coordinates: [-91.4, 41.9] },
+      properties: { name: 'Lisbon', state: 'Iowa', country: 'United States', type: 'city' },
+    }] });
+    const { geocode } = await load();
+    const places = await geocode('Lisbon');
+    expect(places.map(({ label, lon }) => [label, lon])).toEqual([
+      ['Lisbon, Portugal', -9.13], ['Lisbon, Iowa, United States', -91.4],
+    ]);
+  });
+
   it('biases towards the camera when told where it is looking', async () => {
     const { calls } = stubGeocoder(photonBerlin);
     const { geocode } = await load();
@@ -328,6 +344,16 @@ describe('failure is silence, not an exception', () => {
     await expect(geocode('berlin')).resolves.toEqual([]);
   });
 
+  it('tells somebody who pressed a button that the search did not work', async () => {
+    const { findPlaces } = await load();
+    stubGeocoder(null);
+    await expect(findPlaces('berlin')).rejects.toThrow();
+    stubGeocoder(photonBerlin, { ok: false });
+    await expect(findPlaces('berlin')).rejects.toThrow();
+    stubGeocoder(photonBerlin);
+    await expect(findPlaces('berlin')).resolves.toHaveLength(1);
+  });
+
   it('answers a proxy’s HTML error page with no results', async () => {
     stubGeocoder(undefined); // res.json() throws
     const { geocode } = await load();
@@ -361,6 +387,16 @@ describe('usage policy', () => {
     await geocode('Berlin');
 
     expect(calls).toHaveLength(1);
+  });
+
+  it('asks again when the same name is searched from somewhere else', async () => {
+    const { calls } = stubGeocoder(photonBerlin);
+    const { geocode } = await load();
+    await geocode('cambridge', { near: { lat: 42.36, lon: -71.06 } });
+    await geocode('cambridge', { near: { lat: 42.38, lon: -71.09 } });
+    expect(calls).toHaveLength(1);
+    await geocode('cambridge', { near: { lat: 51.5, lon: -0.1 } });
+    expect(calls).toHaveLength(2);
   });
 
   it('does not cache a failure', async () => {

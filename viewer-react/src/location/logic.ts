@@ -156,15 +156,14 @@ export interface NearbyNotice {
 }
 
 /**
- * The words of a nearby alert. It names neither the memory nor a place, and gives
- * no exact distance, since a notification can show on a locked screen. The radius
- * is the only number.
+ * The words of the one alert for `count` memories. It names neither a memory nor a
+ * place, and gives no exact distance, since a notification can show on a locked
+ * screen. The count and the radius are the only numbers.
  */
-export function nearbyNotice(): NearbyNotice {
-  return {
-    title: 'Memory nearby',
-    body: `A memory is within ${NEARBY_RADIUS_METRES} m of you.`,
-  };
+export function nearbyNotice(count = 1): NearbyNotice {
+  return count === 1
+    ? { title: 'Memory nearby', body: `A memory is within ${NEARBY_RADIUS_METRES} m of you.` }
+    : { title: 'Memories nearby', body: `${count} memories are within ${NEARBY_RADIUS_METRES} m of you.` };
 }
 
 /** Parse a platform fix. Null when the coordinates are not usable. */

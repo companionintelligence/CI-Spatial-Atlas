@@ -31,7 +31,7 @@
  * piece of local state is the announcement text, plus the id being dragged —
  * neither is anything the app needs to know about.
  */
-import { useCallback, useState, type SVGProps } from 'react';
+import { useCallback, useEffect, useRef, useState, type SVGProps } from 'react';
 import type { Scene } from '@companion-atlas/story';
 import type { SceneProblem } from './index.js';
 import './scenes.css';
@@ -60,6 +60,8 @@ export interface SceneListProps {
    *  alternative is finding out at save time. */
   problems?: readonly SceneProblem[];
   onClose?: () => void;
+  /** Something about the whole map that has to be known before going on. */
+  notice?: string;
 }
 
 /**
@@ -104,12 +106,18 @@ export function SceneList({
   onMoveTo,
   problems = [],
   onClose,
+  notice,
 }: SceneListProps) {
   const [announcement, setAnnouncement] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
 
   const count = scenes.length;
   const broken = new Set(problems.map((p) => p.sceneId));
+
+  // A new scene goes to the end of the list, which can be out of sight.
+  const selectedRow = useRef<HTMLLIElement>(null);
+  const selectedAt = scenes.findIndex((s) => s.id === selectedId);
+  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest' }); }, [selectedId, selectedAt]);
 
   const move = useCallback(
     (scene: Scene, index: number, delta: 1 | -1) => {
@@ -145,6 +153,7 @@ export function SceneList({
           <button type="button" className="sc-close" aria-label="Close scene authoring" onClick={onClose}>✕</button>
         ) : null}
       </header>
+      {notice && <p className="sc-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{notice}</span></p>}
 
       <div className="sc-row-actions sc-new">
         {onCaptureScene ? (
@@ -177,6 +186,7 @@ export function SceneList({
             return (
               <li
                 key={scene.id}
+                ref={selected ? selectedRow : undefined}
                 className={`sc-item${selected ? ' selected' : ''}${dragId === scene.id ? ' dragging' : ''}`}
                 draggable={!!onMoveTo}
                 onDragStart={(e) => {

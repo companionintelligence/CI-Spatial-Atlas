@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { InstallAtlas } from './InstallAtlas.js';
-import { searchKeys } from './shortcuts.js';
+import { onPressOutside } from './pressOutside.js';
+import { commandKeys } from './shortcuts.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import {
   BrandMark, ClockIcon, GlobeIcon, PeopleIcon, ImagesIcon, CameraIcon,
@@ -62,22 +63,23 @@ export function Rail({
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    const close = (e: Event) => {
-      if (menu.current?.open && !menu.current.contains(e.target as Node)) menu.current.open = false;
-    };
+    const inside = (target: Element) => menu.current?.contains(target) ?? true;
+    const close = () => { if (menu.current) menu.current.open = false; };
+    const focus = (e: Event) => { if (!inside(e.target as Element)) close(); };
+    // Escape is for the menu alone, so this hears it before whatever lies behind the menu.
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && menu.current?.open) {
-        menu.current.open = false;
-        menu.current.querySelector('summary')?.focus();
-      }
+      if (e.key !== 'Escape' || !menu.current?.open) return;
+      e.stopImmediatePropagation();
+      close();
+      menu.current.querySelector('summary')?.focus();
     };
-    window.addEventListener('pointerdown', close);
-    window.addEventListener('focusin', close);
-    window.addEventListener('keydown', key);
+    const stop = onPressOutside(inside, close);
+    window.addEventListener('focusin', focus);
+    window.addEventListener('keydown', key, { capture: true });
     return () => {
-      window.removeEventListener('pointerdown', close);
-      window.removeEventListener('focusin', close);
-      window.removeEventListener('keydown', key);
+      stop();
+      window.removeEventListener('focusin', focus);
+      window.removeEventListener('keydown', key, { capture: true });
     };
   }, []);
   const items: RailItem[] = [
@@ -178,7 +180,7 @@ export function TopBar({
         <BrandMark gradientId="atlas-bm-top" aria-hidden="true" /> <span>Atlas</span>
       </button>
       <nav className="atlas-tools" aria-label="Primary">
-        <button className="atlas-nav-action" title={`Search memories and places (${searchKeys()})`} aria-label="Search memories and places"
+        <button className="atlas-nav-action" title={`Search memories and places (${commandKeys('K')})`} aria-label="Search memories and places"
           aria-keyshortcuts="Meta+K Control+K" onClick={onSearch}><SearchIcon/><span>Search</span></button>
         {onJournal && <button className="atlas-nav-action" title="Memories" aria-label="Memories"
           aria-pressed={journalOpen} onClick={onJournal}><ClockIcon/><span>Memories</span></button>}

@@ -142,6 +142,8 @@ export interface MemorySignIn {
   accessToken: string;
   /** What the person should know before they go on, when this sign-in will not last. */
   notice?: string;
+  /** The Memory of an earlier sign-in that could not be ended there. */
+  left?: string;
 }
 
 /** Sign in to CI-Server, and keep the sign-in for this browser tab or for the phone app. */
@@ -211,7 +213,7 @@ export async function signInToMemory({ memoryUrl, email, password, persist = tru
   if (!persist) return { accessToken };
 
   const kept = storeMemoryCredentials(memoryUrl, { accessToken });
-  if (isNativeShell()) return { accessToken, notice: await keepNativeConnection(memoryUrl, accessToken) };
+  if (isNativeShell()) return { accessToken, ...await keepNativeConnection(memoryUrl, accessToken) };
   return {
     accessToken,
     notice: kept ? undefined
@@ -356,29 +358,31 @@ export function connectionUrlError(raw: string): string | null {
   return null;
 }
 
-/** Save a phone's sign-in in place of the last one. Returns what the person should know if it will not last. */
-async function keepNativeConnection(memoryUrl: string, accessToken: string): Promise<string | undefined> {
+/** Save a phone's sign-in in place of the last one. */
+async function keepNativeConnection(memoryUrl: string, accessToken: string): Promise<Pick<MemorySignIn, 'notice' | 'left'>> {
   const url = normalizeMemoryUrl(memoryUrl);
   const key = await createDeviceKey(url, accessToken);
+  // Either way an earlier key ends here.
+  const { saved, left } = key ? await saveDeviceKey(url, key)
+    : { saved: false, left: await revokeDeviceKey() ? undefined : nativeMemoryUrl() };
 
-  if (key && await saveDeviceKey(url, key)) {
+  if (saved) {
     // The key signs in from here on. The login token would only run out.
     clearMemoryToken();
     await forgetSaved(KEYCHAIN_URL, KEYCHAIN_TOKEN).catch(() => undefined);
-    return undefined;
+    return { left };
   }
 
   // Without a key for this sign-in, an earlier one must not come back at the next launch.
-  await revokeDeviceKey();
   await forgetDeviceKey().catch(() => undefined);
 
   if (!key) {
-    const saved = await Promise.all([save(KEYCHAIN_URL, url), save(KEYCHAIN_TOKEN, accessToken)]);
-    if (!saved.includes(false)) {
-      return 'You are signed in, but this Memory will ask you to sign in again in a few minutes. Updating Companion Memory lets Atlas stay signed in.';
+    const kept = await Promise.all([save(KEYCHAIN_URL, url), save(KEYCHAIN_TOKEN, accessToken)]);
+    if (!kept.includes(false)) {
+      return { left, notice: 'You are signed in, but this Memory will ask you to sign in again in a few minutes. Updating Companion Memory lets Atlas stay signed in.' };
     }
   }
 
   await forgetSaved(KEYCHAIN_URL, KEYCHAIN_TOKEN).catch(() => undefined);
-  return 'You are signed in, but this device could not save the connection. You will need to sign in again next time.';
+  return { left, notice: 'You are signed in, but this device could not save the connection. You will need to sign in again next time.' };
 }

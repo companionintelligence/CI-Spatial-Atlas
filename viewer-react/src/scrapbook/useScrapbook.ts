@@ -1,6 +1,7 @@
 import { readCaptions, maxCaptionLength, type Caption } from './captions.js';
+import { useOtherWindows } from '../story/otherWindows.js';
 import { isTravelEdit, type TravelEdit, type TravelChoice } from '../story/travelDisplay.js';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Visibility } from '@companion-atlas/story';
 
 export interface ScrapbookDraft {
@@ -52,15 +53,22 @@ function read(scope: string | null): ScrapbookDraft {
 export function useScrapbook(scope: string | null) {
   const [owner, setOwner] = useState(scope);
   const [draft, setDraft] = useState<ScrapbookDraft>(() => scope ? read(scope) : EMPTY);
+  /** The draft as it was read. It is not written back, or it could undo what another window wrote since. */
+  const stored = useRef(draft);
+  const readAgain = () => {
+    stored.current = scope ? read(scope) : EMPTY;
+    setDraft(stored.current);
+  };
   // Reset before committing a new account, so the persistence effect never
   // writes the old story's notes into the next account's local draft.
   if (owner !== scope) {
     setOwner(scope);
-    setDraft(scope ? read(scope) : EMPTY);
+    readAgain();
   }
+  useOtherWindows(keyFor(scope), readAgain);
 
   useEffect(() => {
-    if (!scope) return; // don't persist against the unscoped key
+    if (!scope || draft === stored.current) return; // don't persist against the unscoped key
     try { localStorage.setItem(keyFor(scope), JSON.stringify(draft)); } catch { /* quota/private mode */ }
   }, [draft, scope]);
 

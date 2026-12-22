@@ -1,6 +1,8 @@
 /** The map: everything that needs Cesium. main.tsx imports it after loading Cesium (cesiumRuntime.ts). */
 import { GoogleMaps, Ion } from 'cesium';
 import { AtlasApp } from './AtlasApp.js';
+import { atlasChrome } from './embed/embedMode.js';
+import { LeftOutFiles } from './interop/LeftOutFiles.js';
 import './theme/clarity.css';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -16,4 +18,4 @@ Ion.defaultAccessToken = env.VITE_CESIUM_ION_TOKEN ?? '';
 // per-call, so it has to be set before any viewer mounts.
 if (env.VITE_GOOGLE_MAPS_API_KEY) GoogleMaps.defaultApiKey = env.VITE_GOOGLE_MAPS_API_KEY;
 
-export { AtlasApp };
+export const MapApp = () => <><AtlasApp />{atlasChrome(window.location.search).interop && <LeftOutFiles />}</>;

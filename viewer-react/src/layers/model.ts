@@ -1,4 +1,5 @@
 import type { Layer } from '@companion-atlas/story';
+import { randomId } from '../model/randomId.js';
 
 /**
  * The layer model — what Atlas can draw on top of the globe, and in what order.
@@ -160,6 +161,7 @@ export interface LayerOptions {
    * out, so the default matches reality rather than Cesium's (geographic).
    */
   tilingScheme?: 'web-mercator' | 'geographic';
+  /** The layer shows from about this level on. */
   minimumLevel?: number;
   /** Past this, Cesium stops refining instead of requesting 404s. */
   maximumLevel?: number;
@@ -277,16 +279,6 @@ export function clampOpacity(v: unknown): number {
   return Math.min(1, Math.max(0, n));
 }
 
-/** Short random suffix; `crypto` where it exists, `Math.random` in old/odd hosts. */
-function randomSuffix(): string {
-  const c = (globalThis as { crypto?: Crypto }).crypto;
-  if (c?.getRandomValues) {
-    const b = c.getRandomValues(new Uint8Array(4));
-    return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-  }
-  return Math.random().toString(16).slice(2, 10);
-}
-
 /**
  * A stable, readable id.
  *
@@ -297,7 +289,7 @@ function randomSuffix(): string {
  */
 export function makeLayerId(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  return `${slug || 'layer'}-${randomSuffix()}`;
+  return randomId(`${slug || 'layer'}-`);
 }
 
 // ---- ordering --------------------------------------------------------------

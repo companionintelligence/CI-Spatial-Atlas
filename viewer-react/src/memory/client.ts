@@ -1,6 +1,6 @@
 import {
-  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, SAVE_STORY_MUTATION, createEventInputFromStory, memoryToStory, type Story,
-  PLACES_QUERY, placesFromResponse, type Place,
+  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, SAVE_STORY_MUTATION, createEventInputFromStory,
+  memoryToStory, type Story, PLACES_QUERY, placesFromResponse, type Place,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
 import { deviceToken } from '../auth/deviceKey.js';
@@ -59,7 +59,7 @@ export async function memoryGraphQL<T>(
   // An addressed history grant is deliberately narrower than the ordinary
   // Memory connection. Keep every other query/mutation off this bearer even
   // when a future UI accidentally calls the generic transport with it.
-  if (src.historyScope && query !== LOCATED_HISTORY_QUERY) {
+  if (src.historyScope && query !== LOCATED_HISTORY_QUERY && query !== REFRESH_MEDIA_QUERY) {
     throw new Error('This Companion approval permits located history only.');
   }
   const { endpoint } = endpointOf(src.url);
@@ -157,14 +157,6 @@ export interface MemorySource extends MemoryScope {
   historyScope?: boolean;
 }
 
-// Match the gateway's /static/<bucket>/<uuid> route before resolving relative
-// paths. Only the prefix changes. Re-encoding the query can break the signature.
-const objectPath = /^\/[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\?([^#]*)/;
-function gatewayMediaPath(path: string): string {
-  const query = objectPath.exec(path)?.[1];
-  return query && /(?:^|&)X-Amz-Signature=[^&\s]+(?:&|$)/.test(query) ? '/static' + path : path;
-}
-
 /**
  * Fetch located Companion Memory from a CI-Server `search()` and return a
  * renderable `Story`. This is the app's connection to real memory — point the
@@ -208,12 +200,6 @@ export async function fetchMemoryStory(src: MemorySource): Promise<Story> {
   // timed keyset cursor can page reliably. Restore chronological order before
   // handing the result to the canonical Story mapper and the time machine.
   edges.reverse();
-  for (const edge of edges) {
-    const node = (edge as { node?: Record<string, unknown> })?.node;
-    if (node?.__typename !== 'EventType') continue;
-    if (typeof node.mediaUrl === 'string') node.mediaUrl = gatewayMediaPath(node.mediaUrl);
-    if (typeof node.previewUrl === 'string') node.previewUrl = gatewayMediaPath(node.previewUrl);
-  }
   // `origin` (without /graphql) prefixes the relative presigned media URLs.
   return memoryToStory({ search: { totalCount, edges } }, { origin, title: 'Companion Memory' });
 }

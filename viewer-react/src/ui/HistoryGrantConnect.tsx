@@ -6,14 +6,19 @@ import {
 import { endMemoryConnection, nativeMemoryUrl } from '../memory/auth.js';
 import { isNativeShell } from '../native/bridge.js';
 import { closeInAppBrowser, openInAppBrowser } from '../native/inAppBrowser.js';
+import { keyLeft, type StillListed } from '../story/disconnectMemory.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
 import { pendingMemoryUrl } from '../story/rememberedMemory.js';
-import { DisconnectMemory } from './DisconnectMemory.js';
+import { DisconnectMemory, StillListedDialog } from './DisconnectMemory.js';
 import { historyConnectHref } from './memoryConnectHref.js';
 import { ClockIcon, LockIcon } from './icons.js';
 import './MemoryConnection.css';
 
 type Step = 'ready' | 'request' | 'approval' | 'not saved' | 'loading' | 'expired' | 'failed';
+
+// useStory resolves the approved server exactly once, on load. The origin
+// can never come from a pasted address or a previously remembered URL.
+const loadApproved = () => window.location.assign(historyConnectHref(window.location.href));
 
 /**
  * Portal issues one short-lived code per explicit request. Closing this view keeps the code, and
@@ -28,6 +33,7 @@ export function HistoryGrantConnect({ renewal = false, onClose }: { renewal?: bo
   const [seconds, setSeconds] = useState(0);
   /** Whether the approval page opens over the app. Until that fails, the phone apps are taken to have that. */
   const [inApp, setInApp] = useState(isNativeShell);
+  const [left, setLeft] = useState<StillListed | null>(null);
   const controller = useRef<AbortController | null>(null);
   const approvalLink = useRef<HTMLAnchorElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
@@ -84,11 +90,11 @@ export function HistoryGrantConnect({ renewal = false, onClose }: { renewal?: bo
     setStep('loading');
     pendingMemoryUrl(null);
     // On a phone a saved password sign-in opens first, so the approval takes its place.
-    if (nativeMemoryUrl()) await endMemoryConnection();
+    const replaced = nativeMemoryUrl();
+    const ended = !replaced || await endMemoryConnection();
     await clearLocalHandoff();
-    // useStory resolves the approved server exactly once, on load. The origin
-    // can never come from a pasted address or a previously remembered URL.
-    window.location.assign(historyConnectHref(window.location.href));
+    if (ended) loadApproved();
+    else setLeft(keyLeft(replaced));
   };
 
   const follow = async (pending: HistoryDeviceCode, signal: AbortSignal) => {
@@ -149,6 +155,7 @@ export function HistoryGrantConnect({ renewal = false, onClose }: { renewal?: bo
     <div className="mc-flow">
       <p role="status">{step === 'request' ? 'Getting a code from Companion…' : 'Opening your memories…'}</p>
       {step === 'request' && <button className="mc-secondary" type="button" onClick={cancel}>Cancel</button>}
+      {left && <StillListedDialog title="Connected" replaced left={left} onDone={loadApproved}/>}
     </div>
   );
 

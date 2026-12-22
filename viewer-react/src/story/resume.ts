@@ -1,6 +1,7 @@
 import type { Camera } from '@companion-atlas/story';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { decodeView, encodeView } from '../embed/embedUrl.js';
+import { haversineMetres, validLatLon, type LatLon } from '../location/logic.js';
 
 export interface ResumePoint {
   camera: Camera;
@@ -20,7 +21,7 @@ export function latestLocated(memories: AtlasMemory[]) {
 
 // Use a non-identifying lookup key instead of storing a server address or a
 // story URL (which might itself contain credentials). Never use it for auth.
-function fingerprint(value: string) {
+export function fingerprint(value: string) {
   let a = 0x811c9dc5, b = 5381;
   for (const ch of value) {
     a = Math.imul(a ^ ch.charCodeAt(0), 16777619);
@@ -33,6 +34,17 @@ export function resumeKey(source: string, storyId: string) {
 }
 function signature(m: AtlasMemory) {
   return fingerprint(JSON.stringify([m.id, m.timeMs, m.lat, m.lon]));
+}
+
+const AWAY_METRES = 50_000;
+
+/**
+ * Whether a view is well away from everywhere the map has shown this device. The device's position is
+ * never stored, and a view from straight above it would say the same, however far it is zoomed out.
+ */
+export function awayFrom(view: Camera, shown: readonly LatLon[]): boolean {
+  const at = validLatLon(view.lat, view.lon);
+  return !at || shown.every((device) => haversineMetres(at, device) > AWAY_METRES);
 }
 
 export function rememberView(key: string, point: ResumePoint, anchor: AtlasMemory) {

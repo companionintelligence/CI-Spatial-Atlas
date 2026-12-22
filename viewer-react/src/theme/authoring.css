@@ -85,19 +85,17 @@
 }
 .draw-mode svg { width: 18px; height: 18px; }
 /* The measure tool is not a drawing tool, and its active state says so: dusk
-   rather than the teal→aqua gradient every shape tool lights up with. It is the
+   rather than the mint every shape tool lights up with. It is the
    same signal `entities.ts` uses on the globe, so the pill and the geometry it
    produces are recognisably the same thing. */
 .draw-mode.measure.active {
-  background: linear-gradient(135deg, var(--atlas-dusk), var(--atlas-coral));
-  box-shadow: 0 0 16px rgba(255, 178, 122, .26);
+  background: var(--atlas-dusk);
 }
 .draw-mode:hover { color: var(--atlas-fg); }
 .draw-mode.active {
   color: var(--atlas-ink);
   border-color: transparent;
-  background: linear-gradient(135deg, var(--atlas-teal), var(--atlas-aqua-light));
-  box-shadow: 0 0 16px rgba(114, 221, 212, .26);
+  background: var(--atlas-amber);
 }
 
 /* ---- rows, actions ------------------------------------------------------- */
@@ -127,9 +125,8 @@
 .draw-action:disabled { opacity: .42; cursor: not-allowed; }
 .draw-action.primary {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--atlas-teal-600), var(--atlas-aqua));
+  background: var(--atlas-amber);
   color: var(--atlas-ink);
-  box-shadow: 0 6px 20px rgba(0, 169, 167, .26);
 }
 .draw-action.danger { color: var(--atlas-coral); border-color: var(--atlas-line); }
 .draw-action.danger:hover:not(:disabled) {
@@ -156,13 +153,16 @@
 .draw-history .draw-action,
 .draw-status .draw-row .draw-action { flex: 1 1 0; min-width: 0; }
 
+/* What ends a drawing stays in sight while the rest of the panel scrolls. */
+.draw-finish { position: sticky; bottom: -1px; background: var(--background); box-shadow: 0 4.5px 0 4.5px var(--background); }
+
 /* ---- measurement --------------------------------------------------------- */
 /* Bordered in dusk so the block that holds a reading is visibly not the block
    that holds a selected shape — the two can be on screen together. */
 .draw-measure { border-color: color-mix(in srgb, var(--atlas-dusk) 40%, var(--atlas-line)); }
 .draw-measure .draw-count b { color: var(--atlas-dusk); font: 700 13px var(--atlas-mono); }
 
-/* `.draw-measure-mode` (Free draw / Click points) is styled identically to
+/* `.draw-measure-mode` (Any points / Pins) is styled identically to
    `.draw-units` (Metric / Imperial) — both are two-button segmented toggles in
    the same panel — so they share one ruleset rather than a copy that could
    drift out of sync with it. */
@@ -298,12 +298,14 @@
 .draw-swatch.active {
   box-shadow: 0 0 0 2px var(--atlas-bg), 0 0 0 4px var(--atlas-mint);
 }
+/* The ring of colors says that this one opens the color picker: inside it is the current color,
+   which is most often the same as the first swatch. */
 .draw-swatch-custom {
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: var(--atlas-card);
-  background: color-mix(in srgb, var(--atlas-ink) 45%, transparent);
+  border: 3px solid transparent;
+  background: conic-gradient(#ff5f57, #ffd23f, #4cd964, #34aadc, #7d6bff, #ff5fa2, #ff5f57) border-box;
 }
 /* A native colour input is a 22px control with a chrome-drawn border; scaling
    it up and clipping it is the only cross-browser way to make it fill the
@@ -416,13 +418,25 @@
  * enough to draw on. A phone on its side keeps the panel at the left instead:
  * a full-width strip would leave no map between the header and the time bar.
  * ------------------------------------------------------------------------- */
-@media (max-width: 760px) and (min-height: 591px) {
+@media (max-width: 499px), (max-width: 760px) and (min-height: 591px) {
   .atlas-draw {
     right: calc(var(--edge) + var(--atlas-inset-right));
     width: auto;
     max-height: min(46dvh, var(--available));
     padding: 10px;
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    gap: 10px 6px;
   }
+  .atlas-draw > * { grid-column: 1 / -1; }
+  /* Undo and Redo stand beside "Done", as pictures: their names are on the buttons. */
+  .draw-head { display: contents; }
+  .atlas-draw > .draw-history { grid-area: 1 / 2; }
+  .draw-head .draw-action { grid-area: 1 / 3; }
+  .draw-history .draw-action > span { display: none; }
+  /* A pin is placed, so its address box makes room for what to do with it. */
+  .draw-status:has(.draw-place) > :is(.draw-address, .draw-address + .draw-note) { display: none; }
   .draw-icons { grid-template-columns: repeat(9, 1fr); }
 }
 

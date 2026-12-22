@@ -31,8 +31,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- A KML, KMZ, GPX or GeoJSON file opened from Files, Drive or a mail app, or shared with
-                 Atlas from one. AtlasShellPlugin hands it to the viewer's importer. -->
+            <!-- A KML, KMZ, GPX or GeoJSON file that is opened from another app, or shared with Atlas
+                 from one. AtlasShellPlugin hands it to the viewer's importer. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -42,9 +42,9 @@
                 <data android:mimeType="application/gpx+xml" />
                 <data android:mimeType="application/geo+json" />
             </intent-filter>
-            <!-- Android has no type of its own for GPX and GeoJSON, so many apps share them under one
-                 of the last four. The filter above leaves those out: it would offer Atlas for every
-                 file of an unknown kind. -->
+            <!-- Android has no type of its own for GPX and GeoJSON, so Files and many other apps give
+                 them one of the last four. The filter above leaves those out: it would offer Atlas for
+                 every file of an unknown kind. From these apps the two can only be shared. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -82,8 +82,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Position is read only while the app is in the foreground, to show where the user is and to
-         raise a nearby-memory alert. Approximate is enough for the first, so precise is asked for
-         only when alerts are switched on. There is deliberately no ACCESS_BACKGROUND_LOCATION. -->
+         raise a nearby-memory alert. Approximate is enough for the first, so from Android 12 on
+         precise is asked for only when alerts are switched on. An older Android has one question for
+         both. There is deliberately no ACCESS_BACKGROUND_LOCATION. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 

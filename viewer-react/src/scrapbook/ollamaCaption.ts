@@ -8,6 +8,14 @@ const localModels = [
 ];
 const allowed = new Set([...localModels, 'gemma4:e4b', 'llava:7b', 'llava:latest', 'gemma3:12b']);
 
+/**
+ * The origin that Ollama has to be told to allow, or null for one that it allows by default: this
+ * device's own pages, and the desktop app on macOS and Linux (`tauri://localhost`).
+ */
+export function originToAllow({ protocol, hostname, origin }: Pick<Location, 'protocol' | 'hostname' | 'origin'> = location): string | null {
+  return /^https?:$/.test(protocol) && !['localhost', '127.0.0.1', '0.0.0.0'].includes(hostname) ? origin : null;
+}
+
 export async function localRequest(path: 'tags' | 'generate', signal: AbortSignal, payload?: object) {
   signal.throwIfAborted();
   const response = await fetch(endpoint + path, {

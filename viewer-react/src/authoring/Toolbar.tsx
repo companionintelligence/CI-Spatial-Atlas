@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type SVGProps } from 'react';
-import { TOOL_MODES, type AuthoringMode, type DraftSnapshot } from './draft.js';
+import { TOOL_MODES, shapeWord, type AuthoringMode, type DraftSnapshot } from './draft.js';
 import { MARKER_ICONS, isUsableCustomIcon } from './icons.js';
 import {
   describeMeasurement,
@@ -21,8 +21,10 @@ import {
   type AuthoringStyle,
 } from './style.js';
 import type { AuthoringSelection } from './store.js';
+import type { PinAddress } from './pinAddress.js';
 import type { GeoPlace } from '../memory/geocode.js';
 import { PlaceSearchNotice } from '../ui/PlaceSearchNotice.js';
+import { commandKeys } from '../ui/shortcuts.js';
 import '../theme/authoring.css';
 
 /**
@@ -76,11 +78,13 @@ export interface AuthoringToolbarProps {
 
   /** The address of the staged pin, and what the lookup is doing. */
   placeLabel?: string;
-  placeState?: 'idle' | 'looking' | 'found' | 'none';
+  placeState?: PinAddress['state'];
   onPlaceLabel?: (label: string) => void;
   /** Address search: rows to offer, and whether a query is in flight. */
   addressResults?: GeoPlace[];
   addressBusy?: boolean;
+  /** Why there are no rows. */
+  addressNotice?: string;
   onSearchAddress?: (query: string) => void;
   onUseAddress?: (place: GeoPlace) => void;
   /** Look up the staged pin's address, which sends its position to the geocoder. */
@@ -121,6 +125,8 @@ export interface AuthoringToolbarProps {
   open?: boolean;
   /** Closes the panel. On a phone it covers half the globe. */
   onDone?: () => void;
+  /** Something about the whole map that has to be known before going on. */
+  notice?: string;
 }
 
 /**
@@ -145,10 +151,11 @@ export function formatLatLon(lat: number, lon: number): string {
  * click, not a mystery pin — and the list clears once one is taken.
  */
 function AddressBox({
-  busy, results, onSearch, onUse,
+  busy, results, notice, onSearch, onUse,
 }: {
   busy: boolean;
   results: GeoPlace[];
+  notice?: string;
   onSearch?: (query: string) => void;
   onUse?: (place: GeoPlace) => void;
 }) {
@@ -175,6 +182,7 @@ function AddressBox({
           {busy ? 'Finding…' : 'Find'}
         </button>
       </form>
+      {notice && <p className="draw-place-name dim" role="status">{notice}</p>}
       {results.length > 0 && (
         <ul className="draw-address-results">
           {results.map((r) => (
@@ -209,7 +217,7 @@ export function AuthoringToolbar({
   mode, onMode,
   draft, onFinish, onCancel, onUndoVertex,
   placeLabel = '', placeState = 'idle', onPlaceLabel,
-  addressResults = [], addressBusy = false, onSearchAddress, onUseAddress, onFindAddress,
+  addressResults = [], addressBusy = false, addressNotice, onSearchAddress, onUseAddress, onFindAddress,
   style, onStyle,
   noteText, onNoteText,
   selection, onDelete,
@@ -219,7 +227,7 @@ export function AuthoringToolbar({
   units = 'metric', onUnits,
   canUndo = false, canRedo = false, undoLabel = null, redoLabel = null,
   onUndo, onRedo,
-  open = true, onDone,
+  open = true, onDone, notice,
 }: AuthoringToolbarProps) {
   const ids = useId();
   const [customIcon, setCustomIcon] = useState('');
@@ -260,6 +268,7 @@ export function AuthoringToolbar({
           <button type="button" className="draw-action" onClick={onDone}>Done</button>
         </header>
       )}
+      {notice && <p className="draw-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{notice}</span></p>}
       <div className="draw-modes" role="group" aria-label="Drawing mode">
         {TOOL_MODES.map((m) => (
           <button
@@ -302,7 +311,7 @@ export function AuthoringToolbar({
         >
           <UndoIcon aria-hidden="true" />
           <span>Undo</span>
-          <kbd>{'\u2318/Ctrl Z'}</kbd>
+          <kbd>{commandKeys('Z')}</kbd>
         </button>
         <button
           type="button"
@@ -322,13 +331,13 @@ export function AuthoringToolbar({
         <div className="draw-status draw-measure">
           {/* Which a click means, decided before anything that depends on it —
               same reasoning as putting the address box above a marker's
-              coordinates rather than below. "Click points" changes what a
+              coordinates rather than below. "Pins" changes what a
               click on the globe DOES, so the control for it has to be seen
               before the first click, not discovered after one goes the wrong
               way. */}
           {measuring ? (
             <div className="draw-field">
-              <span className="draw-label" id={`${ids}-measure-mode`}>How to pick points</span>
+              <span className="draw-label" id={`${ids}-measure-mode`}>Measure between</span>
               <div className="draw-measure-mode" role="group" aria-labelledby={`${ids}-measure-mode`}>
                 {MEASURE_MODES.map((m) => (
                   <button
@@ -365,7 +374,7 @@ export function AuthoringToolbar({
           ) : null}
 
           {measuring ? (
-            <div className="draw-row">
+            <div className="draw-row draw-finish">
               <button
                 type="button"
                 className="draw-action primary"
@@ -373,7 +382,6 @@ export function AuthoringToolbar({
                 disabled={draft.vertexCount < 2}
               >
                 Take reading
-                <kbd>Enter</kbd>
               </button>
               <button
                 type="button"
@@ -382,7 +390,6 @@ export function AuthoringToolbar({
                 disabled={draft.vertexCount === 0}
               >
                 Undo point
-                <kbd>Backspace</kbd>
               </button>
             </div>
           ) : null}
@@ -447,6 +454,7 @@ export function AuthoringToolbar({
             <AddressBox
               busy={addressBusy}
               results={addressResults}
+              notice={addressNotice}
               onSearch={onSearchAddress}
               onUse={onUseAddress}
             />
@@ -495,7 +503,10 @@ export function AuthoringToolbar({
               <p className="draw-coords">
                 {formatLatLon(draft.point.lat, draft.point.lon)}
               </p>
-              {placeState === 'idle' && onFindAddress && (
+              {placeState === 'failed' && (
+                <p className="draw-place-name dim" role="status">The address could not be looked up. Try again.</p>
+              )}
+              {(placeState === 'idle' || placeState === 'failed') && onFindAddress && (
                 <button type="button" className="draw-action" onClick={onFindAddress}>Find the address</button>
               )}
               {placeState === 'looking' && <p className="draw-place-name dim">Looking up the address…</p>}
@@ -513,7 +524,8 @@ export function AuthoringToolbar({
             </div>
           )}
 
-          <div className="draw-row">
+          {/* The press on the globe places a note, so there is nothing to finish or undo. */}
+          {mode !== 'note' && <div className="draw-row draw-finish">
             <button
               type="button"
               className="draw-action primary"
@@ -533,7 +545,7 @@ export function AuthoringToolbar({
             <button type="button" className="draw-action" onClick={onCancel}>
               Cancel
             </button>
-          </div>
+          </div>}
           {draft.warning ? (
             <p className="draw-warning" role="alert">
               <WarnIcon aria-hidden="true" />
@@ -546,8 +558,8 @@ export function AuthoringToolbar({
       {selection?.kind === 'item' ? (
         <div className="draw-status">
           <p className="draw-count">
-            Selected <b>{selectedItem?.title ?? selection.id}</b>
-            {selectedItem ? ` · ${selectedItem.type}` : ''}
+            Selected: <b>{selectedItem?.title ?? shapeWord(selectedItem?.type)}</b>
+            {selectedItem?.title ? ` · ${shapeWord(selectedItem.type)}` : ''}
           </p>
           <p className="draw-note">Drag a point to reshape it, or the middle handle to move it.</p>
           <div className="draw-row">
@@ -578,7 +590,7 @@ export function AuthoringToolbar({
         <div className="draw-style" role="group" aria-label="Style">
           <div className="draw-field">
             <span className="draw-label" id={`${ids}-colour`}>
-              {showFill ? 'Fill colour' : 'Colour'}
+              {showFill ? 'Fill color' : 'Color'}
             </span>
             <div className="draw-swatches" role="group" aria-labelledby={`${ids}-colour`}>
               {STYLE_SWATCHES.map((s) => (
@@ -596,8 +608,11 @@ export function AuthoringToolbar({
                   onClick={() => onStyle({ color: s.hex })}
                 />
               ))}
-              <label className="draw-swatch draw-swatch-custom" title="Custom colour">
-                <span className="draw-sr">Custom colour</span>
+              <label
+                className={`draw-swatch draw-swatch-custom${STYLE_SWATCHES.some((s) => sameColour(style.color, s.hex)) ? '' : ' active'}`}
+                title="Custom color"
+              >
+                <span className="draw-sr">Custom color</span>
                 <input
                   type="color"
                   value={hexOrDefault(style.color)}
@@ -654,7 +669,7 @@ export function AuthoringToolbar({
                 {style.fillOpacity === 0 ? <p className="draw-note">Outline only.</p> : null}
               </div>
               <div className="draw-field">
-                <span className="draw-label" id={`${ids}-outline`}>Outline colour</span>
+                <span className="draw-label" id={`${ids}-outline`}>Outline color</span>
                 <div className="draw-swatches" role="group" aria-labelledby={`${ids}-outline`}>
                   {STYLE_SWATCHES.map((s) => (
                     <button

@@ -29,6 +29,8 @@ import { kmlFromKmz } from './kmz.js';
 
 export interface ImportedFile {
   fileName: string;
+  /** Tells it from another file with the same name. See `fileKey`. */
+  key?: string;
   format: InteropFormat;
   items: Item[];
   /** The validated document, for opening a single Story over the sample. */
@@ -74,6 +76,14 @@ const SNIFF_BYTES = 4096;
  * the format→importer decision is testable without a DOM.
  */
 export function importText(fileName: string, text: string): ImportedFile {
+  const file = parse(fileName, text);
+  const key = fileKey(fileName, text);
+  // A story keeps its own ids, because its scenes go by them.
+  if (file.story) return { ...file, key };
+  return { ...file, key, items: file.items.map((item) => ({ ...item, id: `${item.id}-${key}` })) };
+}
+
+function parse(fileName: string, text: string): ImportedFile {
   const format = detectFormat(fileName, text.slice(0, SNIFF_BYTES));
   const idPrefix = safeIdPrefix(fileName);
 
@@ -139,15 +149,12 @@ export async function importFiles(files: readonly File[]): Promise<ImportResult>
 }
 
 /**
- * Item ids must stay unique across imports — dropping the same file twice, or
- * two files that both use `<Placemark id="1">`, would otherwise collide and the
- * second silently win in any id-keyed lookup. Deriving the prefix from the file
- * name keeps ids readable while making collisions require the same file name
- * *and* the same inner id.
+ * The part of an item's id that a person can recognize: the file's name.
  *
  * Kept NCName-safe (letters, digits, `-`, `_`, `.`, not leading with a digit)
  * because these ids go back out through `storyToKml`, where `xsd:ID` rejects
- * anything else.
+ * anything else. That drops much of some names: a date and `京都` both leave
+ * `import`. `fileKey` is what keeps the ids of two files apart.
  */
 export function safeIdPrefix(fileName: string): string {
   const stem = fileName.replace(/\.[^.]+$/, '');
@@ -155,8 +162,23 @@ export function safeIdPrefix(fileName: string): string {
   return cleaned.slice(0, 40) || 'import';
 }
 
+/**
+ * A short fingerprint of a file's name and text, which ends the id of every item
+ * in it. So two files do not hide each other's items, even when they share a name
+ * or both use `<Placemark id="1">`. A file opened again has the ids it had, and
+ * the scenes and scrapbooks that use its items still find them.
+ */
+export function fileKey(fileName: string, text: string): string {
+  let hash = 0x811c9dc5;
+  // Part by part: joining them would hold the text of a large file twice.
+  for (const part of [fileName, text]) {
+    for (let i = 0; i < part.length; i += 1) hash = Math.imul(hash ^ part.charCodeAt(i), 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 function describe(err: unknown): string {
-  if (err instanceof SyntaxError) return `Not valid JSON — ${err.message}`;
+  if (err instanceof SyntaxError) return `Not valid JSON: ${err.message}`;
   if (err instanceof Error) return err.message;
   return String(err);
 }

@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type * as Cesium from 'cesium';
 import type { Camera, Item, Story } from '@companion-atlas/story';
 import { createAuthoringController, type AuthoringController } from './controller.js';
 import { createDraft, snapshot, type AuthoringMode, type DraftSnapshot } from './draft.js';
 import { describeCamera } from './camera.js';
-import { geocode, type GeoPlace } from '../memory/geocode.js';
+import { findPlaces, type GeoPlace } from '../memory/geocode.js';
+import { useOtherWindows } from '../story/otherWindows.js';
 import { createHistory, summarize, type HistorySummary } from './history.js';
 import type { Measurement, MeasureMode, MeasureUnits } from './measure.js';
 import { createPinAddress, NO_ADDRESS } from './pinAddress.js';
 import { DEFAULT_STYLE, mergeStyle, type AuthoringStyle } from './style.js';
 import { storyIds, type AuthoringSelection } from './store.js';
-import { hydrateItems, readItems, writeItems, type AuthoringStorage } from './persist.js';
+import { hydrateItems, keyFor, readItems, writeItems, type AuthoringStorage } from './persist.js';
 import type { AuthoringToolbarProps } from './Toolbar.js';
 
 /** Stable across renders, so a caller who never passes `hiddenCategories`
@@ -94,6 +95,8 @@ export interface UseAuthoringOptions {
   /** Notified when the user picks something — including memory pins and places,
    *  so the app's existing selection state can follow one model. */
   onSelect?: (selection: AuthoringSelection | null) => void;
+  /** Notified when the user picks a finished note while `enabled` is false. */
+  onReadNote?: (note: Item & { type: 'note' }) => void;
   /** Pass `false` when the drawn items are merged into the rendered story and
    *  drawn by its CZML instead — see `AuthoringControllerOptions.renderItems`,
    *  which explains why the two must not both be on. */
@@ -138,8 +141,13 @@ export interface AuthoringControl {
   selection: AuthoringSelection | null;
   select: (selection: AuthoringSelection | null) => void;
   items: Item[];
+  /** The last change did not fit into this device's storage, or that is switched off. */
+  notKept: boolean;
   setItems: (items: Item[]) => void;
   finish: () => void;
+  /** Before the panel closes: place the shape in progress if it is complete. False to stay open,
+   *  see `AuthoringController.settle`. */
+  settle: () => boolean;
   cancel: () => void;
   /** Take back the last point of the shape IN PROGRESS. Not `undo` — see the
    *  header of `history.ts`. */
@@ -185,6 +193,7 @@ export function useAuthoring(
   const [noteText, setNoteTextState] = useState('');
   const [selection, setSelectionState] = useState<AuthoringSelection | null>(null);
   const [items, setItemsState] = useState<Item[]>([]);
+  const [notKept, setNotKept] = useState(false);
   const [camera, setCamera] = useState<Camera | null>(null);
   const [ready, setReady] = useState(false);
   const [measurement, setMeasurementState] = useState<Measurement | null>(null);
@@ -194,6 +203,7 @@ export function useAuthoring(
   const [address, setAddress] = useState(NO_ADDRESS);
   const [addressResults, setAddressResults] = useState<GeoPlace[]>([]);
   const [addressBusy, setAddressBusy] = useState(false);
+  const [addressNotice, setAddressNotice] = useState('');
 
   const controllerRef = useRef<AuthoringController | null>(null);
   /** Mirrored into the controller so the name is on the item the *next* commit
@@ -236,6 +246,8 @@ export function useAuthoring(
   onItemsChangeRef.current = options.onItemsChange;
   const onSelectRef = useRef(options.onSelect);
   onSelectRef.current = options.onSelect;
+  const onReadNoteRef = useRef(options.onReadNote);
+  onReadNoteRef.current = options.onReadNote;
   const onMeasureRef = useRef(options.onMeasure);
   onMeasureRef.current = options.onMeasure;
   /** Read at construction only, like `enabled` — every later change goes
@@ -245,6 +257,10 @@ export function useAuthoring(
   unitsRef.current = units;
   const measureModeRef = useRef(measureMode);
   measureModeRef.current = measureMode;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const noteTextRef = useRef(noteText);
+  noteTextRef.current = noteText;
   /** Read at construction only, like `enabled` — every later change goes
    *  through `setHiddenCategories` on the live controller, below. */
   const hiddenCategoriesRef = useRef(hiddenCategories);
@@ -273,7 +289,7 @@ export function useAuthoring(
         // Persist from here rather than from an effect on `[items, scope]`:
         // this fires only for a change the user actually made, under the scope
         // that was in force when they made it.
-        writeItems(scopeRef.current, next, storageRef.current);
+        setNotKept(!writeItems(scopeRef.current, next, storageRef.current));
         onItemsChangeRef.current?.(next);
         // A change that replaced the selected item's geometry leaves the stale
         // copy in `selection.item`; re-read it so a style panel bound to the
@@ -303,6 +319,7 @@ export function useAuthoring(
         setStyleState(controller.getStyle());
         onSelectRef.current?.(next);
       },
+      onReadNote: (note) => onReadNoteRef.current?.(note),
       onDraft: setDraft,
       onMeasure: (next) => {
         setMeasurementState(next);
@@ -315,6 +332,9 @@ export function useAuthoring(
     });
     controllerRef.current = controller;
     setReady(true);
+    // The tool and the text that someone chose while the globe was still loading.
+    controller.setNoteText(noteTextRef.current);
+    controller.setMode(modeRef.current);
     // Adopt anything already drawn. Until the user has touched the set, that is
     // the story's own shapes with whatever we hydrated merged on top; once they
     // have, what we hold IS the set — re-merging the story here would undo a
@@ -380,7 +400,7 @@ export function useAuthoring(
    * save. Anything in the story that was never drawn in this browser survives
    * the merge rather than being replaced by an empty bucket.
    */
-  useEffect(() => {
+  const hydrate = useCallback(() => {
     const next = hydrateItems(storyRef.current, readItems(scope, storageRef.current));
     // A new scope means a new set, edited or not: whatever the user did under
     // the previous account is that account's, and is already written there.
@@ -400,8 +420,10 @@ export function useAuthoring(
     // does not re-run hydration, because the controller effect adopts its
     // authored items itself and re-reading here would clobber a shape the user
     // drew in the meantime.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
+  // A layout effect, so that an effect that frames the new map already has its drawings.
+  useLayoutEffect(hydrate, [hydrate]);
+  useOtherWindows(keyFor(scope), hydrate);
 
   const setMode = useCallback((next: AuthoringMode) => {
     controllerRef.current?.setMode(next);
@@ -438,10 +460,11 @@ export function useAuthoring(
     setItemsState(next);
     // Loading a saved story replaces the drawn set, so the bucket has to follow
     // it — otherwise the next reload would resurrect the shapes it replaced.
-    writeItems(scopeRef.current, next, storageRef.current);
+    setNotKept(!writeItems(scopeRef.current, next, storageRef.current));
   }, []);
 
   const finish = useCallback(() => { controllerRef.current?.finish(); }, []);
+  const settle = useCallback(() => controllerRef.current?.settle() ?? true, []);
   const cancel = useCallback(() => {
     controllerRef.current?.cancel();
     setModeState(controllerRef.current?.getMode() ?? 'idle');
@@ -481,8 +504,14 @@ export function useAuthoring(
     const q = query.trim();
     if (!allowGeocoding || q.length < 2) { setAddressResults([]); return; }
     setAddressBusy(true);
+    setAddressNotice('');
     try {
-      setAddressResults(await geocode(q, { limit: 5 }));
+      const places = await findPlaces(q, { limit: 5 });
+      setAddressResults(places);
+      if (!places.length) setAddressNotice('No matching places.');
+    } catch {
+      setAddressResults([]);
+      setAddressNotice('Atlas could not search for places. Check your connection and try again.');
     } finally {
       setAddressBusy(false);
     }
@@ -534,6 +563,7 @@ export function useAuthoring(
     onFindAddress: allowGeocoding && mode === 'marker' ? () => { void pin.find(); } : undefined,
     addressResults,
     addressBusy,
+    addressNotice,
     onSearchAddress: allowGeocoding ? (q: string) => { void searchAddress(q); } : undefined,
     onUseAddress: useAddress,
     selection,
@@ -557,7 +587,7 @@ export function useAuthoring(
     mode, setMode, draft, finish, cancel, undoVertex, style, setStyle,
     noteText, setNoteText, selection, deleteSelected, captureCamera, camera, enabled,
     measurement, clearMeasurement, units, setUnits, measureMode, setMeasureMode, historyState, undo, redo,
-    address, pin, addressResults, addressBusy, searchAddress, useAddress, allowGeocoding,
+    address, pin, addressResults, addressBusy, addressNotice, searchAddress, useAddress, allowGeocoding,
   ]);
 
   return {
@@ -568,8 +598,8 @@ export function useAuthoring(
     style, setStyle,
     noteText, setNoteText,
     selection, select,
-    items, setItems,
-    finish, cancel, undoVertex, deleteSelected,
+    items, setItems, notKept,
+    finish, settle, cancel, undoVertex, deleteSelected,
     measurement, clearMeasurement, units, setUnits, measureMode, setMeasureMode,
     undo, redo,
     canUndo: historyState.canUndo,

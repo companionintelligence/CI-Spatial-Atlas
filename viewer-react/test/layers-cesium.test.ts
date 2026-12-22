@@ -12,7 +12,7 @@
  *   - the time dimension quantising to the day, so a clock tick does not
  *     rebuild the provider and throw the tile cache away.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
 import {
   ATLAS_LAYER_TAG,
@@ -141,13 +141,33 @@ describe('imagery providers', () => {
       .toBe('<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>');
   });
 
+  it('keeps the words of a credit as words', () => {
+    // A layer can come with a story that somebody else shared, and Cesium draws a credit as HTML.
+    const html = (over: Partial<LayerAttribution>) =>
+      createImageryProvider(layer({ attribution: { text: '<style>input { color: red }</style>', ...over } })).credit!.html;
+    expect(html({})).toBe('&lt;style&gt;input { color: red }&lt;/style&gt;');
+    expect(html({ text: 'A', url: 'https://a.example/" style="position:fixed;inset:0' }))
+      .toBe('<a href="https://a.example/&quot;style=&quot;position:fixed;inset:0">A</a>');
+    expect(html({ text: 'A', url: 'javascript:alert(1)' })).toBe('A');
+  });
+
+  it('gives a catalog map the links its source asks for, and only that map', () => {
+    const streets = layerFromCatalog(LAYER_CATALOG.find((e) => e.id === 'eox-osm')!);
+    const links = (l: AtlasLayer) => [...createImageryProvider(l).credit!.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    expect(links(streets)).toEqual([
+      'https://maps.eox.at', 'https://www.openstreetmap.org/copyright', 'https://eox.at', 'https://github.com/mapserver/basemaps',
+    ]);
+    expect(links({ ...streets, url: 'https://tiles.example/{z}/{x}/{y}.png', format: 'xyz' })).toEqual([streets.attribution!.url]);
+  });
+
   it('builds every raster entry in the catalog', () => {
     for (const entry of LAYER_CATALOG) {
       const l = layerFromCatalog(entry);
       if (l.format === 'geojson' || l.format === 'kml' || l.format === 'czml') continue;
       if (l.format === '3d-tiles' || l.format === 'gaussian-splat' || l.format === 'quantized-mesh') continue;
       const p = createImageryProvider(l);
-      expect(p.credit?.html, entry.id).toContain(entry.attribution.text);
+      const words = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&');
+      expect(words(p.credit!.html), entry.id).toBe(words(entry.credit ?? entry.attribution.text));
       expect(p.credit?.showOnScreen, entry.id).toBe(true);
       expect(p.tilingScheme, entry.id).toBeInstanceOf(Cesium.WebMercatorTilingScheme);
     }
@@ -164,10 +184,85 @@ describe('the time dimension', () => {
     expect(resolvedDimensions(daily, Date.UTC(2019, 3, 1, 23, 59))).toEqual({ Time: '2019-04-01' });
   });
 
+  it('asks for the last day of a source that has ended when no clock runs', () => {
+    const terra = layerFromCatalog(LAYER_CATALOG.find((e) => e.id === 'gibs-modis-truecolor')!);
+    expect(resolvedDimensions(terra, null)).toEqual({ Time: '2026-11-30' });
+  });
+
   it('leaves a static dimension alone', () => {
     const fixed = layer({ options: { dimensions: { Time: '2012-01-01' } } });
     expect(resolvedDimensions(fixed, Date.UTC(2019, 3, 1))).toEqual({ Time: '2012-01-01' });
     expect(resolvedDimensions(layer(), Date.UTC(2019, 3, 1))).toBeUndefined();
+  });
+});
+
+describe('a layer whose source does not answer', () => {
+  const setUp = () => {
+    const viewer = {
+      scene: { requestRender: vi.fn() },
+      imageryLayers: new Cesium.ImageryLayerCollection(),
+      dataSources: { add: vi.fn(async () => {}), remove: vi.fn() },
+      creditDisplay: { addStaticCredit: vi.fn(), removeStaticCredit: vi.fn() },
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      isDestroyed: () => false,
+    };
+    const told = vi.fn();
+    const scene = createLayerScene(viewer as unknown as Cesium.Viewer, (ids) => told([...ids]));
+    return { viewer, scene, told };
+  };
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('is reported once, and no longer after it is removed', async () => {
+    const load = vi.spyOn(Cesium.GeoJsonDataSource, 'load').mockRejectedValue(new Error('blocked'));
+    const { scene, told } = setUp();
+    const walks = layer({ id: 'walks', format: 'geojson', url: 'https://example.test/walks.geojson' });
+    scene.sync([walks], 0);
+    await vi.waitFor(() => expect(told).toHaveBeenLastCalledWith(['walks']));
+    scene.sync([walks], 1);
+    expect(load).toHaveBeenCalledOnce();
+    scene.sync([]);
+    expect(told.mock.calls).toEqual([[['walks']], [[]]]);
+  });
+
+  it('is told apart from a map with a missing tile by its first picture', async () => {
+    const { viewer, scene, told } = setUp();
+    scene.sync([layer()]);
+    const provider = viewer.imageryLayers.get(0).imageryProvider;
+    provider.errorEvent.raiseEvent({});
+    expect(told).toHaveBeenLastCalledWith(['l']);
+    vi.spyOn(Cesium.ImageryProvider, 'loadImage').mockResolvedValue({} as ImageBitmap);
+    await provider.requestImage(0, 0, 0);
+    expect(told).toHaveBeenLastCalledWith([]);
+    provider.errorEvent.raiseEvent({});
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not have Cesium prepare more squares than it shows, whatever its story says', () => {
+    const { viewer, scene } = setUp();
+    scene.sync([layer({ options: { minimumLevel: 22, maximumLevel: -1, tileWidth: 1, tileHeight: 1 } })]);
+    const { imageryProvider } = viewer.imageryLayers.get(0);
+    expect(imageryProvider.minimumLevel).toBe(0);
+    expect(imageryProvider.maximumLevel).toBe(0);
+    expect([imageryProvider.tileWidth, imageryProvider.tileHeight]).toEqual([128, 128]);
+  });
+
+  it('is not mounted again on every tick when Cesium refuses it', () => {
+    const { viewer, scene, told } = setUp();
+    vi.spyOn(viewer.imageryLayers, 'add').mockImplementation(() => { throw new Error('refused'); });
+    scene.sync([layer()], 0);
+    scene.sync([layer()], 1);
+    expect(told.mock.calls).toEqual([[['l']]]);
+    expect(console.error).toHaveBeenCalledOnce();
+  });
+
+  it('puts the credit of a terrain on the map while it is the ground', () => {
+    vi.spyOn(Cesium.CesiumTerrainProvider, 'fromUrl').mockReturnValue(new Promise(() => {}));
+    const { viewer, scene } = setUp();
+    scene.sync([layer({ format: 'quantized-mesh', url: 'https://example.test/terrain', attribution: { text: '© Survey' } })]);
+    expect(viewer.creditDisplay.addStaticCredit.mock.calls[0]![0].html).toBe('© Survey');
+    scene.sync([]);
+    expect(viewer.creditDisplay.removeStaticCredit).toHaveBeenCalledOnce();
   });
 });
 

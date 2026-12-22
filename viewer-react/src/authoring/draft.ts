@@ -30,6 +30,11 @@ export type AuthoringMode = 'idle' | 'marker' | 'line' | 'polygon' | 'note' | 'm
 /** The modes that actually place geometry, in toolbar order. */
 export const DRAW_MODES: readonly AuthoringMode[] = ['marker', 'line', 'polygon', 'note'];
 
+const SHAPE_WORD: Record<string, string> = { marker: 'marker', note: 'note', line: 'line', polygon: 'area' };
+
+/** What people see for each kind of drawing: a polygon is an "area" everywhere. */
+export const shapeWord = (type?: string): string => (type && SHAPE_WORD[type]) || 'shape';
+
 /**
  * `measure` is a mode, and it is deliberately NOT in `DRAW_MODES`.
  *
@@ -62,6 +67,12 @@ export const MIN_VERTICES: Record<AuthoringMode, number> = {
   line: 2,
   polygon: 3,
   measure: 2,
+};
+
+/** "An area needs at least 3 points." */
+export const needsPoints = (mode: AuthoringMode): string => {
+  const min = MIN_VERTICES[mode];
+  return `${mode === 'polygon' ? 'An' : 'A'} ${shapeWord(mode)} needs at least ${min} point${min === 1 ? '' : 's'}.`;
 };
 
 /**
@@ -359,7 +370,7 @@ export function finishDraft(draft: DraftState, opts: FinishOptions): DraftResult
     return {
       ok: false,
       reason: 'too-few-vertices',
-      message: `A ${mode} needs at least ${min} point${min === 1 ? '' : 's'}.`,
+      message: needsPoints(mode),
     };
   }
 

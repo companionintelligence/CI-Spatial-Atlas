@@ -143,6 +143,7 @@
 .laym-credit a { color: var(--atlas-teal); text-decoration: none; }
 .laym-credit a:hover { text-decoration: underline; }
 .laym-credit .laym-licence { color: var(--atlas-fg); }
+.laym-failed { flex: 1 0 100%; color: var(--atlas-dusk); line-height: 1.4; }
 
 /* ---- add by URL ---------------------------------------------------------- */
 .laym-form { display: flex; flex-direction: column; gap: 6px; }

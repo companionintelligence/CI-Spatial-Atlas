@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin } from 'vite';
+import type { CSSOptions, Plugin } from 'vite';
 import cesium from 'vite-plugin-cesium';
 
 const require = createRequire(import.meta.url);
@@ -32,6 +32,44 @@ export function withoutHeadsetEmulator(): Plugin {
     },
     load(id) {
       return id === EMPTY ? 'export const emulate = () => undefined;' : null;
+    },
+  };
+}
+
+// ---- hover styles ---------------------------------------------------------------
+
+type PostcssPlugins = NonNullable<Exclude<NonNullable<CSSOptions['postcss']>, string>['plugins']>;
+
+/** The part of a selector that applies without hovering, if any. */
+function withoutHover(selector: string): string | undefined {
+  const rest = selector.replace(/:is\(((?:[^()]|\([^()]*\))*)\)/g, (_list, items: string) => {
+    const kept = items.split(/,(?![^(]*\))/).map((item) => item.trim()).filter((item) => !item.includes(':hover'));
+    return kept.length ? `:is(${kept.join(', ')})` : ':hover';
+  });
+  return rest.includes(':hover') ? undefined : rest;
+}
+
+/**
+ * Hover styles only for a pointer that can hover.
+ *
+ * A finger leaves `:hover` on what it tapped until it taps something else, so the button of a panel
+ * that had just closed went on looking pressed. Each such rule moves into `@media (hover: hover)`.
+ * Its other selectors, `[aria-pressed=true]` for one, still apply everywhere.
+ */
+export function hoverForPointers(): PostcssPlugins[number] {
+  return {
+    postcssPlugin: 'atlas-hover-for-pointers',
+    Once(root, { AtRule }) {
+      const media = '(hover: hover)';
+      root.walkRules(/:hover/, (rule) => {
+        const { parent } = rule;
+        if (parent?.type === 'atrule' && 'params' in parent && parent.params === media) return;
+        const everywhere = rule.selectors.map(withoutHover).filter((selector) => selector !== undefined);
+        if (everywhere.length) rule.before(rule.clone({ selectors: everywhere }));
+        const query = new AtRule({ name: 'media', params: media });
+        rule.before(query);
+        query.append(rule);
+      });
     },
   };
 }
@@ -107,8 +145,8 @@ const NOTICES_SCRIPT = fileURLToPath(new URL('../../scripts/third-party-notices.
 
 /**
  * Writes the licences of everything in the bundle to licenses/ in the output. The phone and desktop
- * builds put more in their apps than this bundle: they make fuller notices first and name the folder
- * in ATLAS_NOTICES_DIR.
+ * builds put more in their apps than this bundle, and the website lists the Quest package too: they
+ * make fuller notices first and name the folder in ATLAS_NOTICES_DIR.
  */
 export function licenceNotices(): Plugin {
   let out = '';

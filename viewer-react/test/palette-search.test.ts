@@ -199,8 +199,13 @@ describe('what somebody types stays here until they ask for places', () => {
     const { placeLookup } = await load();
     for (const scope of ['both', 'place'] as const) {
       expect(placeLookup(scope, 'p', 'p')).toBe('no');
-      expect(placeLookup(scope, '48.85, 2.29', '48.85, 2.29')).toBe('no');
+      for (const text of ['48', '48.85', '48.85, 2.29', '-21.9', '48N 2E', '48 2']) expect(placeLookup(scope, text, text), text).toBe('no');
     }
+  });
+
+  it('looks up a postcode or a house number', async () => {
+    const { placeLookup } = await load();
+    for (const text of ['94103', '10115', 'SE1 5EW', '1600', '114 55']) expect(placeLookup('both', text, text), text).toBe('send');
   });
 
   it('puts the offer where the places will be, and Enter takes it when no memory matches', async () => {

@@ -67,7 +67,7 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
       <button ref={closeRef} className="lb-close" aria-label="Close" onClick={onClose}>✕</button>
       <figure className="lb-figure" onClick={(e) => e.stopPropagation()}>
         {broken === (videoUrl || url) && (videoUrl || url)
-          ? <p role="status">This file could not load. Reopen the map to refresh a private link.</p>
+          ? <p role="status">This file could not be loaded. Check your connection, then reload Atlas.</p>
           : videoUrl
           ? <video key={memory.id} src={videoUrl} onError={() => setBroken(videoUrl)} poster={mediaThumb(memory)} className="lb-media" controls autoPlay playsInline preload="metadata" tabIndex={0} aria-label={memory.title} />
           : url

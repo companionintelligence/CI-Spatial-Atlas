@@ -43,15 +43,19 @@ export function DisconnectMemory() {
  * What the person can do about a sign-in that Atlas has forgotten and could not end. It is gone from
  * the page behind this dialog too, so every way to close it has to load Atlas again.
  */
-export function StillListedDialog({ title, left: { kind, href }, onDone }: {
-  title: string; left: StillListed; onDone: () => void;
+export function StillListedDialog({ title, left: { kind, href }, replaced = false, onDone }: {
+  title: string; left: StillListed;
+  /** A new connection has taken its place. */
+  replaced?: boolean;
+  onDone: () => void;
 }) {
+  const your = replaced ? 'your earlier' : 'your';
   return (
     <MemoryDialog title={title} onClose={onDone}>
       <div className="mc-flow">
         <p>{kind === 'approval'
-          ? 'Atlas has forgotten your approval, but could not tell Companion. To end it everywhere, open Devices in your Companion account settings and remove Atlas.'
-          : 'Atlas has forgotten your sign-in, but could not tell your Memory. To end it everywhere, open the API keys in your Memory settings and remove Companion Atlas.'}</p>
+          ? `Atlas has forgotten ${your} approval, but could not tell Companion. To end it everywhere, open Devices in your Companion account settings and remove Atlas.`
+          : `Atlas has forgotten ${your} sign-in, but could not tell ${replaced ? 'that' : 'your'} Memory. To end it everywhere, open the API keys in ${replaced ? 'its' : 'your Memory'} settings and remove Companion Atlas.`}</p>
         {href && <a className="mc-primary" href={href} target="_blank" rel="noopener noreferrer">
           {kind === 'approval' ? 'Open Devices' : 'Open Memory settings'} <span aria-hidden="true">↗</span>
         </a>}

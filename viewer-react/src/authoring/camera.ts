@@ -1,4 +1,4 @@
-import type { Camera } from '@companion-atlas/story';
+import type { Camera, GeoPoint } from '@companion-atlas/story';
 import type { MeasureUnits } from './measure.js';
 
 /**
@@ -151,6 +151,33 @@ export function poseFromCamera(camera: Camera | null | undefined): CameraPose | 
 /** The framing `AtlasApp.flyTo` uses for a memory, reused so a story with no
  *  camera height does not put the viewer underground. */
 export const DEFAULT_HEIGHT_M = 1_800_000;
+
+const EARTH_RADIUS_M = 6_371_000;
+
+/**
+ * The place a saved view shows: where the middle of the picture meets the ground, or the point under
+ * the camera when it looks past the globe. A round Earth without hills is close enough for a pin.
+ */
+export function placeInView(camera: Camera | null | undefined): GeoPoint | undefined {
+  if (camera?.location) return camera.location;
+  if (!hasLonLat(camera)) return undefined;
+  const { lat, lon } = camera;
+  const tilt = (90 + clampPitchDeg(camera.pitch ?? -90)) / DEG; // from straight down
+  const reach = (1 + (camera.height ?? DEFAULT_HEIGHT_M) / EARTH_RADIUS_M) * Math.sin(tilt);
+  if (tilt >= Math.PI / 2 || !(reach >= 0 && reach < 1)) return { lat, lon };
+
+  const along = Math.asin(reach) - tilt; // the way over the ground, as an angle at the Earth's center
+  const heading = (camera.heading ?? 0) / DEG;
+  const from = lat / DEG;
+  const to = Math.asin(Math.sin(from) * Math.cos(along) + Math.cos(from) * Math.sin(along) * Math.cos(heading));
+  const east = Math.atan2(
+    Math.sin(heading) * Math.sin(along) * Math.cos(from), Math.cos(along) - Math.sin(from) * Math.sin(to),
+  );
+  return { lat: round(to * DEG, LONLAT_DP), lon: round(((lon + east * DEG + 540) % 360) - 180, LONLAT_DP) };
+}
+
+const hasLonLat = (camera: Camera | null | undefined): camera is Camera & { lat: number; lon: number } =>
+  Number.isFinite(camera?.lat) && Number.isFinite(camera?.lon);
 
 /**
  * A one-line human summary of a captured camera, for the toolbar's

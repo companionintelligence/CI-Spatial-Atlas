@@ -3,6 +3,7 @@ import type { AtlasMemory } from '../src/model/atlasModel.js';
 import type { MemoryWeather } from '../src/memory/weather.js';
 import { describePhoto } from '../src/scrapbook/photoCaption.js';
 import { appendPhotoDescription, captionSeed, maxCaptionLength, polishCaption } from '../src/scrapbook/captions.js';
+import { originToAllow } from '../src/scrapbook/ollamaCaption.js';
 
 const visit: AtlasMemory = {
   id: 'visit', title: 'The bridge', place: 'New York', timeMs: 10000, gradient: '',
@@ -50,6 +51,16 @@ describe('offline caption editing', () => {
 });
 
 describe('explicit loopback inference', () => {
+  it('names the page that Ollama has to allow, where it does not by default', () => {
+    const from = (protocol: string, hostname: string, port = '') =>
+      originToAllow({ protocol, hostname, origin: `${protocol}//${hostname}${port}` });
+    expect(from('http:', 'tauri.localhost')).toBe('http://tauri.localhost'); // the Windows app
+    expect(from('https:', 'atlas.ci.computer')).toBe('https://atlas.ci.computer');
+    expect(from('tauri:', 'localhost')).toBeNull(); // the Mac and Linux apps
+    expect(from('http:', 'localhost', ':4174')).toBeNull();
+    expect(from('http:', '127.0.0.1', ':4174')).toBeNull();
+  });
+
   it('uses only an installed local model, with the editable note and no URL, cookie, stored credential or redirect', async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ models: [model] }))

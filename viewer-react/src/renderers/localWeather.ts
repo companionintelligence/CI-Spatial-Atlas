@@ -82,6 +82,26 @@ function precipitation(viewer: Cesium.Viewer, preset: HistoricalAtmospherePreset
   };
 }
 
+/** What a Cesium scene hands its objects each frame, as far as the clouds need it. */
+interface Frame { commandList: { boundingVolume?: Cesium.BoundingSphere }[] }
+
+/**
+ * Cesium's clouds, with the bounds it leaves out. A device that sorts see-through things by distance,
+ * as many iPhones and a few Android phones do, fails on a thing without bounds, and the whole map stops.
+ */
+export function boundedClouds(clouds: Cesium.CloudCollection, bounds: Cesium.BoundingSphere) {
+  const drawn = clouds as unknown as { update(frame: Frame): void };
+  return {
+    update(frame: Frame) {
+      const first = frame.commandList.length;
+      drawn.update(frame);
+      for (const command of frame.commandList.slice(first)) command.boundingVolume = bounds;
+    },
+    isDestroyed: () => clouds.isDestroyed(),
+    destroy: () => clouds.destroy(),
+  };
+}
+
 export function mountLocalWeather(
   viewer: Cesium.Viewer, preset: HistoricalAtmospherePreset, lat: number, lon: number,
   reducedMotion: boolean, sunLighting: boolean,
@@ -96,9 +116,10 @@ export function mountLocalWeather(
   const light = new Cesium.SunLight();
   const target = Cesium.Cartesian3.fromDegrees(lon, lat);
   const enu = Cesium.Transforms.eastNorthUpToFixedFrame(target);
-  const clouds = preset.cloudCover > 0.15
-    ? scene.primitives.add(new Cesium.CloudCollection({ noiseDetail: 8, show: false })) : null;
+  const clouds = preset.cloudCover > 0.15 ? new Cesium.CloudCollection({ noiseDetail: 8, show: false }) : null;
+  let cloudLayer: ReturnType<typeof boundedClouds> | undefined;
   if (clouds) {
+    const positions: Cesium.Cartesian3[] = [];
     // Deterministic golden-angle spacing leaves the stop itself visible.
     // Local tangent-plane coordinates also work at the poles.
     const count = Math.round(43 * preset.cloudCover);
@@ -108,14 +129,19 @@ export function mountLocalWeather(
       const offset = new Cesium.Cartesian3(
         Math.cos(angle) * radius, Math.sin(angle) * radius, 1_800 + (i % 4) * 500);
       const width = 3_800 + (i % 5) * 1_300, height = 1_000 + (i % 4) * 400;
+      positions.push(Cesium.Matrix4.multiplyByPoint(enu, offset, offset));
       clouds.add({
-        position: Cesium.Matrix4.multiplyByPoint(enu, offset, offset),
+        position: offset,
         scale: new Cesium.Cartesian2(width, height),
         maximumSize: new Cesium.Cartesian3(width, height, height),
         color: Cesium.Color.WHITE.withAlpha(0.49),
         slice: 0.25 + (i % 5) * 0.08,
       });
     }
+    const bounds = Cesium.BoundingSphere.fromPoints(positions);
+    // Half of the widest cloud, and a little more.
+    bounds.radius += 5_000;
+    cloudLayer = scene.primitives.add(boundedClouds(clouds, bounds));
   }
   const particles = !reducedMotion && preset.precipitation.intensity > 0
     ? precipitation(viewer, preset) : null;
@@ -154,7 +180,7 @@ export function mountLocalWeather(
     remove();
     particles?.destroy();
     if (viewer.isDestroyed()) return;
-    if (clouds) scene.primitives.remove(clouds);
+    if (cloudLayer) scene.primitives.remove(cloudLayer);
     if (sky) { sky.brightnessShift = stock.brightness; sky.saturationShift = stock.saturation; }
     fog.visualDensityScalar = stock.density;
     fog.minimumBrightness = stock.minimum;

@@ -32,9 +32,9 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
   const [change, setChange] = useState(false);
   const [portalError, setPortalError] = useState<string | null>(null);
   const canConnect = memoryConnectAvailable(env);
-  // The Portal sign-in appears only when this build configures it (VITE_OIDC_*); otherwise
-  // the email form is the only sign-in, as before.
-  const portal = portalSignInAvailable(env);
+  // The Portal sign-in appears only for the Memory of a build that configures both (VITE_OIDC_*,
+  // VITE_MEMORY_URL). Everywhere else the email form is the only sign-in.
+  const portal = portalSignInAvailable(env, memoryUrl);
 
   // Sign in with the Companion account through the Portal. The token comes back to this
   // tab and is filed under this Memory connection (auth/portalReturn.ts).
@@ -58,15 +58,20 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
   const changeSheet = change && <ConnectMemorySheet changing onClose={() => setChange(false)}/>;
 
   if (historyScope) {
-    const expired = isMemoryAuthError(error) || /expired|connect again/i.test(error ?? '');
+    const unchosen = /^No single approved/.test(error ?? '');
+    const renew = unchosen || /expired|connect again|could not resolve your approved Memory \(HTTP 401\)/i.test(error ?? '');
+    // Atlas renews the approval before it asks, so a Memory that refuses it would refuse the next one too.
+    const refused = !renew && isMemoryAuthError(error);
     return (
       <main className="mc-recovery">
         <section className="mc-body">
-          <h1>{expired ? 'Reconnect your Memory' : 'Memory is unavailable'}</h1>
-          <p role="alert">{expired ? 'Your approval needs to be renewed. Choose your Memory in Companion and return here.'
+          <h1>{renew ? 'Reconnect your Memory' : refused ? 'Your Memory did not let Atlas in' : 'Memory is unavailable'}</h1>
+          <p role="alert">{unchosen ? error
+            : renew ? 'Your approval needs to be renewed. Choose your Memory in Companion and return here.'
+            : refused ? 'It may be older than Companion Memory v2026.12.15, or you have no account on it yet. Update it, or sign in to it once in a browser. You can also connect with its address and a password.'
             : networkIssue ? ownerMayHelp : error ?? 'Check your connection and try again.'}</p>
-          {!expired && <button className="mc-primary" type="button" onClick={retry}>Try again</button>}
-          {expired ? <HistoryGrantConnect renewal/> : changeConnection}
+          {!renew && <button className="mc-primary" type="button" onClick={retry}>Try again</button>}
+          {renew ? <HistoryGrantConnect renewal/> : changeConnection}
           <DisconnectMemory/>
           {trySample}
           <AccountLinks memoryUrl={memoryUrl}/>

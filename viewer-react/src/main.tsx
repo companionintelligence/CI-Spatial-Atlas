@@ -11,7 +11,8 @@ import { hideSplash } from './native/splash.js';
 import { registerServiceWorker } from './pwa/registerServiceWorker.js';
 import { rendererForDevice } from './renderers/rendererForDevice.js';
 import { maybeInstallXREmulator } from './renderers/xr/devEmulator.js';
-import { AppErrorBoundary } from './ui/AppStopped.js';
+import { endedOpeningFiles } from './story/openingFiles.js';
+import { AppErrorBoundary, AppStopped } from './ui/AppStopped.js';
 
 // Installable as an app, with an offline page. Production builds only; see
 // src/pwa/registerServiceWorker.ts and public/sw.js. It never throws (it runs before the
@@ -35,25 +36,21 @@ async function openView(): Promise<ReactNode> {
   await maybeInstallXREmulator();
   const choice = await rendererForDevice();
   if (choice === 'cesium') {
+    if (endedOpeningFiles()) return <AppStopped />;
     await loadCesium();
-    const { AtlasApp } = await import('./mapApp.js');
-    return <AtlasApp />;
+    const { MapApp } = await import('./mapApp.js');
+    return <MapApp />;
   }
   // 'xr-ar' is the same XR root, entered in immersive-ar. See rendererChoice.ts.
   const { XRAtlasApp } = await import('./renderers/xr/XRAtlasApp.js');
   return <XRAtlasApp entry={choice === 'xr-ar' ? 'ar' : 'vr'} />;
 }
 
-/** The longest the first render waits for a phone app to put back what people made. */
-const RESTORE_LIMIT_MS = 3000;
-
 async function restoreWork(): Promise<void> {
-  // Keeping starts only when everything is back, so an emptied store is never copied over the
-  // good copy.
-  const restored = restoreKeptData().then(keepData, (error: unknown) => {
+  // Keeping starts only after that, so an emptied store is never copied over the good copy.
+  await restoreKeptData().then(keepData, (error: unknown) => {
     console.warn('[atlas] could not put back what was kept on this device', error);
   });
-  await Promise.race([restored, new Promise((resolve) => setTimeout(resolve, RESTORE_LIMIT_MS))]);
 }
 
 // Ready before the first render too, so the viewer starts on a saved native connection instead of

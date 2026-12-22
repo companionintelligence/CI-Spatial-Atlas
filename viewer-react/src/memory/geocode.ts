@@ -285,8 +285,7 @@ function buildUrl(
 ): string {
   const url = new URL(cfg.endpoint, globalThis.location?.href ?? 'http://localhost');
   const p = url.searchParams;
-  // Often where one of the person's own photos was taken. The search needs only the region.
-  const near = opts.near && { lat: tenth(opts.near.lat), lon: tenth(opts.near.lon) };
+  const near = regionOf(opts.near);
   if (cfg.provider === 'nominatim') {
     p.set('q', query);
     // jsonv2 over json: it carries `name` and `category` separately from
@@ -325,6 +324,9 @@ function buildUrl(
 }
 
 const tenth = (degrees: number): number => Math.round(degrees * 10) / 10;
+
+/** Often where one of the person's own photos was taken. The search needs only the region. */
+const regionOf = (near: GeocodeOptions['near']) => near && { lat: tenth(near.lat), lon: tenth(near.lon) };
 
 /** Photon refuses a search in any other language. Without one, it answers with local names. */
 const photonSpeaks = (lang?: string): lang is string => lang === 'en' || lang === 'de' || lang === 'fr';
@@ -544,7 +546,9 @@ function parse(provider: GeocoderProvider, payload: unknown, limit: number): Geo
   const out: GeoPlace[] = [];
   for (const [i, row] of rows.entries()) {
     const place = parseRow(row, i);
-    if (place) out.push(place);
+    // A city and the region named after it read the same ("Lisbon, Portugal"), and the city comes
+    // first. A second row that nobody can tell from it only takes another place's room.
+    if (place && !out.some(({ label }) => label === place.label)) out.push(place);
     if (out.length >= limit) break;
   }
   return out;
@@ -569,8 +573,8 @@ function parse(provider: GeocoderProvider, payload: unknown, limit: number): Geo
 const cache = new Map<string, GeoPlace[]>();
 const CACHE_MAX = 50;
 
-const cacheKey = (cfg: GeocoderConfig, query: string, limit: number, lang?: string) =>
-  `${cfg.provider}|${cfg.endpoint}|${limit}|${lang ?? ''}|${query.toLowerCase()}`;
+const cacheKey = (cfg: GeocoderConfig, query: string, limit: number, lang?: string, near?: GeocodeOptions['near']) =>
+  [cfg.provider, cfg.endpoint, limit, lang, near?.lat, near?.lon, query.toLowerCase()].join('|');
 
 function remember(key: string, places: GeoPlace[]): void {
   cache.set(key, places);
@@ -594,6 +598,18 @@ function remember(key: string, places: GeoPlace[]): void {
  * floor; calling this per keystroke is what gets an origin blocked.
  */
 export async function geocode(query: string, opts: GeocodeOptions = {}): Promise<GeoPlace[]> {
+  try {
+    return await findPlaces(query, opts);
+  } catch {
+    // Includes AbortError. A superseded keystroke is not a failure, and the
+    // caller that aborted is not waiting on this answer anyway — see
+    // `createPlaceSearch`, which distinguishes the two for the UI.
+    return [];
+  }
+}
+
+/** The same search for somebody who pressed a button: it throws when it did not work. */
+export async function findPlaces(query: string, opts: GeocodeOptions = {}): Promise<GeoPlace[]> {
   const q = query.trim();
   if (q.length < MIN_QUERY_LENGTH) return [];
 
@@ -615,42 +631,33 @@ export async function geocode(query: string, opts: GeocodeOptions = {}): Promise
   const limit = Math.max(1, Math.min(opts.limit ?? DEFAULT_LIMIT, 20));
   const lang = opts.lang ?? browserLang();
 
-  const key = cacheKey(cfg, q, limit, lang);
+  const key = cacheKey(cfg, q, limit, lang, regionOf(opts.near));
   const hit = cache.get(key);
   // A copy: list UIs sort and splice what they are handed, and the cached array
   // would otherwise come back reordered — or emptied — for the next caller.
   if (hit) return hit.slice();
 
-  try {
-    const res = await fetch(buildUrl(q, cfg, opts, limit, lang), {
-      signal: opts.signal,
-      // `accept` is CORS-safelisted, so it adds no preflight. Any other header
-      // would, and the public instances answer preflights from unknown origins
-      // with a 403 — see the header note.
-      headers: { accept: 'application/json' },
-      // No credentials: this is a third party being asked where a place is, and
-      // it has no business receiving this app's cookies.
-      credentials: 'omit',
-    });
-    if (!res.ok) return [];
-    const places = parse(cfg.provider, await res.json(), limit);
-    remember(key, places);
-    return places.slice();
-  } catch {
-    // Includes AbortError. A superseded keystroke is not a failure, and the
-    // caller that aborted is not waiting on this answer anyway — see
-    // `createPlaceSearch`, which distinguishes the two for the UI.
-    return [];
-  }
+  const res = await fetch(buildUrl(q, cfg, opts, limit, lang), {
+    signal: opts.signal,
+    // `accept` is CORS-safelisted, so it adds no preflight. Any other header
+    // would, and the public instances answer preflights from unknown origins
+    // with a 403 — see the header note.
+    headers: { accept: 'application/json' },
+    // No credentials: this is a third party being asked where a place is, and
+    // it has no business receiving this app's cookies.
+    credentials: 'omit',
+  });
+  if (!res.ok) throw new Error(`The place search answered ${res.status}`);
+  const places = parse(cfg.provider, await res.json(), limit);
+  remember(key, places);
+  return places.slice();
 }
 
 /**
  * What is at this coordinate — the inverse of `geocode`.
  *
- * Returns null rather than throwing for every failure, including an unconfigured
- * or unreachable geocoder: a dropped pin that does not learn its address is
- * still a perfectly good pin at a known latitude and longitude, and the caller
- * shows the coordinates either way.
+ * Null means that nothing is there. A lookup that did not work throws, because
+ * the person can try that one again.
  *
  * Not cached. Forward search is typed a character at a time and repeats
  * constantly; a reverse lookup happens once per placed pin, at a coordinate
@@ -695,22 +702,18 @@ export async function reverseGeocode(
     }
   }
 
-  try {
-    const res = await fetch(url.toString(), {
-      signal: opts.signal,
-      headers: { accept: 'application/json' },
-      credentials: 'omit',
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
-    // Nominatim's reverse answers with a bare object where its search answers
-    // with an array; the other two return a FeatureCollection either way. Wrap
-    // it so the one parser handles all three.
-    const payload = provider === 'nominatim' && !Array.isArray(body) ? [body] : body;
-    return parse(provider, payload, 1)[0] ?? null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(url.toString(), {
+    signal: opts.signal,
+    headers: { accept: 'application/json' },
+    credentials: 'omit',
+  });
+  if (!res.ok) throw new Error(`The address lookup answered ${res.status}`);
+  const body = await res.json();
+  // Nominatim's reverse answers with a bare object where its search answers
+  // with an array; the other two return a FeatureCollection either way. Wrap
+  // it so the one parser handles all three.
+  const payload = provider === 'nominatim' && !Array.isArray(body) ? [body] : body;
+  return parse(provider, payload, 1)[0] ?? null;
 }
 
 export interface PlaceSearch {

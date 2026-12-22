@@ -1,4 +1,5 @@
 import type { Item } from '@companion-atlas/story';
+import { shapeWord } from './draft.js';
 
 /**
  * Undo/redo over committed authoring actions.
@@ -285,17 +286,8 @@ export function sameSummary(a: HistorySummary, b: HistorySummary): boolean {
 // Labels
 // ---------------------------------------------------------------------------
 
-/** Human wording for the toolbar, in the app's own vocabulary — a polygon is
- *  an "area" everywhere the user can see, so it is an "area" here too. */
-const TYPE_WORD: Record<string, string> = {
-  marker: 'marker',
-  note: 'note',
-  line: 'line',
-  polygon: 'area',
-};
-
 export function describeAction(kind: HistoryActionKind, itemType?: string): string {
-  const what = (itemType && TYPE_WORD[itemType]) || 'shape';
+  const what = shapeWord(itemType);
   switch (kind) {
     case 'create': return `add ${what}`;
     case 'delete': return `delete ${what}`;

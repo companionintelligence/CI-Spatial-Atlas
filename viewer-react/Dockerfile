@@ -81,16 +81,15 @@ COPY --from=build /app/viewer-react/dist /usr/share/nginx/html
 # call a 403. The viewer has no paths of its own: a story or a view is in the query
 # (?story=, ?memory=, …). Redirects are relative, because people never see port 8080.
 #
-# /sw.js (the service worker, public/sw.js) has a rule of its own because browsers check it
-# for changes on every page load, so a shared cache must not hold a stale copy.
+# A browser may keep a file only after asking whether it changed (no-cache), or it would show
+# the old Atlas for days after an update. The build puts a hash of the content in every name
+# under /assets/, so those never change. The map server sends rules of its own.
 #
 # Both manifests have one because stock nginx's mime.types has no mapping for .webmanifest,
 # so without it they would be served as application/octet-stream. default_type applies only
 # when no extension matches, which is why this is a location rule and not a `types { }` block:
 # that would replace the whole inherited table and every other file would lose its type. The
 # licence texts have the same rule for their .md file.
-#
-# The build puts a hash of the content in every name under /assets/, so those never change.
 RUN printf 'server {\n\
   listen 8080;\n\
   root /usr/share/nginx/html;\n\
@@ -98,18 +97,18 @@ RUN printf 'server {\n\
   error_page 404 /404.html;\n\
   error_page 403 =404 /404.html;\n\
   include /etc/nginx/viewer-headers.conf;\n\
+  add_header Cache-Control "no-cache";\n\
   gzip on;\n\
   gzip_vary on;\n\
   gzip_proxied any;\n\
   gzip_min_length 1024;\n\
   gzip_types text/css text/javascript application/javascript application/json application/manifest+json application/wasm image/svg+xml text/plain;\n\
   location = /healthz { access_log off; default_type text/plain; return 200 "ok"; }\n\
-  location = /sw.js { add_header Cache-Control "no-cache"; }\n\
   location = /manifest.webmanifest { default_type application/manifest+json; }\n\
   location = /headset/manifest.webmanifest { default_type application/manifest+json; }\n\
   location ^~ /assets/ { include /etc/nginx/viewer-headers.conf; add_header Cache-Control "public, max-age=31536000, immutable"; }\n\
   location ^~ /licenses/ { default_type text/plain; charset utf-8; }\n\
-  location ^~ /offline-maps/ { access_log off; proxy_set_header Cookie ""; client_max_body_size 1k; proxy_read_timeout 300s; proxy_pass http://127.0.0.1:8789; }\n\
+  location ^~ /offline-maps/ { include /etc/nginx/viewer-headers.conf; access_log off; proxy_set_header Cookie ""; client_max_body_size 1k; proxy_read_timeout 300s; proxy_pass http://127.0.0.1:8789; }\n\
   location / { try_files $uri $uri/ =404; }\n\
 }\n' > /etc/nginx/conf.d/default.conf \
     && nginx -t

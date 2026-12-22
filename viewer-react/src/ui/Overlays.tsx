@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { pinVisible } from '../renderers/pinVisibility.js';
+import { cardLabel, cardPlace, isCompact, type Box } from './cardPlace.js';
 import { PinIcon, ImagesIcon, ClockIcon } from './icons.js';
 import { mediaThumb, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
 
@@ -62,11 +63,13 @@ export function PlaceChip({ memory, searchedPlace, overview = false }: {
  * Cesium and hide when the globe rotates them out of view, so what you see is
  * the data's geography rather than a fixed decorative arrangement.
  */
-export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
+export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title }: {
   memories: AtlasMemory[];
   hoveredId?: string | null;
   onSelect: (m: AtlasMemory) => void;
   viewer?: Cesium.Viewer | null;
+  /** The journey's title, which no card may slip under. */
+  title?: HTMLElement | null;
 }) {
   const [placed, setPlaced] = useState<{ m: AtlasMemory; x: number; y: number; below: boolean }[]>([]);
   // `memories` is a fresh array on every render, so it must not be an effect
@@ -80,39 +83,33 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
     if (!viewer || viewer.isDestroyed()) { setPlaced([]); return; }
     const scene = viewer.scene;
 
+    // Read when the title or the globe changes size, because measuring in every frame costs a layout.
+    let titleBox: Box | null = null;
+    const measured = title && new ResizeObserver(() => {
+      const globe = scene.canvas.getBoundingClientRect();
+      const box = title.getBoundingClientRect();
+      titleBox = { left: box.left - globe.left, right: box.right - globe.left, top: box.top - globe.top, bottom: box.bottom - globe.top };
+      project();
+    });
+
     const project = () => {
       if (viewer.isDestroyed()) return;
       const located = memoriesRef.current.filter((m) => m.lat != null && m.lon != null);
       const next: { m: AtlasMemory; x: number; y: number; below: boolean }[] = [];
+      const taken = titleBox ? [titleBox] : [];
       const width = scene.canvas.clientWidth;
       const height = scene.canvas.clientHeight;
-      const compact = width <= 760 || height <= 590;
-      const cardW = compact ? 74 : 106;
-      const cardH = compact ? 74 : 102;
+      const most = isCompact(width, height) ? 3 : 6;
       for (const m of located) {
         const carto = Cesium.Cartesian3.fromDegrees(m.lon!, m.lat!);
         if (!pinVisible(scene, carto)) continue;
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, carto);
         if (!win || win.x < 0 || win.x > width || win.y < 0 || win.y > height) continue;
-
-        // Compare final label rectangles. High-latitude labels flip below
-        // the pin, so a pin-to-pin test misses overlaps on short screens.
-        let below = win.y < (compact ? 238 : 214);
-        const centreY = (y: number, flip: boolean) => y + (flip ? 1 : -1) * (cardH / 2 + 14);
-
-        const centreX = (x: number) => Math.max(cardW/2 + 6, Math.min(x, width - cardW/2 - 6));
-        const fits = (flip: boolean) => {
-          const cy = centreY(win.y, flip);
-          return cy - cardH / 2 >= (compact ? 66 : 79) && cy + cardH / 2 <= height - (compact ? 176 : 120) &&
-            !next.some(p => Math.abs(centreX(p.x) - centreX(win.x)) < cardW + 6 &&
-              Math.abs(centreY(p.y, p.below) - cy) < cardH + 6);
-        };
-        if (!fits(below)) {
-          if (below || !fits(true)) continue;
-          below = true;
-        }
-        next.push({ m, x: win.x, y: win.y, below });
-        if (next.length >= (compact ? 3 : 6)) break;
+        const place = cardPlace(win, width, height, taken);
+        if (!place) continue;
+        taken.push(place.box);
+        next.push({ m, x: win.x, y: win.y, below: place.below });
+        if (next.length >= most) break;
       }
       // Only commit when something actually moved. Setting state unconditionally
       // every frame re-renders the overlay continuously even with a still camera.
@@ -126,9 +123,10 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
     };
 
     project();
+    if (title) for (const part of [title, scene.canvas]) measured?.observe(part);
     const remove = scene.postRender.addEventListener(project);
-    return () => { remove(); };
-  }, [viewer]);
+    return () => { remove(); measured?.disconnect(); };
+  }, [viewer, title]);
 
   if (!viewer) return null;
   return (
@@ -141,14 +139,14 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
             className={`geo-print${below ? ' is-below' : ''}${m.id === hoveredId ? ' hover' : ''}`}
             onClick={() => onSelect(m)}
             style={{ left: x, top: y }}
-            aria-label={`${m.place || m.title}, ${m.whenDate} ${m.whenTime}`}
+            aria-label={[m.title, m.place, `${m.whenDate} ${m.whenTime}`].filter(Boolean).join(', ')}
           >
             <span className="print-paper" style={{
               left: `clamp(calc(var(--paper-w) / 2 + 6px - ${x}px), 0px, calc(100vw - ${x}px - var(--paper-w) / 2 - 6px))`,
               rotate: `${[-5, 4, -3][i % 3]}deg`,
             }}>
               {thumb && <img src={thumb} referrerPolicy="no-referrer" alt="" onError={e => { e.currentTarget.hidden = true; }}/>}
-              <span>{m.place?.split(',')[0] || m.title}</span>
+              <span>{cardLabel(m, memories)}</span>
             </span>
           </button>
         );

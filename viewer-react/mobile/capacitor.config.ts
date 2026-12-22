@@ -12,9 +12,9 @@ import type { CapacitorConfig } from '@capacitor/cli';
  * is for the web image: VITE_CESIUM_ION_TOKEN, VITE_GOOGLE_MAPS_API_KEY,
  * VITE_MEMORY_URL, ... (see viewer-react/.env.example). The app has no address
  * bar, so the `?memory=` / `?story=` URL parameters the browser build accepts
- * have no equivalent inside it: a shell that should show real memories needs
+ * have no equivalent inside it: a shell that should open a Memory by itself needs
  * VITE_MEMORY_URL set when the web bundle is built. Without it the shell opens
- * the bundled sample story, labelled as demo data.
+ * the bundled story, labelled "Sample journey", or the person's own map.
  */
 const config: CapacitorConfig = {
   appId: 'com.companionintelligence.atlas',
@@ -56,9 +56,9 @@ const config: CapacitorConfig = {
     SplashScreen: {
       // Atlas night-space background (--teal-950 in CI-Common tokens).
       backgroundColor: '#041620',
-      // The longest it stays. The page takes it away as soon as its own loading screen is there
-      // (viewer-react/src/native/splash.ts).
-      launchShowDuration: 1500,
+      // The longest it stays, for a slow phone. The page takes it away as soon as its own loading
+      // screen is there (viewer-react/src/native/splash.ts).
+      launchShowDuration: 3000,
       launchAutoHide: true,
       launchFadeOutDuration: 300,
       showSpinner: false,

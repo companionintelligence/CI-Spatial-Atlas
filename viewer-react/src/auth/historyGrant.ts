@@ -16,6 +16,8 @@ const STORAGE_KEY = 'atlas.history.grant';
 const PENDING_KEY = 'atlas.history.pending';
 const EXPIRY_MARGIN_MS = 30_000;
 const DISCONNECT_LIMIT_MS = 5000;
+/** How long a renewal waits for another tab with newer tokens. */
+const OTHER_TABS_LIMIT_MS = 250;
 /** How long a launch waits to hear whether a code was approved while Atlas was closed. */
 const LAUNCH_LIMIT_MS = 4000;
 
@@ -41,6 +43,15 @@ export interface HistoryDeviceCode {
 let pending: HistoryDeviceCode | null = null;
 /** Secure storage had not answered yet when Atlas last asked for the approval. */
 let unanswered = false;
+/** What secure storage is doing with the approval. */
+let storing: Promise<unknown> = Promise.resolve();
+
+/** One job at a time. A save that finds a later one in its place would take itself for refused, and remove both. */
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const done = storing.then(job);
+  storing = done.catch(() => undefined);
+  return done;
+}
 
 function storage(): Storage | null {
   try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; }
@@ -71,7 +82,8 @@ function writeGrant(grant: StoredGrant): Promise<boolean> {
   try { store.setItem(STORAGE_KEY, kept); }
   catch { throw cannotKeep(); }
   if (!isNativeShell()) return Promise.resolve(true);
-  return save(STORAGE_KEY, kept).then(async (saved) => {
+  return inTurn(async () => {
+    const saved = await save(STORAGE_KEY, kept);
     // A refresh token works once, so the saved copy follows every renewal. An older one would end
     // the approval at the next launch.
     if (saved === false) await forgetSaved(STORAGE_KEY).catch(() => undefined);
@@ -106,7 +118,7 @@ export function historyGrantUnanswered(): boolean { return unanswered; }
 /** Bring the phone apps' approval back at launch. main.tsx awaits this before the first render. */
 export async function restoreHistoryGrant(fetchImpl: typeof fetch = fetch): Promise<void> {
   if (!isNativeShell() || readGrant()) { unanswered = false; return; }
-  const [kept, waiting] = await Promise.all([readSaved(STORAGE_KEY), readSaved(PENDING_KEY)]);
+  const [kept, waiting] = await inTurn(() => Promise.all([readSaved(STORAGE_KEY), readSaved(PENDING_KEY)]));
   unanswered = kept === undefined;
   if (kept) {
     try { storage()?.setItem(STORAGE_KEY, kept); } catch { /* Atlas opens without it, and the person can connect again. */ }
@@ -131,9 +143,21 @@ export function forgetHistoryGrant(expectedMemoryUrl?: string): boolean {
   if (expectedMemoryUrl && stored.approvedMemoryUrl !== expectedMemoryUrl) return false;
   try {
     storage()?.removeItem(STORAGE_KEY);
-    void forgetSaved(STORAGE_KEY).catch(() => undefined);
+    void inTurn(() => forgetSaved(STORAGE_KEY)).catch(() => undefined);
     return !readGrant();
   } catch { return false; }
+}
+
+/** False when Companion did not confirm that the approval has ended. */
+async function endAtCompanion(refreshToken: string, fetchImpl: typeof fetch): Promise<boolean> {
+  try {
+    return (await fetchImpl(`${PORTAL}/api/auth/oauth2/revoke`, {
+      method: 'POST', credentials: 'omit', keepalive: true,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: refreshToken, client_id: HISTORY_CLIENT_ID }),
+      signal: AbortSignal.timeout(DISCONNECT_LIMIT_MS),
+    })).ok;
+  } catch { return false; /* Offline, or Companion took too long. */ }
 }
 
 /**
@@ -144,18 +168,8 @@ export async function endHistoryGrant(fetchImpl: typeof fetch = fetch): Promise<
   // Companion ends an approval by its token, so ask again for one that has not arrived.
   if (unanswered) await restoreHistoryGrant(fetchImpl);
   const token = readGrant()?.refreshToken;
-  let ended = !token && !unanswered;
-  if (token) {
-    try {
-      ended = (await fetchImpl(`${PORTAL}/api/auth/oauth2/revoke`, {
-        method: 'POST', credentials: 'omit',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ token, client_id: HISTORY_CLIENT_ID }),
-        signal: AbortSignal.timeout(DISCONNECT_LIMIT_MS),
-      })).ok;
-    } catch { /* Offline, or Companion took too long. The copy here still goes. */ }
-  }
-  if (isNativeShell()) await forgetSaved(STORAGE_KEY, PENDING_KEY);
+  const ended = token ? await endAtCompanion(token, fetchImpl) : !unanswered;
+  if (isNativeShell()) await inTurn(() => forgetSaved(STORAGE_KEY, PENDING_KEY));
   // After secure storage, because a copy may still have been on its way from there.
   pending = null;
   unanswered = false;
@@ -241,9 +255,9 @@ export async function beginHistoryGrant(fetchImpl: typeof fetch = fetch, signal?
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) { reject(new DOMException('Approval cancelled.', 'AbortError')); return; }
+    if (signal?.aborted) { reject(new DOMException('Approval canceled.', 'AbortError')); return; }
     const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
-    const abort = () => { clearTimeout(timer); reject(new DOMException('Approval cancelled.', 'AbortError')); };
+    const abort = () => { clearTimeout(timer); reject(new DOMException('Approval canceled.', 'AbortError')); };
     signal?.addEventListener('abort', abort, { once: true });
   });
 }
@@ -272,7 +286,14 @@ async function askForGrant(
   if (doc?.error === 'authorization_pending') return 'waiting';
   if (doc?.error === 'slow_down') return 'slow down';
   try {
-    if (res.ok) return await writeGrant(validResponseTokens(doc)) ? 'saved' : 'not saved';
+    if (res.ok) {
+      const grant = validResponseTokens(doc);
+      const earlier = readGrant()?.refreshToken;
+      const saved = await writeGrant(grant);
+      // The new approval takes the place of the last one, which would stay in the person's list of devices.
+      if (earlier) void endAtCompanion(earlier, fetchImpl);
+      return saved ? 'saved' : 'not saved';
+    }
     if (doc?.error === 'access_denied') throw new Error('Companion approval was declined.');
     if (doc?.error === 'expired_token') throw new Error('Companion approval expired. Please start again.');
     throw new Error(`Companion approval failed (HTTP ${res.status}).`);
@@ -314,14 +335,60 @@ export async function awaitHistoryGrant(
   throw new Error('Companion approval expired. Please start again.');
 }
 
+/**
+ * "Duplicate tab" copies the approval, and Companion ends an approval whose refresh token is used
+ * twice. So the copies renew one at a time, and one that is behind takes the tokens of another.
+ */
+let tabs: BroadcastChannel | null = null;
+
+/** `draftScope` is the same in all copies of one approval, and in nothing else. */
+const isLater = (grant: StoredGrant | null | undefined, than: { draftScope?: string; expiresAt: number }): grant is StoredGrant =>
+  !!grant?.draftScope && grant.draftScope === than.draftScope && grant.expiresAt > than.expiresAt;
+
+function answerOtherTabs(): void {
+  if (tabs || isNativeShell() || typeof document === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+  tabs = new BroadcastChannel(STORAGE_KEY);
+  tabs.addEventListener('message', ({ data }: MessageEvent<{ behind?: StoredGrant }>) => {
+    const mine = readGrant();
+    if (data.behind && isLater(mine, data.behind)) tabs?.postMessage({ grant: mine });
+  });
+}
+
+function laterFromAnotherTab({ draftScope, expiresAt }: StoredGrant): Promise<StoredGrant | null> {
+  const channel = tabs;
+  if (!channel) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const hear = ({ data }: MessageEvent<{ grant?: StoredGrant }>) => {
+      if (isLater(data.grant, { draftScope, expiresAt })) finish(data.grant);
+    };
+    const finish = (grant: StoredGrant | null) => {
+      clearTimeout(timer);
+      channel.removeEventListener('message', hear);
+      resolve(grant);
+    };
+    const timer = setTimeout(() => finish(null), OTHER_TABS_LIMIT_MS);
+    channel.addEventListener('message', hear);
+    channel.postMessage({ behind: { draftScope, expiresAt } });
+  });
+}
+
+async function oneTabAtATime<T>(job: () => Promise<T>): Promise<T> {
+  return tabs && globalThis.navigator?.locks ? await navigator.locks.request(STORAGE_KEY, job) : job();
+}
+
 let refreshing: Promise<StoredGrant> | null = null;
 
 async function refreshGrant(fetchImpl: typeof fetch): Promise<StoredGrant> {
-  const current = readGrant();
-  if (!current) throw new Error('Companion history approval is missing. Connect again.');
-  if (current.expiresAt > Date.now() + EXPIRY_MARGIN_MS) return current;
+  const kept = readGrant();
+  if (!kept) throw new Error('Companion history approval is missing. Connect again.');
+  answerOtherTabs();
+  if (kept.expiresAt > Date.now() + EXPIRY_MARGIN_MS) return kept;
   if (!refreshing) {
-    refreshing = (async () => {
+    refreshing = oneTabAtATime(async () => {
+      const later = await laterFromAnotherTab(kept);
+      if (later && readGrant()?.refreshToken === kept.refreshToken) void writeGrant(later);
+      const current = later ?? kept;
+      if (current.expiresAt > Date.now() + EXPIRY_MARGIN_MS) return current;
       let res: Response;
       try {
         res = await fetchImpl(`${PORTAL}/api/auth/oauth2/token`, {
@@ -343,7 +410,7 @@ async function refreshGrant(fetchImpl: typeof fetch): Promise<StoredGrant> {
       }
       void writeGrant({ ...renewed, approvedMemoryUrl: current.approvedMemoryUrl, draftScope: current.draftScope });
       return renewed;
-    })().finally(() => { refreshing = null; });
+    }).finally(() => { refreshing = null; });
   }
   return refreshing;
 }
@@ -379,7 +446,10 @@ export async function approvedHistoryMemory(fetchImpl: typeof fetch = fetch): Pr
   if (!Array.isArray(doc.apps) || doc.apps.length !== 1) {
     throw new Error('No single approved Companion Memory is available. Connect again and select one Memory.');
   }
-  const app = doc.apps[0] as { slug?: unknown; url?: unknown };
+  const app = doc.apps[0] as { slug?: unknown; url?: unknown; reach?: unknown };
+  if (app.reach === 'this-machine') {
+    throw new Error('This Memory answers only on the computer it runs on, so Atlas cannot open it. Use “Change connection” to choose another one.');
+  }
   // Portal has already filtered this addressed response by canonical ci-memory.
   // Its returned slug is the installation's chosen exposure subdomain, which
   // may be e.g. ci-memory-ci-marketplace rather than the canonical app name.

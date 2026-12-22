@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 
 import { CloudIcon } from './icons.js';
 import './MemoryConnection.css';
@@ -10,7 +10,9 @@ export function MemoryDialog({ title, onClose, children, busy = false, icon = <C
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
+  // A layout effect, because it ends while the dialog is still in the page. The browser gives the
+  // focus back only then.
+  useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();

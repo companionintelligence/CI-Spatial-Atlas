@@ -1,10 +1,11 @@
 import { civilTime, photoZone } from '../model/civilTime.js';
-import { clockStamp, clockTarget, daysWithMemories, solarShift } from '../model/clockPicker.js';
+import { clockFace, clockStamp, clockTarget, daysWithMemories, solarShift } from '../model/clockPicker.js';
 import { storyFraction, storyTimeAt } from '../model/storyClock.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
 import { solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
 import { canLocate } from '../story/resume.js';
+import { usePressOutside } from './pressOutside.js';
 import { groupStops, nearestStop, rulerLabels, seekAt, stepTime, timeStops } from './timeScale.js';
 import './TimeMachine.css';
 
@@ -73,11 +74,11 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
       </div>
       <div className="jump-range">
         <button type="button" aria-label="First moment" onClick={() => onChoose(start, stops[0]?.timeMs === start ? stops[0] : undefined)}>
-          {clockStamp(start, shift).slice(0, 10)}
+          {clockFace(start, shift).whenDate}
         </button>
         <span>→</span>
         <button type="button" aria-label="Last moment" onClick={() => onChoose(stop, stops.at(-1)?.timeMs === stop ? stops.at(-1) : undefined)}>
-          {clockStamp(stop, shift).slice(0, 10)}
+          {clockFace(stop, shift).whenDate}
         </button>
       </div>
       <form onSubmit={event => {
@@ -110,7 +111,7 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
             <button key={memory.id} type="button" aria-current={i === closest}
               onClick={() => onChoose(memory.timeMs, memory)}>
               <span>{memory.title}</span>
-              <time dateTime={new Date(memory.timeMs).toISOString()}>{clockStamp(memory.timeMs, shift).slice(11)} · {memory.place || memory.whenDate}</time>
+              <time dateTime={new Date(memory.timeMs).toISOString()}>{clockFace(memory.timeMs, shift).whenTime} · {memory.place || memory.whenDate}</time>
             </button>
           ))}
         </div>
@@ -157,17 +158,14 @@ export function TimeMachine({
     drag.current = null;
   }, [model]);
 
+  usePressOutside(jumpOpen, target => Boolean(target.closest('.time-date, .time-jump')), () => setJumpOpen(false));
   useEffect(() => {
     if (!jumpOpen) return;
     const dismiss = (e: Event) => {
       if (!(e.target instanceof Element) || !e.target.closest('.time-date, .time-jump')) setJumpOpen(false);
     };
-    document.addEventListener('pointerdown', dismiss, true);
     document.addEventListener('focusin', dismiss);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss, true);
-      document.removeEventListener('focusin', dismiss);
-    };
+    return () => document.removeEventListener('focusin', dismiss);
   }, [jumpOpen]);
 
   if (!Number.isFinite(ms)) return null;

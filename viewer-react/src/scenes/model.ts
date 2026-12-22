@@ -40,6 +40,7 @@ import {
   type Camera,
   type Scene,
 } from '@companion-atlas/story';
+import { randomId } from '../model/randomId.js';
 import { SCENE_LAYOUTS, type SceneLayout } from '../ui/sceneDeck.js';
 
 // ---------------------------------------------------------------------------
@@ -58,11 +59,9 @@ import { SCENE_LAYOUTS, type SceneLayout } from '../ui/sceneDeck.js';
  * after it, and the author would watch their opening page be overwritten by
  * someone else's.
  *
- * Hence a namespaced prefix plus a random suffix rather than the counter
- * `nextItemId` uses. A drawn item's counter is safe because the drawing tools
- * always know every id in the story they are drawing on; this deck is
- * account-scoped (see `persist.ts`) and outlives the document it was started
- * against, so at creation time there is no complete id set to count against.
+ * Hence a prefix of our own and a random end. This deck is account-scoped (see
+ * `persist.ts`) and outlives the document it was started against, so there is
+ * no complete set of ids to count against.
  */
 export const SCENE_ID_PREFIX = 'atlas-scene-';
 
@@ -79,35 +78,8 @@ export const SCENE_ID_PREFIX = 'atlas-scene-';
 export const isAuthoredSceneId = (id: string | null | undefined): boolean =>
   typeof id === 'string' && id.startsWith(SCENE_ID_PREFIX);
 
-/** Same source of randomness as `layers/model.ts`, and the same fallback for a
- *  context with no `crypto` (Node's older test runners, a worker). */
-function randomSuffix(): string {
-  const c = (globalThis as { crypto?: Crypto }).crypto;
-  if (c?.getRandomValues) {
-    const b = c.getRandomValues(new Uint8Array(4));
-    return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-  }
-  return Math.random().toString(16).slice(2, 10);
-}
-
-/**
- * A fresh scene id, guaranteed not to be in `taken`.
- *
- * The retry loop is not defensive padding: `randomSuffix` falls back to
- * `Math.random` where there is no `crypto`, and a test that stubs it (or a
- * runtime that seeds it poorly) can repeat. A duplicate id is not a cosmetic
- * problem — it makes two rows share a React key, makes `indexOfScene` resolve
- * the wrong slide, and makes the export merge drop one of the two scenes.
- */
-export function makeSceneId(taken: Iterable<string> = []): string {
-  const used = new Set(taken);
-  let id = `${SCENE_ID_PREFIX}${randomSuffix()}`;
-  // Bounded, so a stubbed generator that always returns the same value cannot
-  // hang the editor; after that, lengthen instead of looping.
-  for (let n = 0; used.has(id) && n < 8; n++) id = `${SCENE_ID_PREFIX}${randomSuffix()}`;
-  while (used.has(id)) id = `${SCENE_ID_PREFIX}${randomSuffix()}${randomSuffix()}`;
-  return id;
-}
+/** A fresh scene id, guaranteed not to be in `taken`. */
+export const makeSceneId = (taken: Iterable<string> = []): string => randomId(SCENE_ID_PREFIX, taken);
 
 // ---------------------------------------------------------------------------
 // Creating

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mediaItemsFromMemory, memoryToStory, readGeoJsonPoint, createEventInputFromStory, loadStory, storyEntities } from '../src/index.js';
+import { gatewayMediaPath, mediaItemsFromMemory, memoryToStory, readGeoJsonPoint, createEventInputFromStory, loadStory, storyEntities } from '../src/index.js';
 import atlas from './fixtures/atlas-story.json';
 
 const sampleResult = {
@@ -60,6 +60,19 @@ describe('mediaItemsFromMemory', () => {
   it('leaves URLs relative when no origin is given', () => {
     const [photo] = mediaItemsFromMemory(sampleResult);
     expect(photo!.uri).toBe('/companion/x.jpg?sig=1');
+  });
+
+  it('puts the path that serves them before signed files, and leaves everything else alone', () => {
+    const signed = '/companion/00000000-0000-4000-8000-000000000001?X-Amz-Expires=300&X-Amz-Signature=s1';
+    expect(gatewayMediaPath(signed)).toBe(`/static${signed}`);
+    for (const other of [`/static${signed}`, '/companion/x.jpg?sig=1', signed.split('?')[0]!, `https://files.example${signed}`]) {
+      expect(gatewayMediaPath(other)).toBe(other);
+    }
+    const event = { __typename: 'EventType', id: 'e', locationCoordinates: { type: 'Point', coordinates: [-9.1, 38.7] },
+      mediaUrl: signed, mediaContentType: 'image/jpeg' };
+    const result = { search: { edges: [{ node: event }] } };
+    expect(mediaItemsFromMemory(result)[0]!.uri).toBe(`/static${signed}`);
+    expect(mediaItemsFromMemory(result, { origin: 'https://memory.example' })[0]!.uri).toBe(`https://memory.example/static${signed}`);
   });
 
   it('rejects null-island and malformed points', () => {

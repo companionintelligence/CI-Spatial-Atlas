@@ -109,18 +109,32 @@ export function mountAltitudeDetail(viewer: Cesium.Viewer) {
   };
 }
 
-/** The open maps stop at about ten metres a pixel, which is a blur from rooftop height. */
+/** The last level of the open maps, about ten metres a pixel. */
 const COARSE_LEVEL = 14;
+/** Metres a pixel at level 0. Every level halves them. */
+const LEVEL_0 = 156_543;
+/** Pixels of the screen that one of the map may cover before the picture turns soft. */
+const STRETCH = 1.3;
 
-/** Does the visible map, apart from layers people add, stay clear close to the ground? */
-function sharpMap({ imageryLayers }: Cesium.Viewer): boolean {
+/**
+ * How far the camera has to stay from the ground for the map to be clear on this screen, in metres.
+ * 0 with 3D buildings, and on a map that goes all the way down. Layers people add don't count.
+ */
+export function clearDistance(viewer: Cesium.Viewer): number {
+  if (viewer.isDestroyed() || activeMesh(viewer)) return 0;
+  const { camera, imageryLayers, scene: { canvas } } = viewer;
+  let level = 0;
   for (let i = 0; i < imageryLayers.length; i++) {
     const layer = imageryLayers.get(i);
     if (!layer.show || isAtlasManagedImagery(layer)) continue;
     // A provider that names no last level, or is still on its way, may go all the way down.
-    if ((layer.imageryProvider?.maximumLevel ?? Infinity) > COARSE_LEVEL) return true;
+    level = Math.max(level, layer.imageryProvider?.maximumLevel ?? Infinity);
   }
-  return false;
+  if (level > COARSE_LEVEL) return 0;
+  const fov = (camera.frustum as Partial<Cesium.PerspectiveFrustum>).fov ?? Math.PI / 3;
+  const pixels = Math.max(canvas.clientWidth, canvas.clientHeight);
+  // The picture that is left without a network has no detail to back off to.
+  return Math.min(20_000, LEVEL_0 / 2 ** level / STRETCH * pixels / (2 * Math.tan(fov / 2)));
 }
 
 const usable = (height?: number): height is number =>
@@ -134,7 +148,7 @@ function safeHeight(read: () => number | undefined) {
  * Sample the approach as well as the target. A higher ridge or a neighboring
  * building should lift the camera instead of leaving it inside the geometry. */
 export function closeUpPose(
-  site: Cesium.Cartographic, heading: number, mode: Surface | 'approach' | 'wide',
+  site: Cesium.Cartographic, heading: number, mode: Surface | 'approach' | { clear: number },
   sample?: (point: Cesium.Cartographic) => number | undefined,
 ) {
   const target = Cesium.Cartographic.toCartesian(site);
@@ -142,8 +156,9 @@ export function closeUpPose(
   // At 60° horizontal FOV the photo view spans about 114 m. This fits a
   // roof and its street, without magnifying a single low-resolution wall.
   const photo = mode === 'photorealistic';
-  const setback = mode === 'approach' ? 18 : mode === 'wide' ? 770 : mode === 'osm' ? 220 : photo ? 84 : 62;
-  const rise = mode === 'approach' ? 680 : mode === 'wide' ? 1_800 : mode === 'osm' ? 175 : photo ? 52 : 145;
+  const wide = typeof mode === 'object' && mode.clear;
+  const setback = mode === 'approach' ? 18 : wide ? wide * 0.4 : mode === 'osm' ? 220 : photo ? 84 : 62;
+  const rise = mode === 'approach' ? 680 : wide || (mode === 'osm' ? 175 : photo ? 52 : 145);
   const candidate = (bearing: number) => {
     let lift = rise;
     let covered = true;
@@ -355,7 +370,8 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
       : surface === 'terrain' ? 'Aerial view over terrain' : 'Aerial view · No 3D surface data';
     const aerialPose = () => {
       const mesh = activeMesh(viewer);
-      return closeUpPose(site, heading, mesh || sharpMap(viewer) ? surface : 'wide', position =>
+      const clear = clearDistance(viewer);
+      return closeUpPose(site, heading, clear ? { clear } : surface, position =>
         (buildings ? mesh?.getHeight(position, scene) : undefined) ?? scene.globe.getHeight(position));
     };
     let targetMesh: Cesium.Cesium3DTileset | undefined;

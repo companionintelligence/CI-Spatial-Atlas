@@ -2,12 +2,12 @@
  * The response headers of the viewer's files: public/_headers for the hosted site, which
  * Cloudflare reads, and docker/viewer-headers.conf for the container image, which nginx reads.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const everyFile = read('../public/_headers').split('\n/assets/*\n')[0];
+const [everyFile, rest] = read('../public/_headers').split('\n/assets/*\n');
 const site = Object.fromEntries([...everyFile.matchAll(/^ {2}([\w-]+): (.+)$/gm)].map(([, name, value]) => [name, value]));
 const image = Object.fromEntries(
   [...read('../../docker/viewer-headers.conf').matchAll(/^add_header ([\w-]+) (?:"(.+)"|(\S+)) always;$/gm)].map(
@@ -32,5 +32,13 @@ describe('response headers', () => {
       expect(Object.values(headers).join('; ')).not.toContain('frame-ancestors');
       expect(headers['Permissions-Policy']).not.toContain('microphone');
     }
+  });
+
+  it('keep Cloudflare from adding its measurement script to a page', () => {
+    // https://developers.cloudflare.com/web-analytics/faq/: it leaves a page with no-transform as it is.
+    const unchanged = [...rest!.matchAll(/^(\/\S*)\n  Cache-Control: public, [^\n]*no-transform$/gm)].map(([, path]) => path);
+    const inPublic = readdirSync(new URL('../public', import.meta.url), { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.html')).map((file) => `/${file.replace(/(index)?\.html$/, '')}`);
+    expect(unchanged.sort()).toEqual(['/', '/headset/', ...inPublic].sort());
   });
 });

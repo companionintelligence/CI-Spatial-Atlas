@@ -3,6 +3,7 @@ import { historyDraftScope } from '../auth/historyGrant.js';
 import { applyPhotoClocks, changePhotoClocks, readPhotoChoices, savePhotoChoices, type PhotoClock } from '../model/photoClock.js';
 import { loadStory, type Story } from '@companion-atlas/story';
 import { fetchMemoryStory, type MemorySource } from '../memory/client.js';
+import { keepMediaFresh } from '../memory/freshMedia.js';
 import { memoryScopeFromSearch } from '../memory/scope.js';
 import {
   nativeConnectionUnanswered, nativeMemoryUrl, restoreNativeMemoryConnection, storedMemoryApiKey, storedMemoryToken,
@@ -239,6 +240,7 @@ export function useStory(): {
           const requested = memoryScopeFromSearch(window.location.search);
           const scoped = { ...approved, ...requested, maxItems: requested.maxItems ?? DEFAULT_APPROVED_HISTORY_LIMIT };
           if (!cancelled) setResolved({ source: 'memory', memory: scoped });
+          keepMediaFresh(approved);
           const history = await fetchMemoryStory(scoped);
           if (!cancelled) setStory(history);
           return;
@@ -268,6 +270,7 @@ export function useStory(): {
           // Reported before the request, so a load that fails still names the Memory it
           // tried: the load screen offers sign-in for that server.
           if (!cancelled) setResolved({ source: 'memory', memory: { url: target, token, apiKey } });
+          keepMediaFresh({ url: target, token, apiKey });
           s = await fetchMemoryStory({ url: target, token, apiKey, ...memoryScopeFromSearch(window.location.search) });
           if (!cancelled && browserChoice.source === 'address-bar') confirmMemoryUrl(target);
         } else {

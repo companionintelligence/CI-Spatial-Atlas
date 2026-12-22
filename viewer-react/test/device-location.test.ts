@@ -197,6 +197,13 @@ describe('nearbyNotice', () => {
       body: 'A memory is within 300 m of you.',
     });
   });
+
+  it('counts the memories that one alert stands for', () => {
+    expect(nearbyNotice(3)).toEqual({
+      title: 'Memories nearby',
+      body: '3 memories are within 300 m of you.',
+    });
+  });
 });
 
 describe('devicePositionFrom', () => {

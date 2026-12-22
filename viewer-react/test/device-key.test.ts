@@ -53,6 +53,8 @@ class Memory {
   down = false;
   /** A Memory from before sign-in keys has neither the trade nor `keys/current`. */
   old = false;
+  /** Fails to end a key. */
+  keeps = false;
   refusesLikeGraphQL = false;
   private made = 0;
 
@@ -82,6 +84,7 @@ class Memory {
       this.tokens.add(token);
       return answer({ token, expiresIn: 300 });
     }
+    if (path === '/api/keys/current' && this.keeps) return answer({}, 503);
     if (path === '/api/keys/current' && !this.old) {
       return this.keys.delete(key!) ? new Response(null, { status: 204 }) : answer({}, 401);
     }
@@ -201,8 +204,17 @@ describe('a password sign-in in the phone apps', () => {
 
   it('gives back the key of an earlier sign-in', async () => {
     await signIn();
-    await signIn();
+    expect((await signIn()).left).toBeUndefined();
     expect([...memory.keys.keys()]).toEqual(['device-key-2']);
+  });
+
+  it('names the Memory that did not take back the key of an earlier sign-in', async () => {
+    await signIn();
+    memory.keeps = true;
+    const { left, notice } = await signIn();
+    expect([left, notice]).toEqual([MEMORY, undefined]);
+    phone.refuses = 'atlas.memory.key';
+    await expect(signIn()).resolves.toMatchObject({ notice: expect.stringMatching(/could not save/), left: MEMORY });
   });
 });
 

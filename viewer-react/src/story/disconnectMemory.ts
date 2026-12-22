@@ -10,6 +10,10 @@ export interface StillListed {
   href: string | null;
 }
 
+export const APPROVAL_LEFT: StillListed = { kind: 'approval', href: 'https://hub.ci.computer/user-settings?tab=devices' };
+export const keyLeft = (memoryUrl: string | undefined): StillListed =>
+  ({ kind: 'key', href: memoryUrl ? memorySettingsHref(memoryUrl, 'api-keys') : null });
+
 /**
  * End the approval, or the phone apps' own sign-in, where it was given, and forget it here either
  * way, along with the address. Resolves with what could not be ended. `openWithoutMemory` finishes
@@ -21,9 +25,8 @@ export async function disconnectMemory(): Promise<StillListed | null> {
   pendingMemoryUrl(null);
   forgetMemoryUrl();
   await clearLocalHandoff();
-  if (!approvalEnded) return { kind: 'approval', href: 'https://hub.ci.computer/user-settings?tab=devices' };
-  if (!keyEnded) return { kind: 'key', href: memoryUrl ? memorySettingsHref(memoryUrl, 'api-keys') : null };
-  return null;
+  if (!approvalEnded) return APPROVAL_LEFT;
+  return keyEnded ? null : keyLeft(memoryUrl);
 }
 
 /** Load Atlas again with nothing of the last connection in its address. */

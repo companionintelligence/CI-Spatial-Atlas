@@ -197,7 +197,35 @@ describe('NASA GIBS date axis', () => {
     expect(provider.url).toContain('{Time}');
     expect(provider.tileWidth).toBe(256);
     expect((provider as unknown as Cesium.ImageryProvider).tilingScheme).toBeInstanceOf(Cesium.WebMercatorTilingScheme);
-    expect(provider.maximumLevel).toBe(8);
+    // 305 m a pixel. The matrix set has nothing finer.
+    expect(provider.maximumLevel).toBe(9);
+  });
+
+  it('asks the satellite that was flying on that day', async () => {
+    // Suomi NPP stopped on 2026-11-02, and NOAA-20 has no pictures before 2018-01-05.
+    const asked = vi.spyOn(Cesium.ImageryProvider, 'loadImage').mockImplementation((_provider, url) => {
+      layers.push(/best\/([^/]+)\/default\/([^/]+)/.exec((url as Cesium.Resource).url)!.slice(1).join(' '));
+      return Promise.resolve({} as ImageBitmap);
+    });
+    const layers: string[] = [];
+    const show = (env: Record<string, string>, date: string) =>
+      buildBasemaps(env).find((b) => b.id === 'gibs')!.create!({ date }).requestImage(0, 0, 0);
+    try {
+      await show({}, '2018-01-04');
+      await show({}, '2018-01-05');
+      await show({}, '2026-12-19');
+      await show({ VITE_GIBS_LAYER: 'Own' }, '2026-12-19');
+      const clock = new Cesium.Clock({ currentTime: Cesium.JulianDate.fromIso8601('2016-06-01T12:00:00Z') });
+      const times = gibsTimesForWindow(new Date('2016-06-01'), new Date('2016-06-02'))!;
+      await buildBasemaps({}).find((b) => b.id === 'gibs')!.create!({ clock, times }).requestImage(0, 0, 0, new Cesium.Request());
+    } finally { asked.mockRestore(); }
+    expect(layers).toEqual([
+      'VIIRS_SNPP_CorrectedReflectance_TrueColor 2018-01-04',
+      'VIIRS_NOAA20_CorrectedReflectance_TrueColor 2018-01-05',
+      'VIIRS_NOAA20_CorrectedReflectance_TrueColor 2026-12-19',
+      'Own 2026-12-19',
+      'VIIRS_SNPP_CorrectedReflectance_TrueColor 2016-06-01',
+    ]);
   });
 
   it('takes an explicit date per call without rebuilding the list', () => {

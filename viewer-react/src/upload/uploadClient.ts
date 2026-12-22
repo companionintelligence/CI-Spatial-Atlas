@@ -238,7 +238,7 @@ export async function uploadMedia(
     });
   } catch (err) {
     if (err instanceof UploadAborted || (err as { name?: string } | null)?.name === 'AbortError') {
-      return { ok: false, failure: { code: 'aborted', message: 'Upload cancelled. Nothing was stored.' } };
+      return { ok: false, failure: { code: 'aborted', message: 'Upload canceled. Nothing was stored.' } };
     }
     return {
       ok: false,

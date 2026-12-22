@@ -39,7 +39,7 @@ function Credits() {
       <p>Each map and layer also shows its credit on the map while you use it.</p>
       <h3>Maps</h3>
       <ul>
-        <li>Satellite: EOxCloudless <Site href="https://cloudless.eox.at">https://cloudless.eox.at</Site> by <Site href="https://eox.at">EOX IT Services GmbH</Site> (Contains modified Copernicus Sentinel data 2016 &amp; 2017), {CC_BY}. Atlas adjusts the colours.</li>
+        <li>Satellite: EOxCloudless <Site href="https://cloudless.eox.at">https://cloudless.eox.at</Site> by <Site href="https://eox.at">EOX IT Services GmbH</Site> (Contains modified Copernicus Sentinel data 2016 &amp; 2017), {CC_BY}. Atlas adjusts the colors.</li>
         <li><Site href="https://maps.eox.at">Streets</Site>: data © {OSM} contributors, under the Open Database License. Rendering © {EOX} and <Site href="https://github.com/mapserver/basemaps">MapServer</Site>.</li>
         <li><Site href="https://maps.eox.at">Terrain</Site>: data © {OSM} contributors and <Site href="https://maps.eox.at/#data">others</Site>. Rendering © {EOX}.</li>
         <li>Daily and night pictures: <Site href="https://www.earthdata.nasa.gov/engage/open-data-services-software/data-information-policy">NASA EOSDIS Global Imagery Browse Services</Site>.</li>
@@ -53,9 +53,9 @@ function Credits() {
       </ul>
       <h3>Pictures, type and globe</h3>
       <ul>
-        <li>Sample photographs: Wikimedia Commons, resized and cropped. Each one is listed with its photographer and licence.</li>
-        <li>Typeface: <Site href="https://github.com/sharanda/manrope">Manrope</Site> by The Manrope Project Authors, SIL Open Font License 1.1.</li>
-        <li>Globe: <Site href="https://cesium.com/platform/cesiumjs/">CesiumJS</Site>, Apache License 2.0. The software licences list everything else.</li>
+        <li>Sample photographs: Wikimedia Commons, resized and cropped. Each one is listed with its photographer and license.</li>
+        <li>Typeface: <Site href="https://github.com/googlefonts/manrope">Manrope</Site> by The Manrope Project Authors, SIL Open Font License 1.1.</li>
+        <li>Globe: <Site href="https://cesium.com/platform/cesiumjs/">CesiumJS</Site>, Apache License 2.0. The software licenses list everything else.</li>
       </ul>
     </>
   );
@@ -79,11 +79,11 @@ function SoftwareLicences() {
   };
   return (
     <details onToggle={(event) => { if (event.currentTarget.open && !text) void load(); }}>
-      <summary>Software licences</summary>
+      <summary>Software licenses</summary>
       <div className="about-fold">
         {text
-          ? <pre tabIndex={0} role="region" aria-label="Software licences">{text}</pre>
-          : <p role="status">{failed ? 'The licences did not open. Close this and open it again.' : 'Opening the licences…'}</p>}
+          ? <pre tabIndex={0} role="region" aria-label="Software licenses">{text}</pre>
+          : <p role="status">{failed ? 'The licenses did not open. Close this and open it again.' : 'Opening the licenses…'}</p>}
       </div>
     </details>
   );
@@ -100,7 +100,7 @@ export function AboutAtlas({ onClose }: { onClose: () => void }) {
             <Out href="https://ci.computer/privacy/companion-atlas">Privacy policy</Out>
             <Out href="https://ci.computer/support/companion-atlas">Support</Out>
             <a href="mailto:hello@ci.computer">hello@ci.computer</a>
-            <Out href={LICENSE}>Licence: free for noncommercial use</Out>
+            <Out href={LICENSE}>License: free for noncommercial use</Out>
           </nav>
           <div className="about-more">
             <details>

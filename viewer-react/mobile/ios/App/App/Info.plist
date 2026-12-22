@@ -178,9 +178,9 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Companion Atlas adds a picture to your photo library only when you choose to save it.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Companion Atlas uses your location only while the app is open, to show where you are on the globe and to tell you when you are near a memory. Your location stays on this device.</string>
+	<string>Companion Atlas uses your location only while the app is open, to show where you are on the globe and to tell you when you are near a memory, such as a photo taken within 300 m of you. Atlas does not save your location. The map loads pictures of the area around you from its map service.</string>
 	<!-- Never shown. The location library can ask for this too, so Apple wants a text. -->
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Companion Atlas uses your location only while the app is open, to show where you are on the globe and to tell you when you are near a memory. Your location stays on this device.</string>
+	<string>Companion Atlas uses your location only while the app is open, to show where you are on the globe and to tell you when you are near a memory, such as a photo taken within 300 m of you. Atlas does not save your location. The map loads pictures of the area around you from its map service.</string>
 </dict>
 </plist>

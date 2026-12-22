@@ -57,7 +57,7 @@
  *
  * Presentational and fully controlled otherwise, like `authoring/Toolbar.tsx`.
  */
-import { useId, useMemo, useState, type SVGProps } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type SVGProps } from 'react';
 import type { Camera, Scene, Story } from '@companion-atlas/story';
 import { SCENE_LAYOUTS, sceneLayout, type SceneLayout } from '../ui/sceneDeck.js';
 import { hasUsableLocation, type SceneProblem, type ScenePatch } from './index.js';
@@ -337,6 +337,14 @@ export function SceneEditor({
   // depend on the scene — which is the thing changing on every keystroke.
   const pool = useMemo(() => sceneMediaPool(story), [story]);
 
+  // On a phone this form is below the list, so choosing a scene there would change nothing in sight.
+  const form = useRef<HTMLElement>(null);
+  const shown = useRef(scene?.id);
+  useEffect(() => {
+    if (scene && shown.current !== scene.id) form.current?.scrollIntoView({ block: 'start' });
+    shown.current = scene?.id;
+  }, [scene?.id]);
+
   if (!scene) {
     return (
       <section className="sc-editor sc-blank" aria-label="Scene">
@@ -384,7 +392,7 @@ export function SceneEditor({
   };
 
   return (
-    <section className="sc-editor" aria-label={`Scene ${index + 1} of ${count}`}>
+    <section className="sc-editor" ref={form} aria-label={`Scene ${index + 1} of ${count}`}>
       <header className="sc-head">
         <b>Scene {index + 1}<span className="sc-of"> of {count}</span></b>
         <button type="button" className="sc-action danger sc-head-action" onClick={onRemove}>

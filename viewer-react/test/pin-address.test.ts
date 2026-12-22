@@ -57,6 +57,16 @@ describe('the address of a pin', () => {
     expect(shown).toEqual({ label: '', state: 'none' });
   });
 
+  it('can be asked again after a lookup that did not work', async () => {
+    pin.follow(home);
+    vi.stubGlobal('fetch', async () => { throw new Error('offline'); });
+    await pin.find();
+    expect(shown).toEqual({ label: '', state: 'failed' });
+    vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => church }));
+    await pin.find();
+    expect(shown.state).toBe('found');
+  });
+
   it('never puts an old address on a pin that has moved', async () => {
     pin.follow(home);
     const finding = pin.find();

@@ -25,6 +25,7 @@ const OIDC = {
   VITE_OIDC_ISSUER: 'https://hub.ci.localhost/api/auth',
   VITE_OIDC_CLIENT_ID: 'companion-atlas',
   VITE_OIDC_REDIRECT_URI: 'https://atlas.example/',
+  VITE_MEMORY_URL: 'https://memory.example.com',
 };
 const MEMORY = 'https://memory.example.com';
 const HEALTH = `${MEMORY}/api/health`;

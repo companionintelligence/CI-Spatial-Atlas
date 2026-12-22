@@ -4,6 +4,7 @@ import type { NearbyPlace } from '../memory/nearbyPlaces.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { describePhoto } from '../scrapbook/photoCaption.js';
 import { appendPhotoDescription, browserWriter, captionSeed, maxCaptionLength, polishCaption } from '../scrapbook/captions.js';
+import { originToAllow } from '../scrapbook/ollamaCaption.js';
 import { nativePlatform } from '../native/bridge.js';
 
 interface CaptionProps {
@@ -69,6 +70,7 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
     } catch (e) {
       if (request !== pending.current) return;
       const reason = e instanceof Error ? e.message : '';
+      const origin = originToAllow();
       setMessage(reason === 'No note' ? 'Write a few words to polish.' :
         reason === 'Remove links' ? 'Remove links from your note before using AI.' :
         reason === 'No readable image' ? 'Couldn’t read the photo. Your draft is unchanged.' :
@@ -76,7 +78,7 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
         reason === 'No installed model' && photo ? 'No local vision model is available. Photo descriptions need Ollama with a model such as gemma4:e4b.' :
         reason === 'No installed model' ? 'No local writing model is available. Polishing needs Ollama with a model such as gemma3:1b.' :
         reason === 'Unusable caption' || reason === 'Incomplete generation' ? 'Couldn’t use that suggestion. Your draft is unchanged.' :
-        model === 'ollama' || photo ? 'AI needs Ollama running on this device, with access allowed for Atlas. You can still edit and save the draft.' :
+        model === 'ollama' || photo ? `AI needs Ollama running on this device${origin ? `, started with OLLAMA_ORIGINS set to ${origin}` : ''}. You can still edit and save the draft.` :
         'Couldn’t edit on this device. Your draft is unchanged.');
     } finally {
       clearTimeout(timer);

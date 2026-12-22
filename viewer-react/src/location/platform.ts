@@ -87,7 +87,8 @@ export function nearbyAlertsAvailable(
 /**
  * What the person allows. With `ask`, the phone puts the question to them if they have not
  * answered it. Only a tap may do that. An approximate position is enough to show where they are,
- * so precise is asked for only when nearby alerts are switched on.
+ * so precise is asked for only when nearby alerts are switched on. Android 12 and later put these
+ * as two questions, other phones as one.
  *
  * On the web nothing can be checked in advance. The browser shows its prompt
  * when the watch starts and reports a refusal as error code 1, so this reports
@@ -108,6 +109,36 @@ export async function locationPermission(need: 'approximate' | 'precise', ask: b
     // Location services switched off at the OS level make the check throw.
     return { access: 'unavailable', precise: false };
   }
+}
+
+/**
+ * Where the next page finds the watch that runs now. It is not an `atlas.` name, because "Delete
+ * everything" removes those just before it loads that page.
+ */
+const WATCH_KEY = 'atlas-running-watch';
+
+/** Note the running watch, or null when there is none. Returns the one noted before. */
+function noteWatch(id: string | null): string | null {
+  try {
+    const before = localStorage.getItem(WATCH_KEY);
+    if (id === null) localStorage.removeItem(WATCH_KEY);
+    else localStorage.setItem(WATCH_KEY, id);
+    return before;
+  } catch { return null; }
+}
+
+/**
+ * Stop a watch that an earlier page left on. The plugin goes on with it after the page is loaded
+ * again, or iOS has ended the page's process, and only its id stops it.
+ */
+export async function stopEarlierWatch(): Promise<void> {
+  const geolocation = geolocationPlugin();
+  const id = noteWatch(null);
+  if (!geolocation || !id) return;
+  // While the question is open nothing runs, and on an iPhone clearWatch would bring it up.
+  if ((await locationPermission('approximate', false)).access === 'prompt') return;
+  // Android refuses an id from before the app was started.
+  await geolocation.clearWatch({ id }).catch(() => undefined);
 }
 
 /**
@@ -136,7 +167,9 @@ export async function watchDevicePosition(
       }
       onError(statusForGeolocationError(error));
     });
+    noteWatch(id);
     return () => {
+      noteWatch(null);
       void geolocation.clearWatch({ id });
     };
   }

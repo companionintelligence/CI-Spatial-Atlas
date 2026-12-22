@@ -52,6 +52,25 @@ describe('basemap changes with an ion token', () => {
     expect(collection.get(1).imageryProvider).toBeInstanceOf(Cesium.UrlTemplateImageryProvider);
   });
 
+  // NASA's picture under a map that ends at 85° looked like a hole in the Arctic.
+  it('takes the bundled globe away at the North Pole under a map that ends before it', () => {
+    const collection = new Cesium.ImageryLayerCollection();
+    const offline = layer();
+    collection.add(offline);
+    const mounted = { offline, ion: null, ionExpected: false };
+    const cut = (id: string) => {
+      selectBasemapLayers(collection, resolveBasemap(id), mounted);
+      return offline.cutoutRectangle && Cesium.Math.toDegrees(offline.cutoutRectangle.south);
+    };
+    for (const id of ['imagery', 'streets', 'terrain']) {
+      expect(cut(id), id).toBeCloseTo(85.05, 2);
+      expect(Cesium.Color.fromCssColorString(resolveBasemap(id).polarSea!), id).toBeDefined();
+    }
+    expect(cut('natural')).toBeUndefined();
+    // NASA's daily pictures show ice, night or nothing there, so no one color fits.
+    expect(cut('gibs')).toBeUndefined();
+  });
+
   it('credits the bundled globe on the map only while it is the map', () => {
     const collection = new Cesium.ImageryLayerCollection();
     const offline = new Cesium.ImageryLayer(new Cesium.UrlTemplateImageryProvider({

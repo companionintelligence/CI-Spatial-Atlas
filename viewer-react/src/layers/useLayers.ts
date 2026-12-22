@@ -38,6 +38,8 @@ export interface AddLayerOptions {
   /** `undefined`/'auto' sniffs from the URL, then from the response. */
   format?: LayerFormat | 'auto';
   name?: string;
+  /** Who made the map or the data. It stands on the map while the layer does. */
+  credit?: string;
   /** Skip the network probe (tests, and the catalog's one-click adds). */
   probe?: boolean;
 }
@@ -226,7 +228,13 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
         setBusy(false);
       }
     }
-    const result = draftLayer({ url, ...(o.name ? { name: o.name } : {}), ...(format ? { format } : {}) });
+    const credit = o.credit?.trim();
+    const result = draftLayer({
+      url,
+      ...(o.name ? { name: o.name } : {}),
+      ...(format ? { format } : {}),
+      ...(credit ? { attribution: { text: credit } } : {}),
+    });
     if (result.ok) {
       revive(result.layer.url);
       setLayers((ls) => appendLayer(ls, result.layer));

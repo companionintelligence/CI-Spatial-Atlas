@@ -1,4 +1,5 @@
 import type { GeoPoint, Item, Story } from '@companion-atlas/story';
+import { randomId } from '../model/randomId.js';
 import { MIN_VERTICES, editableVertices } from './draft.js';
 import { removeVertex, replaceVertex, translatePath, wrapLon } from './geometry.js';
 
@@ -46,27 +47,12 @@ export interface AuthoringSelection {
 // ---------------------------------------------------------------------------
 
 /**
- * Allocate an id for a new drawn item.
- *
- * Type-prefixed and sequential (`draw-polygon-3`) rather than a UUID, because
- * these ids are read by humans: they appear in `Scene.itemIds`, in a KML
- * `<Placemark id>`, and in the URL when a story is shared. A counter scoped to
- * the *existing* ids also means the sequence survives an undo — deleting
- * `draw-line-2` and drawing again gives `draw-line-3`, never a second
- * `draw-line-2` that would collide with an id already written into a scene.
- *
- * `existing` is every id in the story, not just the drawn ones: a drawn shape
- * and an imported memory sharing an id makes `EntityCollection.add` throw and
- * blanks the whole layer (`CesiumStoryViewer` guards the same hazard by
- * de-duplicating memory pins).
+ * An id for a new drawn item, such as `draw-polygon-3f9a2c01`. It names the type
+ * because people read these ids in `Scene.itemIds` and in a KML `<Placemark id>`.
+ * Up to 0.3.3 they were counted (`draw-polygon-1`), so two maps had the same ones.
  */
-export function nextItemId(type: Item['type'], existing: Iterable<string>, prefix = 'draw'): string {
-  const taken = new Set(existing);
-  let n = 1;
-  let id = `${prefix}-${type}-${n}`;
-  while (taken.has(id)) id = `${prefix}-${type}-${++n}`;
-  return id;
-}
+export const newItemId = (type: Item['type'], existing: Iterable<string>, prefix = 'draw'): string =>
+  randomId(`${prefix}-${type}-`, existing);
 
 /** Every id a story already uses, across both entity forms. */
 export function storyIds(story: Story | null | undefined, extra: Item[] = []): string[] {

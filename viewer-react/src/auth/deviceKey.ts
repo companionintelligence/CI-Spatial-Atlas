@@ -102,8 +102,11 @@ export async function createDeviceKey(memoryUrl: string, loginToken: string): Pr
   }
 }
 
-/** Save the key for later launches, in place of an earlier one. False when the device refused it. */
-export async function saveDeviceKey(memoryUrl: string, key: string): Promise<boolean> {
+/**
+ * Save the key for later launches, in place of an earlier one. `left` is the Memory that could not
+ * be told to end the earlier one.
+ */
+export async function saveDeviceKey(memoryUrl: string, key: string): Promise<{ saved: boolean; left?: string }> {
   const next = { memoryUrl, key };
   const earlier = await readKey();
   const saved = await save(STORAGE_KEY, JSON.stringify(next)) !== false;
@@ -111,8 +114,8 @@ export async function saveDeviceKey(memoryUrl: string, key: string): Promise<boo
     keyedUrl = memoryUrl;
     current = null;
   } else await giveBack(next);
-  if (earlier && earlier.key !== key) await giveBack(earlier);
-  return saved;
+  const left = earlier && earlier.key !== key && !await giveBack(earlier) ? earlier.memoryUrl : undefined;
+  return { saved, left };
 }
 
 /** At launch: the Memory this device has a key for, null without one, undefined while it is not known. */

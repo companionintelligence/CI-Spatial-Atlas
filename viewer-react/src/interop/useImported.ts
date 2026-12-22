@@ -8,11 +8,11 @@
  * deliberate act with a visible button, not something an import does behind the
  * user's back.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { STORY_SCHEMA_ID, type Item, type Layer, type Story } from '@companion-atlas/story';
 import { localStoryBase } from '../story/localStory.js';
-import { dropAllFiles, dropFile, keepFile, keptFiles } from '../story/myMap.js';
-import { importText, safeIdPrefix, type ImportedFile } from './importFile.js';
+import { dropFile, keepFile, keptFiles } from '../story/myMap.js';
+import { fileKey, importText, safeIdPrefix, type ImportedFile } from './importFile.js';
 
 export interface ImportedState {
   /** Every item currently merged into the view, in import order. */
@@ -28,8 +28,7 @@ export interface ImportedState {
   /** One entry per file, for the "what did I just add" list. */
   files: ImportedFile[];
   add: (files: ImportedFile[]) => void;
-  removeFile: (fileName: string) => void;
-  clear: () => void;
+  removeFile: (file: ImportedFile) => void;
   /** False until the files kept on this device are back. */
   ready: boolean;
 }
@@ -38,42 +37,47 @@ export interface ImportedState {
 const textOf = ({ fileName, text, items }: ImportedFile): string =>
   text ?? JSON.stringify({ schema: STORY_SCHEMA_ID, id: safeIdPrefix(fileName), title: fileName, items, scenes: [] });
 
+/** Each file once. One that is opened again keeps its place. */
+const unique = (files: ImportedFile[]): ImportedFile[] => [...new Map(files.map((file) => [file.key, file])).values()];
+
 /** @param kept The files belong to a map kept on this device, not to the story on screen. */
 export function useImported(kept = false): ImportedState {
   const [files, setFiles] = useState<ImportedFile[]>([]);
   const [restored, setRestored] = useState(false);
+  const unkept = useRef<ImportedFile[]>([]);
 
   useEffect(() => {
     if (!kept) return;
     let live = true;
     void keptFiles().then((stored) => {
       if (!live) return;
-      setFiles(stored.map(({ fileName, text }) => importText(fileName, text)));
+      const opened = stored.map(({ fileName, text }) => importText(fileName, text));
+      setFiles((added) => unique([...opened, ...added]));
       setRestored(true);
     });
     return () => { live = false; };
   }, [kept]);
 
   const add = useCallback((incoming: ImportedFile[]) => {
+    const added = incoming.map((file) => ({ ...file, key: file.key ?? fileKey(file.fileName, textOf(file)) }));
+    if (kept) unkept.current = [...unkept.current, ...added.filter((f) => !f.error)];
     // Keep the failures: the panel lists them, and a file that failed is
     // exactly the one the user wants to see named. The text is only for storage.
-    setFiles((prev) => [...prev, ...incoming.map(({ text: _text, ...file }) => file)]);
-    if (!kept) return;
-    for (const file of incoming.filter((f) => !f.error)) {
+    setFiles((prev) => unique([...prev, ...added.map(({ text: _text, ...file }) => file)]));
+  }, [kept]);
+
+  // Kept only now that Atlas has drawn it: a file that stops Atlas must not come back at every start.
+  useEffect(() => {
+    for (const file of unkept.current.splice(0)) {
       void keepFile({ fileName: file.fileName, text: textOf(file) }).then((stored) => {
-        if (!stored) setFiles((prev) => prev.map((f) => f.fileName === file.fileName ? { ...f, notKept: true } : f));
+        if (!stored) setFiles((prev) => prev.map((f) => f.key === file.key ? { ...f, notKept: true } : f));
       });
     }
-  }, [kept]);
+  }, [files]);
 
-  const removeFile = useCallback((fileName: string) => {
-    setFiles((prev) => prev.filter((f) => f.fileName !== fileName));
-    if (kept) void dropFile(fileName);
-  }, [kept]);
-
-  const clear = useCallback(() => {
-    setFiles([]);
-    if (kept) void dropAllFiles();
+  const removeFile = useCallback((file: ImportedFile) => {
+    setFiles((prev) => prev.filter((f) => f.key !== file.key));
+    if (kept) void dropFile(file);
   }, [kept]);
 
   const items = useMemo(() => files.flatMap((f) => f.items), [files]);
@@ -81,8 +85,8 @@ export function useImported(kept = false): ImportedState {
 
   const ready = !kept || restored;
 
-  return useMemo(() => ({ items, layers, files, add, removeFile, clear, ready }),
-    [items, layers, files, add, removeFile, clear, ready]);
+  return useMemo(() => ({ items, layers, files, add, removeFile, ready }),
+    [items, layers, files, add, removeFile, ready]);
 }
 
 /** Only the bundled sample can give way to a complete local document, or to
@@ -115,10 +119,9 @@ export function resolveImportedStory(
  * Cesium viewer rebuilds its CZML data source when the story reference
  * changes, and doing that on every frame would be visible.
  *
- * Ids are made unique on the way in (`safeIdPrefix` in `importFile.ts` derives
- * a prefix per file), so a collision here means the same file was imported
- * twice. That is a legitimate thing to do — the later copy wins in any id-keyed
- * lookup — so this drops the earlier duplicate rather than rendering two
+ * Ids are made unique per file on the way in (`fileKey` in `importFile.ts`),
+ * except in an Atlas story, which keeps its own. So a collision here means two
+ * versions of one story, and this drops the earlier rather than rendering two
  * entities that fight over the same id.
  */
 export function withImported(story: Story | null, items: readonly Item[]): Story | null {
