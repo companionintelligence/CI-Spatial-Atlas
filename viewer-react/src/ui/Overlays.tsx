@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { pinVisible } from '../renderers/pinVisibility.js';
 import { cardLabel, cardPlace, GAP, isCompact, type Box } from './cardPlace.js';
+import { boxOf } from './mapRooms.js';
 import { PinIcon, ImagesIcon, ClockIcon } from './icons.js';
 import { mediaThumb, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
 
@@ -91,17 +92,13 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
     let boxes: Box[] = [];
     let floor: number | undefined;
     const measure = () => {
-      const globe = scene.canvas.getBoundingClientRect();
       // Cards keep a distance from each other, but may touch these: small phones have no room to spare.
       boxes = parts.map((part) => {
-        const box = part.getBoundingClientRect();
-        return {
-          left: box.left - globe.left + GAP, right: box.right - globe.left - GAP,
-          top: box.top - globe.top + GAP, bottom: box.bottom - globe.top - GAP,
-        };
+        const { left, right, top, bottom } = boxOf(part, scene.canvas);
+        return { left: left + GAP, right: right - GAP, top: top + GAP, bottom: bottom - GAP };
       });
       const bar = buttons?.parentElement;
-      floor = bar ? bar.getBoundingClientRect().top - globe.top : undefined;
+      floor = bar ? boxOf(bar, scene.canvas).top : undefined;
       project();
     };
     const measured = new ResizeObserver(measure);

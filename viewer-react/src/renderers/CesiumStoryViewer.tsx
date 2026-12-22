@@ -20,7 +20,7 @@ import { satelliteTiles, type SatelliteSource } from './openMaps.js';
 import { keepCreditsPlain } from './plainCredits.js';
 import { createTerrain, watchTerrainFailure } from './terrain.js';
 import { watchImageryHealth } from './imageryHealth.js';
-import { fitAllCamera } from './fitAllCamera.js';
+import { fitAllCamera, watchBars } from './fitAllCamera.js';
 import { restWhenStill } from './frameRate.js';
 import type { FilePlace } from '../story/filePlaces.js';
 import { recordedWays } from '../story/recordedWays.js';
@@ -940,6 +940,10 @@ export function CesiumStoryViewer({
     else scene.morphTo3D(seconds);
     return () => removeMorphListener?.();
   }, [viewer, sceneMode]);
+
+  useEffect(() => viewer ? watchBars(viewer, () => {
+    if (overviewRef.current) fitAllCamera(viewer, overviewRef.current(), reduceMotionRef.current);
+  }) : undefined, [viewer]);
 
   // Camera, clock and user layers survive a basemap change. A local raster is
   // the mounted offline floor; ion is visible only for the satellite choice.

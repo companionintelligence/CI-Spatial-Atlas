@@ -16,6 +16,7 @@ export const GAP = 6;
 const TAIL = 14;
 
 export const isCompact = (width: number, height: number) => width <= 760 || height <= 590;
+export const cardWidth = (width: number, height: number) => isCompact(width, height) ? 74 : 106;
 
 /**
  * Where the photo card of a pin goes: above it, or below when it would hide the header or another
@@ -24,7 +25,7 @@ export const isCompact = (width: number, height: number) => width <= 760 || heig
 export function cardPlace(pin: { x: number; y: number }, width: number, height: number, taken: Box[], floor?: number) {
   const compact = isCompact(width, height);
   const lowest = floor ?? height - (compact ? 176 : 120);
-  const cardW = compact ? 74 : 106;
+  const cardW = cardWidth(width, height);
   // With two lines of text.
   const cardH = compact ? 90 : 118;
   const centre = Math.max(cardW / 2 + GAP, Math.min(pin.x, width - cardW / 2 - GAP));

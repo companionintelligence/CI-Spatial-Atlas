@@ -52,7 +52,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A map whose places and recordings share one time zone shows their local time in every view. Without an open memory, the time bar showed UTC.
 - A recorded walk, ride or flight shows its whole way as soon as its file is open, and in full color the part already traveled. It opened as a single dot. No straight dashed line runs beside it between stops that it passed.
 - Walks, routes and places whose file gives elevations lie on the map. In the mountains they hung high above it. Flights keep their height.
-- **Fit all** goes closer to a small map, which was never shown from less than 35 km.
+- **Fit all** keeps every place clear of the menu, the title, an open card and the bars, in all three projections. The end of a route from north to south used to lie under the time bar, and on a phone the flat map of a journey around the world stood to one side. It also goes closer to a small map, which was never shown from less than 35 km.
 - Hundreds of memories in one town no longer melt into a black spot. Pins that have no room come out as you go closer. In such a town the route leaves out the ways from stop to stop, and a way that you took often is drawn once. A scrapbook keeps every connection.
 - Clouds look like clouds. They were ellipses full of fine lines.
 - On the flat map with height, Fit all, "Point north" and "Tilt" keep the place that you look at. Changing the projection keeps the title and the photo cards, and shows the whole map again.

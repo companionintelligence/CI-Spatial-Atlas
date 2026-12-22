@@ -697,6 +697,10 @@ export function AtlasApp() {
   // house puts the camera inside the roof. A degenerate box, or one crossing
   // the antimeridian (east < west), falls back to the point rather than handing
   // Cesium a rectangle it will read the long way round.
+  /** What to fit into the free part of the screen, or the whole map without points. The camera waits until
+   *  the title or the card that belongs to it is on the screen, because the places go beside it. */
+  const [framing, setFraming] = useState<{ points?: Cesium.Cartesian3[] } | null>(null);
+
   const flyToGeoPlace = useCallback((gp: GeoPlace) => {
     if (!viewer || viewer.isDestroyed()) return;
     const b = gp.bounds;
@@ -725,7 +729,7 @@ export function AtlasApp() {
     if (isFilePlace(p)) {
       if (isPin(p)) { flyTo({ id: p.id, lat: p.latitude, lon: p.longitude }); return; }
       const points = framePoints({ ...story, items: [p.item], media: [], scenes: [] });
-      fitAllCamera(viewer, points.map((at) => Cesium.Cartesian3.fromDegrees(at.lon, at.lat)), reduceMotion);
+      setFraming({ points: points.map((at) => Cesium.Cartesian3.fromDegrees(at.lon, at.lat)) });
       return;
     }
     void viewer.camera.flyTo({
@@ -940,8 +944,13 @@ export function AtlasApp() {
     setFocusedNote(null);
     setLightbox(null);
     cue('return');
-    fitAllCamera(viewer, wholeMap(), reduceMotion);
-  }, [viewer, story, wholeMap, reduceMotion, pause]);
+    setFraming({});
+  }, [viewer, story, pause]);
+  useEffect(() => {
+    if (framing && viewer) fitAllCamera(viewer, framing.points ?? wholeMap(), reduceMotion);
+    // Once for each request, not again when the map or a setting changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [framing]);
 
   const zoomGlobe = useCallback((direction: 1 | -1) => {
     if (!viewer || viewer.isDestroyed()) return;
