@@ -23,6 +23,7 @@ export default defineConfig({
     // is not the working tree.
     // `viewer-react/desktop` and `viewer-react/mobile` are standalone native
     // shell projects whose `node --test` suites run via `npm run test:native`.
+    // `scripts/ci` is `node --test` as well (`npm run test:ci`).
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
@@ -31,6 +32,7 @@ export default defineConfig({
       'viewer-react/mobile/**',
       'desktop/**',
       'mobile/**',
+      'scripts/ci/**',
       'tests/**',
       '**/.claude/**',
     ],
