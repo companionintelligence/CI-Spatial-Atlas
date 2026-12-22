@@ -1691,6 +1691,9 @@ export function AtlasApp() {
   const takeFiles = useCallback(
     async (picked: File[]) => {
       const result = await importFiles(picked);
+      // Neither the new places nor a file's fault can be seen behind a journey.
+      setPresenting(false);
+      setCleanView(false);
       addFiles(result.files);
       setOpenDrawer('interop');
       if (result.items.length) requestFrameImported((v) => v + 1);
@@ -2004,7 +2007,8 @@ export function AtlasApp() {
         localData={hasLocalFiles || onMyMap}
         kept={onMyMap}
         onConnect={canConnect ? () => setConnectOpen(true) : undefined}
-        deviceNote={device.note}
+        // On a phone the panel with the location switches covers this place, so it shows the note itself.
+        deviceNote={layersOpen ? null : device.note}
         sceneMode={sceneMode}
         onSceneMode={(mode) => { if (viewContext === 'overview') setViewContext('free'); setSceneMode(mode); }}
         layers={(
@@ -2046,6 +2050,7 @@ export function AtlasApp() {
               {locationAvailable() && <p className="vis-note" id="where-you-are">Atlas does not save your location. The map loads pictures of the area around you from its map service.</p>}
               {nearbyAlertsAvailable() && <label className="vis-row"><input type="checkbox" checked={device.nearby}
                 onChange={device.toggleNearby}/>Nearby memory alerts</label>}
+              {device.note && <p className="vis-note" role="status">{device.note}</p>}
               {!phone && <label className="vis-row"><input type="checkbox" checked={shortcuts} onChange={toggleShortcuts}/>Keyboard shortcuts</label>}
             </>}
             onToggleSun={toggleSun}

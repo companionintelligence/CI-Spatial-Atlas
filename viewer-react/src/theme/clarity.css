@@ -290,6 +290,7 @@
 .atlas-app .laym-tab { font-size: 12px; min-height: 40px; }
 .atlas-app .atlas-layers-pop .vis-row { display: flex; align-items: center; gap: 10px; min-height: 43px; font-size: 13px; cursor: pointer; }
 .atlas-app .atlas-layers-pop .vis-note { margin: -6px 0 8px; padding-left: 36px; font-size: 11.5px; line-height: 1.4; color: var(--atlas-fg-dim); }
+.atlas-app .atlas-layers-pop .vis-note[role="status"] { color: var(--atlas-fg); }
 .atlas-app .atlas-layers-pop input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 0; }
 .atlas-app .atlas-layers-pop .lay-row { display: grid; grid-template-columns: 21px 1fr; text-align: left; align-items: center; margin: 8px 0; width: 100%; border: 1px solid var(--atlas-line); border-radius: 12px; cursor: pointer; padding: 10px; gap: 3px 10px; font: 600 13px/1.3 var(--font-sans); background: transparent; color: inherit; }
 .atlas-app .lay-row .lay-hint { grid-column: 2; font-size: 11px; color: var(--atlas-fg-dim); }
@@ -465,6 +466,21 @@
 }
 .rooftop-status button { border: none; background: none; color: var(--atlas-amber); cursor: pointer; margin-left: 8px; }
 @media (max-width: 1040px) { .rooftop-status { bottom: calc(var(--deck-clear) + 57px); } }
+
+/* On a phone the title, the start button and the memory card fill the room below the header, so what
+   Atlas says about the position goes above the map's controls. Held sideways, the top right is free. */
+@media (max-width: 760px) {
+  .atlas-app .atlas-device-note {
+    position: fixed; top: auto; right: auto; left: calc(10px + var(--atlas-inset-left)); bottom: calc(var(--deck-clear) + 56px);
+    max-width: min(280px, calc(100vw - 112px - var(--atlas-inset-left) - var(--atlas-inset-right)));
+  }
+  .atlas-app:has(.atlas-journal, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-inspector.mobile-expanded) .atlas-device-note[role="status"] { visibility: hidden; }
+}
+@media (max-height: 590px) {
+  .atlas-app .atlas-device-note {
+    position: fixed; top: var(--mast-y); right: calc(16px + var(--atlas-inset-right)); bottom: auto; left: auto; max-width: min(300px, 40vw);
+  }
+}
 
 .atlas-globe .cesium-widget canvas.atlas-orbital-light[hidden] { display: none; }
 .atlas-layers-pop .laym-add { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
