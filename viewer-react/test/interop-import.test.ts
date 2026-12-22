@@ -90,14 +90,6 @@ describe('importText', () => {
     expect(result.items[1]?.id).toBe('my-route_trk_0_seg_0');
   });
 
-  it('reports KMZ as an error naming the fix, not as a crash', () => {
-    const zipHead = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
-    const r = importText('tour.kmz', 'PK', zipHead);
-    expect(r.items).toEqual([]);
-    expect(r.error).toMatch(/KMZ/i);
-    expect(r.error).toMatch(/doc\.kml/i);
-  });
-
   it('returns malformed JSON as a value, never a throw', () => {
     const r = importText('broken.geojson', '{"type":"FeatureCollection", oops}');
     expect(r.items).toEqual([]);

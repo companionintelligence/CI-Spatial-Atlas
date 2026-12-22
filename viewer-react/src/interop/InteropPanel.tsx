@@ -201,7 +201,7 @@ export function InteropPanel({
       <section className="io-section">
         <h3>Bring data in</h3>
         <p className="io-hint">
-          Drop or choose KML, GPX, GeoJSON, or an Atlas story.
+          Drop or choose KML, KMZ, GPX, GeoJSON, or an Atlas story.
         </p>
         {/* The button below is the control: it opens this picker. The input is
             only the mechanism, so it is kept out of the tab order and the
@@ -288,7 +288,7 @@ export function DropOverlay({ visible }: { visible: boolean }) {
     <div className="atlas-dropzone" role="presentation">
       <div className="dz-card">
         <strong>Drop to import</strong>
-        <span>KML, GPX, GeoJSON or an Atlas story</span>
+        <span>KML, KMZ, GPX, GeoJSON or an Atlas story</span>
       </div>
     </div>
   );

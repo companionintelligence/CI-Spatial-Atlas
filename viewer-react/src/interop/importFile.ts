@@ -20,12 +20,12 @@ import {
   loadStory,
   storyEntities,
   STORY_SCHEMA_ID,
-  KmzUnsupportedError,
   type Item,
   type Layer,
   type Story,
 } from '@companion-atlas/story';
 import { detectFormat, type InteropFormat } from './detectFormat.js';
+import { kmlFromKmz } from './kmz.js';
 
 export interface ImportedFile {
   fileName: string;
@@ -69,8 +69,8 @@ const SNIFF_BYTES = 4096;
  * Parse one already-read file. Separated from the File/FileReader plumbing so
  * the format→importer decision is testable without a DOM.
  */
-export function importText(fileName: string, text: string, headBytes?: Uint8Array): ImportedFile {
-  const format = detectFormat(fileName, text.slice(0, SNIFF_BYTES), headBytes);
+export function importText(fileName: string, text: string): ImportedFile {
+  const format = detectFormat(fileName, text.slice(0, SNIFF_BYTES));
   const idPrefix = safeIdPrefix(fileName);
 
   try {
@@ -93,29 +93,15 @@ export function importText(fileName: string, text: string, headBytes?: Uint8Arra
         return { fileName, format: 'story', story, items: storyEntities(story), layers: story.layers ?? [] };
       }
 
-      case 'kmz':
-        return {
-          fileName,
-          format,
-          items: [],
-          error:
-            'KMZ archives are not supported yet. Unzip it and import the doc.kml inside.',
-        };
-
       default:
         return {
           fileName,
           format,
           items: [],
-          error: "Not a KML, GPX, GeoJSON or Atlas story file. Check the file's contents, not just its name.",
+          error: "Not a KML, KMZ, GPX, GeoJSON or Atlas story file. Check the file's contents, not just its name.",
         };
     }
   } catch (err) {
-    // The KML importer throws a typed error for KMZ even when the extension
-    // lied, so surface its own message — it names the fix.
-    if (err instanceof KmzUnsupportedError) {
-      return { fileName, format: 'kmz', items: [], error: err.message };
-    }
     return { fileName, format, items: [], error: describe(err) };
   }
 }
@@ -130,8 +116,9 @@ export async function importFiles(files: readonly File[]): Promise<ImportResult>
         // decode it as UTF-8, where the magic bytes turn into replacement
         // characters and the sniff fails.
         const headBytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-        const text = await file.text();
-        return importText(file.name, text, headBytes);
+        let text = await file.text();
+        if (detectFormat(file.name, text.slice(0, SNIFF_BYTES), headBytes) === 'kmz') text = await kmlFromKmz(file);
+        return importText(file.name, text);
       } catch (err) {
         return { fileName: file.name, format: 'unknown', items: [], error: describe(err) };
       }
