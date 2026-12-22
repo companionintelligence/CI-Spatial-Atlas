@@ -53,6 +53,7 @@ import { TimeMachine } from './ui/TimeMachine.js';
 import { CommandPalette } from './ui/CommandPalette.js';
 import { ConnectToMemory } from './ui/ConnectToMemory.js';
 import { isNativeShell } from './memory/nativeKeychain.js';
+import { publicHref } from './native/publicHref.js';
 import { Lightbox } from './ui/Lightbox.js';
 import { useScrapbook } from './scrapbook/useScrapbook.js';
 import { isUserLayer, useLayers } from './layers/index.js';
@@ -60,6 +61,7 @@ import { Presenter } from './ui/Presenter.js';
 import type { DeckSlide } from './ui/sceneDeck.js';
 import { InteropPanel, DropOverlay } from './interop/InteropPanel.js';
 import { atlasApiFromEnv } from './upload/index.js';
+import { downloadBlob, fileStem } from './interop/exportFile.js';
 import type { ImportedFile } from './interop/importFile.js';
 import { resolveImportedStory, useImported, withImported } from './interop/useImported.js';
 import { applyMemoryPlaces, type MemoryImport } from './memory/import.js';
@@ -91,13 +93,13 @@ const PLAYBACK_SECONDS = 45;
  */
 function safeShareUrl(): string {
   try {
-    const u = new URL(window.location.href);
+    const u = new URL(publicHref(window.location.href));
     u.searchParams.delete('token');
     u.searchParams.delete('memory');
     u.searchParams.delete('apiKey');
     return u.toString();
   } catch {
-    return window.location.origin;
+    return publicHref(window.location.origin);
   }
 }
 
@@ -1430,12 +1432,7 @@ export function AtlasApp() {
     if (!s) return;
     const portable = withLocalScrapbookPhotos(s, new Map(journeySources.map(m => ['sb-' + m.id, m.media])));
     const blob = new Blob([JSON.stringify(portable, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(s.title || 'journey').replace(/[^\w.-]+/g, '-').toLowerCase()}.story.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `${fileStem(s.title, 'journey')}.story.json`);
   }, [draftStory, journeySources, sb.draft.curated]);
 
   // ⌘K / Ctrl-K toggles the command palette (never behind the lightbox, which

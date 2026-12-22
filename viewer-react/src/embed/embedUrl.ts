@@ -17,6 +17,7 @@
  */
 import type { Camera } from '@companion-atlas/story';
 import { clampPitchDeg, normalizeHeadingDeg } from '../authoring/camera.js';
+import { publicHref } from '../native/publicHref.js';
 import { EMBED_PARAM, stripForSharing } from './embedMode.js';
 
 /** Camera pose. `lat,lon,height,heading,pitch` — see `encodeView`. */
@@ -224,7 +225,7 @@ function readableCommas(url: URL): URL {
 function shareBase(target: ShareTarget): URL | null {
   let url: URL;
   try {
-    url = new URL(target.href);
+    url = new URL(publicHref(target.href));
   } catch {
     return null;
   }
