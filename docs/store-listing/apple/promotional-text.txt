@@ -1,0 +1,1 @@
+Play a fictional trip around the world, or open your own KML, KMZ, GPX or GeoJSON file and step through it by date. No account needed.

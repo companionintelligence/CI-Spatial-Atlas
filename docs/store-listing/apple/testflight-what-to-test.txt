@@ -1,0 +1,8 @@
+Please try these and tell us what goes wrong:
+- Play the sample journey from start to finish, then backwards.
+- Switch between the 3D globe and the flat map, and try each map style.
+- Start your own map, draw on it, close the app and open it again.
+- Open a KML, KMZ, GPX or GeoJSON file of your own.
+- Turn on "Show my location" and "Nearby memory alerts", then turn them off.
+- Use the app with no internet connection.
+- Rotate the device, and try larger text sizes.

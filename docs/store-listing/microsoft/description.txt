@@ -1,0 +1,27 @@
+Companion Atlas puts places and dates on a 3D globe and plays them back in time order.
+
+It opens with a made-up trip around the world: 300 stops in 20 chapters, with photographs from Wikimedia Commons. The trip is fictional, and the app labels it as a sample journey. Play it, or start a map of your own.
+
+WHAT YOU CAN DO
+- Play a journey forwards or backwards, change the speed, or jump to a date.
+- View the globe in 3D, tilt it, or switch to a flat map.
+- Make a map of your own with notes, pins and outlines.
+- Open KML, KMZ, GPX, GeoJSON and Atlas story files, or drop them on the globe. Export to KML or an Atlas story.
+- Write scenes and present them as a guided journey.
+- Collect stops in a scrapbook.
+- Choose satellite, street or terrain maps, and add layers such as the past day's earthquakes.
+- Search for a place by name.
+- Look up past weather or nearby Wikipedia articles for a stop.
+
+YOUR DATA
+- You don't need an account.
+- Your map, your drawings and the files you open stay on your computer until you remove them.
+- There is no advertising and no analytics.
+- Map pictures, place search, weather and Wikipedia articles come from outside services. Each one receives only what it needs to answer, such as the map area or the words you search for.
+
+GOOD TO KNOW
+- Maps, search and lookups need an internet connection. A simple globe is built in for when you are offline.
+- Past weather comes from a nearby weather station, so it may not match the exact place.
+- Pictures inside KMZ files are not shown.
+- This version does not connect to Companion Memory.
+- Companion Atlas is for personal, noncommercial use.

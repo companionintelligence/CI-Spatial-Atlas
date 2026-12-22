@@ -1,0 +1,26 @@
+Companion Atlas is a globe viewer. You do not need to sign in to review it, and it has no purchases and no ads.
+
+TO TRY IT
+1. Open the app. The card at the top says "Sample journey". Tap "Play journey". A fictional trip plays in time order.
+2. Pause it, then use the bar at the bottom to step through the stops, change the speed or choose a date.
+3. Tap the clock at the top to browse the stops. Tap a stop with a photo to enlarge it.
+4. Tap the layers symbol at the top to change the map or add a layer.
+5. Tap "Start my own map" on the card. The three dots at the top then offer "Draw on the globe", to add a note, and "Import & export", to open a KML, KMZ, GPX or GeoJSON file.
+
+NATIVE FEATURES
+- In the layers panel, "Show my location" asks for location when it is turned on. The position is used only while the app is open, is kept in memory, and is not sent or stored.
+- "Nearby memory alerts", in the same place, asks for notifications when it is turned on. It posts a local alert when the device is within 300 m of a stop, only while the app is open.
+- KML, KMZ, GPX and GeoJSON files can be opened in Atlas from other apps. Exports and links go through the system share sheet.
+- An optional Companion Memory sign-in is kept in the device's secure storage.
+
+OPTIONAL SIGN-IN
+The three dots, then "Connect to Companion Memory", connects to a server that the person chooses. The app does not create accounts. Everything above works without it.
+
+THIRD-PARTY CONTENT
+- Satellite map: Sentinel-2 cloudless 2016 by EOX, CC BY 4.0. Street and terrain maps: EOX::Maps, whose site invites use in applications with credit and a link (https://maps.eox.at). Daily and night pictures: NASA GIBS, open data.
+- The built-in globe is NASA's Blue Marble.
+- Place search: Photon, using OpenStreetMap data (ODbL).
+- Weather: Meteostat, CC BY 4.0. Articles: Wikipedia, CC BY-SA 4.0, linked. Both are requested only when the person taps the button.
+- The 61 photographs in the sample are from Wikimedia Commons under CC BY, CC BY-SA, CC0 or public domain terms. The credits are in the app, under "About Atlas".
+
+The app content is bundled. It does not load a website. Links open in the browser.

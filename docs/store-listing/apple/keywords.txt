@@ -1,0 +1,1 @@
+map,memories,timeline,gpx,kml,kmz,geojson,scrapbook,journal,route,photo,history,satellite,replay

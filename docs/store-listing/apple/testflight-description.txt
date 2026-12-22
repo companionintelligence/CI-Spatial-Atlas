@@ -1,0 +1,1 @@
+Companion Atlas puts places and dates on a 3D globe and plays them back in time order. It opens with a fictional trip around the world. You can also make a map of your own, or open a KML, KMZ, GPX or GeoJSON file. No account is needed.

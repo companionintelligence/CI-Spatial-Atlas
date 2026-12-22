@@ -1,0 +1,12 @@
+Play a journey in time order, forwards or backwards
+Jump to any date, or step from stop to stop
+3D globe, tilted view and flat map
+Your own map, with notes, pins and outlines
+Opens KML, KMZ, GPX, GeoJSON and Atlas story files
+Scenes that you write and present as a guided journey
+Satellite, street and terrain maps
+Extra map layers, such as the past day's earthquakes
+Place search
+Past weather and nearby Wikipedia articles on request
+A built-in globe for offline use
+No account, advertising or analytics

@@ -1,0 +1,5 @@
+The first release of Companion Atlas.
+- Play a fictional trip around the world on a 3D globe.
+- Make a map of your own, or open KML, KMZ, GPX and GeoJSON files.
+- Step through a journey by date, and present it scene by scene.
+- Show your position and get alerts near a stop, only while the app is open.
