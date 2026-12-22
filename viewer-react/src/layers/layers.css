@@ -40,7 +40,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 6px 10px; border: 0; border-radius: 999px;
   background: transparent; color: var(--atlas-fg-dim);
-  font: 700 11px/1 inherit; letter-spacing: .02em; cursor: pointer;
+  font: 700 11px/1 var(--font-sans); letter-spacing: .02em; cursor: pointer;
 }
 .laym-tab svg { width: 14px; height: 14px; }
 .laym-tab:hover { color: var(--atlas-fg); }
@@ -66,7 +66,7 @@
   border-radius: 8px; border: 1px solid var(--atlas-line);
   background: var(--atlas-card);
   background: color-mix(in srgb, var(--atlas-ink) 55%, transparent);
-  color: var(--atlas-fg); font: 500 12px inherit;
+  color: var(--atlas-fg); font: 500 12px var(--font-sans);
 }
 .laym-search input::placeholder { color: var(--atlas-fg-dim); }
 .laym-search input:focus-visible { outline: 2px solid var(--atlas-aqua-light); outline-offset: 1px; }
@@ -151,7 +151,7 @@
   border-radius: 8px; border: 1px solid var(--atlas-line);
   background: var(--atlas-card);
   background: color-mix(in srgb, var(--atlas-ink) 55%, transparent);
-  color: var(--atlas-fg); font: 500 12px inherit;
+  color: var(--atlas-fg); font: 500 12px var(--font-sans);
 }
 .laym-form select { appearance: auto; color-scheme: dark; }
 .laym-form input:focus-visible, .laym-form select:focus-visible {
@@ -161,7 +161,7 @@
 .laym-add {
   padding: 7px 14px; border-radius: 8px;
   border: 1px solid var(--atlas-teal); background: var(--atlas-teal-600);
-  color: var(--atlas-ink); font: 700 12px inherit; cursor: pointer;
+  color: var(--atlas-ink); font: 700 12px var(--font-sans); cursor: pointer;
 }
 .laym-add:hover:not(:disabled) { background: var(--atlas-teal); }
 .laym-add:disabled { opacity: .5; cursor: default; }

@@ -79,7 +79,7 @@ export function StreetViewDialog({ memory, panorama, dismiss, resume }: {
         <div className="street-frame">
           <div className="street-loading" role="status">
             <strong>Explore this spot in Google Maps</strong>
-            <span>Street View is not configured in this viewer. Open Maps to look for a nearby panorama.</span>
+            <span>Google Maps opens in your browser and looks for a panorama near here. Atlas gives it only the location.</span>
           </div>
         </div>
       )}

@@ -213,7 +213,8 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
   );
   return (
     <>
-      <button
+      {/* Hidden where no provider is set up: there is nothing the person using it can do about that. */}
+      {(buildingsAvailable || buildingsError) && <button
         className={`lay-row${buildings ? ' active' : ''}`}
         aria-pressed={buildings}
         disabled={!buildingsAvailable || !globe}
@@ -223,10 +224,9 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
         <span className="lay-label">3D buildings</span>
         <span className="lay-hint" aria-live="polite">
           {!globe ? 'Switch to 3D to see buildings'
-            : buildingsError ?? (!buildingsAvailable ? 'Connect Google Map Tiles or Cesium ion for Rooftop'
-              : buildings ? 'Google Photorealistic 3D Tiles' : 'Google Maps · Photorealistic 3D Tiles')}
+            : buildingsError ?? (buildings ? 'Google Photorealistic 3D Tiles' : 'Google Maps · Photorealistic 3D Tiles')}
         </span>
-      </button>
+      </button>}
 
       <div className="lay-head">Basemap</div>
       {buildings && <p className="lay-switch-note">Choose a map below to turn off 3D buildings.</p>}

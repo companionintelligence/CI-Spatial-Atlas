@@ -335,7 +335,7 @@ export function flyToRooftop(viewer: Cesium.Viewer, place: Place, options: Rooft
       if (usable(height)) { surface = 'terrain'; site.height = height; }
     }
 
-    const aerialMessage = () => !buildings ? 'Aerial view · Rooftop needs online 3D buildings'
+    const aerialMessage = () => !buildings ? 'Aerial view'
       : providerFailed.has(viewer) ? 'Aerial view · Buildings unavailable. Check Map layers.'
       : surface === 'terrain' ? 'Aerial view over terrain' : 'Aerial view · No 3D surface data';
     const aerialPose = () => closeUpPose(site, heading, surface, position =>

@@ -4,6 +4,7 @@ import type { NearbyPlace } from '../memory/nearbyPlaces.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { describePhoto } from '../scrapbook/photoCaption.js';
 import { appendPhotoDescription, browserWriter, captionSeed, maxCaptionLength, polishCaption } from '../scrapbook/captions.js';
+import { nativePlatform } from '../native/bridge.js';
 
 interface CaptionProps {
   memory: AtlasMemory;
@@ -23,7 +24,9 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
   const [model, setModel] = useState<'browser' | 'ollama'>();
   const [working, setWorking] = useState<'photo' | 'text'>();
   const busy = !!working;
-  const still = memory.media?.kind === 'image';
+  // Ollama runs on a computer, never on the phone the app is on.
+  const local = nativePlatform() === null;
+  const still = local && memory.media?.kind === 'image';
   const [message, setMessage] = useState('');
   const [before, setBefore] = useState<{ text: string; ai: boolean }>();
   const pending = useRef<AbortController>();
@@ -35,7 +38,7 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
     if (editing) void (async () => {
       let ready = false;
       try { ready = await browserWriter()?.availability() === 'available'; } catch { /* unsupported browser */ }
-      if (alive) setModel(ready ? 'browser' : 'ollama');
+      if (alive) setModel(ready ? 'browser' : local ? 'ollama' : undefined);
     })();
     return () => {
       alive = false;

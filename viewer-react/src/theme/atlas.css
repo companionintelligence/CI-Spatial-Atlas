@@ -25,6 +25,7 @@
   /* The same for the sides: in landscape the Dynamic Island or a notch takes one of them. */
   --atlas-inset-left: max(var(--safe-area-inset-left, 0px), env(safe-area-inset-left, 0px));
   --atlas-inset-right: max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px));
+  --atlas-inset-bottom: max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
 }
 
 /* ---- Stacking order -------------------------------------------------------

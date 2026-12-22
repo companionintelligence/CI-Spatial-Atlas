@@ -28,7 +28,7 @@ const POLAR_RATIO = 6_356_752.314245 / 6_378_137;
 const ESRI_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const ESRI_CREDIT =
-  'Satellite imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community';
+  'Powered by Esri | Esri, Vantor, Earthstar Geographics, and the GIS User Community';
 /** Esri's World Imagery cache tops out here; asking beyond it only 404s. */
 const ESRI_MAX_LEVEL = 18;
 /** Cesium ships these Natural Earth II tiles with Atlas already. Level 1 is a

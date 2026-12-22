@@ -114,7 +114,8 @@ const setting = (env: ViteEnv, key: string): string | undefined => {
 const esri = (path: string, credit: string) => () =>
   new Cesium.UrlTemplateImageryProvider({
     url: `https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`,
-    credit: new Cesium.Credit(credit, false),
+    // On screen: Esri asks for its name and the data sources on the map itself.
+    credit: new Cesium.Credit(credit, true),
     maximumLevel: 18,
     // ArcGIS Online serves these caches in Web Mercator (EPSG:3857).
     // UrlTemplateImageryProvider defaults to a GeographicTilingScheme
@@ -139,7 +140,7 @@ const esri = (path: string, credit: string) => () =>
 const mapbox = (path: string, credit: string, token: string) => () =>
   new Cesium.UrlTemplateImageryProvider({
     url: `https://api.mapbox.com/${path}?access_token=${token}`,
-    // On screen, unlike the Esri credits: Mapbox's attribution terms ask for the
+    // On screen too: Mapbox's attribution terms ask for the
     // notice on the map itself, not only behind the "Data attribution" link.
     credit: new Cesium.Credit(credit, true),
     // Both tilesets report maxzoom 22, and serve it — checked against the v4
@@ -441,10 +442,10 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
       label: 'Satellite',
       hint: 'Esri World Imagery',
       licence: 'Esri terms of use',
-      attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+      attribution: 'Powered by Esri | Esri, Vantor, Earthstar Geographics, and the GIS User Community',
       create: esri(
         'World_Imagery',
-        'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+        'Powered by Esri | Esri, Vantor, Earthstar Geographics, and the GIS User Community',
       ),
     },
     {
@@ -452,26 +453,26 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
       label: 'Streets',
       hint: 'Esri World Street Map',
       licence: 'Esri terms of use',
-      attribution: 'Esri, HERE, Garmin, © OpenStreetMap contributors',
-      create: esri('World_Street_Map', 'Esri, HERE, Garmin, © OpenStreetMap contributors'),
+      attribution: 'Powered by Esri | Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community',
+      create: esri('World_Street_Map', 'Powered by Esri | Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community'),
     },
     {
       id: 'terrain',
       label: 'Terrain',
       hint: 'Esri shaded relief',
       licence: 'Esri terms of use',
-      attribution: 'Esri, USGS, NOAA',
-      create: esri('World_Terrain_Base', 'Esri, USGS, NOAA'),
+      attribution: 'Powered by Esri | Esri, USGS, NOAA',
+      create: esri('World_Terrain_Base', 'Powered by Esri | Esri, USGS, NOAA'),
     },
     {
       id: 'dark',
       label: 'Dark',
       hint: 'Esri dark grey canvas',
       licence: 'Esri terms of use',
-      attribution: 'Esri, HERE, Garmin, © OpenStreetMap contributors',
+      attribution: 'Powered by Esri | Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community',
       create: esri(
         'Canvas/World_Dark_Gray_Base',
-        'Esri, HERE, Garmin, © OpenStreetMap contributors',
+        'Powered by Esri | Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community',
       ),
     },
     // --- open tier: no key, no account, self-hostable ------------------------

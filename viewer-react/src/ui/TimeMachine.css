@@ -9,7 +9,7 @@
   --deck-hairline: var(--atlas-line);
   position: absolute;
   grid-area: stage;
-  inset: auto 26px var(--atlas-deck-bottom, 24px);
+  inset: auto calc(26px + var(--atlas-inset-right)) var(--atlas-deck-bottom, 24px) calc(26px + var(--atlas-inset-left));
   z-index: var(--z-panel);
   box-sizing: border-box;
   height: var(--atlas-deck-height);

@@ -282,6 +282,8 @@ function buildUrl(
 ): string {
   const url = new URL(cfg.endpoint, globalThis.location?.href ?? 'http://localhost');
   const p = url.searchParams;
+  // Often where one of the person's own photos was taken. The search needs only the region.
+  const near = opts.near && { lat: tenth(opts.near.lat), lon: tenth(opts.near.lon) };
   if (cfg.provider === 'nominatim') {
     p.set('q', query);
     // jsonv2 over json: it carries `name` and `category` separately from
@@ -291,10 +293,10 @@ function buildUrl(
     p.set('limit', String(limit));
     p.set('addressdetails', '0');
     if (lang) p.set('accept-language', lang);
-    if (opts.near) {
+    if (near) {
       // viewbox is x1,y1,x2,y2 = lon,lat,lon,lat. Unbounded: a bias, not a filter —
       // a search for a city you are not looking at must still find it.
-      const { lat, lon } = opts.near;
+      const { lat, lon } = near;
       p.set('viewbox', `${lon - 1},${lat + 1},${lon + 1},${lat - 1}`);
       p.set('bounded', '0');
     }
@@ -303,21 +305,26 @@ function buildUrl(
     p.set('text', query);
     p.set('size', String(limit));
     if (lang) p.set('lang', lang);
-    if (opts.near) {
-      p.set('focus.point.lat', String(opts.near.lat));
-      p.set('focus.point.lon', String(opts.near.lon));
+    if (near) {
+      p.set('focus.point.lat', String(near.lat));
+      p.set('focus.point.lon', String(near.lon));
     }
   } else {
     p.set('q', query);
     p.set('limit', String(limit));
-    if (lang) p.set('lang', lang);
-    if (opts.near) {
-      p.set('lat', String(opts.near.lat));
-      p.set('lon', String(opts.near.lon));
+    if (photonSpeaks(lang)) p.set('lang', lang);
+    if (near) {
+      p.set('lat', String(near.lat));
+      p.set('lon', String(near.lon));
     }
   }
   return url.toString();
 }
+
+const tenth = (degrees: number): number => Math.round(degrees * 10) / 10;
+
+/** Photon refuses a search in any other language. Without one, it answers with local names. */
+const photonSpeaks = (lang?: string): lang is string => lang === 'en' || lang === 'de' || lang === 'fr';
 
 const browserLang = (): string | undefined => {
   const l = globalThis.navigator?.language;
@@ -677,7 +684,7 @@ export async function reverseGeocode(
       p.set('addressdetails', '0');
       if (lang) p.set('accept-language', lang);
       if (provider === base.provider && base.email) p.set('email', base.email);
-    } else if (lang) {
+    } else if (photonSpeaks(lang)) {
       p.set('lang', lang);
     }
   }

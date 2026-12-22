@@ -159,6 +159,28 @@ describe('Photon (the default)', () => {
     expect(url.searchParams.get('lon')).toBe('13.4');
   });
 
+  it('gives no more of the view than the bias needs', async () => {
+    const { calls } = stubGeocoder(photonBerlin);
+    const { geocode } = await load();
+
+    await geocode('museum', { near: { lat: 52.51704, lon: -13.38886 } });
+    const url = new URL(calls[0]!);
+    expect(url.searchParams.get('lat')).toBe('52.5');
+    expect(url.searchParams.get('lon')).toBe('-13.4');
+  });
+
+  it('asks in a language Photon has, and leaves out one it would refuse', async () => {
+    const { calls } = stubGeocoder(photonBerlin);
+    const { geocode } = await load();
+
+    vi.stubGlobal('navigator', { language: 'de-AT' });
+    await geocode('berlin');
+    vi.stubGlobal('navigator', { language: 'ja-JP' });
+    await geocode('tokyo');
+    expect(new URL(calls[0]!).searchParams.get('lang')).toBe('de');
+    expect(new URL(calls[1]!).searchParams.has('lang')).toBe(false);
+  });
+
   it('drops rows whose coordinates are missing or out of range', async () => {
     stubGeocoder({
       features: [

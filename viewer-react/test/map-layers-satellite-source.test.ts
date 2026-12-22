@@ -32,9 +32,9 @@ describe('Satellite source label', () => {
     expect(basemapPanel('esri')).toContain('Esri World Imagery');
   });
 
-  it('gives the operator setup guidance on a keyless deployment', () => {
+  it('leaves 3D buildings out of a build that has none', () => {
     const html = basemapPanel('esri');
-    expect(html).toContain('Connect Google Map Tiles or Cesium ion for Rooftop');
+    expect(html).not.toContain('3D buildings');
     expect(html).toContain('class="lay-opt active"');
   });
 

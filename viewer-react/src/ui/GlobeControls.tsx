@@ -62,7 +62,7 @@ function ExploreViews({ options, disabled }: { options: MapExplore; disabled?: b
       </button>
       <button type="button" aria-label={`${model3D ? 'Rooftop view' : 'Aerial close-up'} at ${subject}`}
         aria-busy={busy} disabled={disabled || busy} onClick={() => open('roof')}
-        title={model3D ? `Load 3D buildings and fly to ${subject}` : `Fly closer to ${subject}. Rooftop needs an online 3D buildings provider.`}>
+        title={model3D ? `Load 3D buildings and fly to ${subject}` : `Fly closer to ${subject}`}>
         <BuildingIcon /><span>{busy ? 'Flying…' : model3D ? 'Rooftop' : 'Aerial'}</span>
       </button>
       {message && <div className="globe-views-hint" role="status">{message}</div>}

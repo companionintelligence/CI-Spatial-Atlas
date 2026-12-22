@@ -60,9 +60,11 @@ const launchTiles = initialTilePolicy();
 export const xrStore = createXRStore({
   ...(isSavedSource(launchTiles.source) ? localInputs(window.location.href) : {}),
   // Emulation is installed once, before the renderer is dynamically imported,
-  // by `maybeInstallXREmulator()` in main.tsx. Passing the old store-level
-  // `emulate` option as well created a second iwer runtime, which produced
-  // duplicate-three warnings and an extra, misleading "Enter XR" control.
+  // by `maybeInstallXREmulator()` in main.tsx. The store has an emulator of its
+  // own, on by default when the host is `localhost`, as it is in every app
+  // shell. It would be a second iwer runtime, with duplicate-three warnings and
+  // an extra, misleading "Enter XR" control.
+  emulate: false,
   // Foveation trades edge sharpness for fill rate. The globe's detail is where
   // the viewer is looking, so this is nearly free.
   foveation: 0.4,
