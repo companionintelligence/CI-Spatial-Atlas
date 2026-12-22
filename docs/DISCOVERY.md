@@ -52,7 +52,7 @@ With all three `VITE_OIDC_*` variables set, the load screen offers this when a M
 
 ## Letting a Memory answer
 
-A browser asks the Memory first whether this Atlas may read from it. An Atlas on the web, the hosted one included, must be listed in that Memory's `CORS_ALLOWED_ORIGINS`. In a Hub this is the field **Companion Atlas browser origin** in the settings of Companion Memory: enter the address without a path, such as `https://atlas.ci.computer`. The phone apps' addresses are built in to Memory.
+A browser asks the Memory first whether this Atlas may read from it. An Atlas on the web, the hosted one included, must be listed in that Memory's `CORS_ALLOWED_ORIGINS`. On a Companion Hub the setting is **Companion Atlas browser origin**, in the settings of Companion Memory. It is empty at first and takes only `https://atlas.ci.computer`, so the copy of Atlas on a Hub cannot connect yet. The phone apps' addresses are built in to Memory.
 
 ## Finding a Memory through a Hub
 

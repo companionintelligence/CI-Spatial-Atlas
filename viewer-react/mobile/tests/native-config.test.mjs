@@ -144,6 +144,7 @@ test('The privacy manifest lists what can leave the device, and nothing else', a
     'EmailAddress true false',
     'Name true false',
     'OtherUserContent true false',
+    'PhotosorVideos true false',
     'PreciseLocation true false',
     'SearchHistory false false',
     'UserID true false',

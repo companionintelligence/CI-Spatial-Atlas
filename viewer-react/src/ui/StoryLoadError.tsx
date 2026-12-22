@@ -52,7 +52,8 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
   sample.searchParams.set('story', SAMPLE_STORY_URL);
   const trySample = <a className="mc-sample" href={sample.href} onClick={() => pendingMemoryUrl(null)}>Explore the sample trip</a>;
   const networkIssue = /couldn.?t reach|network|cors/i.test(error ?? '');
-  const ownerMayHelp = 'Check your connection and that the server is running. If both are fine, ask its owner to let Atlas connect.';
+  const ownerMayHelp = <>Check your connection and that the server is running. If both are fine, ask its owner to{' '}
+    <a href="https://ci.computer/support/companion-atlas#memory" target="_blank" rel="noopener noreferrer">let Atlas connect</a>.</>;
   const changeConnection = <button className="mc-secondary" type="button" onClick={() => setChange(true)}>Change connection</button>;
   const changeSheet = change && <ConnectMemorySheet changing onClose={() => setChange(false)}/>;
 

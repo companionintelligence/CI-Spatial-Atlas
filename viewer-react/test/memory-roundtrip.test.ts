@@ -103,7 +103,7 @@ describe('export: the plan (pure, no network)', () => {
     const plan = planExport(sampleStory());
     const text = plan.lossy.join('\n');
 
-    expect(text).toMatch(/photos and videos themselves are not copied/i);
+    expect(text).toMatch(/saved as links to where they are now, not copied, except pictures stored inside a story file/i);
     expect(text).toMatch(/at one place/i);
     expect(text).toMatch(/sharing is "household"/i);
     expect(text).toMatch(/not complete on its own/i);

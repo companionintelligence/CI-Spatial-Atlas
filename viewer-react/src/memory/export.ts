@@ -261,7 +261,7 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
   };
 
   const lossy = [
-    'The photos and videos themselves are not copied. The save links to where they are now, and links to pictures in a Companion Memory expire after about an hour.',
+    'Photos and videos are saved as links to where they are now, not copied, except pictures stored inside a story file. Links to pictures in a Companion Memory expire after about an hour.',
     'Companion Memory shows the story at one place. The whole trip comes back when you open it in Atlas.',
     'Routes and camera moves are kept for Atlas. Other apps will not show them.',
     `In Companion Memory, its sharing is "${sharingLevel}".`,

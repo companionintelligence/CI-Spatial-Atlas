@@ -64,12 +64,13 @@ credit in the picture. A photo under CC BY or CC BY-SA needs its own credit ther
 | Photon by komoot (place search) | When the person looks a place up, types with **Places** chosen, or asks for a pin's address | The words, with the area of the open memory to about 10 km; for a pin, its place to about 11 m |
 | Wikipedia | On request | A place, rounded to about a kilometer |
 | Meteostat | On request | A weather station and a year |
-| The person's Memory | After they connect one | Sign-in, what they ask to see, and a scrapbook they save there |
+| The person's Memory | After they connect one | Sign-in, what they ask to see, and a scrapbook or the open map when they save it there |
 | Companion Portal (`hub.ci.computer`) | After they choose the Companion approval | Sign-in; its token carries name, email and account id |
 | Hosts named in a story or a layer someone opens | When it is shown | Nothing more |
 
 There are no analytics, crash reports, ads or tracking. The device's own position is read only after the person turns
-it on and only while Atlas is on screen. It is never saved or sent. Opened map files are read on the device.
+it on and only while Atlas is on screen. It is never saved or sent. **Show my location** also moves the map there once, so the
+map service is asked for pictures of that area. Opened map files are read on the device.
 
 A Memory password goes only to that Memory and is never kept. The Memory then makes a key for the device, which it lists as
 "Companion Atlas (iOS)" or "Companion Atlas (Android)". That key, or the Companion approval, stays in the Keychain, or on
@@ -85,9 +86,11 @@ goes to a Memory as collected.
 | Name, Email Address, User ID | Yes |
 | Precise Location (places in saved scrapbooks and hosted memories) | Yes |
 | Other User Content (titles, captions, notes) | Yes |
+| Photos or Videos (a picture stored inside a story file) | Yes |
 | Search History (place searches) | No |
 
-Everything else is not collected, including photos: a store build cannot upload them.
+A picture stored inside an Atlas story file is sent when the person saves that story to a Memory, so photos count. Other
+photos and videos are saved as links. Everything else is not collected.
 [`PrivacyInfo.xcprivacy`](ios/App/App/PrivacyInfo.xcprivacy) says the same, and the two must stay in step.
 
 **Google Play, Data safety.** Collects data: yes. Encrypted in transit: yes. People can ask for deletion: yes.
@@ -98,10 +101,12 @@ Everything else is not collected, including photos: a store build cannot upload 
 | Precise location | Yes | No | Yes | App functionality |
 | In-app search history | Yes | No | Yes | App functionality |
 | Other user-generated content | Yes | No | Yes | App functionality |
+| Photos | Yes | No | Yes | App functionality |
 
 "Shared" is No because each transfer to an outside service follows something the person asked for, with a notice next
-to it. Delete account: `https://ci.computer/privacy/companion-atlas#delete-account`. Delete data:
-`https://ci.computer/privacy/companion-atlas#delete-data`.
+to it. Delete account: `https://ci.computer/support/companion-atlas#delete-account`. Delete data:
+`https://ci.computer/support/companion-atlas#delete-data`. Those sections have the steps, what is kept and for how long, and
+a way for people who cannot sign in.
 
 **Microsoft.** The app can reach personal information: yes, with the policy address above. **Meta.** Atlas uses no
 Platform SDK feature that returns user data, so no Data Use Checkup. The Quest app shows the live website, which also

@@ -102,8 +102,10 @@ app's look; Atlas brings the colors itself (§6).
    entry. Any other deployed Atlas needs an entry there or in `FIRST_PARTY_APP_IDENTITIES`, through a
    change to the Portal.
 2. **Memory.** `PORTAL_OIDC_ENABLED` and the entries for both clients are part of its defaults. An Atlas
-   on a web address of its own must be listed in that Memory's `CORS_ALLOWED_ORIGINS`. The phone apps'
-   addresses are built in; the desktop app's are not yet, so the desktop app has no Memory connection.
+   on a web address of its own must be listed in that Memory's `CORS_ALLOWED_ORIGINS`. On a Companion Hub that
+   is **Companion Atlas browser origin** in the settings of Companion Memory, which takes only
+   `https://atlas.ci.computer`. The phone apps' addresses are built in; the desktop app's are not yet, so the
+   desktop app has no Memory connection.
 
 ## 6. Colors and type (CI-Common) ✅
 
