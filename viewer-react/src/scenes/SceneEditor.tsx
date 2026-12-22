@@ -115,10 +115,8 @@ export interface SceneEditorProps {
    * Upload a new photo or video straight into this scene's background,
    * instead of only offering what is already in the story.
    *
-   * Two collaborating optional props, both omitted together: `uploadApi` null
-   * or absent renders nothing (matching `MediaUploadSection`'s own behaviour
-   * everywhere else it appears), which keeps this panel mountable with no
-   * Atlas API configured, exactly as it is mountable with no story loaded.
+   * Two collaborating optional props. Without a server to upload to, as in the
+   * installed apps, nothing is offered.
    */
   uploadApi?: AtlasApiConfig | null;
   /** Merge the uploaded file into the *rendered* story — the same route a
@@ -458,7 +456,7 @@ export function SceneEditor({
           `sceneMedia.ts` — so a picked tile always changes the slide. */}
       <div className="sc-field">
         <span className="sc-label" id={`${ids}-media`}>Background</span>
-        {onUploadPhoto && (
+        {uploadApi && onUploadPhoto && (
           <MediaUploadSection
             api={uploadApi}
             onUploaded={handleScenePhoto}

@@ -150,12 +150,12 @@ export function SceneList({
         {onCaptureScene ? (
           <button type="button" className="sc-action primary" title="Scene from this view" onClick={onCaptureScene}>
             <CameraViewIcon aria-hidden="true" />
-            <span className="lbl">Scene from this view</span>
+            <span>Scene from this view</span>
           </button>
         ) : null}
         <button type="button" className="sc-action" title="Blank scene" onClick={onCreate}>
           <PlusIcon aria-hidden="true" />
-          <span className="lbl">Blank scene</span>
+          <span>Blank scene</span>
         </button>
       </div>
 

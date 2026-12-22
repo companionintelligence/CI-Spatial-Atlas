@@ -445,24 +445,18 @@
   outline-offset: 2px;
 }
 
-/* ---- narrow --------------------------------------------------------------
- * Below 760px the shell reflows (rail → bottom tab bar, inspector → bottom
- * sheet) and a 356px drawer pinned right would cover the whole globe. It
- * becomes a bottom sheet, which still leaves the top half of the map visible —
- * and the map has to stay visible, because "capture this view" is the one
- * control here that depends on what the globe is showing.
+/* ---- small screens -------------------------------------------------------
+ * There is no room for two lists that scroll inside one panel, so the panel
+ * scrolls instead. Its head stays in view, to close it.
  * ------------------------------------------------------------------------- */
-@media (max-width: 760px) {
-  .atlas-scenes {
-    top: auto;
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    width: auto;
-    max-height: 62vh;
-    padding: 12px;
+@media (max-width: 760px), (max-height: 590px) {
+  .atlas-app .atlas-scenes { padding: 0 14px 14px; gap: 10px; }
+  .sc-deck { display: contents; }
+  .sc-deck > .sc-head {
+    position: sticky; top: 0; z-index: 1;
+    margin: 0 -14px; padding: 8px 14px 4px; background: var(--background);
   }
-  .sc-deck { max-height: 38%; }
+  .sc-list, .sc-editor { flex: none; overflow: visible; }
 }
 
 /* Coarse pointers need real tap targets — matching `atlas.css`'s own rule and

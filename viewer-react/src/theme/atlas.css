@@ -951,10 +951,6 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-app .sb-actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 0; }
   .atlas-app .sb-actions .atlas-btn { min-height: 42px; padding: 0; display: grid; place-items: center; }
   .atlas-app .sb-actions .atlas-btn svg { width: 18px; height: 18px; }
-  /* Scenes: two symbol buttons. */
-  .atlas-app .sc-row-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .atlas-app .sc-action { min-height: 40px; padding: 0; justify-content: center; }
-  .atlas-app .sc-action svg { width: 18px; height: 18px; }
 }
 
 @media (max-width: 760px) {
@@ -994,8 +990,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-app .atlas-journey-chip { top: 52px; bottom: auto; max-width: calc(100% - 16px); font-size: 11px; padding: 6px 6px 6px 12px; }
   /* The readout shows the time of day as well as the date. */
   .atlas-app .tm-readout .sub { display: flex; font-size: 11px; }
-  /* Scene editor: symbol for Delete, and no teaching notes. */
-  .atlas-app .sc-head-action span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* Scene editor: no teaching notes. */
   .atlas-app .sc-note { display: none; }
   /* Save is greyed out until a Companion Memory is connected. Hide it rather than show a dead control. */
   .atlas-app .sb-actions .atlas-btn[title^="Connect"] { display: none; }
