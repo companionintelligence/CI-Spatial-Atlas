@@ -1,6 +1,7 @@
 name: Publish images
 
-# Builds the two images hub/docker-compose.json tells CI-Hub to pull, smoke-tests each one and,
+# Builds the viewer image, which the ci-atlas listing in CI-Marketplace tells CI-Hub to pull, and the
+# API image, for people who run their own server. It smoke-tests each one and,
 # when asked, pushes it to GHCR:
 #   ghcr.io/companionintelligence/companion-atlas-viewer  (viewer-react/Dockerfile)
 #   ghcr.io/companionintelligence/companion-atlas-api     (server/Dockerfile)

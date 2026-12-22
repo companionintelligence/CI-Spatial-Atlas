@@ -5,7 +5,7 @@
 # broken (it ran `npm run textures:build`, which shells out to ImageMagick,
 # absent from node:22-alpine), which is why
 # ghcr.io/companionintelligence/companion-atlas-viewer — the image
-# hub/docker-compose.json tells CI-Hub to pull — was never published.
+# CI-Hub pulls — was never published.
 #
 # Scope is deliberately limited to BUILD VERIFICATION:
 #   - no registry push
@@ -221,8 +221,8 @@ jobs:
         # it out of every layer, the same way the other jobs pass it through the environment.
         run: docker build --build-arg ATLAS_REGISTRY=mirror.gcr.io --secret id=NODE_AUTH_TOKEN,env=NODE_AUTH_TOKEN -f viewer-react/Dockerfile -t companion-atlas-viewer:ci .
 
-      # Proves the container actually serves, on the port hub/config.json and
-      # hub/docker-compose.json advertise to CI-Hub (8080).
+      # Proves the container actually serves, on the port that the ci-atlas listing in
+      # CI-Marketplace tells CI-Hub to route to (8080).
       - name: Smoke test
         run: |
           set -euo pipefail
@@ -256,6 +256,8 @@ jobs:
           # a broken deployment from checks like these.
           expect /some/deep/link 404
           expect /assets/missing.js 404
+          encoding="$(curl -fsS -o /dev/null -H 'Accept-Encoding: gzip' -w '%header{content-encoding}' "$site/cesium/Cesium.js")"
+          [ "$encoding" = gzip ] || { echo "::error::Cesium.js is not compressed (got '${encoding:-nothing}')."; exit 1; }
 
           curl -fsS -o /tmp/atlas-viewer-notices.txt "$site/licenses/THIRD-PARTY-NOTICES.txt"
           grep -q '^Web viewer (npm packages):' /tmp/atlas-viewer-notices.txt
@@ -274,7 +276,7 @@ jobs:
         run: docker build --build-arg ATLAS_REGISTRY=mirror.gcr.io -f server/Dockerfile -t companion-atlas-api:ci .
 
       # The process refuses to start without an issuer, so set one as the Hub would. Proves the
-      # container boots under Deno and answers on the port hub/docker-compose.json advertises (8787).
+      # container boots under Deno and answers on its port (8787).
       - name: Smoke test
         run: |
           set -euo pipefail

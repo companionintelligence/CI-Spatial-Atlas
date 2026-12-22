@@ -35,7 +35,7 @@ jobs:
         id: tests
         run: |
           npm test -w viewer-react -- test/scenes-persist.test.ts test/authoring-persist.test.ts test/memory-account-deletion.test.ts test/memory-import.test.ts test/station-weather-recovery.test.ts
-          npm test -w server -- test/api-authz.test.ts test/media-authz.test.ts test/mcp-authz.test.ts test/ci-memory-client.test.ts
+          npm test -w server -- test/api-authz.test.ts test/media-authz.test.ts test/mcp-authz.test.ts test/ci-memory-client.test.ts test/worker.test.ts test/store.test.ts
       - name: Record evidence
         if: always()
         env:

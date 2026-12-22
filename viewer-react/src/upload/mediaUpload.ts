@@ -32,8 +32,8 @@
  *
  *   not_configured      the deployment has no object store — nothing the user
  *                       can do; an operator sets S3_* (most developers running
- *                       this repo are in exactly this state, because MinIO
- *                       exists only in docker-compose.yml)
+ *                       this repo are in exactly this state, because an object
+ *                       store exists only in docker-compose.yml)
  *   unauthenticated     the API wants a token this viewer has not got
  *   too_large           pick a smaller file, and here is the actual limit
  *   unsupported_type    pick a different file, and here are the types
@@ -172,7 +172,7 @@ const round = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 export const STORAGE_NOT_CONFIGURED =
   'This Atlas server has no media storage configured, so files cannot be uploaded to it. ' +
   'An operator sets S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY and S3_SECRET_KEY on the API ' +
-  '(`docker compose up minio` provides the store locally).';
+  '(`docker compose up storage` provides the store locally).';
 
 export const NOT_SIGNED_IN =
   'Uploads from this viewer are sent without a sign-in token, so the Atlas API refused the request. ' +
