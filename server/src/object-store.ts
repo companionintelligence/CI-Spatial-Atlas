@@ -1,30 +1,22 @@
 /**
  * Object storage for uploaded media — configuration, key derivation, limits.
  *
- * `docker-compose.yml` has run a MinIO service and passed `S3_ENDPOINT` /
- * `S3_BUCKET` to the API container since the scaffold was written, and until
- * now **nothing in `server/src` read either one**. That is the shape of the gap
- * this module closes: the infrastructure existed, the code to use it did not,
- * so "photos from your computer" was unreachable however the compose file
- * looked.
- *
  * ── Why the bytes go through the API rather than a presigned PUT ───────────
  *
  * A presigned PUT is the better shape *when the browser can reach the object
  * store*, and here it cannot — not as an accident of this deployment but as a
  * property of every configuration this repo ships:
  *
- *   1. The only endpoint Atlas is given is `http://minio:9000`, a Compose
+ *   1. The only endpoint Atlas is given is `http://storage:9000`, a Compose
  *      network name. A presigned URL is signed **over the host header** (SigV4),
  *      so the URL cannot be rewritten to `localhost:9000` after signing without
  *      invalidating the signature. Handing the browser a URL it resolves to
  *      nothing is precisely the failure this codebase keeps paying for: the
  *      upload control looks finished, the API returns 200 with a URL, and the
  *      PUT dies in the browser with a DNS error nobody sees.
- *   2. A browser PUT to MinIO is a cross-origin request with a custom method,
- *      so it needs a bucket CORS policy allowing the viewer's origin. Nothing
- *      in this repo sets one, and nothing in this repo *can* — it is `mc admin`
- *      state, not a file.
+ *   2. A browser PUT to the store is a cross-origin request with a custom
+ *      method, so it needs a bucket CORS policy allowing the viewer's origin.
+ *      Nothing in this repo sets one: it is state in the store, not a file.
  *   3. A presigned PUT cannot carry a size cap. Only a POST *policy* can
  *      (`content-length-range`), which is a different, multipart-form protocol.
  *      With a plain presigned PUT the server-side size limit the brief asks for
@@ -34,23 +26,23 @@
  * Proxying costs one buffered copy of the file in the API process (bounded by
  * the cap below, and rejected *while streaming* rather than after the whole
  * body has arrived — see `readCapped`). That is the price of a path that works
- * on an unmodified `docker compose up`. If a deployment later publishes MinIO
+ * on an unmodified `docker compose up`. If a deployment later publishes its store
  * at a browser-reachable origin and sets a bucket CORS policy, a presigned PUT
  * becomes worth adding *beside* this, gated on that origin being configured —
  * not instead of it.
  *
  * ── Configuration ─────────────────────────────────────────────────────────
- *   S3_ENDPOINT      e.g. http://minio:9000 (scheme decides TLS; port optional)
- *   S3_BUCKET        e.g. atlas
- *   S3_ACCESS_KEY    MinIO access key   ─┐ no defaults, deliberately: see
- *   S3_SECRET_KEY    MinIO secret key   ─┘ `objectStoreConfigFromEnv`
- *   S3_REGION        optional; MinIO ignores it, real S3 does not
+ *   S3_ENDPOINT      e.g. http://storage:9000 (scheme decides TLS; port optional)
+ *   S3_BUCKET        e.g. atlas (made on the first upload when it is missing)
+ *   S3_ACCESS_KEY    access key   ─┐ no defaults, deliberately: see
+ *   S3_SECRET_KEY    secret key   ─┘ `objectStoreConfigFromEnv`
+ *   S3_REGION        optional; most self-hosted stores ignore it, real S3 does not
  *   ATLAS_MAX_UPLOAD_BYTES        default 33554432 (32 MiB)
  *   ATLAS_UPLOAD_CONTENT_TYPES    comma-separated allowlist; default below
  *
  * Everything here is pure; `s3ObjectStore()` is in object-store-s3.ts.
  * The config reader, the key derivation, the allowlist and the streaming cap
- * are all unit-testable with no MinIO and no network, which is what lets
+ * are all unit-testable with no object store and no network, which is what lets
  * `server/test/media-*.test.ts` cover the authorisation and refusal paths on
  * every machine.
  */
@@ -146,8 +138,8 @@ const EXTENSIONS: Record<string, string> = {
  *
  * Cosmetic for us — the download route serves the content type recorded on the
  * object, never a type guessed from the name — but it is what makes an object
- * recognisable in the MinIO console and in a `mc ls`, which is where an
- * operator debugging a missing photo actually looks. Unknown types get a
+ * recognisable in the store's own console, which is where an operator
+ * debugging a missing photo actually looks. Unknown types get a
  * sanitised subtype rather than nothing, so an allowlist extended by env still
  * produces readable keys.
  */
@@ -163,23 +155,28 @@ export function extensionFor(contentType: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * The key prefix that scopes an object to one verified subject.
+ * The key prefix that scopes an object to one verified subject: a digest of it.
  *
- * Two properties matter, and the obvious one-line implementations get one of
- * them wrong:
+ * Three properties matter, and the obvious one-line implementations miss one:
  *
  *   • **Path-safe.** An OIDC `sub` is an opaque string. Portal's happen to be
  *     `user_…`, but nothing guarantees that, and a subject containing `/` or
  *     `..` interpolated straight into a key would let one caller write outside
  *     their own prefix — into the 3D-tiles output the worker writes to the same
  *     bucket, for instance.
- *   • **Injective.** Sanitising alone is not: `a/b` and `a_b` both slug to
- *     `a_b`, and two subjects sharing a prefix share an object namespace, which
- *     is a cross-tenant bug rather than a cosmetic one. The 16-hex digest of the
- *     *raw* subject is what keeps distinct subjects distinct; the readable slug
- *     is there so an operator can tell whose objects they are looking at.
+ *   • **Injective.** Sanitising alone is not: `a/b` and `a_b` both become `a_b`,
+ *     and two subjects sharing a prefix share an object namespace, which is a
+ *     cross-tenant bug rather than a cosmetic one.
+ *   • **Opaque.** The key is part of an address that is shared with the story, so
+ *     it must not spell out whose account it is.
  */
 export function subjectPrefix(subject: string): string {
+  return createHash('sha256').update(subject, 'utf8').digest('hex').slice(0, 16);
+}
+
+/** Every folder one subject's uploads can be in. Keys used to start with a
+ *  readable form of the subject, and those files must still be theirs to delete. */
+export function uploadFolders(subject: string): string[] {
   const slug =
     subject
       .normalize('NFKC')
@@ -187,8 +184,7 @@ export function subjectPrefix(subject: string): string {
       .replace(/[^a-z0-9._-]+/g, '_')
       .replace(/^[._-]+|[._-]+$/g, '')
       .slice(0, 40) || 'subject';
-  const digest = createHash('sha256').update(subject, 'utf8').digest('hex').slice(0, 16);
-  return `${slug}-${digest}`;
+  return [`u/${subjectPrefix(subject)}/`, `u/${slug}-${subjectPrefix(subject)}/`];
 }
 
 /**
@@ -215,7 +211,8 @@ function hex(bytes: Uint8Array): string {
 }
 
 /**
- * Exactly the shape `newObjectKey` produces — nothing else may be fetched.
+ * Exactly the shape `newObjectKey` produces, now or when keys still named the
+ * subject — nothing else may be fetched.
  *
  * The download route takes the key from the URL, so without this a caller could
  * ask for any object in the bucket: the worker's generated 3D Tiles, another
@@ -223,7 +220,9 @@ function hex(bytes: Uint8Array): string {
  * shape (rather than merely rejecting `..`) means the route can only ever reach
  * objects this module wrote.
  */
-const OBJECT_KEY_RE = /^u\/[a-z0-9._-]{1,60}-[0-9a-f]{16}\/[0-9a-f]{32}(?:\.[a-z0-9]{1,8})?$/;
+const OBJECT_KEY = String.raw`u/(?:[a-z0-9._-]{1,60}-)?[0-9a-f]{16}/[0-9a-f]{32}(?:\.[a-z0-9]{1,8})?`;
+const OBJECT_KEY_RE = new RegExp(`^${OBJECT_KEY}$`);
+const OBJECT_KEYS_RE = new RegExp(OBJECT_KEY, 'g');
 
 export function isUploadKey(key: string): boolean {
   // The `..` test is redundant against the pattern above and kept anyway: it is
@@ -235,7 +234,12 @@ export function isUploadKey(key: string): boolean {
  *  key is the capability); used to answer "is this mine" for deletes and for
  *  the tests that prove the scoping is real. */
 export function keyBelongsTo(key: string, subject: string): boolean {
-  return key.startsWith(`u/${subjectPrefix(subject)}/`);
+  return uploadFolders(subject).some((folder) => key.startsWith(folder));
+}
+
+/** The uploads a document mentions, whichever field holds their address. */
+export function uploadKeysIn(doc: unknown): string[] {
+  return [...new Set(JSON.stringify(doc).match(OBJECT_KEYS_RE))];
 }
 
 // ---------------------------------------------------------------------------
@@ -280,7 +284,7 @@ export type CappedRead =
  * a `File` always sends a `Content-Length`, which the route refuses before
  * reading a byte.
  *
- * Pure enough to test with `Readable.from([...])`; no Fastify, no MinIO.
+ * Pure enough to test with `Readable.from([...])`; no Fastify, no object store.
  */
 export async function readCapped(
   stream: Readable,
@@ -332,17 +336,13 @@ const CONFIG_VARS = ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY', 'S3_SECRET_KEY
 /**
  * Read the object-store configuration, or say precisely what is missing.
  *
- * There is deliberately **no default credential pair**, even though this repo's
- * compose file happens to start MinIO as `atlas`/`atlas-secret`. Defaulting
- * them would mean a deployment that forgot to set credentials silently reaches
- * for a well-known pair — either succeeding against an object store anybody can
- * also reach, or failing with an authentication error that points at the wrong
- * thing entirely. Missing configuration must read as missing configuration.
- *
- * Note what this implies for the compose file as it stands today: `atlas-api`
- * is given `S3_ENDPOINT` and `S3_BUCKET` but no keys, so uploads report
- * "storage is not configured" until the keys are added. That is the honest
- * answer for that configuration, and the message below names the two variables.
+ * There is deliberately **no default credential pair**, here or in the compose
+ * file. Defaulting them would mean a deployment that forgot to set credentials
+ * silently reaches for a well-known pair — either succeeding against an object
+ * store anybody can also reach, or failing with an authentication error that
+ * points at the wrong thing entirely. Missing configuration must read as
+ * missing configuration: until both keys are set, uploads report "storage is
+ * not configured" and the message below names the two variables.
  */
 export function objectStoreConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStoreConfigResult {
   const values = {
@@ -368,24 +368,24 @@ export function objectStoreConfigFromEnv(env: NodeJS.ProcessEnv = process.env): 
 /**
  * What the API tells a caller when there is nowhere to put a file.
  *
- * Most developers running this repo will not have MinIO up — it exists in
- * exactly one place, `docker-compose.yml` — so this is a *routine* state, not
- * an exceptional one, and it gets a routine, actionable message rather than a
- * stack trace or an opaque 500. It names the variables that are unset and the
- * one command that brings the store up, because "storage is not configured" on
- * its own sends someone reading source to find out which storage.
+ * Most developers running this repo will not have an object store up, so this
+ * is a *routine* state, not an exceptional one, and it gets a routine,
+ * actionable message rather than a stack trace or an opaque 500. It names the
+ * variables that are unset and the one command that brings the store up,
+ * because "storage is not configured" on its own sends someone reading source
+ * to find out which storage.
  */
 export function storageUnavailableMessage(missing: readonly string[]): string {
   return [
     `Media storage is not configured on this server: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} unset.`,
     'Uploads are unavailable until an S3-compatible object store is configured.',
-    'For local development: `docker compose up minio`, then set S3_ENDPOINT=http://localhost:9000,',
-    'S3_BUCKET=atlas, S3_ACCESS_KEY and S3_SECRET_KEY (the MinIO root user/password) for the API.',
+    'For local development: choose an S3_ACCESS_KEY and an S3_SECRET_KEY, run `docker compose up storage` with them,',
+    'then start the API with the same two, S3_ENDPOINT=http://localhost:9000 and S3_BUCKET=atlas.',
   ].join(' ');
 }
 
-/** Split `http://minio:9000` into what the MinIO client constructor wants. The
- *  scheme decides TLS; an absent port defaults per scheme, as a URL does. */
+/** Split `http://storage:9000` into its parts. The scheme decides TLS; an absent
+ *  port defaults per scheme, as a URL does. */
 export function parseEndpoint(endpoint: string): { endPoint: string; port: number; useSSL: boolean } {
   const url = new URL(/^https?:\/\//i.test(endpoint) ? endpoint : `http://${endpoint}`);
   const useSSL = url.protocol === 'https:';
@@ -403,12 +403,12 @@ export interface StoredObject {
 }
 
 /**
- * The two operations the API needs, as an interface rather than a MinIO client.
+ * The few operations the API needs, as an interface rather than an S3 client.
  *
  * Not abstraction for its own sake: it is what lets the whole upload surface —
  * the 401, the 403, the 413, the 415, the 503, the key scoping — be tested
  * without a container, on a laptop, in CI. A suite that can only run where
- * MinIO runs is a suite that does not run.
+ * an object store runs is a suite that does not run.
  */
 export interface ObjectStore {
   /** Human description for logs and diagnostics. Never includes the secret. */
@@ -417,6 +417,11 @@ export interface ObjectStore {
   /** Null when the object is absent, so the route can answer 404 rather than
    *  turning a missing file into a 500. */
   get(key: string): Promise<StoredObject | null>;
+  /** Every key that starts with `prefix`. */
+  list(prefix: string): Promise<string[]>;
+  /** Remove objects. One that is already gone is not an error, so a delete that
+   *  stopped half way can simply be asked for again. */
+  delete(keys: string[]): Promise<void>;
 }
 
 // The S3-backed implementation lives in object-store-s3.ts, so that the

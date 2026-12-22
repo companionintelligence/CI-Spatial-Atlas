@@ -1,0 +1,23 @@
+# Response headers for the files of the hosted site, read by Cloudflare. The
+# container image sends the same ones from docker/viewer-headers.conf, and the
+# API's own answers get theirs in server/src/worker.ts.
+#
+# There is no X-Frame-Options and no frame-ancestors, because any site may embed
+# a story. The microphone is not on the list of what is turned off, because the
+# search in VR listens. The first content policy is enforced. The second only
+# reports, in the browser's console: make it the enforced one after a look
+# through the globe, Google tiles, Street View, WebXR, an embedded story and a
+# Memory connection has shown nothing there.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000
+  Permissions-Policy: camera=(), display-capture=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()
+  Content-Security-Policy: object-src 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; media-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; connect-src 'self' data: blob: https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; worker-src 'self' blob:; frame-src https://www.google.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+
+# The build puts a hash of the content in these names, so a file never changes
+# under its name. A missing one is answered by server/src/worker.ts, without this
+# header: a "not found" must not be kept for a year.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

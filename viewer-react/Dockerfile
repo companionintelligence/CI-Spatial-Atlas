@@ -62,32 +62,56 @@ ENV VITE_CESIUM_ION_TOKEN=$VITE_CESIUM_ION_TOKEN \
     VITE_TERRAIN_URL=$VITE_TERRAIN_URL \
     VITE_TERRAIN_CREDIT=$VITE_TERRAIN_CREDIT \
     VITE_ATLAS_API=$VITE_ATLAS_API
-RUN VITE_ATLAS_OFFLINE_MAPS=1 npm run build -w viewer-react
+# _headers is for Cloudflare. nginx would serve it as a file, and has docker/viewer-headers.conf.
+RUN VITE_ATLAS_OFFLINE_MAPS=1 npm run build -w viewer-react \
+    && rm -f viewer-react/dist/_headers
 
-FROM ${ATLAS_REGISTRY}/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS runtime
+FROM ${ATLAS_REGISTRY}/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runtime
 RUN apk add --no-cache nodejs su-exec tini \
     && adduser -D -H -u 10001 atlasmaps
 COPY viewer-react/offline-maps/server.mjs /opt/atlas/server.mjs
 COPY viewer-react/offline-maps/start.sh /opt/atlas/start.sh
+COPY docker/viewer-headers.conf /etc/nginx/viewer-headers.conf
 COPY --from=build /app/viewer-react/dist /usr/share/nginx/html
-# Serve on 8080 to match the port this app advertises to CI-Hub in both
-# hub/config.json ("port": 8080) and hub/docker-compose.json
-# ("internalPort": 8080). This image listened on 80 while it was the secondary
+# Serve on 8080, the port that the ci-atlas listing in CI-Marketplace tells CI-Hub to
+# route to ("internalPort": 8080). This image listened on 80 while it was the secondary
 # viewer; now that it is *the* viewer, a Hub install would route to a dead port.
 #
-# SPA fallback so deep links (and ?story=/?memory=… URLs) resolve to index.html.
+# An address that is no file is a 404, and so is a folder without a page, which nginx would
+# call a 403. The viewer has no paths of its own: a story or a view is in the query
+# (?story=, ?memory=, …). Redirects are relative, because people never see port 8080.
 #
-# /sw.js (the service worker, public/sw.js) is the one file with a rule of its own: browsers
-# check it for changes on every page load, so a shared cache must not hold a stale copy. It
-# is an exact-match location, so it is served as the file it is (a missing one is a 404, not
-# the SPA's index.html) and every other path is untouched.
+# /sw.js (the service worker, public/sw.js) has a rule of its own because browsers check it
+# for changes on every page load, so a shared cache must not hold a stale copy.
 #
-# /manifest.webmanifest is the other exact-match location. Stock nginx's mime.types has no
-# mapping for .webmanifest, so without it the manifest would be served as
-# application/octet-stream. default_type applies only when no extension matches, which is why
-# this is a location rule and not a `types { }` block: that would replace the whole inherited
-# table and every other file would lose its type.
-RUN printf 'server {\n  listen 8080;\n  root /usr/share/nginx/html;\n  location = /sw.js { add_header Cache-Control "no-cache"; }\n  location = /manifest.webmanifest { default_type application/manifest+json; }\n  location ^~ /offline-maps/ { access_log off; proxy_set_header Cookie ""; client_max_body_size 1k; proxy_read_timeout 300s; proxy_pass http://127.0.0.1:8789; }\n  location / { try_files $uri $uri/ /index.html; }\n}\n' \
-    > /etc/nginx/conf.d/default.conf
+# Both manifests have one because stock nginx's mime.types has no mapping for .webmanifest,
+# so without it they would be served as application/octet-stream. default_type applies only
+# when no extension matches, which is why this is a location rule and not a `types { }` block:
+# that would replace the whole inherited table and every other file would lose its type. The
+# licence texts have the same rule for their .md file.
+#
+# The build puts a hash of the content in every name under /assets/, so those never change.
+RUN printf 'server {\n\
+  listen 8080;\n\
+  root /usr/share/nginx/html;\n\
+  absolute_redirect off;\n\
+  error_page 404 /404.html;\n\
+  error_page 403 =404 /404.html;\n\
+  include /etc/nginx/viewer-headers.conf;\n\
+  gzip on;\n\
+  gzip_vary on;\n\
+  gzip_proxied any;\n\
+  gzip_min_length 1024;\n\
+  gzip_types text/css text/javascript application/javascript application/json application/manifest+json application/wasm image/svg+xml text/plain;\n\
+  location = /healthz { access_log off; default_type text/plain; return 200 "ok"; }\n\
+  location = /sw.js { add_header Cache-Control "no-cache"; }\n\
+  location = /manifest.webmanifest { default_type application/manifest+json; }\n\
+  location = /headset/manifest.webmanifest { default_type application/manifest+json; }\n\
+  location ^~ /assets/ { include /etc/nginx/viewer-headers.conf; add_header Cache-Control "public, max-age=31536000, immutable"; }\n\
+  location ^~ /licenses/ { default_type text/plain; charset utf-8; }\n\
+  location ^~ /offline-maps/ { access_log off; proxy_set_header Cookie ""; client_max_body_size 1k; proxy_read_timeout 300s; proxy_pass http://127.0.0.1:8789; }\n\
+  location / { try_files $uri $uri/ =404; }\n\
+}\n' > /etc/nginx/conf.d/default.conf \
+    && nginx -t
 EXPOSE 8080
 CMD ["/sbin/tini", "-g", "--", "/bin/sh", "/opt/atlas/start.sh"]

@@ -5,9 +5,14 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { MediaItem, Scene, Story } from './schema.js';
-import { InMemoryStore, type Job, type JobKind, type JobStore, type StoryStore } from './store.js';
+import {
+  InMemoryStore, jobCutoff, type Job, type JobKind, type JobStore, type StoryListQuery, type StoryStore,
+} from './store.js';
+import { listStoriesSql, STORY_OWNER, STORY_VISIBILITY } from './story-sql.js';
 
 const now = () => new Date().toISOString();
+
+const JOB_STORY = `json_extract(doc, '$.storyId')`;
 
 export class SqliteStore implements StoryStore, JobStore {
   private readonly db: DatabaseSync;
@@ -25,6 +30,8 @@ export class SqliteStore implements StoryStore, JobStore {
         doc TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS stories_updated_at ON stories (updated_at);
+      CREATE INDEX IF NOT EXISTS stories_owner ON stories (${STORY_OWNER}, updated_at);
+      CREATE INDEX IF NOT EXISTS stories_visibility ON stories (${STORY_VISIBILITY}, updated_at);
       CREATE TABLE IF NOT EXISTS jobs (
         id TEXT PRIMARY KEY,
         updated_at TEXT NOT NULL,
@@ -77,8 +84,17 @@ export class SqliteStore implements StoryStore, JobStore {
 
   async getStory(id: string): Promise<Story | null> { return this.story(id); }
 
-  async listStories(): Promise<Story[]> {
-    const rows = this.db.prepare('SELECT doc FROM stories ORDER BY updated_at DESC').all() as Array<{ doc: string }>;
+  async listStories(query?: StoryListQuery): Promise<Story[]> {
+    const { sql, values } = listStoriesSql(query);
+    return this.stories(sql, values);
+  }
+
+  async storiesOwnedBy(subject: string): Promise<Story[]> {
+    return this.stories(`SELECT doc FROM stories WHERE ${STORY_OWNER} = ?`, [subject]);
+  }
+
+  private stories(sql: string, values: string[]): Story[] {
+    const rows = this.db.prepare(sql).all(...values) as Array<{ doc: string }>;
     return rows.map(({ doc }) => JSON.parse(doc) as Story);
   }
 
@@ -95,7 +111,17 @@ export class SqliteStore implements StoryStore, JobStore {
   }
 
   async deleteStory(id: string): Promise<boolean> {
-    return Number(this.db.prepare('DELETE FROM stories WHERE id = ?').run(id).changes) > 0;
+    return this.transact(() => {
+      this.db.prepare(`DELETE FROM jobs WHERE ${JOB_STORY} = ?`).run(id);
+      return Number(this.db.prepare('DELETE FROM stories WHERE id = ?').run(id).changes) > 0;
+    });
+  }
+
+  async deleteAccount(subject: string): Promise<void> {
+    this.transact(() => {
+      this.db.prepare(`DELETE FROM jobs WHERE ${JOB_STORY} IN (SELECT id FROM stories WHERE ${STORY_OWNER} = ?)`).run(subject);
+      this.db.prepare(`DELETE FROM stories WHERE ${STORY_OWNER} = ?`).run(subject);
+    });
   }
 
   async addMedia(storyId: string, media: MediaItem): Promise<MediaItem | null> {
@@ -128,6 +154,7 @@ export class SqliteStore implements StoryStore, JobStore {
       id: `job_${randomUUID()}`, kind, state: 'queued', storyId,
       progress: 0, createdAt: timestamp, updatedAt: timestamp,
     };
+    this.db.prepare('DELETE FROM jobs WHERE updated_at < ?').run(jobCutoff());
     this.db.prepare('INSERT INTO jobs (id, updated_at, doc) VALUES (?, ?, ?)')
       .run(job.id, job.updatedAt, JSON.stringify(job));
     return job;

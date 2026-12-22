@@ -39,6 +39,7 @@ export interface IngestResult {
 }
 
 export interface ReconstructInput {
+  storyId: string;
   mediaIds: string[];
   backend?: ReconstructBackend;
 }
@@ -82,7 +83,7 @@ export async function ingest(input: IngestInput, _jobs?: JobStore): Promise<Inge
  *   splat-transform model.ply model.3dtiles               (KHR_gaussian_splatting)
  */
 export async function reconstruct(input: ReconstructInput, jobs: JobStore): Promise<Job> {
-  const job = await jobs.enqueue('reconstruct');
+  const job = await jobs.enqueue('reconstruct', input.storyId);
   // TODO: push to the worker queue. Worker calls back jobs.update(job.id, ...)
   // with progress and finally a Derived3d result. Here we only enqueue.
   await jobs.update(job.id, {

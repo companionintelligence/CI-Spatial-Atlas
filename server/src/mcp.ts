@@ -16,7 +16,8 @@
  * with that request's `req.auth`; over stdio the local process is the trust
  * boundary, so mcp-stdio.ts passes the fully-scoped dev subject. Tools that
  * write require a verified subject; reads honour `canRead`, which keeps
- * public/unlisted stories fetchable.
+ * public/unlisted stories fetchable, and `story-view.ts`, which keeps unlisted
+ * ones out of a stranger's list and the owner's account id out of the document.
  *
  * Tools:
  *   atlas_create_story      create an empty story
@@ -42,6 +43,7 @@ import { ingest, reconstruct } from './pipeline.js';
 import { LayerAttribution, LayerFormat } from './schema.js';
 import type { Layer, MediaItem, Scene, Story } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
+import { listStoriesFor, storyFor } from './story-view.js';
 
 export interface AtlasDeps {
   store: StoryStore & JobStore;
@@ -174,7 +176,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
 
       let job: string | undefined;
       if (backend && backend !== 'none') {
-        const j = await reconstruct({ mediaIds: media.map((m) => m.id), backend }, store);
+        const j = await reconstruct({ storyId, mediaIds: media.map((m) => m.id), backend }, store);
         job = j.id;
       }
       return ok({ mediaIds: media.map((m) => m.id), media, reconstructJob: job });
@@ -368,21 +370,21 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       const story = await store.getStory(storyId);
       if (!story) return err(`No such story: ${storyId}`);
       if (!canRead(story.access?.visibility, story.access?.oidcSubject, auth)) return forbidden(storyId);
-      return ok(story);
+      return ok(storyFor(auth, story));
     }
   );
 
   server.registerTool(
     'atlas_list_stories',
-    { title: 'List stories', description: 'List all stories (id + title + scene count).', inputSchema: {} },
-    async () => {
-      const stories = await store.listStories();
-      return ok(
-        stories
-          .filter((s) => canRead(s.access?.visibility, s.access?.oidcSubject, auth))
-          .map((s) => ({ id: s.id, title: s.title, scenes: s.scenes.length, updatedAt: s.updatedAt }))
-      );
-    }
+    {
+      title: 'List stories',
+      description:
+        'List your stories and the public ones, the latest change first (id, title, scene count, updatedAt). Up to 100 at a time.',
+      inputSchema: {
+        after: z.string().optional().describe('For older stories: `<updatedAt>,<id>` of the last one you were given')
+      }
+    },
+    async ({ after }) => ok(await listStoriesFor(auth, store, after))
   );
 
   server.registerTool(
@@ -435,7 +437,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       if (!canRead(story.access?.visibility, story.access?.oidcSubject, auth)) {
         throw new Error(`Forbidden: story ${id} does not belong to you.`);
       }
-      return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(story, null, 2) }] };
+      const text = JSON.stringify(storyFor(auth, story), null, 2);
+      return { contents: [{ uri: uri.href, mimeType: 'application/json', text }] };
     }
   );
 

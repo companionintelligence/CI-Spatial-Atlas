@@ -5,12 +5,18 @@
 #              viewer-react/Dockerfile
 #   atlas-api  3D processing API + MCP server (REST + /mcp)
 #   worker     GPU reconstruction worker (photogrammetry / gaussian splat)
-#   minio      S3-compatible object store for media + generated 3D Tiles
+#   storage    S3-compatible object store for media + generated 3D Tiles
 #   atlas-api  stores story and job documents in a SQLite file on atlas-data
 #   redis      job queue (ingest → reconstruct → tile)
 #
 # Bring up the app tier (viewer + api + stores):
-#   docker compose up viewer atlas-api minio redis
+#   docker compose up viewer atlas-api storage redis
+# Two services take a setting from the shell or from .env, and stop with a
+# message when they do not get it:
+#   atlas-api  COMPANION_OIDC_ISSUER, which signs people in (see .env.default)
+#   storage    S3_ACCESS_KEY and S3_SECRET_KEY, a login that you choose. Without
+#              it the others still run, and uploads are off.
+# To try the API without sign-in on your own machine: docker-compose.dev.yml.
 # The viewer can also run alone, talking directly to an external CI-Server with
 # no atlas-api dependency — set VITE_MEMORY_URL:
 #   docker compose up viewer
@@ -44,16 +50,16 @@ services:
         VITE_TERRAIN_CREDIT: ${VITE_TERRAIN_CREDIT:-}
         # Where "Add a photo or video" uploads to. Defaulted to the atlas-api
         # service's published address rather than left empty: the stack below
-        # runs that API and MinIO, so an image built from this file that could
+        # runs that API and a store, so an image built from this file that could
         # not reach them would be disabled against a store sitting next to it.
         # Must match ATLAS_CORS_ORIGINS on atlas-api from the other direction.
         VITE_ATLAS_API: ${VITE_ATLAS_API:-http://localhost:8787/api}
     ports:
       # Container-side must be 8080: the viewer image serves the static bundle
-      # with nginx `listen 8080` (see viewer-react/Dockerfile), matching the
-      # port this app advertises to CI-Hub in hub/config.json and
-      # hub/docker-compose.json. Host side is 4174, matching the viewer's dev
-      # port and ATLAS_VIEWER_BASE_URL below.
+      # with nginx `listen 8080` (see viewer-react/Dockerfile), the port that
+      # the ci-atlas listing in CI-Marketplace tells CI-Hub to route to. Host
+      # side is 4174, matching the viewer's dev port and ATLAS_VIEWER_BASE_URL
+      # below.
       - "4174:8080"
 
   atlas-api:
@@ -66,13 +72,14 @@ services:
       ATLAS_API_BASE_URL: ${ATLAS_API_BASE_URL:-http://localhost:8787/api}
       ATLAS_DB_PATH: /data/atlas.db
       REDIS_URL: redis://redis:6379
-      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT: http://storage:9000
+      # Made on the first upload.
       S3_BUCKET: atlas
       # Without these the upload endpoint answers 503 "storage is not
-      # configured" — honest, but not useful in a stack that ships MinIO. The
-      # bucket named above must exist: MinIO does not create one on write.
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-atlas}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-atlas-secret}
+      # configured". There is no default, because a login that is printed here
+      # is one that everybody knows.
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       ATLAS_MAX_UPLOAD_BYTES: ${ATLAS_MAX_UPLOAD_BYTES:-33554432}
       # The viewer service below is a different origin from this one (:8080 vs
       # :8787), so the browser preflights every upload. Without this the file
@@ -95,7 +102,7 @@ services:
       - atlas-data:/data
     depends_on:
       - redis
-      - minio
+      - storage
 
   worker:
     profiles: ["gpu"]
@@ -104,11 +111,11 @@ services:
       dockerfile: docker/Dockerfile.worker
     environment:
       REDIS_URL: redis://redis:6379
-      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT: http://storage:9000
       S3_BUCKET: atlas
     depends_on:
       - redis
-      - minio
+      - storage
     deploy:
       resources:
         reservations:
@@ -117,21 +124,24 @@ services:
               count: all
               capabilities: ["gpu"]
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  storage:
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
     environment:
-      MINIO_ROOT_USER: atlas
-      MINIO_ROOT_PASSWORD: atlas-secret
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-}
+    # This machine only: the store itself, and its console in a browser.
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
-      - minio-data:/data
+      - storage-data:/data
 
   redis:
     image: redis:7-alpine
 
 volumes:
-  minio-data:
+  storage-data:
   atlas-data:

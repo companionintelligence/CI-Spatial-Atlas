@@ -1,6 +1,6 @@
 /**
  * An in-memory `ObjectStore`, so the whole upload surface is testable without
- * MinIO.
+ * a container.
  *
  * The alternative — a suite that only runs where a container runs — is a suite
  * that does not run, and the refusal paths (401, 403, 413, 415, 502, 503) are
@@ -16,7 +16,7 @@ import type { ObjectStore, StoredObject } from '../src/object-store.js';
 export interface FakeObjectStore extends ObjectStore {
   keys(): string[];
   body(key: string): Buffer | undefined;
-  /** Make every subsequent `put`/`get` reject with this error. */
+  /** Make every subsequent call reject with this error. */
   failWith(err: Error | null): void;
 }
 
@@ -35,6 +35,14 @@ export function fakeObjectStore(): FakeObjectStore {
       const found = objects.get(key);
       if (!found) return null;
       return { stream: Readable.from([found.body]), size: found.body.length, contentType: found.contentType };
+    },
+    async list(prefix) {
+      if (failure) throw failure;
+      return [...objects.keys()].filter((key) => key.startsWith(prefix));
+    },
+    async delete(keys) {
+      if (failure) throw failure;
+      for (const key of keys) objects.delete(key);
     },
     keys: () => [...objects.keys()],
     body: (key) => objects.get(key)?.body,

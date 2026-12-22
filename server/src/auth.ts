@@ -28,8 +28,8 @@
  * or test, or opts in explicitly.
  *
  * ── Authorisation ─────────────────────────────────────────────────────────
- * Verification answers *who is calling*; these three predicates answer *what
- * they may do*. Ownership is the primitive: a story's owner is
+ * Verification answers *who is calling*; these predicates answer *what they
+ * may do*. Ownership is the primitive: a story's owner is
  * `access.oidcSubject`, set from the verified subject at create time.
  *
  *   isAuthenticated(ctx)      ctx is a verified subject, not the ANONYMOUS
@@ -38,6 +38,9 @@
  *   canRead(vis, owner, ctx)  public/unlisted are world-readable (the viewer
  *                             fetches them unauthenticated); private needs the
  *                             owner or `*`.
+ *   canList(vis, owner, ctx)  may a list show it: public, or yours. An unlisted
+ *                             story opens for whoever has its link, and only
+ *                             the link says it exists.
  *   canWrite(owner, ctx)      mutate/delete: the owner, or `*`. An *ownerless*
  *                             story (no `access.oidcSubject`) is writable only
  *                             by `*` — fail closed, since we cannot attribute it.
@@ -79,7 +82,8 @@ export function oidcConfigFromEnv(env: NodeJS.ProcessEnv = process.env): OidcCon
   const jwksUri =
     env.COMPANION_OIDC_JWKS_URI?.trim() ||
     (base.endsWith('/api/auth') ? `${base}/jwks` : `${base}/api/auth/jwks`);
-  const audience = (env.COMPANION_OIDC_AUDIENCE ?? 'companion-atlas')
+  // Blank is unset: that is what docker-compose.yml passes on.
+  const audience = (env.COMPANION_OIDC_AUDIENCE?.trim() || 'companion-atlas')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
@@ -300,6 +304,11 @@ export function canRead(visibility: string | undefined, owner: string | undefine
   if (visibility === 'public' || visibility === 'unlisted') return true;
   if (!isAuthenticated(ctx)) return false;
   return owner === ctx.subject || ctx.scopes.includes('*');
+}
+
+/** True when a list may show the story to the given auth context. */
+export function canList(visibility: string | undefined, owner: string | undefined, ctx: AuthContext): boolean {
+  return visibility === 'public' || canWrite(owner, ctx);
 }
 
 /**

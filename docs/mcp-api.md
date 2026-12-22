@@ -23,10 +23,11 @@ for a sequence diagram of the automatic recipe below end to end.
   ```
 - **Streamable HTTP** — suite services, OIDC‑authenticated: `POST /mcp` on the
   `atlas-api` container. Send the Companion OIDC bearer token in
-  `Authorization: Bearer <jwt>`.
+  `Authorization: Bearer <jwt>`. The hosted site at `atlas.ci.computer` has no
+  `/mcp`, so use the address of your own server.
   ```json
   { "mcpServers": {
-      "companion-atlas": { "url": "https://atlas.ci.computer/mcp",
+      "companion-atlas": { "url": "http://localhost:8787/mcp",
                             "headers": { "Authorization": "Bearer <jwt>" } }
   } }
   ```
@@ -47,8 +48,11 @@ process is the trust boundary and tools run as the `*`-scoped dev subject.
   display name only; it does not confer ownership.
 - **Reads** (`atlas_get_story`, `atlas_list_stories`, the `story://{id}`
   resource) follow story visibility: `public`/`unlisted` are readable by
-  anyone, `private` only by its owner. `atlas_list_stories` filters to what the
-  caller may read.
+  anyone, `private` only by its owner. Somebody else's story comes without the
+  owner's account id and without the camera data of photos.
+- `atlas_list_stories` gives the public stories and the caller's own, the latest
+  change first, 100 at a time. An unlisted story opens by its id and is in nobody
+  else's list.
 - `atlas_query_memory` and `atlas_get_job` need a verified subject; a job is
   readable by whoever may read its story.
 
@@ -65,14 +69,14 @@ process is the trust boundary and tools run as the `*`-scoped dev subject.
 | `atlas_add_layer` | Attach a 3D‑tiles / splat / terrain / imagery / geojson layer | `storyId`, `kind`, `name?`, `uri?`, `format?`, `attribution?`, `availability?`, `opacity?`, `visible?`, `order?` |
 | `atlas_auto_compose` | Auto‑sequence located media into scenes + camera flights + timeline | `storyId` |
 | `atlas_get_story` | Return the full story document | `storyId` |
-| `atlas_list_stories` | List stories | — |
+| `atlas_list_stories` | List the public stories and your own | `after?` (`<updatedAt>,<id>` of the last story you were given) |
 | `atlas_publish_story` | Publish; returns a shareable viewer URL; writes back to memory / notifies Hermes | `storyId`, `visibility?`, `notify?` |
 
 Resource: `story://{id}` returns the story JSON, subject to the same read rules.
 
 `atlas_add_layer`'s `attribution` (`{ text, licence?, url?, onScreen? }`) is the
-source credit the layer's licence requires — OpenStreetMap (ODbL), EOX and
-CARTO (CC BY) and OpenSeaMap (CC BY‑SA) all condition use on displaying it, so
+source credit the layer's licence requires — OpenStreetMap (ODbL), EOX (CC BY)
+and OpenSeaMap (CC BY‑SA) all condition use on displaying it, so
 set it whenever you attach third‑party imagery. `format` names the wire format
 of `uri` (`xyz`, `tms`, `wmts`, `wms`, `geojson`, `kml`, `czml`, `3d-tiles`,
 `gaussian-splat`, `quantized-mesh`) for the cases `kind` cannot stand in for —

@@ -1,5 +1,5 @@
 /**
- * The S3-compatible `ObjectStore` for the Node API (index.ts): the MinIO service
+ * The S3-compatible `ObjectStore` for the Node API (index.ts): the `storage` service
  * in the Compose stack, or any S3 endpoint an operator names with S3_ENDPOINT.
  *
  * Kept out of object-store.ts so that importing that file's pure helpers does
@@ -11,7 +11,14 @@
  * the image, and no release on those lines is patched (npm audit, 2026-11-22).
  */
 
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  CreateBucketCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  paginateListObjectsV2,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import type { Readable } from 'node:stream';
 
 import {
@@ -33,7 +40,7 @@ export function s3ObjectStore(config: ObjectStoreConfig): ObjectStore {
   const client = new S3Client({
     endpoint: `${useSSL ? 'https' : 'http'}://${endPoint}:${port}`,
     region: config.region ?? 'us-east-1',
-    // MinIO and most self-hosted S3 stores address the bucket in the path.
+    // Most self-hosted S3 stores address the bucket in the path.
     forcePathStyle: true,
     credentials: { accessKeyId: config.accessKey, secretAccessKey: config.secretKey },
     // Send and check checksums only where an operation requires them. Newer SDK
@@ -50,15 +57,24 @@ export function s3ObjectStore(config: ObjectStoreConfig): ObjectStore {
       // become multipart, and a failure part-way through leaves an incomplete
       // upload occupying the bucket until a lifecycle rule reaps it; a single
       // sized PUT either lands or does not.
-      await client.send(
-        new PutObjectCommand({
-          Bucket: config.bucket,
-          Key: key,
-          Body: body,
-          ContentLength: body.length,
-          ContentType: contentType,
-        }),
-      );
+      const upload = () =>
+        client.send(
+          new PutObjectCommand({
+            Bucket: config.bucket,
+            Key: key,
+            Body: body,
+            ContentLength: body.length,
+            ContentType: contentType,
+          }),
+        );
+      try {
+        await upload();
+      } catch (err) {
+        // A store that has just been started has no buckets.
+        if (!isMissingBucket(err)) throw err;
+        await client.send(new CreateBucketCommand({ Bucket: config.bucket }));
+        await upload();
+      }
     },
     async get(key) {
       let res;
@@ -79,7 +95,33 @@ export function s3ObjectStore(config: ObjectStoreConfig): ObjectStore {
         contentType: normaliseContentType(res.ContentType) ?? 'application/octet-stream',
       };
     },
+    async list(prefix) {
+      const keys: string[] = [];
+      try {
+        for await (const page of paginateListObjectsV2({ client }, { Bucket: config.bucket, Prefix: prefix })) {
+          for (const { Key } of page.Contents ?? []) if (Key) keys.push(Key);
+        }
+      } catch (err) {
+        if (!isMissingBucket(err)) throw err;
+      }
+      return keys;
+    },
+    async delete(keys) {
+      // One request each. Deleting many at once needs a checksum header that not
+      // every S3-compatible store accepts.
+      for (const Key of keys) {
+        try {
+          await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key }));
+        } catch (err) {
+          if (!isNotFound(err)) throw err;
+        }
+      }
+    },
   };
+}
+
+function isMissingBucket(err: unknown): boolean {
+  return (err as { name?: string } | null)?.name === 'NoSuchBucket';
 }
 
 /** A missing object is `NoSuchKey` (GET) or `NotFound` (HEAD), a 404: a normal

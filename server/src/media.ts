@@ -1,13 +1,16 @@
 /**
  * Upload routes — "photos from your computer".
  *
- * Until now media could only arrive from Companion Memory or from a story
- * document that already pointed at hosted files. These three routes add the
- * missing path:
+ * Without these, media can only arrive from Companion Memory or from a story
+ * document that already points at hosted files:
  *
- *   GET  /api/media/config     what this server will accept, or why it cannot
- *   POST /api/media            the bytes; returns the URL the viewer can use
- *   GET  /api/media/o/<key>    serves an uploaded object back
+ *   GET    /api/media/config     what this server will accept, or why it cannot
+ *   POST   /api/media            the bytes; returns the URL the viewer can use
+ *   GET    /api/media/o/<key>    serves an uploaded object back
+ *   DELETE /api/media/o/<key>    deletes one, for the person who uploaded it
+ *
+ * Deleting a story deletes the uploads only it used, and deleting an account
+ * deletes all of them (erase.ts).
  *
  * Why the bytes are proxied instead of presigned is argued in `object-store.ts`;
  * the short version is that the only endpoint this repo configures is a Compose
@@ -36,12 +39,12 @@
  *     filename, never listed by any route. Knowing a key is the only way to
  *     read an object, and the shape check (`isUploadKey`) means a caller cannot
  *     walk out of the upload namespace into anything else the bucket holds.
- *   • What this does not give you is revocation, or "shared with these people".
- *     A story published `unlisted` already has exactly this security model —
- *     an unguessable URL — so media matches the document it lives in. The
- *     honest next step, when Atlas grows per-object ACLs, is a short-lived
- *     signed query parameter on this route; that is a follow-up, not something
- *     to imply is already here.
+ *   • What this does not give you is "shared with these people": the only way
+ *     to take an address back is to delete the file. A story published
+ *     `unlisted` already has exactly this security model — an unguessable URL —
+ *     so media matches the document it lives in. The honest next step, when
+ *     Atlas grows per-object ACLs, is a short-lived signed query parameter on
+ *     this route; that is a follow-up, not something to imply is already here.
  *
  * The response headers on that route matter as much as the allowlist: an
  * uploaded file is served from the API's own origin, so `nosniff` plus a
@@ -54,6 +57,7 @@ import type { Readable } from 'node:stream';
 
 import {
   isUploadKey,
+  keyBelongsTo,
   mediaKindFor,
   newObjectKey,
   normaliseContentType,
@@ -235,12 +239,35 @@ export function registerMediaRoutes(app: FastifyInstance, deps: MediaDeps, authe
       .header('x-content-type-options', 'nosniff')
       .header('content-security-policy', "default-src 'none'; sandbox")
       .header('content-disposition', 'inline')
-      // Keys are immutable — a new upload is a new key — so the object at a URL
-      // never changes and can be cached hard. `private` rather than `public`
-      // because the URL is a capability and shared caches are somebody else's
-      // storage policy.
-      .header('cache-control', 'private, max-age=31536000, immutable')
+      // The object at a URL never changes, but it can be deleted, and a copy in
+      // somebody's browser should not outlive it by more than an hour. `private`
+      // rather than `public` because the URL is a capability and shared caches
+      // are somebody else's storage policy.
+      .header('cache-control', 'private, max-age=3600')
       .send(object.stream);
+  });
+
+  app.delete<{ Params: { '*': string } }>('/api/media/o/*', { preHandler: authenticated }, async (req, reply) => {
+    const key = req.params['*'] ?? '';
+    if (!isUploadKey(key)) return reply.code(404).send({ error: 'not_found' });
+    if (!keyBelongsTo(key, req.auth.subject) && !req.auth.scopes.includes('*')) {
+      return reply.code(403).send({ error: 'forbidden' });
+    }
+
+    const store = deps.objectStore;
+    if (!store) {
+      return reply.code(503).send({ error: 'storage_not_configured', message: capability().reason });
+    }
+    try {
+      await store.delete([key]);
+    } catch (err) {
+      req.log.error({ err, store: store.describe() }, 'media delete failed');
+      return reply.code(502).send({
+        error: 'storage_unavailable',
+        message: 'This file could not be deleted just now. Please try again in a moment.',
+      });
+    }
+    return reply.code(204).send();
   });
 }
 
