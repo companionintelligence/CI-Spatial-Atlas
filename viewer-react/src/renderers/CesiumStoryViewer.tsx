@@ -12,7 +12,8 @@ import type { AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { weatherScenePreset } from './historicalAtmosphere.js';
 import { mountLocalWeather } from './localWeather.js';
-import { AERIAL_TONE, DEFAULT_BASEMAP, gibsTimesForWindow, offlineImagery, OPEN_SEA, resolveBasemap } from './basemaps.js';
+import { AERIAL_TONE, DEFAULT_BASEMAP, gibsTimesForWindow, OPEN_SEA, resolveBasemap } from './basemaps.js';
+import { layFloor, type Floor } from './offlineFloor.js';
 import { selectBasemapLayers, type MountedBasemapLayers } from './basemapSelection.js';
 import { satelliteTiles, type SatelliteSource } from './openMaps.js';
 import { keepCreditsPlain } from './plainCredits.js';
@@ -460,7 +461,7 @@ export function CesiumStoryViewer({
   overviewStory.current = overview ? story : null;
   const [viewer, setViewerReady] = useState<Cesium.Viewer | null>(null);
   const [ionFailed, setIonFailed] = useState(false);
-  const [floorReady, setFloorReady] = useState(false);
+  const [floor, setFloor] = useState<Floor>('waiting');
   const [ionReady, setIonReady] = useState(false);
   const [stopped, setStopped] = useState(false);
   const mountedImageryRef = useRef<MountedBasemapLayers>({ offline: null, ion: null, ionExpected: false });
@@ -515,7 +516,7 @@ export function CesiumStoryViewer({
       const token = Cesium.Ion.defaultAccessToken;
       const hasIon = basemapRef.current !== 'saved' && Boolean(token) && token !== PLACEHOLDER_TOKEN;
       setIonFailed(false);
-      setFloorReady(false);
+      setFloor('waiting');
       setIonReady(false);
       mountedImageryRef.current = { offline: null, ion: null, ionExpected: hasIon };
       if (!hasIon) onSatelliteSourceRef.current?.(OWN_SATELLITE);
@@ -526,28 +527,11 @@ export function CesiumStoryViewer({
       // Ion sits above it only for the satellite choice; the picker can then
       // hide ion for an offline selection without remounting or losing layers.
       // Insert the floor at index 0 even if ion resolves first.
-      const loadOffline = async () => {
-        try {
-          const offline = await withTimeout(offlineImagery(v.scene.maximumCubeMapSize), 4000, 'offline imagery');
-          if (!alive()) return;
-          const layer = new Cesium.ImageryLayer(offline);
-          if (offline instanceof Cesium.SingleTileImageryProvider) {
-            layer.saturation = 1.08;
-          } else {
-            layer.contrast = 1.19;
-            layer.saturation = 1.42;
-            layer.gamma = 0.76;
-          }
-          mountedImageryRef.current.offline = layer;
-          v.imageryLayers.add(layer, 0);
-          nudge(v);
-        } catch (e) {
-          if (alive()) console.error('[cesium] offline imagery failed', e);
-        } finally {
-          if (alive()) setFloorReady(true);
-        }
-      };
-      const offlineReady = loadOffline();
+      void layFloor(v, alive, (state, layer) => {
+        if (layer) mountedImageryRef.current.offline = layer;
+        setFloor(state);
+        nudge(v);
+      });
 
       void (async () => {
         if (hasIon) {
@@ -561,7 +545,6 @@ export function CesiumStoryViewer({
             onSatelliteSourceRef.current?.('ion');
             setIonReady(true);
           } catch {
-            await offlineReady;
             if (alive()) {
               mountedImageryRef.current.ionExpected = false;
               onSatelliteSourceRef.current?.(OWN_SATELLITE);
@@ -910,7 +893,7 @@ export function CesiumStoryViewer({
   // Camera, clock and user layers survive a basemap change. A local raster is
   // the mounted offline floor; ion is visible only for the satellite choice.
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed() || !floorReady) return;
+    if (!viewer || viewer.isDestroyed() || floor === 'waiting') return;
     const mounted = mountedImageryRef.current;
     const entry = offlinePack && basemap === 'saved' ? packImagery(offlinePack) : resolveBasemap(basemap);
     if (entry.id === DEFAULT_BASEMAP && mounted.ionExpected && !ionReady && !ionFailed) return;
@@ -949,7 +932,7 @@ export function CesiumStoryViewer({
       unavailable();
     }
     return () => { active = false; stopHealth?.(); };
-  }, [viewer, basemap, offlinePack, gibsTimes, ionFailed, ionReady, floorReady]);
+  }, [viewer, basemap, offlinePack, gibsTimes, ionFailed, ionReady, floor]);
 
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
@@ -960,7 +943,7 @@ export function CesiumStoryViewer({
       // Hidden imagery stops refining when the Google surface takes over.
       // Its pending requests must not leave "Still loading imagery" on top
       // of the working 3D view.
-      if (scene.globe.show && (!floorReady || !scene.globe.tilesLoaded)) return;
+      if (scene.globe.show && (floor === 'waiting' || !scene.globe.tilesLoaded)) return;
       const m = mountedImageryRef.current;
       if (scene.globe.show) {
         if (basemap === DEFAULT_BASEMAP && m.ionExpected && !m.ion) return;
@@ -974,7 +957,7 @@ export function CesiumStoryViewer({
       onGlobeStatusRef.current?.(floorOnly && basemap !== 'natural' ? 'offline' : 'ready');
     });
     return () => { clearTimeout(slow); stop(); };
-  }, [viewer, basemap, floorReady, ionReady, ionFailed, buildings, sceneMode]);
+  }, [viewer, basemap, floor, ionReady, ionFailed, buildings, sceneMode]);
 
   // ---- sun / day-night terminator ----
   useEffect(() => {
