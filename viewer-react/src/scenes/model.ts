@@ -170,10 +170,9 @@ export interface SceneSourceMemory {
  * The framing an authored scene gets when it has to derive a camera from a
  * memory's position.
  *
- * Deliberately the same numbers `scenesFromMemories` uses for the projected
- * deck. A user who presents an unauthored archive and then authors a scene
- * about one of its memories must not see the globe frame it differently — that
- * reads as the scene having been given a camera it was not given.
+ * The same angle and flight as `scenesFromMemories` gives the projected deck.
+ * The deck also knows the stops before and after the memory, and goes as near
+ * as they allow; a memory alone has only the widest of those distances.
  */
 export const MEMORY_SCENE_RANGE_M = 90_000;
 export const MEMORY_SCENE_PITCH_DEG = -40;

@@ -1844,10 +1844,11 @@ export function AtlasApp() {
    * non-empty, so a rendered story carrying three authored scenes would
    * collapse a 500-memory archive to three pins, silently and with no error.
    */
-  const presentedScenes = useMemo(
-    () => sceneControl.toStory(story)?.scenes ?? [],
-    [sceneControl.toStory, story],
-  );
+  const presentedScenes = useMemo(() => {
+    const merged = sceneControl.toStory(story);
+    // Nothing of their own: the presenter takes what the story holds.
+    return merged && merged !== story ? merged.scenes : [];
+  }, [sceneControl.toStory, story]);
 
   /** The story with the drawn shapes and layers. */
   const drawnStory = useMemo(() => {
@@ -1917,7 +1918,7 @@ export function AtlasApp() {
       const { lon, lat, height, heading, pitch, roll, range } = slide.camera;
       const duration = reduceMotion ? 0 : slide.transition.durationMs / 1000; // already 0 for a cut
       // The sample was framed on a sharper map. What somebody framed themselves stays as it is.
-      const clear = displaySample ? clearDistance(viewer) : 0;
+      const clear = displaySample || !slide.framed ? clearDistance(viewer) : 0;
       if (range != null) {
         void viewer.camera.flyToBoundingSphere(
           new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, height ?? 0), 1),

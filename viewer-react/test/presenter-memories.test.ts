@@ -92,3 +92,56 @@ describe('authored scenes always win', () => {
     expect(deck[0]!.id).toBe('sc-2');
   });
 });
+
+describe('how near the camera goes to a memory nobody framed', () => {
+  const at = (id: string, day: number, lat: number, lon: number): DeckMemory =>
+    ({ id, title: id, timeMs: Date.parse('2026-05-01T09:00:00Z') + day * 86_400_000, lat, lon });
+  const ranges = (memories: DeckMemory[]) => buildDeck(memoryStory(), { memories }).map((s) => Math.round(s.camera!.range! / 1000));
+
+  it('tells the stops of a walk apart', () => {
+    // Berlin: half a kilometre, then six kilometres.
+    expect(ranges([at('a', 0, 52.5163, 13.3777), at('b', 1, 52.5206, 13.3777), at('c', 2, 52.5206, 13.466)]))
+      .toEqual([12, 12, 24]);
+  });
+
+  it('shows the region around the stops of a long journey', () => {
+    expect(ranges([at('a', 0, 37.77, -122.41), at('b', 1, 35.68, 139.69)])).toEqual([90, 90]);
+  });
+
+  it('looks past the memories of one place for the next one', () => {
+    const hotel = [0, 1, 2].map((day) => at(`hotel-${day}`, day, 52.5163, 13.3777));
+    expect(ranges([...hotel, at('museum', 3, 52.5206, 13.466)])).toEqual([24, 24, 24, 24]);
+    expect(ranges(hotel)).toEqual([12, 12, 12]);
+    expect(ranges([at('only', 0, 1, 2)])).toEqual([12]);
+  });
+});
+
+describe("the journey over someone's own map of several files", () => {
+  const camera = { lon: 13.37, lat: 52.51, height: 4_000, pitch: -30 };
+  const map = {
+    schema: 'companion.atlas/story@1', id: 'local-imports', title: 'Ada’s map',
+    items: [], scenes: [{ id: 'view', title: 'Ada’s view', time: '2026-05-02T12:00:00Z', camera }],
+  } as unknown as Story;
+  const memories: DeckMemory[] = [
+    { id: 'bench', title: 'Bench', timeMs: Date.parse('2026-05-04T09:30:00Z'), lat: 52.52, lon: 13.4 },
+    { id: 'view', title: 'Ada’s view', timeMs: Date.parse('2026-05-02T12:00:00Z'), lat: 52.51, lon: 13.37 },
+    { id: 'cafe', title: 'Cafe', timeMs: Date.parse('2026-05-01T10:00:00Z'), lat: 52.53, lon: 13.39 },
+  ];
+
+  it('visits what no scene shows as well, and keeps the view somebody framed', () => {
+    const deck = buildDeck(map, { memories, authored: [] });
+    expect(deck.map((s) => s.id)).toEqual(['cafe', 'view', 'bench']);
+    expect(deck.map((s) => s.framed)).toEqual([false, true, false]);
+    expect(deck[1]!.camera).toMatchObject(camera);
+  });
+
+  it('leaves the scenes of anybody’s story as they are', () => {
+    expect(buildDeck({ ...map, id: 'ada' }, { memories }).map((s) => s.id)).toEqual(['view']);
+  });
+
+  it('shows the scenes that somebody is writing on their own', () => {
+    const authored = [{ id: 'mine', title: 'Mine' }] as unknown as Story['scenes'];
+    const deck = buildDeck(map, { memories, authored });
+    expect(deck.map((s) => [s.id, s.framed])).toEqual([['mine', true]]);
+  });
+});

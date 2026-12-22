@@ -24,6 +24,8 @@ import {
 import { parseMarkdown, plainText, type MdBlock } from './markdown.js';
 import { loadablePhoto, safeMediaUrl } from './safeUrl.js';
 import { solarLocal } from '../model/atlasModel.js';
+import { haversineMetres, type LatLon } from '../location/logic.js';
+import { OWN_MAP } from '../story/localStory.js';
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -143,6 +145,8 @@ export interface DeckSlide {
   /** Pre-formatted date/time for the slide's eyebrow, or null when untimed. */
   when: { date: string; time: string } | null;
   camera: SlideCamera | null;
+  /** Whether the camera is somebody's own view, and not one that was worked out from a place. */
+  framed: boolean;
   transition: SlideTransition;
   /** Sanitised `Scene.audioUrl`. */
   audioUrl?: string;
@@ -253,6 +257,26 @@ export interface DeckMemory {
   media?: { url?: string; thumbnailUrl?: string };
 }
 
+/** Places nearer than this to each other are the same place, in metres. */
+const SAME_PLACE = 50;
+
+/**
+ * How far the camera stays from each place, in metres: near enough to tell it from the stops before
+ * and after it, and far enough for the nearer of them to be on a phone's screen too.
+ */
+function viewingRanges(places: readonly LatLon[]): number[] {
+  const nearest = places.map(() => Infinity);
+  const compare = (from: number, to: number, gap: number) => {
+    const metres = haversineMetres(places[from]!, places[to]!);
+    const next = metres > SAME_PLACE ? metres : gap;
+    nearest[to] = Math.min(nearest[to]!, next);
+    return next;
+  };
+  for (let i = 1, gap = Infinity; i < places.length; i++) gap = compare(i - 1, i, gap);
+  for (let i = places.length - 2, gap = Infinity; i >= 0; i--) gap = compare(i + 1, i, gap);
+  return nearest.map((metres) => (metres === Infinity ? 12_000 : Math.min(90_000, Math.max(12_000, metres * 4))));
+}
+
 /**
  * Project memories into scenes, for a story that has none.
  *
@@ -269,8 +293,11 @@ export interface DeckMemory {
  * is not a presentation.
  */
 function scenesFromMemories(memories: readonly DeckMemory[]): Scene[] {
-  return [...memories]
-    .sort((a, b) => a.timeMs - b.timeMs)
+  const stops = [...memories].sort((a, b) => a.timeMs - b.timeMs);
+  const located = stops.filter((m): m is DeckMemory & LatLon => m.lat != null && m.lon != null);
+  const ranges = viewingRanges(located);
+  const rangeAt = new Map(located.map((m, i) => [m as DeckMemory, ranges[i]!]));
+  return stops
     .map((m) => ({
       id: m.id,
       title: m.title,
@@ -280,12 +307,26 @@ function scenesFromMemories(memories: readonly DeckMemory[]): Scene[] {
       // has a place worth looking at; fullscreen would hide it.
       layout: 'card-left' as const,
       ...(m.lat != null && m.lon != null
-        ? { camera: { lon: m.lon, lat: m.lat, range: 90_000, pitch: -40, durationMs: 2200 } }
+        ? { camera: { lon: m.lon, lat: m.lat, range: rangeAt.get(m), pitch: -40, durationMs: 2200 } }
         : {}),
       ...(m.media?.url || m.media?.thumbnailUrl
         ? { mediaIds: [m.id] }
         : {}),
     }));
+}
+
+/**
+ * On someone's own map a scene is one memory among the others and doesn't stand for them (see
+ * `deriveModel`), so the presentation visits all of them, in the order of the list.
+ */
+function withTheOtherMemories(scenes: readonly Scene[], memories: readonly DeckMemory[]): Scene[] {
+  const left = new Map(scenes.map((scene) => [scene.id, scene]));
+  const stops = scenesFromMemories(memories).map((stop) => {
+    const scene = left.get(stop.id);
+    left.delete(stop.id);
+    return scene ?? stop;
+  });
+  return stops.concat([...left.values()]);
 }
 
 export interface BuildDeckOptions {
@@ -335,6 +376,8 @@ export type DeckSource = 'authored' | 'story' | 'memories';
  * 2. **The document's own scenes**, for the reader who is not authoring at all.
  *    That is the overwhelmingly common case and the behaviour every story in
  *    the wild already depends on, so it must survive this feature untouched.
+ *    Someone's own map made of several files is no such document: there the
+ *    memories that no scene shows are visited as well.
  * 3. **Projected memories**, so Present is not a button that opens an empty
  *    presentation on a Memory archive — the regression `presenter-memories`
  *    exists for.
@@ -359,12 +402,18 @@ export function deckScenes(
   // `story.scenes` is required by the schema, but stories also arrive from
   // `?story=<url>` through paths that only normalise — so an absent array is
   // reachable and must not throw on `.length`.
-  if (story.scenes?.length) return { scenes: story.scenes, source: 'story' };
+  if (story.scenes?.length) {
+    return {
+      scenes: story.id === OWN_MAP ? withTheOtherMemories(story.scenes, opts.memories ?? []) : story.scenes,
+      source: 'story',
+    };
+  }
   return { scenes: scenesFromMemories(opts.memories ?? []), source: 'memories' };
 }
 
 export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[] {
-  const { scenes } = deckScenes(story, opts);
+  const { scenes, source } = deckScenes(story, opts);
+  const own = new Set(source === 'authored' ? scenes : story.scenes);
   return scenes.map((scene, index) => {
     const body = parseMarkdown(sceneNarrative(scene));
     const timeMs = sceneTimeMs(scene.time as TimeLike);
@@ -382,6 +431,7 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
       timeMs,
       when: timeMs == null ? null : whenLabel(timeMs, camera?.lon, camera?.lat),
       camera,
+      framed: own.has(scene),
       transition: sceneTransition(scene, opts.reduceMotion),
       audioUrl: safeMediaUrl(scene.audioUrl) ?? undefined,
     };
