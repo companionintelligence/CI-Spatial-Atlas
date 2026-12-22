@@ -16,7 +16,7 @@ describe('the active story moment', () => {
     const between = Date.parse('2026-03-14T08:26:00Z');
     expect(activeMemoryAt(model.memories, between)?.title).toBe('First light in Reykjavík');
     expect(activeMemoryAt([...model.memories].reverse(), between)?.title).toBe('First light in Reykjavík');
-    expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T08:35:00Z'))?.title).toBe('Accra’s fishing harbour');
+    expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T08:35:00Z'))?.title).toBe('Accra’s fishing harbor');
     expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T07:00:00Z'))?.title).toBe('First light in Reykjavík');
   });
 

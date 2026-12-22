@@ -41,6 +41,9 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 
 ### Fixed
 - "Play journey" stopped the map on iPhones, and on other phones whose graphics lack one kind of blending, as soon as a stop had clouds.
+- A guided journey over a map without scenes flies as near to each stop as the next one allows. Every stop was seen from 90 km up, so the places of one city looked alike.
+- Seen at a slant, the land no longer falls into lighter and darker squares.
+- On a phone held sideways, a guided journey keeps clear of the camera. "Use offline map" no longer hides behind an open memory.
 - Map credits show in full on phones, and the controls keep clear of them.
 - Photo cards on the globe no longer slip under the title of the journey, and cards within one city say what each photo shows.
 - The North Pole no longer looks like a hole in the map.
