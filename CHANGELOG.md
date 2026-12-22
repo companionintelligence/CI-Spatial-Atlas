@@ -50,7 +50,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - On a phone held sideways, a guided journey keeps clear of the camera. "Use offline map" no longer hides behind an open memory.
 - After a slow start, the globe gets its offline map as soon as that has loaded. It stayed without one until the next start.
 - A map whose places and recordings share one time zone shows their local time in every view. Without an open memory, the time bar showed UTC.
-- A recorded walk, ride or flight shows its whole way as soon as its file is open, and in full color the part already traveled. It opened as a single dot.
+- A recorded walk, ride or flight shows its whole way as soon as its file is open, and in full color the part already traveled. It opened as a single dot. No straight dashed line runs beside it between stops that it passed.
 - Walks, routes and places whose file gives elevations lie on the map. In the mountains they hung high above it. Flights keep their height.
 - **Fit all** goes closer to a small map, which was never shown from less than 35 km.
 - Hundreds of memories in one town no longer melt into a black spot. Pins that have no room come out as you go closer. In such a town the route leaves out the ways from stop to stop, and a way that you took often is drawn once. A scrapbook keeps every connection.
@@ -58,7 +58,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - On the flat map with height, Fit all, "Point north" and "Tilt" keep the place that you look at. Changing the projection keeps the title and the photo cards, and shows the whole map again.
 - On a touch screen, a tap close to a pin opens it. The cards of places and notes are as wide on a phone as their text needs.
 - Map credits show in full on phones, and the controls keep clear of them.
-- Photo cards on the globe no longer slip under the title of the journey, and cards within one city say what each photo shows.
+- Photo cards on the globe no longer slip under the title of the journey or the map's buttons, and cards within one city say what each photo shows.
 - The North Pole no longer looks like a hole in the map.
 - "Earth today" was empty for every day after November 2, when the satellite behind it stopped sending pictures. It now uses the next one.
 - NASA's daily pictures, in "Earth today" and in the daily layer, show the day at the memory's own place. One stop in ten of the sample journey had the day before or after.

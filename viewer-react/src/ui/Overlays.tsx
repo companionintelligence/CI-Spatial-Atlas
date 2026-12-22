@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { pinVisible } from '../renderers/pinVisibility.js';
-import { cardLabel, cardPlace, isCompact, type Box } from './cardPlace.js';
+import { cardLabel, cardPlace, GAP, isCompact, type Box } from './cardPlace.js';
 import { PinIcon, ImagesIcon, ClockIcon } from './icons.js';
 import { mediaThumb, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
 
@@ -63,13 +63,15 @@ export function PlaceChip({ memory, searchedPlace, overview = false }: {
  * Cesium and hide when the globe rotates them out of view, so what you see is
  * the data's geography rather than a fixed decorative arrangement.
  */
-export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title }: {
+export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, buttons }: {
   memories: AtlasMemory[];
   hoveredId?: string | null;
   onSelect: (m: AtlasMemory) => void;
   viewer?: Cesium.Viewer | null;
-  /** The journey's title, which no card may slip under. */
+  /** The journey's title and the buttons for a place, which no card may slip under. The buttons belong to the
+   *  map's bar: on a phone they float over the globe, above it. */
   title?: HTMLElement | null;
+  buttons?: HTMLElement | null;
 }) {
   const [placed, setPlaced] = useState<{ m: AtlasMemory; x: number; y: number; below: boolean }[]>([]);
   // `memories` is a fresh array on every render, so it must not be an effect
@@ -83,20 +85,34 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title }
     if (!viewer || viewer.isDestroyed()) { setPlaced([]); return; }
     const scene = viewer.scene;
 
-    // Read when the title or the globe changes size, because measuring in every frame costs a layout.
-    let titleBox: Box | null = null;
-    const measured = title && new ResizeObserver(() => {
+    // Read when one of them or the globe changes size, or the bars below move, because measuring in
+    // every frame costs a layout.
+    const parts = [title, buttons].filter((part) => part != null);
+    let boxes: Box[] = [];
+    let floor: number | undefined;
+    const measure = () => {
       const globe = scene.canvas.getBoundingClientRect();
-      const box = title.getBoundingClientRect();
-      titleBox = { left: box.left - globe.left, right: box.right - globe.left, top: box.top - globe.top, bottom: box.bottom - globe.top };
+      // Cards keep a distance from each other, but may touch these: small phones have no room to spare.
+      boxes = parts.map((part) => {
+        const box = part.getBoundingClientRect();
+        return {
+          left: box.left - globe.left + GAP, right: box.right - globe.left - GAP,
+          top: box.top - globe.top + GAP, bottom: box.bottom - globe.top - GAP,
+        };
+      });
+      const bar = buttons?.parentElement;
+      floor = bar ? bar.getBoundingClientRect().top - globe.top : undefined;
       project();
-    });
+    };
+    const measured = new ResizeObserver(measure);
+    // The heights of the time bar and of the map's credit are written on the app.
+    const moved = new MutationObserver(measure);
 
     const project = () => {
       if (viewer.isDestroyed()) return;
       const located = memoriesRef.current.filter((m) => m.lat != null && m.lon != null);
       const next: { m: AtlasMemory; x: number; y: number; below: boolean }[] = [];
-      const taken = titleBox ? [titleBox] : [];
+      const taken = [...boxes];
       const width = scene.canvas.clientWidth;
       const height = scene.canvas.clientHeight;
       const most = isCompact(width, height) ? 3 : 6;
@@ -105,7 +121,7 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title }
         if (!pinVisible(scene, carto)) continue;
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, carto);
         if (!win || win.x < 0 || win.x > width || win.y < 0 || win.y > height) continue;
-        const place = cardPlace(win, width, height, taken);
+        const place = cardPlace(win, width, height, taken, floor);
         if (!place) continue;
         taken.push(place.box);
         next.push({ m, x: win.x, y: win.y, below: place.below });
@@ -123,10 +139,12 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title }
     };
 
     project();
-    if (title) for (const part of [title, scene.canvas]) measured?.observe(part);
+    if (parts.length) for (const part of [...parts, scene.canvas]) measured.observe(part);
+    const app = buttons?.closest('.atlas-app');
+    if (app) moved.observe(app, { attributes: true, attributeFilter: ['style'] });
     const remove = scene.postRender.addEventListener(project);
-    return () => { remove(); measured?.disconnect(); };
-  }, [viewer, title]);
+    return () => { remove(); measured.disconnect(); moved.disconnect(); };
+  }, [viewer, title, buttons]);
 
   if (!viewer) return null;
   return (

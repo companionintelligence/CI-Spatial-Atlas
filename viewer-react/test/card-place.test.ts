@@ -28,6 +28,16 @@ describe('the photo cards on the globe', () => {
     expect(cardPlace({ x: 380, y: 560 }, 1024, 768, [title])?.below).toBe(false);
   });
 
+  it('end above the bar of the map, wherever it is', () => {
+    // A small phone with a long map credit: the bar is higher there than on others.
+    expect(cardPlace({ x: 160, y: 250 }, 320, 568, [])).toMatchObject({ below: false });
+    expect(cardPlace({ x: 160, y: 200 }, 320, 568, [])).toMatchObject({ below: true, box: { bottom: 304 } });
+    expect(cardPlace({ x: 160, y: 200 }, 320, 568, [], 304)).toMatchObject({ below: true });
+    expect(cardPlace({ x: 160, y: 200 }, 320, 568, [], 303)).toBeNull();
+    expect(cardPlace({ x: 160, y: 260 }, 320, 568, [{ left: 0, right: 320, top: 150, bottom: 240 }])).toMatchObject({ below: true });
+    expect(cardPlace({ x: 160, y: 260 }, 320, 568, [{ left: 0, right: 320, top: 150, bottom: 240 }], 354)).toBeNull();
+  });
+
   it('name their city, or what each one shows where several come from the same city', () => {
     const bell = { title: 'The bell on Hyde Street', place: 'San Francisco, United States' };
     const tower = { title: 'Coit Tower', place: 'San Francisco, United States' };

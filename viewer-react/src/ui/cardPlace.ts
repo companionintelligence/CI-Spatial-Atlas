@@ -11,7 +11,7 @@ export function cardLabel<T extends Named>(card: T, cards: readonly T[]): string
 }
 
 /** The least distance between two cards, and from a card to the side of the screen. */
-const GAP = 6;
+export const GAP = 6;
 /** From the pin to its card. */
 const TAIL = 14;
 
@@ -19,10 +19,11 @@ export const isCompact = (width: number, height: number) => width <= 760 || heig
 
 /**
  * Where the photo card of a pin goes: above it, or below when it would hide the header or another
- * card. Null where neither side is free.
+ * card. Null where neither side is free. `floor` is the top of the bars below the globe, once measured.
  */
-export function cardPlace(pin: { x: number; y: number }, width: number, height: number, taken: Box[]) {
+export function cardPlace(pin: { x: number; y: number }, width: number, height: number, taken: Box[], floor?: number) {
   const compact = isCompact(width, height);
+  const lowest = floor ?? height - (compact ? 176 : 120);
   const cardW = compact ? 74 : 106;
   // With two lines of text.
   const cardH = compact ? 90 : 118;
@@ -30,7 +31,7 @@ export function cardPlace(pin: { x: number; y: number }, width: number, height: 
   const at = (below: boolean) => {
     const top = below ? pin.y + TAIL : pin.y - TAIL - cardH;
     const box: Box = { left: centre - cardW / 2, right: centre + cardW / 2, top, bottom: top + cardH };
-    const free = box.top >= (compact ? 66 : 79) && box.bottom <= height - (compact ? 176 : 120)
+    const free = box.top >= (compact ? 66 : 79) && box.bottom <= lowest
       && !taken.some(t => box.left < t.right + GAP && t.left < box.right + GAP
         && box.top < t.bottom + GAP && t.top < box.bottom + GAP);
     return free ? { below, box } : null;

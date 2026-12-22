@@ -493,6 +493,7 @@ export function AtlasApp() {
   const [sound, setSound] = useState(soundEnabled);
   const [rooftop, setRooftop] = useState<RooftopStatus | null>(null);
   const [routeIntro, setRouteIntro] = useState<HTMLElement | null>(null);
+  const [exploreButtons, setExploreButtons] = useState<HTMLElement | null>(null);
   const cancelRooftop = useRef<() => void>(() => {});
   const approach = rooftop?.phase === 'sampling' || rooftop?.phase === 'flying';
   useEffect(() => {
@@ -2147,7 +2148,7 @@ export function AtlasApp() {
             viewer, memory: viewContext === 'memory' ? (focused ?? currentPlace) : null,
             search: searchedPlace, place: focusedPlace, onPause: stopMotion,
             onRooftop: sceneMode === '3d' ? approachPlace : undefined,
-            busy: approach, model3D: rooftop3D, offline: !!offlinePack,
+            busy: approach, model3D: rooftop3D, offline: !!offlinePack, panel: setExploreButtons,
           } : undefined}
           onZoomIn={() => zoomGlobe(1)}
           onZoomOut={() => zoomGlobe(-1)}
@@ -2164,7 +2165,8 @@ export function AtlasApp() {
           {!presenting && !focused && viewContext !== 'overview' && <PlaceChip
             memory={viewContext === 'memory' ? currentPlace : null} searchedPlace={searchedPlace} />}
           {!presenting && chrome.scrapbook && showLabels && !focused && !searchedPlace && (
-            <ScrapbookFrames memories={scrapbook} hoveredId={hoveredId} onSelect={inspect} viewer={viewer} title={routeIntro} />
+            <ScrapbookFrames memories={scrapbook} hoveredId={hoveredId} onSelect={inspect} viewer={viewer}
+              title={routeIntro} buttons={exploreButtons} />
           )}
         </div>
         {!presenting && chrome.topBar && !focused && !openDrawer && !journalOpen && !drawing &&

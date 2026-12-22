@@ -17,6 +17,8 @@ export interface MapExplore {
   busy: boolean;
   model3D: boolean;
   offline: boolean;
+  /** Gets the buttons, which float over the globe on a phone. */
+  panel?: (buttons: HTMLElement | null) => void;
 }
 
 /** Prefer the explicit selection. Resolve a free camera only on a click,
@@ -55,7 +57,7 @@ function ExploreViews({ options, disabled }: { options: MapExplore; disabled?: b
   };
   const subject = options.search?.label || options.place?.name || options.memory?.place || options.memory?.title || 'map center';
   return <>
-    <div className="globe-views" role="group" aria-label="Explore this place">
+    <div ref={options.panel} className="globe-views" role="group" aria-label="Explore this place">
       <button type="button" aria-label={`Street View at ${subject}`} aria-haspopup="dialog"
         disabled={disabled} title={`Look around ${subject} in Google Street View`} onClick={() => open('street')}>
         <CameraIcon /><span>Street <span className="globe-view-long">View</span></span>
