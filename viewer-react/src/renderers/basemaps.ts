@@ -1,4 +1,6 @@
 import * as Cesium from 'cesium';
+import { dayAt, sunTime } from '../layers/model.js';
+import type { AtlasMemory } from '../model/atlasModel.js';
 import {
   arcgisTileUrl, eoxTileUrl, satelliteTiles, s2cloudlessYear, EOX_DEFAULT_LAYER, EOX_STREETS, EOX_TERRAIN,
 } from './openMaps.js';
@@ -85,7 +87,7 @@ const MOSAIC_TONE: Tone = { brightness: 0.92, contrast: 1.08, saturation: 1.15, 
  */
 export interface BasemapOptions {
   /**
-   * GIBS: the UTC day to draw, `YYYY-MM-DD`. Defaults to `gibsDefaultDate()`.
+   * GIBS: the day to draw, `YYYY-MM-DD`. Defaults to `gibsDefaultDate()`.
    * Ignored when `clock`/`times` are supplied — then the clock drives the date.
    */
   date?: string;
@@ -205,32 +207,42 @@ export function gibsDefaultDate(now: Date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Where a story is from one time on. The memories are its stops. */
+type Stop = Pick<AtlasMemory, 'timeMs' | 'lon'>;
+
 /**
- * One interval per UTC day, each carrying the `Time` dimension GIBS wants.
+ * One interval per day, each carrying the `Time` dimension GIBS wants.
  *
  * This is the optional date axis: hand the result plus the viewer's clock to
  * `create({ clock, times })` and Cesium re-requests imagery as the clock moves.
  * Bounded at ~30 years of days so a story with a nonsense date range cannot
  * allocate a million intervals.
+ *
+ * A day is the one of the place where the story is (`dayAt`). A stop counts until the next one, and the
+ * first also before its time, as in `activeMemoryAt`. Stops on one day share an interval, because
+ * Cesium loads the whole map again at every new one.
  */
-export function gibsDailyTimes(from: Date, to: Date): Cesium.TimeIntervalCollection {
-  const DAY = 24 * 60 * 60 * 1000;
-  const start = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
-  const end = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
-  const days = Math.min(Math.max(Math.round((end - start) / DAY), 0), 11000);
-  const intervals: Cesium.TimeInterval[] = [];
-  for (let i = 0; i <= days; i += 1) {
-    const dayStart = new Date(start + i * DAY);
-    intervals.push(
-      new Cesium.TimeInterval({
-        start: Cesium.JulianDate.fromDate(dayStart),
-        stop: Cesium.JulianDate.fromDate(new Date(start + (i + 1) * DAY)),
-        isStopIncluded: false,
-        data: gibsDay(dayStart.toISOString().slice(0, 10)),
-      }),
-    );
-  }
-  return new Cesium.TimeIntervalCollection(intervals);
+export function gibsDailyTimes(from: Date, to: Date, stops: readonly Stop[] = []): Cesium.TimeIntervalCollection {
+  const places: Stop[] = stops.length ? [...stops].sort((a, b) => a.timeMs - b.timeMs) : [{ timeMs: 0 }];
+  const days: { day: string; start: number }[] = [];
+  places.forEach(({ timeMs, lon }, i) => {
+    let at = i ? Math.max(from.getTime(), timeMs) : from.getTime();
+    const end = Math.min(places[i + 1]?.timeMs ?? Infinity, to.getTime() + 1);
+    while (at < end && days.length < 11000 + places.length) {
+      const day = dayAt(at, lon);
+      if (day !== days.at(-1)?.day) days.push({ day, start: at });
+      at += DAY - Cesium.Math.mod(sunTime(at, lon), DAY); // what is left of that day
+    }
+  });
+  return new Cesium.TimeIntervalCollection(days.map(({ day, start }, i) => new Cesium.TimeInterval({
+    // A day more at both ends: Cesium's clock may stand a hair outside of the window.
+    start: Cesium.JulianDate.fromDate(new Date(i ? start : start - DAY)),
+    stop: Cesium.JulianDate.fromDate(new Date(days[i + 1]?.start ?? to.getTime() + DAY)),
+    isStopIncluded: false,
+    data: gibsDay(day),
+  })));
 }
 
 /**
@@ -242,16 +254,23 @@ export function gibsTimesForWindow(
   from: Date,
   to: Date,
   latest: string = gibsDefaultDate(),
+  stops: readonly Stop[] = [],
 ): Cesium.TimeIntervalCollection | null {
-  const firstMs = Date.parse(`${GIBS_FIRST_DATE}T00:00:00Z`);
-  const latestMs = Date.parse(`${latest}T23:59:59Z`);
+  // A day somewhere on Earth starts and ends up to twelve hours before or after the UTC one.
+  const firstMs = Date.parse(GIBS_FIRST_DATE) - DAY / 2;
+  const latestMs = Date.parse(latest) + 1.5 * DAY;
   const startMs = from.getTime();
   const stopMs = to.getTime();
   if (
     !Number.isFinite(startMs) || !Number.isFinite(stopMs) || !Number.isFinite(latestMs) ||
     startMs < firstMs || stopMs > latestMs || stopMs < startMs
   ) return null;
-  return gibsDailyTimes(from, to);
+  const times = gibsDailyTimes(from, to, stops);
+  for (let i = 0; i < times.length; i += 1) {
+    const { Time } = times.get(i)!.data as { Time: string };
+    if (Time < GIBS_FIRST_DATE || Time > latest) return null;
+  }
+  return times;
 }
 
 /**

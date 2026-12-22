@@ -455,12 +455,36 @@ export function parseInstant(iso: string | undefined): number | null {
   return Number.isFinite(t) ? t : null;
 }
 
-/** Is this layer true at `atMs`? No availability window = always true. */
-export function isAvailableAt(layer: Pick<AtlasLayer, 'availability'>, atMs: number | null | undefined): boolean {
+/** An instant on the sun's clock at a longitude, in milliseconds that read as UTC. */
+export function sunTime(ms: number, lon = 0): number {
+  const turn = lon / 360;
+  // Only the part of a turn counts: a story may write 181 for -179, or anything at all.
+  return ms + (Math.round((turn - Math.round(turn)) * 86_400_000) || 0);
+}
+
+/**
+ * The day of a daily satellite picture, `YYYY-MM-DD`, for an instant at a longitude.
+ *
+ * NASA dates a picture by the sun over the place, not by UTC. June 10 shows New Zealand as it was at
+ * 22:00 UTC on June 9, and Samoa as it was at 0:20 UTC on June 11.
+ *
+ * A story may name any time. Past the end of the calendar there is no day, where `toISOString` throws.
+ */
+export const dayAt = (ms: number, lon?: number): string => (new Date(sunTime(ms, lon)).toJSON() ?? '').slice(0, 10);
+
+/** Is this layer true at `atMs`? No availability window = always true. A layer of daily pictures has
+ *  one for the whole of its first and last day, counted where the story is. */
+export function isAvailableAt(
+  layer: Pick<AtlasLayer, 'availability' | 'options'>, atMs: number | null | undefined, lon?: number,
+): boolean {
   const a = layer.availability;
   if (!a || atMs == null || !Number.isFinite(atMs)) return true;
   const start = parseInstant(a.start);
   const stop = parseInstant(a.stop);
+  if (layer.options?.followsClock) {
+    const day = dayAt(atMs, lon);
+    return (start == null || day >= dayAt(start)) && (stop == null || day <= dayAt(stop));
+  }
   if (start != null && atMs < start) return false;
   if (stop != null && atMs > stop) return false;
   return true;
@@ -469,13 +493,17 @@ export function isAvailableAt(layer: Pick<AtlasLayer, 'availability'>, atMs: num
 /** The layers a user has switched on that the current clock time excludes. The
  *  panel surfaces these: a layer that is "on" but drawing nothing needs to say
  *  why, or it reads as broken. */
-export function layersOutsideWindow(layers: readonly AtlasLayer[], atMs: number | null | undefined): AtlasLayer[] {
-  return layers.filter((l) => !isAvailableAt(l, atMs));
+export function layersOutsideWindow(
+  layers: readonly AtlasLayer[], atMs: number | null | undefined, lon?: number,
+): AtlasLayer[] {
+  return layers.filter((l) => !isAvailableAt(l, atMs, lon));
 }
 
 /** What the scene should actually draw right now. */
-export function visibleLayersAt(layers: readonly AtlasLayer[], atMs: number | null | undefined): AtlasLayer[] {
-  return sortLayers(layers).filter((l) => l.visible && isAvailableAt(l, atMs));
+export function visibleLayersAt(
+  layers: readonly AtlasLayer[], atMs: number | null | undefined, lon?: number,
+): AtlasLayer[] {
+  return sortLayers(layers).filter((l) => l.visible && isAvailableAt(l, atMs, lon));
 }
 
 /** Human summary of an availability window, for the panel's badge. */

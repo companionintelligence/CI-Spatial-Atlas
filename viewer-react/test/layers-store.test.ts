@@ -16,6 +16,7 @@ import {
   writeLayers,
   type LayerStorage,
 } from '../src/layers/store.js';
+import { LAYER_CATALOG, layerFromCatalog } from '../src/layers/catalog.js';
 import type { AtlasLayer } from '../src/layers/model.js';
 
 /** A localStorage stand-in: the suite runs in Node, where there isn't one. */
@@ -67,6 +68,8 @@ describe('round trip', () => {
     // Layers added before signing in should not look like they were thrown
     // away; layers deliberately deleted afterwards must not come back.
     writeLayers(null, [layer('anon')], storage);
+    expect(readLayers('alice', storage).map((l) => l.id)).toEqual(['anon']);
+    writeLayers(null, [layer('anon'), layer('after')], storage);
     expect(readLayers('alice', storage).map((l) => l.id)).toEqual(['anon']);
     writeLayers('alice', [], storage);
     expect(readLayers('alice', storage)).toEqual([]);
@@ -132,6 +135,22 @@ describe('a stored value this version did not write', () => {
       ]),
     });
     expect(readLayers('acct-1', s).map((l) => l.id)).toEqual(['mine']);
+  });
+
+  it('takes what the catalog says today about its own layer, and keeps what the person chose', () => {
+    const today = layerFromCatalog(LAYER_CATALOG.find((e) => e.id === 'gibs-modis-truecolor')!);
+    const chosen = { id: 'mine', name: 'Daily view', visible: false, opacity: 0.4 };
+    // As an earlier version saved it: no last day, one zoom level less, another credit.
+    const saved = {
+      ...today, ...chosen,
+      options: { ...today.options, maximumLevel: 8 },
+      availability: { start: '2000-02-24T00:00:00Z' },
+      attribution: { text: 'NASA GIBS' },
+    };
+    expect(coerceLayer(saved, 0)).toEqual({ ...today, ...chosen });
+    for (const own of [{ url: 'https://mirror.example/{Time}/{TileMatrix}/{TileRow}/{TileCol}.jpg' }, { catalogId: 'no-longer-there' }]) {
+      expect(coerceLayer({ ...saved, ...own }, 0)).toEqual({ ...saved, ...own });
+    }
   });
 
   it('repairs the fields it can', () => {

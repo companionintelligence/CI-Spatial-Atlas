@@ -243,6 +243,34 @@ describe('NASA GIBS date axis', () => {
     expect((times.get(3)!.data as { Time: string }).Time).toBe('2024-03-04');
   });
 
+  it('shows every memory the day of its own place, and loads the map again only for another day', () => {
+    const stop = (time: string, lon?: number) => ({ timeMs: Date.parse(time), lon });
+    const [auckland, samoa, tokyo, losAngeles] = [174.8, -171.8, 139.7, -118.2];
+    const stops = [
+      stop('2024-06-09T22:30:00Z', auckland), // the morning of June 10, before UTC gets there
+      stop('2024-06-10T05:00:00Z', auckland),
+      stop('2024-06-10T14:00:00Z', samoa), // over the date line, back in the night to June 10
+      stop('2024-06-11T00:30:00Z', samoa), // still June 10
+      stop('2024-06-12T16:00:00Z', tokyo),
+      stop('2024-06-12T16:00:00Z', losAngeles), // two at one time: the later one counts
+      stop('2024-06-13T03:00:00Z'), // no place
+    ];
+    const window = [new Date(stops[0]!.timeMs), new Date(stops.at(-1)!.timeMs)] as const;
+    // A memory without a date stands at the end of the list.
+    const times = gibsDailyTimes(...window, [...stops.slice(1), stops[0]!]);
+    const shown = (date: Date) =>
+      (times.findDataForIntervalContainingDate(Cesium.JulianDate.fromDate(date)) as { Time: string }).Time;
+    expect(stops.map(({ timeMs }) => shown(new Date(timeMs)))).toEqual([
+      '2024-06-10', '2024-06-10', '2024-06-10', '2024-06-10', '2024-06-12', '2024-06-12', '2024-06-13',
+    ]);
+    // Midnight in Auckland, by the sun, on the way to the third stop.
+    expect(shown(new Date('2024-06-10T12:15:00Z'))).toBe('2024-06-10');
+    expect(shown(new Date('2024-06-10T12:25:00Z'))).toBe('2024-06-11');
+    expect(Array.from({ length: times.length }, (_, i) => (times.get(i)!.data as { Time: string }).Time)).toEqual([
+      '2024-06-10', '2024-06-11', '2024-06-10', '2024-06-11', '2024-06-12', '2024-06-13',
+    ]);
+  });
+
   it('drives a dated story within the VIIRS archive and keeps older stories on recent imagery', () => {
     const available = gibsTimesForWindow(
       new Date('2024-07-03T12:00:00Z'),
@@ -255,9 +283,21 @@ describe('NASA GIBS date axis', () => {
     expect(gibsTimesForWindow(new Date('2024-07-03'), new Date('2024-07-05'), '2024-07-04')).toBeNull();
   });
 
+  it('counts the first and the last day of the archive where the story is', () => {
+    const served = (time: string, lon: number) =>
+      gibsTimesForWindow(new Date(time), new Date(time), '2024-07-04', [{ timeMs: Date.parse(time), lon }]) !== null;
+    // UTC has another date at each of these times.
+    expect(served('2024-07-05T06:00:00Z', -157.9)).toBe(true); // the evening of July 4 in Hawaii
+    expect(served('2024-07-04T22:00:00Z', 174.8)).toBe(false); // the morning of July 5 in New Zealand
+    expect(served('2015-11-23T22:00:00Z', 174.8)).toBe(true);
+    expect(served('2015-11-24T06:00:00Z', -157.9)).toBe(false);
+  });
+
   it('refuses to allocate a million intervals for a nonsense range', () => {
     const times = gibsDailyTimes(new Date('1900-01-01T00:00:00Z'), new Date('2400-01-01T00:00:00Z'));
     expect(times.length).toBeLessThanOrEqual(11001);
+    // Years that need more than four digits, or a minus.
+    expect(gibsDailyTimes(new Date('-000100-01-01'), new Date('+012000-01-01')).length).toBeLessThanOrEqual(11001);
   });
 });
 

@@ -63,6 +63,14 @@ export type MdBlock =
  */
 const MAX_DEPTH = 8;
 
+/**
+ * How many nodes one narrative may become. A slide has a few dozen, but a text
+ * of nothing but list markers would hand React a hundred thousand elements.
+ * Whatever follows the last node stays in the text as it was written.
+ */
+const MAX_NODES = 5_000;
+interface Budget { left: number }
+
 const ESCAPABLE = /[\\`*_{}[\]()#+\-.!>~|]/;
 
 // ---------------------------------------------------------------------------
@@ -71,21 +79,34 @@ const ESCAPABLE = /[\\`*_{}[\]()#+\-.!>~|]/;
 
 /** `- item` / `3. item` → the item's content, or null when the line is not one. */
 function listMarker(line: string): { ordered: boolean; text: string } | null {
-  const un = /^\s{0,3}[-*+][ \t]+(.*)$/.exec(line);
+  const un = /^\s{0,3}[-*+][ \t]+(?![ \t])(.*)$/.exec(line);
   if (un) return { ordered: false, text: un[1]! };
-  const or = /^\s{0,3}\d{1,9}[.)][ \t]+(.*)$/.exec(line);
+  const or = /^\s{0,3}\d{1,9}[.)][ \t]+(?![ \t])(.*)$/.exec(line);
   if (or) return { ordered: true, text: or[1]! };
   return null;
 }
 
-const RULE = /^\s{0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
-const FENCE = /^\s{0,3}(`{3,}|~{3,})[ \t]*([A-Za-z0-9_+-]*)[ \t]*$/;
-const HEADING = /^\s{0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
+/** `## Title ##` → its level and its words, or null when the line is not one. */
+function headingLine(line: string): { level: number; text: string } | null {
+  const m = /^\s{0,3}(#{1,6})[ \t]+(?![ \t])(.*)$/.exec(line);
+  if (!m) return null;
+  // The closing `#`s come off by hand: as part of the pattern they are tried
+  // from every blank in the title, and a long gap freezes the page.
+  const text = m[2]!;
+  let end = text.length;
+  for (const tail of [' \t', '#', ' \t']) while (end > 0 && tail.includes(text[end - 1]!)) end--;
+  return { level: m[1]!.length, text: text.slice(0, end) };
+}
+
+// Spelled out per marker: one repeated group for all three runs out of stack on
+// a very long line.
+const RULE = /^\s{0,3}(?:-[ \t]*-[ \t]*-[- \t]*|\*[ \t]*\*[ \t]*\*[* \t]*|_[ \t]*_[ \t]*_[_ \t]*)$/;
+const FENCE = /^\s{0,3}(`{3,}|~{3,})(?:[ \t]*([A-Za-z0-9_+-]+))?[ \t]*$/;
 const QUOTE = /^\s{0,3}>/;
 
 /** Does this line interrupt a paragraph? (Everything a paragraph is not.) */
 function isBlockStart(line: string): boolean {
-  return RULE.test(line) || FENCE.test(line) || HEADING.test(line) || QUOTE.test(line) || listMarker(line) != null;
+  return RULE.test(line) || FENCE.test(line) || headingLine(line) != null || QUOTE.test(line) || listMarker(line) != null;
 }
 
 /**
@@ -97,11 +118,18 @@ export function parseMarkdown(src: string | null | undefined): MdBlock[] {
   if (typeof src !== 'string' || src.trim() === '') return [];
   const lines = src.replace(/\r\n?/g, '\n').split('\n');
   const blocks: MdBlock[] = [];
+  const budget: Budget = { left: MAX_NODES };
   let i = 0;
 
   while (i < lines.length) {
     const line = lines[i]!;
     if (line.trim() === '') { i++; continue; }
+
+    if (budget.left <= 0) {
+      blocks.push({ kind: 'paragraph', children: parseInline(lines.slice(i).join('\n'), 0, budget) });
+      break;
+    }
+    budget.left--;
 
     const fence = FENCE.exec(line);
     if (fence) {
@@ -112,7 +140,7 @@ export function parseMarkdown(src: string | null | undefined): MdBlock[] {
       i++;
       while (i < lines.length && !close.test(lines[i]!)) { body.push(lines[i]!); i++; }
       i++; // the closing fence, or one past the end for an unterminated block
-      blocks.push({ kind: 'code', text: body.join('\n'), lang: fence[2] || undefined });
+      blocks.push({ kind: 'code', text: body.join('\n'), lang: fence[2] });
       continue;
     }
 
@@ -120,9 +148,9 @@ export function parseMarkdown(src: string | null | undefined): MdBlock[] {
     // thematic break read as a three-item list is a very odd-looking slide.
     if (RULE.test(line)) { blocks.push({ kind: 'rule' }); i++; continue; }
 
-    const heading = HEADING.exec(line);
+    const heading = headingLine(line);
     if (heading) {
-      blocks.push({ kind: 'heading', level: heading[1]!.length, children: parseInline(heading[2]!) });
+      blocks.push({ kind: 'heading', level: heading.level, children: parseInline(heading.text, 0, budget) });
       i++;
       continue;
     }
@@ -135,14 +163,14 @@ export function parseMarkdown(src: string | null | undefined): MdBlock[] {
         body.push(lines[i]!.replace(/^\s{0,3}>[ \t]?/, ''));
         i++;
       }
-      blocks.push({ kind: 'quote', children: parseInline(body.join('\n')) });
+      blocks.push({ kind: 'quote', children: parseInline(body.join('\n'), 0, budget) });
       continue;
     }
 
     if (listMarker(line)) {
       const ordered = listMarker(line)!.ordered;
       const raw: string[] = [];
-      while (i < lines.length) {
+      while (i < lines.length && raw.length <= budget.left) {
         const m = listMarker(lines[i]!);
         if (m && m.ordered === ordered) { raw.push(m.text); i++; continue; }
         // An indented, unmarked, non-blank line continues the item above.
@@ -153,13 +181,14 @@ export function parseMarkdown(src: string | null | undefined): MdBlock[] {
         }
         break;
       }
-      blocks.push({ kind: 'list', ordered, items: raw.map((t) => parseInline(t)) });
+      budget.left -= raw.length;
+      blocks.push({ kind: 'list', ordered, items: raw.map((t) => parseInline(t, 0, budget)) });
       continue;
     }
 
     const para: string[] = [];
     while (i < lines.length && lines[i]!.trim() !== '' && !isBlockStart(lines[i]!)) { para.push(lines[i]!); i++; }
-    blocks.push({ kind: 'paragraph', children: parseInline(para.join('\n')) });
+    blocks.push({ kind: 'paragraph', children: parseInline(para.join('\n'), 0, budget) });
   }
 
   return blocks;
@@ -169,39 +198,62 @@ export function parseMarkdown(src: string | null | undefined): MdBlock[] {
 // Inlines
 // ---------------------------------------------------------------------------
 
-/** `[label](dest "title")` starting at `at` (which must point at the `[`). */
-function matchLink(src: string, at: number): { label: string; href: string; end: number } | null {
-  let depth = 0;
-  let i = at;
-  for (; i < src.length; i++) {
+/** Where each `[` and `(` is closed, or 0. Found in one pass, because looking
+ *  ahead from every bracket makes a text full of open ones take minutes. */
+function bracketEnds(src: string): Int32Array {
+  const ends = new Int32Array(src.length);
+  const square: number[] = [];
+  const round: number[] = [];
+  for (let i = 0; i < src.length; i++) {
     const ch = src[i]!;
-    if (ch === '\\') { i++; continue; }
-    if (ch === '[') depth++;
-    else if (ch === ']') { depth--; if (depth === 0) break; }
+    if (ch === '\\') i++;
+    else if (ch === '[') square.push(i);
+    else if (ch === '(') round.push(i);
+    else if (ch === ']' || ch === ')') {
+      const open = (ch === ']' ? square : round).pop();
+      if (open !== undefined) ends[open] = i;
+    }
   }
-  if (depth !== 0 || i >= src.length || src[i + 1] !== '(') return null;
-
-  const label = src.slice(at + 1, i);
-  let j = i + 2;
-  let paren = 1;
-  for (; j < src.length; j++) {
-    const ch = src[j]!;
-    if (ch === '\\') { j++; continue; }
-    if (ch === '(') paren++;
-    else if (ch === ')') { paren--; if (paren === 0) break; }
-  }
-  if (paren !== 0 || j >= src.length) return null;
-
-  const dest = src.slice(i + 2, j).trim();
-  const href = dest
-    .replace(/\s+["'(][\s\S]*$/, '') // drop the optional title
-    .replace(/^<|>$/g, '')           // and the angle-bracket destination form
-    .trim();
-  return { label, href, end: j + 1 };
+  return ends;
 }
 
-/** `*em*`, `**strong**`, `***both***` (and the `_` spellings) starting at `at`. */
-function matchEmphasis(src: string, at: number, depth: number): { node: MdInline; end: number } | null {
+/** `[label](dest "title")` starting at `at` (which must point at the `[`). */
+function matchLink(src: string, at: number, ends: Int32Array): { label: string; href: string; end: number } | null {
+  const close = ends[at]!;
+  if (!close || src[close + 1] !== '(') return null;
+  const end = ends[close + 1]!;
+  if (!end) return null;
+
+  const dest = src.slice(close + 2, end).trim();
+  const title = dest.search(/\s["'(]/);
+  const href = (title < 0 ? dest : dest.slice(0, title)) // drop the optional title
+    .trimEnd()
+    .replace(/^<|>$/g, '') // and the angle-bracket destination form
+    .trim();
+  return { label: src.slice(at + 1, close), href, end: end + 1 };
+}
+
+/** The end of the first run of `c` at or after `from` that closes a delimiter
+ *  of `run` characters, or Infinity when nothing does. */
+function closingRun(src: string, c: string, run: number, from: number): number {
+  for (let start = src.indexOf(c, from); start >= 0;) {
+    let end = start + 1;
+    while (src[end] === c) end++;
+    // Right after a blank or a backslash a delimiter does not close, only the
+    // next one in the same run can.
+    const needed = /[\s\\]/.test(src[start - 1]!) ? 2 * run : run;
+    if (end - start >= needed) return end;
+    start = src.indexOf(c, end);
+  }
+  return Infinity;
+}
+
+/** `*em*`, `**strong**`, `***both***` (and the `_` spellings) starting at `at`.
+ *  `closers` keeps where the closing run of each delimiter ends, so the text is
+ *  not searched again for every opener before it. */
+function matchEmphasis(
+  src: string, at: number, depth: number, budget: Budget, closers: Record<string, number>,
+): { node: MdInline; end: number } | null {
   const c = src[at]!;
   // Intra-word `_` is not emphasis. Narratives are full of `place_id` and
   // `snake_case` field names copied out of a memory record, and italicising the
@@ -214,41 +266,42 @@ function matchEmphasis(src: string, at: number, depth: number): { node: MdInline
   // A left-flanking run cannot be followed by whitespace: `a * b * c` is prose.
   if (from >= src.length || /\s/.test(src[from]!)) return null;
 
-  let cursor = from;
-  while (cursor < src.length) {
-    const close = src.indexOf(delim, cursor);
-    if (close < 0) return null;
-    if (src[close - 1] === '\\') { cursor = close + delim.length; continue; }
-    if (/\s/.test(src[close - 1] ?? ' ')) { cursor = close + delim.length; continue; }
-    // A shorter delimiter must not close on the first half of a longer run.
-    if (src[close + run] === c) { cursor = close + 1; continue; }
+  let end = closers[delim] ?? 0;
+  if (end - from < run) end = closers[delim] = closingRun(src, c, run, from);
+  // A longer run closes with its last characters, not with its first.
+  const close = end - run;
+  if (end === Infinity || close === from) return null;
 
-    const inner = src.slice(from, close);
-    if (inner === '') return null;
-    const children = parseInline(inner, depth + 1);
-    const node: MdInline =
-      run === 1 ? { kind: 'em', children }
-        : run === 2 ? { kind: 'strong', children }
-          : { kind: 'strong', children: [{ kind: 'em', children }] };
-    return { node, end: close + delim.length };
-  }
-  return null;
+  const children = parseInline(src.slice(from, close), depth + 1, budget);
+  const node: MdInline =
+    run === 1 ? { kind: 'em', children }
+      : run === 2 ? { kind: 'strong', children }
+        : { kind: 'strong', children: [{ kind: 'em', children }] };
+  return { node, end };
 }
 
 /** Parse a run of inline Markdown. Emits text for anything it does not model. */
-export function parseInline(src: string, depth = 0): MdInline[] {
+export function parseInline(src: string, depth = 0, budget: Budget = { left: MAX_NODES }): MdInline[] {
   if (depth > MAX_DEPTH) return src === '' ? [] : [{ kind: 'text', text: src }];
 
   const out: MdInline[] = [];
+  const push = (node: MdInline) => { out.push(node); budget.left--; };
   let buf = '';
-  const flush = () => { if (buf !== '') { out.push({ kind: 'text', text: buf }); buf = ''; } };
+  let from = 0; // where the text that is not in `buf` yet starts
+  const flush = (to: number) => {
+    buf += src.slice(from, to);
+    if (buf !== '') { push({ kind: 'text', text: buf }); buf = ''; }
+  };
+  const closers: Record<string, number> = {};
+  let ends: Int32Array | undefined;
   let i = 0;
 
-  while (i < src.length) {
+  while (i < src.length && budget.left > 0) {
     const c = src[i]!;
 
     if (c === '\\' && i + 1 < src.length && ESCAPABLE.test(src[i + 1]!)) {
-      buf += src[i + 1];
+      buf += src.slice(from, i);
+      from = i + 1;
       i += 2;
       continue;
     }
@@ -259,64 +312,71 @@ export function parseInline(src: string, depth = 0): MdInline[] {
       // spec rather than "every newline is a <br>" matters because curator-
       // generated narratives hard-wrap prose, and treating those wraps as line
       // breaks shreds a paragraph into a ragged column.
-      const hard = / {2,}$/.test(buf) || /\\$/.test(buf);
-      buf = buf.replace(/(?: +|\\)$/, '');
-      if (hard) { flush(); out.push({ kind: 'break' }); } else { buf += ' '; }
+      let end = i;
+      while (end > from && src[end - 1] === ' ') end--;
+      const slash = end === i && end > from && src[end - 1] === '\\';
+      if (slash || i - end > 1) {
+        flush(slash ? end - 1 : end);
+        push({ kind: 'break' });
+      } else if (i > from || buf === '') {
+        // Otherwise the newline before this one has left its space already.
+        buf += src.slice(from, end) + ' ';
+      }
       i++;
       while (src[i] === ' ' || src[i] === '\t') i++;
+      from = i;
       continue;
     }
 
     if (c === '`') {
       const end = src.indexOf('`', i + 1);
       if (end > i) {
-        flush();
-        out.push({ kind: 'code', text: src.slice(i + 1, end) });
-        i = end + 1;
+        flush(i);
+        push({ kind: 'code', text: src.slice(i + 1, end) });
+        i = from = end + 1;
         continue;
       }
     }
 
     if (c === '!' && src[i + 1] === '[') {
-      const m = matchLink(src, i + 1);
+      const m = matchLink(src, i + 1, ends ??= bracketEnds(src));
       if (m) {
         const imageSrc = safeMediaUrl(m.href);
-        flush();
+        flush(i);
         // An image whose URL is refused degrades to its alt text rather than
         // vanishing: the words the author wrote are the point, the file is the
         // decoration.
-        if (imageSrc) out.push({ kind: 'image', src: imageSrc, alt: inlineText(parseInline(m.label, depth + 1)) });
-        else out.push({ kind: 'text', text: m.label });
-        i = m.end;
+        if (imageSrc) push({ kind: 'image', src: imageSrc, alt: inlineText(parseInline(m.label, depth + 1, budget)) });
+        else push({ kind: 'text', text: m.label });
+        i = from = m.end;
         continue;
       }
     }
 
     if (c === '[') {
-      const m = matchLink(src, i);
+      const m = matchLink(src, i, ends ??= bracketEnds(src));
       if (m) {
         const href = safeHref(m.href);
-        flush();
-        const children = parseInline(m.label, depth + 1);
+        flush(i);
+        const children = parseInline(m.label, depth + 1, budget);
         // Same rule for a refused href: keep the label, drop the link. A
         // `javascript:` destination must not survive as a *clickable* thing.
-        if (href) out.push({ kind: 'link', href, children });
+        if (href) push({ kind: 'link', href, children });
         else out.push(...children);
-        i = m.end;
+        i = from = m.end;
         continue;
       }
     }
 
     if (c === '*' || c === '_') {
-      const m = matchEmphasis(src, i, depth);
-      if (m) { flush(); out.push(m.node); i = m.end; continue; }
+      const m = matchEmphasis(src, i, depth, budget, closers);
+      if (m) { flush(i); push(m.node); i = from = m.end; continue; }
     }
 
-    buf += c;
     i++;
   }
 
-  flush();
+  flush(src.length);
   return out;
 }
 

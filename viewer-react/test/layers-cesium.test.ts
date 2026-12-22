@@ -184,9 +184,39 @@ describe('the time dimension', () => {
     expect(resolvedDimensions(daily, Date.UTC(2019, 3, 1, 23, 59))).toEqual({ Time: '2019-04-01' });
   });
 
+  it('asks for the day at the place, not for the UTC day', () => {
+    expect(resolvedDimensions(daily, Date.UTC(2024, 5, 9, 22, 30), 174.8)).toEqual({ Time: '2024-06-10' });
+    expect(resolvedDimensions(daily, Date.UTC(2024, 5, 11, 6), -157.9)).toEqual({ Time: '2024-06-10' });
+    // The last day of a source is a date already, wherever the story is.
+    const ended = { ...daily, availability: { start: '2000-01-01T00:00:00Z', stop: '2020-01-31T23:59:59Z' } };
+    expect(resolvedDimensions(ended, null, 174.8)).toEqual({ Time: '2020-01-31' });
+  });
+
   it('asks for the last day of a source that has ended when no clock runs', () => {
     const terra = layerFromCatalog(LAYER_CATALOG.find((e) => e.id === 'gibs-modis-truecolor')!);
     expect(resolvedDimensions(terra, null)).toEqual({ Time: '2026-11-30' });
+  });
+
+  it('loads the pictures again for another day where the story is, and for nothing less', () => {
+    const viewer = {
+      scene: { requestRender: vi.fn() },
+      imageryLayers: new Cesium.ImageryLayerCollection(),
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      isDestroyed: () => false,
+    } as unknown as Cesium.Viewer;
+    const scene = createLayerScene(viewer);
+    const [auckland, sydney] = [174.8, 151.2];
+    const at = (hour: number, lon: number) => {
+      scene.sync([{ ...daily, format: 'wmts' }], Date.UTC(2024, 5, 10, hour), lon);
+      return viewer.imageryLayers.get(0);
+    };
+    const tenth = at(9, auckland);
+    expect(at(12, auckland)).toBe(tenth); // twenty minutes to midnight, by the sun
+    expect(at(13, sydney)).toBe(tenth);
+    const eleventh = at(13, auckland);
+    expect(eleventh).not.toBe(tenth);
+    expect(viewer.imageryLayers.length).toBe(1);
+    expect((eleventh.imageryProvider as unknown as { dimensions: object }).dimensions).toEqual({ Time: '2024-06-11' });
   });
 
   it('leaves a static dimension alone', () => {

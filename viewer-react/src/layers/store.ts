@@ -9,7 +9,7 @@ import {
   type LayerAvailability,
   type LayerOptions,
 } from './model.js';
-import { isWithdrawn } from './catalog.js';
+import { isWithdrawn, LAYER_CATALOG } from './catalog.js';
 import { defaultOptionsFor, nameFromUrl } from './sniff.js';
 
 /**
@@ -77,8 +77,11 @@ export function coerceLayer(raw: unknown, index: number): AtlasLayer | null {
 
   const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : nameFromUrl(url);
   const order = typeof p.order === 'number' && Number.isFinite(p.order) ? p.order : index;
-  const attribution = coerceAttribution(p.attribution);
-  const availability = coerceAvailability(p.availability);
+  // What the catalog says about its own layer is newer than the copy saved with
+  // it: a satellite stops, a service gets sharper, a credit changes.
+  const source = LAYER_CATALOG.find((entry) => entry.id === p.catalogId && entry.url === url) ?? p;
+  const attribution = coerceAttribution(source.attribution);
+  const availability = coerceAvailability(source.availability);
 
   return {
     id: typeof p.id === 'string' && p.id ? p.id : makeLayerId(name),
@@ -92,8 +95,8 @@ export function coerceLayer(raw: unknown, index: number): AtlasLayer | null {
     order,
     ...(attribution ? { attribution } : {}),
     ...(availability ? { availability } : {}),
-    ...(p.options && typeof p.options === 'object'
-      ? { options: { ...defaultOptionsFor(format).options, ...(p.options as LayerOptions) } }
+    ...(source.options && typeof source.options === 'object'
+      ? { options: { ...defaultOptionsFor(format).options, ...(source.options as LayerOptions) } }
       : defaultOptionsFor(format)),
     ...(typeof p.catalogId === 'string' ? { catalogId: p.catalogId } : {}),
     // `fromStoryId` is deliberately not read back. Only the user's own layers
@@ -170,14 +173,16 @@ function readKey(storage: LayerStorage, key: string): AtlasLayer[] | null {
  * Falls back to the anonymous bucket only when the account has *no* stored
  * value at all — not when it has an empty one. Someone who deliberately removed
  * every layer must not have their signed-out set silently reappear on the next
- * reload; someone who added layers before signing in should keep them.
+ * reload; someone who added layers before signing in should keep them. They are
+ * the account's from then on, so what somebody adds after signing out is not.
  */
 export function readLayers(scope: string | null, storage: LayerStorage | null = defaultStorage()): AtlasLayer[] {
   if (!storage) return [];
   const own = readKey(storage, keyFor(scope));
-  if (own) return own;
-  if (scope) return readKey(storage, keyFor(null)) ?? [];
-  return [];
+  if (own || !scope) return own ?? [];
+  const before = readKey(storage, keyFor(null)) ?? [];
+  writeLayers(scope, before, storage);
+  return before;
 }
 
 /** Persist the stack. Silent on failure: a full quota or a private-mode window

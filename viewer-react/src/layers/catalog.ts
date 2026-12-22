@@ -165,7 +165,7 @@ export const LAYER_CATALOG: CatalogEntry[] = [
       dimensions: { Time: '2023-06-01' },
       followsClock: true,
     },
-    // Terra's first and last whole days. NASA ended its observations on 2026-12-01:
+    // Terra's first day with pictures and its last whole one. NASA ended its observations on 2026-12-01:
     // that day lacks the Pacific, the next one is black, and then there is nothing.
     availability: { start: '2000-02-24T00:00:00Z', stop: '2026-11-30T23:59:59Z' },
     attribution: {
