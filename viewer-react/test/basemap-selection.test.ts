@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
 import { resolveBasemap } from '../src/renderers/basemaps.js';
-import { selectBasemapLayers } from '../src/renderers/basemapSelection.js';
+import { cutFloorWhenDrawn, selectBasemapLayers } from '../src/renderers/basemapSelection.js';
 import { ATLAS_LAYER_TAG } from '../src/layers/cesium.js';
 
 const layer = () => new Cesium.ImageryLayer(new Cesium.UrlTemplateImageryProvider({
@@ -52,23 +52,39 @@ describe('basemap changes with an ion token', () => {
     expect(collection.get(1).imageryProvider).toBeInstanceOf(Cesium.UrlTemplateImageryProvider);
   });
 
-  // NASA's picture under a map that ends at 85° looked like a hole in the Arctic.
-  it('takes the bundled globe away at the North Pole under a map that ends before it', () => {
+  it('knows the color of the northern sea for each map that ends before the pole', () => {
+    for (const id of ['imagery', 'streets', 'terrain']) {
+      expect(Cesium.Color.fromCssColorString(resolveBasemap(id).polarSea!), id).toBeDefined();
+    }
+    // NASA's daily pictures show ice, night or nothing there, so no one color fits.
+    expect(resolveBasemap('gibs').polarSea).toBeUndefined();
+  });
+
+  // NASA's picture under a map that ends at 85° looked like a hole in the Arctic. Taken away before
+  // the map above was there, it left a real one.
+  it('takes the bundled globe away at the North Pole once the map above it is drawn', () => {
     const collection = new Cesium.ImageryLayerCollection();
     const offline = layer();
     collection.add(offline);
     const mounted = { offline, ion: null, ionExpected: false };
-    const cut = (id: string) => {
-      selectBasemapLayers(collection, resolveBasemap(id), mounted);
-      return offline.cutoutRectangle && Cesium.Math.toDegrees(offline.cutoutRectangle.south);
-    };
-    for (const id of ['imagery', 'streets', 'terrain']) {
-      expect(cut(id), id).toBeCloseTo(85.05, 2);
-      expect(Cesium.Color.fromCssColorString(resolveBasemap(id).polarSea!), id).toBeDefined();
-    }
-    expect(cut('natural')).toBeUndefined();
-    // NASA's daily pictures show ice, night or nothing there, so no one color fits.
-    expect(cut('gibs')).toBeUndefined();
+    const globe = { tilesLoaded: false };
+    const postRender = new Cesium.Event();
+    const requestRender = vi.fn();
+    const cut = () => offline.cutoutRectangle && Cesium.Math.toDegrees(offline.cutoutRectangle.south);
+    const select = (id: string) => selectBasemapLayers(collection, resolveBasemap(id), mounted);
+
+    select('imagery');
+    cutFloorWhenDrawn({ globe, postRender, requestRender } as unknown as Cesium.Scene, mounted);
+    postRender.raiseEvent();
+    expect(cut()).toBeUndefined();
+    globe.tilesLoaded = true;
+    postRender.raiseEvent();
+    expect(cut()).toBeCloseTo(85.05, 2);
+    expect(requestRender).toHaveBeenCalledOnce();
+    expect(postRender.numberOfListeners).toBe(0);
+
+    select('terrain');
+    expect(cut(), 'whole again while the next map loads').toBeUndefined();
   });
 
   it('credits the bundled globe on the map only while it is the map', () => {

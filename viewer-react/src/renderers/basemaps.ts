@@ -65,7 +65,7 @@ export interface Basemap {
 }
 
 /** What the globe is made of where nothing covers it, and the northern sea of EOX's mosaic. */
-export const OPEN_SEA = '#203651';
+export const OPEN_SEA = '#1a3256';
 
 type Tone = Partial<Pick<Cesium.ImageryLayer, 'brightness' | 'contrast' | 'saturation' | 'gamma'>>;
 
@@ -366,7 +366,7 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
       hint: 'Shaded relief, drawn by EOX',
       licence: 'ODbL-1.0',
       attribution: EOX_TERRAIN.credit,
-      polarSea: '#76838e',
+      polarSea: '#74818c',
       create: tiles(eoxTileUrl(EOX_TERRAIN.layer, env), EOX_TERRAIN.credit, EOX_TERRAIN.maximumLevel),
     },
     {

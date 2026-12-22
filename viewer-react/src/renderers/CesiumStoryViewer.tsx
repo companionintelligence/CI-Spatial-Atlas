@@ -14,7 +14,7 @@ import { weatherScenePreset } from './historicalAtmosphere.js';
 import { mountLocalWeather } from './localWeather.js';
 import { AERIAL_TONE, DEFAULT_BASEMAP, gibsTimesForWindow, OPEN_SEA, resolveBasemap } from './basemaps.js';
 import { layFloor, type Floor } from './offlineFloor.js';
-import { selectBasemapLayers, type MountedBasemapLayers } from './basemapSelection.js';
+import { cutFloorWhenDrawn, selectBasemapLayers, type MountedBasemapLayers } from './basemapSelection.js';
 import { satelliteTiles, type SatelliteSource } from './openMaps.js';
 import { keepCreditsPlain } from './plainCredits.js';
 import { createTerrain, watchTerrainFailure } from './terrain.js';
@@ -898,8 +898,11 @@ export function CesiumStoryViewer({
     const entry = offlinePack && basemap === 'saved' ? packImagery(offlinePack) : resolveBasemap(basemap);
     if (entry.id === DEFAULT_BASEMAP && mounted.ionExpected && !ionReady && !ionFailed) return;
     let active = true;
+    let stopHealth: (() => void) | undefined;
+    let stopCut: (() => void) | undefined;
     const unavailable = () => {
       if (!active || viewer.isDestroyed()) return;
+      stopCut?.();
       if (entry.id === DEFAULT_BASEMAP && mounted.ion) {
         viewer.imageryLayers.remove(mounted.ion, true);
         mounted.ion = null;
@@ -915,7 +918,6 @@ export function CesiumStoryViewer({
       onGlobeStatusRef.current?.('offline');
       nudge(viewer);
     };
-    let stopHealth: (() => void) | undefined;
     try {
       const layer = selectBasemapLayers(viewer.imageryLayers, entry, mounted, viewer.clock, gibsTimes);
       viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString(entry.polarSea ?? OPEN_SEA);
@@ -926,12 +928,13 @@ export function CesiumStoryViewer({
       if (layer && entry.create) {
         stopHealth = watchImageryHealth(layer.imageryProvider, unavailable);
         Object.assign(layer, layer === mounted.ion ? AERIAL_TONE : entry.tone);
+        if (entry.polarSea && layer !== mounted.ion) stopCut = cutFloorWhenDrawn(viewer.scene, mounted);
       }
       nudge(viewer);
     } catch {
       unavailable();
     }
-    return () => { active = false; stopHealth?.(); };
+    return () => { active = false; stopHealth?.(); stopCut?.(); };
   }, [viewer, basemap, offlinePack, gibsTimes, ionFailed, ionReady, floor]);
 
   useEffect(() => {
