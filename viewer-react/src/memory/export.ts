@@ -212,7 +212,7 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
         continue;
       }
       const position = positionOf(item);
-      if (!position) { skipped.push({ id: item.id, reason: 'no coordinates — CI-Server events must be located' }); continue; }
+      if (!position) { skipped.push({ id: item.id, reason: 'it has no place on the map' }); continue; }
       // `startTime` is NOT NULL server-side. Falling back to the story's own
       // start keeps an undated entity placeable instead of dropping it; it is a
       // real (documented) approximation, not a true capture time.
@@ -261,16 +261,16 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
   };
 
   const lossy = [
-    'Media bytes are not uploaded — exported events reference the existing URLs, and CI-Server presigned URLs expire (~1h).',
-    'The story is anchored at one point; its full extent lives only in the story document.',
-    'Tracks and camera paths are JSON metadata, not server-side geometry.',
-    `Visibility "${vis}" is stored as CI-Server sharingLevel "${sharingLevel}".`,
+    'The photos and videos themselves are not copied. The save links to where they are now, and links to pictures in a Companion Memory expire after about an hour.',
+    'Companion Memory shows the story at one place. The whole trip comes back when you open it in Atlas.',
+    'Routes and camera moves are kept for Atlas. Other apps will not show them.',
+    `In Companion Memory, its sharing is "${sharingLevel}".`,
   ];
   if (mode === 'authored' && skipped.some((s) => s.reason.startsWith('already a Companion Memory'))) {
-    lossy.push('Entities that came from Companion Memory were not re-written; the exported set is not self-contained.');
+    lossy.push('Memories that came from Companion Memory were not saved again, so this copy is not complete on its own.');
   }
   if (opts.createPlaces !== true && places.length) {
-    lossy.push('Places travel as story metadata; no CI-Server Place rows were created.');
+    lossy.push('Places are kept inside the story. None were added to the places in Companion Memory.');
   }
 
   return { story: storyEvent, media: events, places, skipped, lossy };
@@ -398,7 +398,7 @@ export async function exportStoryToMemory(
           // The server has no such mutation. One warning, then stop trying —
           // 200 identical failures is not more informative than one.
           warnings.push('This Companion Memory has no `createPlace` mutation; places travel as story metadata only.');
-          lossy.push('Places travel as story metadata; this server cannot create CI-Server Place rows.');
+          lossy.push('Places are kept inside the story, because this Companion Memory cannot add them.');
           break;
         }
         failed.push({ id: place.id, reason: scrub(e, src) });
@@ -411,7 +411,7 @@ export async function exportStoryToMemory(
   // --- Authored media ------------------------------------------------------
   const mediaToWrite = plan.media.slice(0, Math.max(0, maxWrites - 1)); // -1: the story event
   if (mediaToWrite.length < plan.media.length) {
-    warnings.push(`Wrote ${mediaToWrite.length} of ${plan.media.length} media events (maxWrites).`);
+    warnings.push(`Saved ${mediaToWrite.length} of ${plan.media.length} items, the most that fit in one save.`);
   }
   if (mediaToWrite.length) {
     report('media', 0, mediaToWrite.length, false);

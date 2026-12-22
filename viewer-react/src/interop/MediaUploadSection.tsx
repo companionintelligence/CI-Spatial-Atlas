@@ -144,7 +144,14 @@ export function MediaUploadSection({
   return (
     <section className="io-section">
       <h3>{heading}</h3>
-      {upload.available && <p className="io-hint">{hint}</p>}
+      {upload.available && (
+        <>
+          <p className="io-hint">{hint}</p>
+          <p className="io-hint">
+            Atlas takes hidden details, such as the place and the camera, out of a photo before it goes. A video keeps them.
+          </p>
+        </>
+      )}
 
       {!upload.available && upload.reason && (
         <p className="io-upload-status" role="status">{upload.reason}</p>

@@ -103,10 +103,10 @@ describe('export: the plan (pure, no network)', () => {
     const plan = planExport(sampleStory());
     const text = plan.lossy.join('\n');
 
-    expect(text).toMatch(/Media bytes are not uploaded/i);
-    expect(text).toMatch(/anchored at one point/i);
-    expect(text).toMatch(/sharingLevel "household"/i);
-    expect(text).toMatch(/not self-contained/i);
+    expect(text).toMatch(/photos and videos themselves are not copied/i);
+    expect(text).toMatch(/at one place/i);
+    expect(text).toMatch(/sharing is "household"/i);
+    expect(text).toMatch(/not complete on its own/i);
   });
 
   it('copies borrowed memories too when asked for a self-contained export', () => {
@@ -256,7 +256,7 @@ describe('export: degraded servers', () => {
     expect(r.ok).toBe(true);
     expect(r.placeIds).toEqual([]);
     expect(r.warnings.filter((w) => /createPlace/.test(w))).toHaveLength(1);
-    expect(r.lossy.join('\n')).toMatch(/travel as story metadata/i);
+    expect(r.lossy.join('\n')).toMatch(/kept inside the story/i);
   });
 
   it('creates Place rows on a server that does have the mutation', async () => {

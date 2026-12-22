@@ -76,7 +76,7 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
         reason === 'No installed model' && photo ? 'No local vision model is available. Photo descriptions need Ollama with a model such as gemma4:e4b.' :
         reason === 'No installed model' ? 'No local writing model is available. Polishing needs Ollama with a model such as gemma3:1b.' :
         reason === 'Unusable caption' || reason === 'Incomplete generation' ? 'Couldn’t use that suggestion. Your draft is unchanged.' :
-        model === 'ollama' || photo ? 'AI needs Ollama running on this device with access allowed for this site. You can still edit and save the draft.' :
+        model === 'ollama' || photo ? 'AI needs Ollama running on this device, with access allowed for Atlas. You can still edit and save the draft.' :
         'Couldn’t edit on this device. Your draft is unchanged.');
     } finally {
       clearTimeout(timer);

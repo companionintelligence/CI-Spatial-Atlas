@@ -223,7 +223,7 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
     }
 
     if (state.mode === 'empty') {
-      // Byte-for-byte the zero-result shape in the repo-root verify_empty.ts.
+      // Byte for byte what a Memory server answers when nothing matches.
       return send(200, { data: { search: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, edges: [] } } });
     }
     if (state.mode === 'malformed') {

@@ -98,7 +98,7 @@ function oauthErrorText(src: { error?: string | null; description?: string | nul
   const parts = [clip(src.error || 'error', 64)];
   if (src.description) parts.push(clip(src.description, 200));
   if (src.uri) parts.push(`see ${clip(src.uri, 200)}`);
-  return parts.join(' — ');
+  return parts.join(': ');
 }
 
 /**
@@ -174,7 +174,7 @@ export async function completeLogin(
   // The server's refusal is checked BEFORE `code`, because a refusal is
   // *defined* by the absence of `code`.
   if (authError) {
-    throw new Error(`Portal login: authorization failed — ${oauthErrorText({
+    throw new Error(`Portal login: authorization failed. ${oauthErrorText({
       error: authError,
       description: params.get('error_description'),
       uri: params.get('error_uri'),
@@ -208,9 +208,9 @@ export async function completeLogin(
       const body = await res.text();
       const parsed = body ? (JSON.parse(body) as { error?: string; error_description?: string; error_uri?: string }) : null;
       if (parsed?.error) {
-        detail = ` — ${oauthErrorText({ error: parsed.error, description: parsed.error_description, uri: parsed.error_uri })}`;
+        detail = `. ${oauthErrorText({ error: parsed.error, description: parsed.error_description, uri: parsed.error_uri })}`;
       } else if (body.trim()) {
-        detail = ` — ${body.trim().slice(0, 200)}`;
+        detail = `. ${body.trim().slice(0, 200)}`;
       }
     } catch {
       /* non-JSON or unreadable body: the status alone still names the failure */

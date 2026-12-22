@@ -61,3 +61,9 @@ export function memoryHost(address: string): string {
   try { return new URL(address, window.location.href).host; }
   catch { return 'your Memory server'; }
 }
+
+/** A settings page of the Memory itself, or null for an address without one, such as a dev proxy. */
+export function memorySettingsHref(address: string, page: 'account' | 'api-keys'): string | null {
+  try { return new URL(`/settings/${page}`, new URL(address)).href; }
+  catch { return null; }
+}

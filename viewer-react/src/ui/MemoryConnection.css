@@ -96,6 +96,7 @@ dialog.mc-dialog {
 }
 .mc-body :is(button, a).mc-primary:hover { background: color-mix(in srgb, var(--primary) 90%, var(--background)); }
 .mc-body .mc-secondary { border-color: color-mix(in srgb, var(--foreground) 30%, transparent); }
+.mc-body .mc-danger { border-color: var(--destructive); color: var(--foreground); }
 .mc-body .mc-sample { text-decoration: underline; text-underline-offset: .2em; }
 .mc-body button.mc-close { padding: .5rem; color: var(--muted-foreground); flex: none; }
 .mc-body .mc-alternative {
@@ -119,7 +120,9 @@ dialog.mc-dialog {
 .mc-body .mc-code span { display: flex; align-items: center; gap: .375rem; font-size: .8125rem; }
 .mc-body .mc-code svg { height: 1rem; width: 1rem; }
 .mc-body .mc-row { flex-wrap: wrap; }
-.mc-body .mc-row > button { flex: 1 1 auto; }
+.mc-body .mc-row > :is(button, a) { flex: 1 1 auto; }
+.mc-body details { text-align: center; }
+.mc-body details > :not(summary) { width: 100%; margin-top: .5rem; }
 .mc-body label { display: grid; gap: .375rem; font-weight: 600; }
 .mc-body label + input { margin-top: -.5rem; }
 .mc-body input {
@@ -134,7 +137,7 @@ dialog.mc-dialog {
   padding: .625rem .75rem;
 }
 .mc-body input::placeholder { color: var(--muted-foreground); }
-.mc-body :is([role="alert"], .atlas-auth-error) { color: var(--foreground); }
+.mc-body [role="alert"] { color: var(--foreground); }
 .mc-body [aria-invalid="true"] { border-color: var(--destructive); }
 
 @media (max-width: 480px) {

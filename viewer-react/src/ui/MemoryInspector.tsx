@@ -40,7 +40,7 @@ function PlaceViews({ memory, panorama, onRooftop, rooftop3D, rooftopBusy }: Aer
   const maps = (
     <a className={configured ? 'street-external' : 'atlas-btn'} href={panorama} target="_blank"
       rel="noopener noreferrer" referrerPolicy="no-referrer" aria-describedby={description}
-      title="Explore 360° in Google Maps in a new tab">
+      title="Explore 360° in Google Maps">
       {configured ? 'Open Maps' : 'Street View'} <ExternalArrow />
     </a>
   );

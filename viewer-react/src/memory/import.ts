@@ -384,8 +384,8 @@ async function searchPhase(
       if (!UNKNOWN_FIELD.test(msg)) throw e; // a real failure — don't mask it as a capability gap
       metadataCapability.set(key, false);
       warnings.push(
-        'This Companion Memory does not expose `EventType.metadata`; ' +
-        'stories previously saved from Atlas will import as plain pins.',
+        'This Companion Memory does not give Atlas the metadata of its events, ' +
+        'so stories you saved from Atlas come back as plain pins.',
       );
     }
   }
@@ -593,7 +593,7 @@ export async function importFromMemory(
       places = await fetchPlaces({ ...src, first });
     } catch (e) {
       if (ctl.signal?.aborted) return aborted(title, places, warnings);
-      warnings.push(`Places unavailable (${scrub(e, src)}). Pins fall back to per-event labels.`);
+      warnings.push(`Places unavailable (${scrub(e, src)}). Each pin keeps its own label.`);
     }
     report('places')({ page: 1, loaded: places.length, done: true });
   }
@@ -625,7 +625,7 @@ export async function importFromMemory(
   pages += result.pages;
   if (result.truncated) {
     warnings.push(
-      `Stopped after ${result.edges.length} memories — narrow the time range or bounding box to import the rest.`,
+      `Stopped after ${result.edges.length} memories. Narrow the time range or the area to import the rest.`,
     );
   }
 
@@ -720,7 +720,7 @@ export async function importFromMemory(
   try {
     story = loadStory({ ...base, media, items });
   } catch (e) {
-    warnings.push(`Kept the unenriched import (${scrub(e, src)}).`);
+    warnings.push(`Some place names and photo details are missing (${scrub(e, src)}).`);
     story = base;
   }
 

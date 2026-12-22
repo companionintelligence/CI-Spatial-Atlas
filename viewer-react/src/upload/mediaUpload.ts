@@ -10,6 +10,7 @@
  *
  *   mediaUpload.ts   what may be uploaded, what a failure means, what state the
  *                    UI is in — all pure.
+ *   cleanPhoto.ts    what is taken out of a photo before it is sent.
  *   uploadClient.ts  the two network calls, over an injectable transport.
  *   useMediaUpload.ts a React hook over the two, for a panel to call.
  *
@@ -118,7 +119,7 @@ export function validateFile(file: UploadableFile, capability: UploadCapability 
     return { code: 'not_configured', message: capability.reason ?? STORAGE_NOT_CONFIGURED };
   }
   if (file.size === 0) {
-    return { code: 'empty', message: `“${file.name}” is empty — there is nothing to upload.` };
+    return { code: 'empty', message: `“${file.name}” is empty, so there is nothing to upload.` };
   }
   if (capability && file.size > capability.maxBytes) {
     return {
@@ -220,7 +221,7 @@ export function describeFailure(status: number, body: string): UploadFailure {
         code: 'storage_unavailable',
         message:
           serverMessage ??
-          'The Atlas server could not reach its media storage. Nothing was stored — try again, and tell an operator if it keeps happening.',
+          'The Atlas server could not reach its media storage. Nothing was stored. Try again, and tell an operator if it keeps happening.',
         status,
       };
     default:

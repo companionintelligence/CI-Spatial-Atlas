@@ -129,7 +129,7 @@ export function MemoryImportSection({ transfer, onConnect }: { transfer: MemoryT
           )}
 
           {!importing && isUnfiltered(filter) && (
-            <p className="io-note">No filter set — this will try to import everything.</p>
+            <p className="io-note">No dates or area set. This will try to import everything.</p>
           )}
 
           <div className="io-actions">

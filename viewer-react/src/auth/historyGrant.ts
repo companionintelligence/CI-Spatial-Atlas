@@ -1,7 +1,8 @@
 import type { MemorySource } from '../memory/client.js';
-import { readSecret, removeSecret, writeSecret } from '../memory/nativeKeychain.js';
-import { nativePlatform } from '../native/bridge.js';
+import { isNativeShell, nativePlatform } from '../native/bridge.js';
 import { publicHref } from '../native/publicHref.js';
+import { thisDevice } from '../native/wording.js';
+import { forgetSaved, readSaved, save } from './savedSecrets.js';
 
 /**
  * Separate, appliance-addressed read grant. The capture/PKCE token is never used here.
@@ -12,7 +13,11 @@ import { publicHref } from '../native/publicHref.js';
 export const HISTORY_CLIENT_ID = 'companion-atlas-history';
 const PORTAL = 'https://hub.ci.computer';
 const STORAGE_KEY = 'atlas.history.grant';
+const PENDING_KEY = 'atlas.history.pending';
 const EXPIRY_MARGIN_MS = 30_000;
+const DISCONNECT_LIMIT_MS = 5000;
+/** How long a launch waits to hear whether a code was approved while Atlas was closed. */
+const LAUNCH_LIMIT_MS = 4000;
 
 interface StoredGrant {
   accessToken: string;
@@ -32,6 +37,11 @@ export interface HistoryDeviceCode {
   expiresAt: number;
 }
 
+/** The code the person was sent to approve. The phone apps also save it, in case the phone closes Atlas meanwhile. */
+let pending: HistoryDeviceCode | null = null;
+/** Secure storage had not answered yet when Atlas last asked for the approval. */
+let unanswered = false;
+
 function storage(): Storage | null {
   try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; }
   catch { return null; }
@@ -49,36 +59,109 @@ function readGrant(): StoredGrant | null {
   } catch { return null; }
 }
 
-function writeGrant(grant: StoredGrant): void {
+const cannotKeep = (): Error => new Error(isNativeShell()
+  ? 'This device did not let Atlas save the approval. Try again.'
+  : 'This browser did not let Atlas save the approval. Allow storage for this site, then try again.');
+
+/** Keep the grant for this run, and on a phone for later ones. False when the phone refused to save it. */
+function writeGrant(grant: StoredGrant): Promise<boolean> {
   const store = storage();
-  if (!store) throw new Error('This browser cannot keep the Companion approval in this tab. Enable session storage and try again.');
+  if (!store) throw cannotKeep();
   const kept = JSON.stringify({ ...grant, draftScope: grant.draftScope ?? crypto.randomUUID() });
   try { store.setItem(STORAGE_KEY, kept); }
-  catch { throw new Error('This browser cannot keep the Companion approval in this tab. Enable session storage and try again.'); }
-  // A refresh token works once, so the Keychain has to follow every renewal.
-  void writeSecret(STORAGE_KEY, kept);
+  catch { throw cannotKeep(); }
+  if (!isNativeShell()) return Promise.resolve(true);
+  return save(STORAGE_KEY, kept).then(async (saved) => {
+    // A refresh token works once, so the saved copy follows every renewal. An older one would end
+    // the approval at the next launch.
+    if (saved === false) await forgetSaved(STORAGE_KEY).catch(() => undefined);
+    return saved !== false;
+  });
 }
 
+function keepPending(code: HistoryDeviceCode | null): void {
+  pending = code;
+  if (!isNativeShell()) return;
+  void (code ? save(PENDING_KEY, JSON.stringify(code)) : forgetSaved(PENDING_KEY).catch(() => undefined));
+}
+
+/** The code that still waits for the person's approval, or null. */
+export function pendingHistoryApproval(): HistoryDeviceCode | null {
+  return pending && pending.expiresAt > Date.now() ? pending : null;
+}
+
+export function cancelHistoryApproval(): void { keepPending(null); }
+
+function readPending(raw: string | null | undefined): HistoryDeviceCode | null {
+  try {
+    const code = JSON.parse(raw ?? 'null') as HistoryDeviceCode | null;
+    return code?.deviceCode && code.intervalSeconds >= 1 && code.expiresAt > Date.now() &&
+      safeVerificationUrl(code.verificationUrl, code.userCode) === code.verificationUrl ? code : null;
+  } catch { return null; }
+}
+
+/** True while secure storage has still not said whether this device has an approval. */
+export function historyGrantUnanswered(): boolean { return unanswered; }
+
 /** Bring the phone apps' approval back at launch. main.tsx awaits this before the first render. */
-export async function restoreHistoryGrant(): Promise<void> {
-  const kept = readGrant() ? null : await readSecret(STORAGE_KEY);
-  if (kept) storage()?.setItem(STORAGE_KEY, kept);
+export async function restoreHistoryGrant(fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (!isNativeShell() || readGrant()) { unanswered = false; return; }
+  const [kept, waiting] = await Promise.all([readSaved(STORAGE_KEY), readSaved(PENDING_KEY)]);
+  unanswered = kept === undefined;
+  if (kept) {
+    try { storage()?.setItem(STORAGE_KEY, kept); } catch { /* Atlas opens without it, and the person can connect again. */ }
+    return;
+  }
+  pending = readPending(waiting);
+  if (!pending) return;
+  // The person may have approved it after the phone closed Atlas. The code can be traded only once,
+  // so a slow answer is left to arrive: it just stops holding up the launch.
+  const asked = askForGrant(pending, fetchImpl).catch(() => undefined);
+  await Promise.race([asked, wait(LAUNCH_LIMIT_MS)]);
 }
 
 export function historyDraftScope(): string | undefined { return readGrant()?.draftScope; }
 
 export function hasHistoryGrant(): boolean { return readGrant() !== null; }
 
-/** Disconnect this addressed grant only. Capture sign-in and saved addresses are untouched. */
+/** Forget this addressed grant only, on this device. Capture sign-in and saved addresses are untouched. */
 export function forgetHistoryGrant(expectedMemoryUrl?: string): boolean {
   const stored = readGrant();
   if (!stored) return false;
   if (expectedMemoryUrl && stored.approvedMemoryUrl !== expectedMemoryUrl) return false;
   try {
     storage()?.removeItem(STORAGE_KEY);
-    void removeSecret(STORAGE_KEY);
+    void forgetSaved(STORAGE_KEY).catch(() => undefined);
     return !readGrant();
   } catch { return false; }
+}
+
+/**
+ * Disconnect: have Companion end the approval, then forget it here either way. False when Companion
+ * did not confirm that it has ended.
+ */
+export async function endHistoryGrant(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  // Companion ends an approval by its token, so ask again for one that has not arrived.
+  if (unanswered) await restoreHistoryGrant(fetchImpl);
+  const token = readGrant()?.refreshToken;
+  let ended = !token && !unanswered;
+  if (token) {
+    try {
+      ended = (await fetchImpl(`${PORTAL}/api/auth/oauth2/revoke`, {
+        method: 'POST', credentials: 'omit',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token, client_id: HISTORY_CLIENT_ID }),
+        signal: AbortSignal.timeout(DISCONNECT_LIMIT_MS),
+      })).ok;
+    } catch { /* Offline, or Companion took too long. The copy here still goes. */ }
+  }
+  if (isNativeShell()) await forgetSaved(STORAGE_KEY, PENDING_KEY);
+  // After secure storage, because a copy may still have been on its way from there.
+  pending = null;
+  unanswered = false;
+  try { storage()?.removeItem(STORAGE_KEY); } catch { /* The next line says so. */ }
+  if (readGrant()) throw new Error(`Atlas could not remove the approval from ${thisDevice()}. Try again.`);
+  return ended;
 }
 
 function validResponseTokens(value: unknown): StoredGrant {
@@ -128,7 +211,7 @@ export async function beginHistoryGrant(fetchImpl: typeof fetch = fetch, signal?
     if (!store) throw new Error();
     store.setItem(STORAGE_KEY + '.probe', '1');
     store.removeItem(STORAGE_KEY + '.probe');
-  } catch { throw new Error('Allow session storage for Atlas in this browser, then try again.'); }
+  } catch { throw cannotKeep(); }
   let res: Response;
   try {
     res = await fetchImpl(`${PORTAL}/api/auth/device/code`, {
@@ -147,10 +230,13 @@ export async function beginHistoryGrant(fetchImpl: typeof fetch = fetch, signal?
     typeof doc.interval !== 'number' || !Number.isFinite(doc.interval) || doc.interval < 1) {
     throw new Error('Companion returned an invalid approval code. Please try again.');
   }
-  return {
+  signal?.throwIfAborted();
+  const code = {
     deviceCode: doc.device_code, userCode: doc.user_code,
     verificationUrl, intervalSeconds: doc.interval, expiresAt: Date.now() + doc.expires_in * 1000,
   };
+  keepPending(code);
+  return code;
 }
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
@@ -162,13 +248,47 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Poll only this grant's device code. The token response never enters a URL. */
+/** Ask once whether the code has been approved. The token response never enters a URL. */
+async function askForGrant(
+  code: HistoryDeviceCode, fetchImpl: typeof fetch, signal?: AbortSignal,
+): Promise<'saved' | 'not saved' | 'waiting' | 'slow down' | 'unreachable'> {
+  let res: Response;
+  try {
+    res = await fetchImpl(`${PORTAL}/api/auth/device/token`, {
+      method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, signal,
+      body: JSON.stringify({
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        device_code: code.deviceCode, client_id: HISTORY_CLIENT_ID,
+      }),
+    });
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'AbortError') throw error;
+    return 'unreachable';
+  }
+  if (res.status >= 500 || res.status === 429) return 'unreachable';
+  const doc = await res.json().catch(() => null) as Record<string, unknown> | null;
+  // Cancellation also wins if the response was already being decoded.
+  signal?.throwIfAborted();
+  if (doc?.error === 'authorization_pending') return 'waiting';
+  if (doc?.error === 'slow_down') return 'slow down';
+  try {
+    if (res.ok) return await writeGrant(validResponseTokens(doc)) ? 'saved' : 'not saved';
+    if (doc?.error === 'access_denied') throw new Error('Companion approval was declined.');
+    if (doc?.error === 'expired_token') throw new Error('Companion approval expired. Please start again.');
+    throw new Error(`Companion approval failed (HTTP ${res.status}).`);
+  } finally {
+    // Whatever the answer, this code is used up.
+    keepPending(null);
+  }
+}
+
+/** Poll only this grant's device code. False when the phone could not save the approval for later launches. */
 export async function awaitHistoryGrant(
   code: HistoryDeviceCode,
   signal?: AbortSignal,
   fetchImpl: typeof fetch = fetch,
   onRetry?: (retrying: boolean) => void,
-): Promise<void> {
+): Promise<boolean> {
   let interval = code.intervalSeconds;
   let failures = 0;
   while (Date.now() < code.expiresAt) {
@@ -178,39 +298,19 @@ export async function awaitHistoryGrant(
     await wait(Math.min(delay, code.expiresAt - Date.now()), signal);
     if (Date.now() >= code.expiresAt) break;
     signal?.throwIfAborted();
-    let res: Response;
-    try {
-      res = await fetchImpl(`${PORTAL}/api/auth/device/token`, {
-        method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, signal,
-        body: JSON.stringify({
-          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          device_code: code.deviceCode, client_id: HISTORY_CLIENT_ID,
-        }),
-      });
-    } catch (error) {
-      if ((error as { name?: string })?.name === 'AbortError') throw error;
+    const answer = await askForGrant(code, fetchImpl, signal);
+    if (answer === 'unreachable') {
       // A phone may lose its connection while switching to Portal. Keep
       // the same code and back off, rather than discarding a valid approval.
       failures++;
       onRetry?.(true);
       continue;
     }
-    if (res.status >= 500 || res.status === 429) {
-      failures++;
-      onRetry?.(true);
-      continue;
-    }
-    const doc = await res.json().catch(() => null) as Record<string, unknown> | null;
-    // Cancellation also wins if the response was already being decoded.
-    signal?.throwIfAborted();
     if (failures) { failures = 0; onRetry?.(false); }
-    if (res.ok) { writeGrant(validResponseTokens(doc)); return; }
-    if (doc?.error === 'authorization_pending') continue;
-    if (doc?.error === 'slow_down') { interval += 5; continue; }
-    if (doc?.error === 'access_denied') throw new Error('Companion approval was declined.');
-    if (doc?.error === 'expired_token') throw new Error('Companion approval expired. Please start again.');
-    throw new Error(`Companion approval failed (HTTP ${res.status}).`);
+    if (answer === 'saved' || answer === 'not saved') return answer === 'saved';
+    if (answer === 'slow down') interval += 5;
   }
+  keepPending(null);
   throw new Error('Companion approval expired. Please start again.');
 }
 
@@ -231,6 +331,8 @@ async function refreshGrant(fetchImpl: typeof fetch): Promise<StoredGrant> {
             grant_type: 'refresh_token', refresh_token: current.refreshToken, client_id: HISTORY_CLIENT_ID,
           }),
         });
+        // Companion having a bad moment says nothing about the approval, which still stands.
+        if (res.status >= 500 || res.status === 429) throw new Error();
       } catch { throw new Error('Couldn’t renew Companion history approval. Check the connection and try again.'); }
       if (!res.ok) throw new Error('Companion history approval expired. Connect again.');
       const renewed = validResponseTokens(await res.json());
@@ -239,7 +341,7 @@ async function refreshGrant(fetchImpl: typeof fetch): Promise<StoredGrant> {
       if (readGrant()?.refreshToken !== current.refreshToken) {
         throw new Error('Your Memory connection changed. Reload Atlas to continue.');
       }
-      writeGrant({ ...renewed, approvedMemoryUrl: current.approvedMemoryUrl, draftScope: current.draftScope });
+      void writeGrant({ ...renewed, approvedMemoryUrl: current.approvedMemoryUrl, draftScope: current.draftScope });
       return renewed;
     })().finally(() => { refreshing = null; });
   }
@@ -288,6 +390,6 @@ export async function approvedHistoryMemory(fetchImpl: typeof fetch = fetch): Pr
   if (current?.accessToken !== grant.accessToken) {
     throw new Error('Your Memory connection changed. Reload Atlas to continue.');
   }
-  writeGrant({ ...current, approvedMemoryUrl: url });
+  void writeGrant({ ...current, approvedMemoryUrl: url });
   return { url, token: grant.accessToken, historyScope: true };
 }

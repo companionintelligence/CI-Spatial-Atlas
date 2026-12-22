@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  approvedHistoryMemory, approvedMemoryApiUrl, awaitHistoryGrant, beginHistoryGrant,
-  forgetHistoryGrant, hasHistoryGrant, restoreHistoryGrant,
+  approvedHistoryMemory, approvedMemoryApiUrl, awaitHistoryGrant, beginHistoryGrant, cancelHistoryApproval,
+  endHistoryGrant, forgetHistoryGrant, hasHistoryGrant, historyGrantUnanswered, pendingHistoryApproval,
+  restoreHistoryGrant,
 } from '../src/auth/historyGrant.js';
 import { canUseApprovedHistoryGrant } from '../src/story/useStory.js';
 import { memoryGraphQL } from '../src/memory/client.js';
@@ -195,6 +196,29 @@ describe('approval recovery', () => {
     expect(hasHistoryGrant()).toBe(false);
   });
 
+  it('keeps the approval when Companion has a bad moment while renewing it', async () => {
+    sessionStorage.setItem('atlas.history.grant', JSON.stringify({ accessToken: 'expired',
+      refreshToken: 'old-refresh', expiresAt: Date.now() - 1 }));
+    await expect(approvedHistoryMemory(vi.fn(async () => json({}, 502)))).rejects.toThrow(/Couldn’t renew/);
+    await expect(approvedHistoryMemory(vi.fn(async () => json({}, 400)))).rejects.toThrow(/expired/);
+    expect(hasHistoryGrant()).toBe(true);
+  });
+
+  it('ends at Companion when the person disconnects, and here whatever Companion answers', async () => {
+    const approve = () => awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch);
+    await approve();
+    const send = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({}));
+    await expect(endHistoryGrant(send as typeof fetch)).resolves.toBe(true);
+    expect(String(send.mock.calls[0]![0])).toBe('https://hub.ci.computer/api/auth/oauth2/revoke');
+    expect(String(send.mock.calls[0]![1]!.body)).toBe('token=history-refresh-test&client_id=companion-atlas-history');
+    expect(hasHistoryGrant()).toBe(false);
+
+    await approve();
+    const offline = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    await expect(endHistoryGrant(offline)).resolves.toBe(false);
+    expect(hasHistoryGrant()).toBe(false);
+  });
+
   it('cannot resurrect a disconnected grant during a slow refresh', async () => {
     sessionStorage.setItem('atlas.history.grant', JSON.stringify({ accessToken: 'expired',
       refreshToken: 'old-refresh', expiresAt: Date.now() - 1 }));
@@ -207,19 +231,29 @@ describe('approval recovery', () => {
 
 describe('approval in the phone apps', () => {
   const kept = new Map<string, string>();
+  /** Set to stand for a phone that has just started and does not answer yet. */
+  let answers: Promise<void>;
+  let full = false;
 
   beforeEach(() => {
     kept.clear();
+    answers = Promise.resolve();
+    full = false;
     vi.stubGlobal('Capacitor', {
       isNativePlatform: () => true,
       getPlatform: () => 'ios',
       Plugins: {
         SecureStoragePlugin: {
           get: async ({ key }: { key: string }) => {
+            await answers;
             if (!kept.has(key)) throw new Error('Item with given key does not exist');
             return { value: kept.get(key) };
           },
-          set: async ({ key, value }: { key: string; value: string }) => { kept.set(key, value); return { value: true }; },
+          set: async ({ key, value }: { key: string; value: string }) => {
+            if (full) throw new Error('No room');
+            kept.set(key, value);
+            return { value: true };
+          },
           remove: async ({ key }: { key: string }) => { kept.delete(key); return { value: true }; },
         },
       },
@@ -227,12 +261,21 @@ describe('approval in the phone apps', () => {
     vi.stubGlobal('location', { href: 'capacitor://localhost/' });
   });
 
+  afterEach(() => {
+    cancelHistoryApproval();
+    vi.useRealTimers();
+  });
+
   /** Closing the app ends its session storage; the Keychain stays. */
-  const relaunch = async () => {
+  const relaunch = async (send?: typeof fetch) => {
     vi.stubGlobal('sessionStorage', new TabStorage());
     expect(hasHistoryGrant()).toBe(false);
-    await restoreHistoryGrant();
+    await restoreHistoryGrant(send);
   };
+  const begin = () => beginHistoryGrant(vi.fn(async () => json({
+    device_code: 'device-test', user_code: 'ABCD-1234',
+    verification_uri_complete: 'https://hub.ci.computer/device?user_code=ABCD-1234', expires_in: 300, interval: 5,
+  })) as typeof fetch);
 
   it('outlives the app, follows each renewal, and ends with a disconnect', async () => {
     await awaitHistoryGrant(code(), undefined, vi.fn(async () => json({ ...tokens(), expires_in: 1 })) as typeof fetch);
@@ -250,6 +293,97 @@ describe('approval in the phone apps', () => {
     expect(forgetHistoryGrant()).toBe(true);
     await relaunch();
     expect(hasHistoryGrant()).toBe(false);
+  });
+
+  it('is picked up at the next launch when the phone closed Atlas during the approval', async () => {
+    await begin();
+    const waiting = vi.fn<typeof fetch>(async () => json({ error: 'authorization_pending' }, 400));
+    await relaunch(waiting);
+    expect(pendingHistoryApproval()).toMatchObject({ userCode: 'ABCD-1234' });
+
+    const approved = vi.fn<typeof fetch>(async () => json(tokens()));
+    await relaunch(approved);
+    expect(JSON.parse(String(approved.mock.calls[0]![1]!.body)).device_code).toBe('device-test');
+    expect(hasHistoryGrant()).toBe(true);
+    expect(pendingHistoryApproval()).toBeNull();
+
+    // The code works once, so the next launch must not send it again.
+    const again = vi.fn<typeof fetch>();
+    await relaunch(again);
+    expect(again).not.toHaveBeenCalled();
+    expect(hasHistoryGrant()).toBe(true);
+  });
+
+  it('does not hold up a launch for a slow answer, and still takes that answer', async () => {
+    await begin();
+    vi.useFakeTimers();
+    let answer = (_res: Response) => {};
+    const launch = relaunch(vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+    await vi.advanceTimersByTimeAsync(4000);
+    await launch;
+    expect(hasHistoryGrant()).toBe(false);
+    answer(json(tokens()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hasHistoryGrant()).toBe(true);
+  });
+
+  it('drops a code that was declined or cancelled, and keeps it when only the sheet closed', async () => {
+    const soon = { ...code(), intervalSeconds: 0.001 };
+    const closed = new AbortController();
+    await begin();
+    await expect(awaitHistoryGrant(soon, closed.signal, vi.fn(async () => { closed.abort(); return json({}); })))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(pendingHistoryApproval()).not.toBeNull();
+    await expect(awaitHistoryGrant(soon, undefined, vi.fn(async () => json({ error: 'access_denied' }, 400))))
+      .rejects.toThrow(/declined/);
+    expect(pendingHistoryApproval()).toBeNull();
+
+    await begin();
+    cancelHistoryApproval();
+    await vi.waitFor(() => expect(kept.size).toBe(0));
+  });
+
+  it('says when the phone could not save it, and leaves no older copy behind', async () => {
+    kept.set('atlas.history.grant', 'an earlier approval');
+    full = true;
+    await expect(awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch)).resolves.toBe(false);
+    expect(hasHistoryGrant()).toBe(true);
+    expect(kept.has('atlas.history.grant')).toBe(false);
+  });
+
+  it('tells a phone that has not answered from one with no approval', async () => {
+    await relaunch();
+    expect(historyGrantUnanswered()).toBe(false);
+
+    await awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch);
+    vi.useFakeTimers();
+    let open = () => {};
+    answers = new Promise((resolve) => { open = resolve; });
+    const launch = relaunch();
+    await vi.advanceTimersByTimeAsync(2500);
+    await launch;
+    expect(historyGrantUnanswered()).toBe(true);
+    // Disconnecting now still ends it at Companion, once the phone has said what it is.
+    open();
+    const send = vi.fn<typeof fetch>(async () => json({}));
+    await expect(endHistoryGrant(send)).resolves.toBe(true);
+    expect(String(send.mock.calls[0]![1]!.body)).toContain('token=history-refresh-test');
+    expect(historyGrantUnanswered()).toBe(false);
+    expect(kept.size).toBe(0);
+  });
+
+  it('comes back once a slow phone answers', async () => {
+    await awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch);
+    vi.useFakeTimers();
+    let open = () => {};
+    answers = new Promise((resolve) => { open = resolve; });
+    const launch = relaunch();
+    await vi.advanceTimersByTimeAsync(2500);
+    await launch;
+    open();
+    await restoreHistoryGrant();
+    expect(historyGrantUnanswered()).toBe(false);
+    expect(hasHistoryGrant()).toBe(true);
   });
 
   it('is asked for in the name of the app, so the person approving it knows what it is', async () => {

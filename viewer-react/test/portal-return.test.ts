@@ -131,7 +131,7 @@ describe('finishPortalSignIn', () => {
         OIDC,
         'https://atlas.example/?error=invalid_client&error_description=Client%20is%20not%20registered&state=state-xyz',
       ),
-    ).rejects.toThrow('authorization failed — invalid_client — Client is not registered');
+    ).rejects.toThrow('authorization failed. invalid_client: Client is not registered');
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(storedMemoryToken(MEMORY)).toBeUndefined();
     expect(store.has('atlas.pkce.verifier')).toBe(false);
@@ -146,7 +146,7 @@ describe('finishPortalSignIn', () => {
     }));
 
     await expect(finishPortalSignIn(OIDC, returnTo('code=code-4'))).rejects.toThrow(
-      'token exchange failed (400) — invalid_grant — Code already used',
+      'token exchange failed (400). invalid_grant: Code already used',
     );
     expect(storedMemoryToken(MEMORY)).toBeUndefined();
     expect(store.has('atlas.pkce.verifier')).toBe(false);

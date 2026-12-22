@@ -10,7 +10,7 @@
  * tested directly in the sibling `embed-*` suites, which is where the failure
  * modes actually live.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Camera } from '@companion-atlas/story';
@@ -85,6 +85,17 @@ describe('the share panel', () => {
     // The plain link still works — it is the memory connection that cannot
     // travel, not the address of the page.
     expect(html).toContain('Copy link');
+  });
+
+  it('offers no embed code in an installed app, where there is no page to put it on', () => {
+    vi.stubGlobal('isTauri', true);
+    try {
+      const html = share({ sendLink: async () => {} });
+      expect(html).toContain('Share link');
+      expect(html).not.toMatch(/embed/i);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('tells the author what the embed will hide, in the predicate’s words', () => {

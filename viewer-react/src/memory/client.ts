@@ -3,6 +3,7 @@ import {
   PLACES_QUERY, placesFromResponse, type Place,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
+import { deviceToken } from '../auth/deviceKey.js';
 import { noteRefusedToken } from '../auth/tokenAlg.js';
 
 function endpointOf(url: string): { endpoint: string; origin: string } {
@@ -34,6 +35,16 @@ function redact(endpoint: string): string {
   return endpoint.replace(/[?#].*$/, '');
 }
 
+interface Answer<T> {
+  res: Response;
+  text: string;
+  json?: { data?: T; errors?: { message?: string; extensions?: { code?: string } }[] };
+}
+
+/** Memory refuses a sign-in with a 401, or with this GraphQL error on a 200. */
+const refused = ({ res, json }: Answer<unknown>): boolean =>
+  res.status === 401 || !!json?.errors?.some((error) => error.extensions?.code === 'UNAUTHENTICATED');
+
 /**
  * POST one GraphQL operation to Companion Memory. The single transport for
  * every memory call in the viewer — import, export, places — so the auth,
@@ -52,57 +63,71 @@ export async function memoryGraphQL<T>(
     throw new Error('This Companion approval permits located history only.');
   }
   const { endpoint } = endpointOf(src.url);
-  let res: Response;
-  try {
-    res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(src.apiKey ? { 'x-api-key': src.apiKey } : {}),
-        ...(src.token ? { authorization: `Bearer ${src.token}` } : {}),
-      },
-      // Keep cookies available for deployments that accept them. CI-Server's
-      // guarded GraphQL path still needs the bearer/API key the viewer supplies.
-      credentials: src.historyScope ? 'omit' : 'include',
-      body: JSON.stringify({ query, variables }),
-      signal: opts.signal,
-    });
-  } catch (e) {
-    // A caller that walked away (unmounted component, superseded import) is not
-    // a connectivity problem — reporting it as CORS would send someone chasing a
-    // server config over their own navigation.
-    if ((e as { name?: string } | null)?.name === 'AbortError') throw e;
-    // fetch only rejects on network/CORS failures — the response itself never
-    // reaches JS when the preflight is refused, so this is the message a user
-    // actually gets when CI-Server has no CORS allowlist for this origin.
-    throw new Error(
-      `Couldn't reach Companion Memory at ${redact(endpoint)}. If the server is up, it's likely CORS: ` +
-      (src.historyScope
-        ? 'CI-Server must allow this Atlas origin for bearer requests.'
-        : 'CI-Server must allow this origin with credentials (a wildcard is invalid with cookies), or serve Atlas from the same origin.'),
-    );
-  }
 
-  // GraphQL errors ride on a NON-2xx response too — Apollo/Nest return 400 with a
-  // perfectly good { errors: [...] } body for validation failures. Reading the
-  // status first threw away the one message that says what's actually wrong.
-  const text = await res.text();
-  let json: { data?: T; errors?: { message?: string }[] } | undefined;
-  try { json = JSON.parse(text) as typeof json; } catch { /* not JSON (proxy/HTML error page) */ }
+  const post = async (own: string | null): Promise<Answer<T>> => {
+    const apiKey = src.apiKey ?? own;
+    let res: Response;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(apiKey ? { 'x-api-key': apiKey } : {}),
+          ...(src.token && !own ? { authorization: `Bearer ${src.token}` } : {}),
+        },
+        // Keep cookies available for deployments that accept them. CI-Server's
+        // guarded GraphQL path still needs the bearer/API key the viewer supplies.
+        credentials: src.historyScope || own ? 'omit' : 'include',
+        body: JSON.stringify({ query, variables }),
+        signal: opts.signal,
+      });
+    } catch (e) {
+      // A caller that walked away (unmounted component, superseded import) is not
+      // a connectivity problem — reporting it as one would send someone chasing a
+      // server config over their own navigation.
+      if ((e as { name?: string } | null)?.name === 'AbortError') throw e;
+      // fetch only rejects on network/CORS failures, and cannot say which. A server
+      // whose CORS allowlist lacks this origin looks the same as one that is down.
+      throw new Error(
+        `Couldn't reach Companion Memory at ${redact(endpoint)}. Check your connection and that the server is running. ` +
+        'If it is, its owner may need to let Atlas connect.',
+      );
+    }
+
+    // GraphQL errors ride on a NON-2xx response too — Apollo/Nest return 400 with a
+    // perfectly good { errors: [...] } body for validation failures. Reading the
+    // status first threw away the one message that says what's actually wrong.
+    const text = await res.text();
+    try { return { res, text, json: JSON.parse(text) as Answer<T>['json'] }; }
+    catch { return { res, text }; /* not JSON (proxy/HTML error page) */ }
+  };
+
+  // A phone app signs in with tokens of its own that run out in minutes (auth/deviceKey.ts), so a
+  // refused one is replaced and the request sent once more.
+  let own = src.historyScope || src.apiKey ? null : await deviceToken(src.url);
+  let answer = await post(own);
+  if (own && refused(answer)) {
+    own = await deviceToken(src.url, own);
+    answer = await post(own);
+  }
+  const { res, text, json } = answer;
 
   // A refused ML-DSA-65 sign-in token: something in front of this Memory (an older Hub's
   // gateway) does not accept it. The next sign-in asks for Ed25519 (ADR 004, decision 6).
   // The person-approved history grant is addressed to the appliance and is not ours to change.
-  if (res.status === 401 && !src.historyScope) noteRefusedToken(memoryOrigin(src), src.token);
+  if (res.status === 401 && !src.historyScope && !own) noteRefusedToken(memoryOrigin(src), src.token);
 
-  if (json?.errors?.length) throw new Error(json.errors[0]?.message ?? 'Companion Memory GraphQL error');
+  // An error page can repeat the request that caused it.
+  const clean = (message: string) => [src.token, src.apiKey, own]
+    .reduce((kept: string, sent) => (sent ? kept.split(sent).join('<token>') : kept), message);
+
+  if (json?.errors?.length) throw new Error(clean(json.errors[0]?.message ?? 'Companion Memory GraphQL error'));
   if (!res.ok) {
-    const hint = res.status === 401 || res.status === 403
-      ? ' — sign in to Companion Memory and reconnect Atlas.'
-      : text ? ` — ${text.slice(0, 160)}` : ' — check the server URL.';
-    throw new Error(`Companion Memory returned HTTP ${res.status}${hint}`);
+    const hint = res.status === 401 || res.status === 403 ? 'Sign in to Companion Memory and reconnect Atlas.'
+      : text ? clean(text).slice(0, 160) : 'Check the server address.';
+    throw new Error(`Companion Memory returned HTTP ${res.status}. ${hint}`);
   }
-  if (!json) throw new Error(`Companion Memory returned a non-JSON response from ${redact(endpoint)}.`);
+  if (!json) throw new Error(`The server at ${redact(endpoint)} did not answer like a Companion Memory. Check the address.`);
   return json.data as T;
 }
 

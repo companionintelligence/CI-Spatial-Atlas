@@ -1,95 +1,99 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
-import { clearMemoryToken, deleteMemoryAccount, signInToMemory } from '../memory/auth.js';
+import { SuccessorNeeded, deleteMemoryAccount, signInToMemory } from '../memory/auth.js';
+import { disconnectMemory, openWithoutMemory } from '../story/disconnectMemory.js';
+import { ClearDeviceData } from './ClearDeviceData.js';
+import { memorySettingsHref } from './memoryConnectHref.js';
 
 type Step = 'credentials' | 'confirm' | 'deleted';
 
+/** The pages where the accounts behind an approval are managed and deleted. */
+export function AccountLinks({ memoryUrl }: { memoryUrl?: string }) {
+  const onMemory = memoryUrl && memorySettingsHref(memoryUrl, 'account');
+  return (
+    <details>
+      <summary>Manage or delete an account</summary>
+      <a className="mc-secondary" href="https://hub.ci.computer/user-settings" target="_blank" rel="noopener noreferrer">
+        Your Companion account <span aria-hidden="true">↗</span>
+      </a>
+      {onMemory && <a className="mc-secondary" href={onMemory} target="_blank" rel="noopener noreferrer">
+        Your account on this Memory <span aria-hidden="true">↗</span>
+      </a>}
+    </details>
+  );
+}
+
 /**
- * Account deletion from the sign-in screen. Apple's Guideline 5.1.1(v) asks for
- * account deletion from inside the app, and the store checklist treats any
- * sign-in as needing it. The person signs in to the account first, which proves
- * who is asking, then types its email again before anything is deleted. The
- * password is not asked for twice: a CI-Portal account has a random password
- * that nobody knows.
+ * Account deletion inside the app, as Apple's Guideline 5.1.1(v) asks of any app with accounts.
+ * The person signs in to the account first, which proves who is asking, then types its email again.
+ * That sign-in serves the deletion alone: nothing keeps it, so cancelling leaves no trace of it.
  */
-export function DeleteMemoryAccount({ memoryUrl, onClose, onDeleted = onClose }: {
-  memoryUrl: string; onClose: () => void; onDeleted?: () => void;
-}) {
+export function DeleteMemoryAccount({ memoryUrl, onClose }: { memoryUrl: string; onClose: () => void }) {
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmEmail, setConfirmEmail] = useState('');
+  /** Who takes over the Memory, once the server has asked for them. */
+  const [successor, setSuccessor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState('');
+  // The page behind this still shows the memories of that account, however the sheet is closed.
+  useEffect(() => (step === 'deleted' ? openWithoutMemory : undefined), [step]);
 
   const emailConfirmed = email.trim() !== '' && confirmEmail.trim().toLowerCase() === email.trim().toLowerCase();
+  const accountPage = memorySettingsHref(memoryUrl, 'account');
 
-  const signIn = async (event: FormEvent<HTMLFormElement>) => {
+  const attempt = (work: () => Promise<void>) => async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!email || !password) return;
-
     setBusy(true);
     setError(null);
-
     try {
-      const token = await signInToMemory({ memoryUrl, email: email.trim(), password });
-      setAccessToken(token);
-      setPassword('');
-      setStep('confirm');
+      await work();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed.');
-    } finally {
-      setBusy(false);
+      setError(err instanceof Error ? err.message : 'That did not work. Try again.');
+      if (err instanceof SuccessorNeeded) setSuccessor((email) => email ?? '');
     }
+    setBusy(false);
   };
 
-  const remove = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!emailConfirmed || !accessToken) return;
+  const signIn = attempt(async () => {
+    const signedIn = await signInToMemory({ memoryUrl, email: email.trim(), password, persist: false });
+    setAccessToken(signedIn.accessToken);
+    setPassword('');
+    setStep('confirm');
+  });
 
-    setBusy(true);
-    setError(null);
-
-    try {
-      await deleteMemoryAccount({ memoryUrl, accessToken, confirmEmail: confirmEmail.trim() });
-      setConfirmEmail('');
-      setStep('deleted');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete the account.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const cancel = () => {
-    // Signing in only to delete must not leave this tab signed in.
-    if (step === 'confirm') clearMemoryToken();
-    onClose();
-  };
+  const remove = attempt(async () => {
+    await deleteMemoryAccount({
+      memoryUrl, accessToken, confirmEmail: confirmEmail.trim(), successorEmail: successor?.trim(),
+    });
+    await disconnectMemory().catch(() => undefined);
+    setStep('deleted');
+  });
 
   if (step === 'deleted') {
     return (
-      <section className="atlas-auth-form" role="status">
-        <strong>Your account has been deleted.</strong>
-        <span className="atlas-auth-note">It ends now. Its data is purged after the server’s grace period.</span>
-        <div className="atlas-auth-actions">
-          <button className="atlas-btn" type="button" onClick={onDeleted}>
-            Close
-          </button>
+      <section className="mc-flow">
+        <div className="mc-flow" role="status">
+          <p><b>Your account has been deleted.</b></p>
+          <p className="mc-muted">Nobody can sign in to it any more. The server erases its data after its waiting period, 30 days unless its owner changed that.</p>
+          <p className="mc-muted">Drafts and drawings you made here stay until you delete them too.</p>
         </div>
+        <button className="mc-primary" type="button" onClick={openWithoutMemory}>Done</button>
+        <ClearDeviceData/>
       </section>
     );
   }
 
   if (step === 'credentials') {
     return (
-      <form className="atlas-auth-form" onSubmit={signIn}>
-        <strong>Delete your Companion Memory account</strong>
-        <span className="atlas-auth-note">
-          Sign in to the account you want to delete. You will type its email again to confirm. Deleting ends the
-          account now, and its data is purged after the server’s grace period.
-        </span>
+      <form className="mc-flow" onSubmit={signIn}>
+        <p><b>Delete your Companion Memory account</b></p>
+        <p className="mc-muted">
+          Sign in to the account you want to delete. It ends at once. The server erases its data after its waiting
+          period, 30 days unless its owner changed that.
+        </p>
         <label>
           Email
           <input
@@ -110,23 +114,22 @@ export function DeleteMemoryAccount({ memoryUrl, onClose, onDeleted = onClose }:
             required
           />
         </label>
-        {error && <span className="atlas-auth-error" role="alert">{error}</span>}
-        <div className="atlas-auth-actions">
-          <button className="atlas-btn primary" type="submit" disabled={busy}>
-            {busy ? 'Signing in…' : 'Continue'}
-          </button>
-          <button className="atlas-btn ghost" type="button" onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
+        {error && <p role="alert">{error}</p>}
+        <div className="mc-row">
+          <button className="mc-primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Continue'}</button>
+          <button className="mc-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
         </div>
+        {accountPage && <a className="mc-alternative" href={accountPage} target="_blank" rel="noopener noreferrer">
+          No password? Delete it on your Memory’s account page <span aria-hidden="true">↗</span>
+        </a>}
       </form>
     );
   }
 
   return (
-    <form className="atlas-auth-form" onSubmit={remove}>
-      <strong>Confirm deletion</strong>
-      <span className="atlas-auth-note">Type {email.trim()} to delete this account. This can’t be undone from the app.</span>
+    <form className="mc-flow" onSubmit={remove}>
+      <p><b>Confirm deletion</b></p>
+      <p className="mc-muted">Type {email.trim()} to delete this account. This can’t be undone from the app.</p>
       <label>
         Email to confirm
         <input
@@ -137,14 +140,22 @@ export function DeleteMemoryAccount({ memoryUrl, onClose, onDeleted = onClose }:
           required
         />
       </label>
-      {error && <span className="atlas-auth-error" role="alert">{error}</span>}
-      <div className="atlas-auth-actions">
-        <button className="atlas-btn danger" type="submit" disabled={busy || !emailConfirmed}>
+      {successor !== null && <label>
+        Email of the person who takes over
+        <input
+          type="email"
+          autoComplete="off"
+          value={successor}
+          onChange={(event) => setSuccessor(event.target.value)}
+          required
+        />
+      </label>}
+      {error && <p role="alert">{error}</p>}
+      <div className="mc-row">
+        <button className="mc-secondary mc-danger" type="submit" disabled={busy || !emailConfirmed}>
           {busy ? 'Deleting…' : 'Delete account'}
         </button>
-        <button className="atlas-btn ghost" type="button" onClick={cancel} disabled={busy}>
-          Cancel
-        </button>
+        <button className="mc-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
       </div>
     </form>
   );

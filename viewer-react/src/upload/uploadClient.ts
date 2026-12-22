@@ -35,11 +35,11 @@
 
 import type { MediaItem } from '@companion-atlas/story';
 
+import { withoutHiddenDetails } from './cleanPhoto.js';
 import {
   describeFailure,
   type UploadCapability,
   type UploadFailure,
-  type UploadableFile,
   type UploadedMedia,
 } from './mediaUpload.js';
 
@@ -198,18 +198,31 @@ export type UploadOutcome = { ok: true; media: UploadedMedia } | { ok: false; fa
  * show either way — and only the aborted case is distinguished, because a user
  * who cancelled does not want an error message about it.
  *
- * The body is the raw file: no multipart wrapper, so `Content-Type` is the
- * file's own type and the server's allowlist reads it directly. This is also
- * what keeps the browser from base64-inflating a video by a third.
+ * The body is the file itself, less the place and camera details of a photo: no
+ * multipart wrapper, so `Content-Type` is the file's own type and the server's
+ * allowlist reads it directly. This is also what keeps the browser from
+ * base64-inflating a video by a third.
  */
 export async function uploadMedia(
-  file: UploadableFile & { slice?: unknown },
+  file: File,
   cfg: AtlasApiConfig,
   opts: UploadOptions = {},
 ): Promise<UploadOutcome> {
   const transport = opts.transport ?? xhrTransport;
+  const body = await withoutHiddenDetails(file);
+  if (!body) {
+    return {
+      ok: false,
+      failure: {
+        code: 'unsupported_type',
+        message: `Atlas could not take the hidden place and camera details out of “${file.name}”, so it was not uploaded. Save the picture as a JPEG and add that instead.`,
+      },
+    };
+  }
   let res: TransportResponse;
   try {
+    // The transport only hears of a cancel that comes after it starts.
+    if (opts.signal?.aborted) throw new UploadAborted();
     res = await transport({
       url: `${cfg.baseUrl}/media`,
       headers: {
@@ -219,7 +232,7 @@ export async function uploadMedia(
         'content-type': file.type || 'application/octet-stream',
         ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}),
       },
-      body: file as unknown as Blob,
+      body,
       signal: opts.signal,
       onProgress: opts.onProgress,
     });
@@ -231,7 +244,7 @@ export async function uploadMedia(
       ok: false,
       failure: {
         code: 'network',
-        message: `Couldn't reach the Atlas API at ${redact(cfg.baseUrl)}. The server may be down, or it may be refusing this origin (CORS) — the browser does not tell us which.`,
+        message: `Couldn't reach the Atlas API at ${redact(cfg.baseUrl)}. The server may be down, or it may be refusing this origin (CORS). The browser does not say which.`,
       },
     };
   }

@@ -32,7 +32,6 @@ import {
   validateFile,
   type UploadCapability,
   type UploadState,
-  type UploadableFile,
 } from './mediaUpload.js';
 import {
   fetchUploadCapability,
@@ -53,7 +52,7 @@ export interface MediaUploadHandle {
   /** `accept` for a file input, from the server's allowlist. */
   accept: string;
   busy: boolean;
-  upload: (file: UploadableFile) => Promise<UploadOutcome>;
+  upload: (file: File) => Promise<UploadOutcome>;
   cancel: () => void;
   reset: () => void;
 }
@@ -108,7 +107,7 @@ export function useMediaUpload(
   }, [baseUrl, token, fetchImpl]);
 
   const upload = useCallback(
-    async (file: UploadableFile): Promise<UploadOutcome> => {
+    async (file: File): Promise<UploadOutcome> => {
       const active = cfgRef.current;
       if (!active) {
         const failure = { code: 'not_configured' as const, message: NO_API_CONFIGURED };

@@ -258,9 +258,9 @@ describe('surfacing what the importer degraded', () => {
 describe('progress in words', () => {
   it('names the phase and the running count', () => {
     expect(importProgressLabel({ phase: 'memories', page: 4, loaded: 340, total: 791, done: false }))
-      .toBe('Memories — 340 of 791 · page 4');
+      .toBe('Memories: 340 of 791 · page 4');
     expect(importProgressLabel({ phase: 'places', page: 1, loaded: 12, done: true }))
-      .toBe('Places — 12');
+      .toBe('Places: 12');
   });
 
   it('has no percentage when the server reported no total', () => {
@@ -271,7 +271,7 @@ describe('progress in words', () => {
   });
 
   it('labels an export phase too', () => {
-    expect(exportProgressLabel({ phase: 'media', written: 3, total: 12, done: false })).toBe('Media — 3 of 12');
+    expect(exportProgressLabel({ phase: 'media', written: 3, total: 12, done: false })).toBe('Media: 3 of 12');
   });
 });
 
@@ -330,7 +330,6 @@ describe('exportStoryWithReport', () => {
       ok: true, mediaEventIds: ['e1'], placeIds: [], skipped: [], lossy: [], warnings: [],
       failed: [{ id: 'trip:a', reason: 'nope' }],
     } as unknown as MemoryExportResult;
-    expect(exportSummary(r)).toMatch(/1 media event/);
-    expect(exportSummary(r)).toMatch(/1 entity the server refused/);
+    expect(exportSummary(r)).toMatch(/1 item · 1 not saved/);
   });
 });

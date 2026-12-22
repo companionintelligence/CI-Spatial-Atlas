@@ -1,26 +1,37 @@
 import { useState, type FormEvent } from 'react';
 
-import { forgetHistoryGrant } from '../auth/historyGrant.js';
+import { endHistoryGrant } from '../auth/historyGrant.js';
 import { connectionUrlError, signInToMemory } from '../memory/auth.js';
+import { isNativeShell } from '../native/bridge.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
 import { historyConnectHref, memoryAddressFromInput } from './memoryConnectHref.js';
 
 /**
- * Sign the phone apps in to a Companion Memory server by its address. The address and the
- * short-lived access token go to the Keychain, so a relaunch opens the memories without asking
- * for the password again. The password is only sent to the server; it is never stored.
+ * Sign in to a Companion Memory by its address. The password goes to that server alone and is never
+ * kept. The phone apps then keep a key of their own (auth/deviceKey.ts), so the sign-in lasts. A
+ * browser tab has only the login token, which runs out after a few minutes.
+ *
+ * With `memoryUrl` it signs in again to the Memory that Atlas is already connected to.
  */
-export function ConnectToMemory() {
+export function ConnectToMemory({ memoryUrl: connected, onCancel }: { memoryUrl?: string; onCancel?: () => void }) {
   const [address, setAddress] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+
+  const openMemories = () => {
+    if (connected) window.location.reload();
+    // A sample link or an old Memory address would otherwise hide the new connection.
+    else window.location.replace(historyConnectHref(window.location.href));
+  };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const memoryUrl = memoryAddressFromInput(window.location.href, address);
-    const problem = memoryUrl ? connectionUrlError(memoryUrl) : 'Enter a Memory app URL or API address without a token.';
+    const memoryUrl = connected ?? memoryAddressFromInput(window.location.href, address);
+    const problem = !memoryUrl ? 'Enter the address of your Memory, without a password or token in it.'
+      : connected ? null : connectionUrlError(memoryUrl);
     if (!memoryUrl || problem) {
       setError(problem);
       return;
@@ -30,34 +41,44 @@ export function ConnectToMemory() {
     setError(null);
 
     try {
-      await signInToMemory({ memoryUrl, email, password });
-      // The Keychain now owns the connection. An earlier approval, a sample link, an old Memory
-      // address or an XR handoff would otherwise hide it or come back after it.
-      forgetHistoryGrant();
-      clearLocalHandoff();
-      window.location.replace(historyConnectHref(window.location.href));
+      const signedIn = await signInToMemory({ memoryUrl, email, password });
+      setPassword('');
+      if (isNativeShell()) {
+        // The new sign-in takes the place of an approval, which would come back once it ends.
+        await endHistoryGrant().catch(() => undefined);
+        await clearLocalHandoff();
+      }
+      if (!signedIn.notice) return openMemories();
+      setNotice(signedIn.notice);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
       setBusy(false);
     }
   };
 
+  if (notice) return (
+    <div className="mc-flow">
+      <p role="status">{notice}</p>
+      <button className="mc-primary" type="button" onClick={openMemories}>Open my memories</button>
+    </div>
+  );
+
   return (
     <form className="mc-flow" onSubmit={submit}>
-      <label>
-        Server address
+      {!connected && <label>
+        Memory address
         <input
           type="url"
           inputMode="url"
           autoComplete="url"
           autoCapitalize="none"
           spellCheck={false}
-          placeholder="https://memory.example.com/memory?view=list"
+          placeholder="https://memory.example.com"
           value={address}
           onChange={(event) => setAddress(event.target.value)}
           required
         />
-      </label>
+      </label>}
       <label>
         Email
         <input
@@ -78,11 +99,14 @@ export function ConnectToMemory() {
           required
         />
       </label>
-      {error && <span className="atlas-auth-error" role="alert">{error}</span>}
-      <button className="mc-primary" type="submit" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
-      <span className="mc-muted">
-        Only this server receives your password. Atlas keeps the access token in your device’s secure storage.
-      </span>
+      {error && <p role="alert">{error}</p>}
+      <div className="mc-row">
+        <button className="mc-primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        {onCancel && <button className="mc-secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button>}
+      </div>
+      <p className="mc-muted">Your password goes only to this server. {isNativeShell()
+        ? 'Atlas stays signed in with a key of its own, in this device’s secure storage, until you disconnect.'
+        : 'In a browser, this sign-in lasts a few minutes.'}</p>
     </form>
   );
 }

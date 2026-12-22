@@ -21,7 +21,8 @@
  *    is exhaustive over `ChromeSurface` and TypeScript will not let a new key
  *    go unanswered.
  *
- * Nothing in this module touches `window`; the caller passes the search string.
+ * The caller passes the search string. Only `isFramed` looks at `window`, and a
+ * test can hand its answer in.
  */
 
 /** The switch. `?embed=1` (or a bare `?embed`) puts the shell in reading mode. */
@@ -30,16 +31,16 @@ export const EMBED_PARAM = 'embed';
 /**
  * Parameters that must never survive into a shared or embedded URL.
  *
- * `memory` is a private Companion Memory address and `token` is a bearer JWT —
- * an iframe `src` lives in the *host page's* HTML, so anything in it is
- * readable by that page, by its readers, by its analytics, and by anyone the
- * page's Referer reaches. `code` and `state` are the OAuth authorization code
- * and CSRF nonce that `auth/portal.ts` reads off the redirect URL; copying a
- * link straight after signing in would otherwise publish a live, single-use
- * credential. All four are stripped on the way out *and* refused on the way in
- * (see `memoryCredentialsAllowed`).
+ * `memory` is a private Companion Memory address, `token` is a bearer JWT and
+ * `apiKey` is a key to that Memory — an iframe `src` lives in the *host page's*
+ * HTML, so anything in it is readable by that page, by its readers, by its
+ * analytics, and by anyone the page's Referer reaches. `code` and `state` are
+ * the OAuth authorization code and CSRF nonce that `auth/portal.ts` reads off the
+ * redirect URL; copying a link straight after signing in would otherwise publish a
+ * live, single-use credential. All of them are stripped on the way out *and*
+ * refused on the way in (see `memoryCredentialsAllowed`).
  */
-export const CREDENTIAL_PARAMS = ['memory', 'token', 'code', 'state'] as const;
+export const CREDENTIAL_PARAMS = ['memory', 'token', 'apiKey', 'code', 'state'] as const;
 
 /**
  * Parameters that are not secret but are noise from a failed sign-in
@@ -208,16 +209,31 @@ export function isEmbedded(search: string | URLSearchParams | null | undefined):
 }
 
 /**
+ * Is another site showing this page in a frame? That site chose the address, so
+ * leaving `embed` out of it must not get more than an embed gets.
+ */
+export function isFramed(): boolean {
+  if (typeof window === 'undefined' || !window.top || window.top === window.self) return false;
+  try {
+    return window.top.location.origin !== window.location.origin;
+  } catch {
+    return true; // Another site's window cannot be read.
+  }
+}
+
+/**
  * **The predicate.** Which surfaces of the shell may render, for this URL.
  *
  * Apply it once, at the top of `AtlasApp`, and gate each surface on its key.
  */
-export function atlasChrome(search: string | URLSearchParams | null | undefined): ChromeDecision {
-  return isEmbedded(search) ? EMBED_CHROME : APP_CHROME;
+export function atlasChrome(
+  search: string | URLSearchParams | null | undefined, framed: boolean = isFramed(),
+): ChromeDecision {
+  return framed || isEmbedded(search) ? EMBED_CHROME : APP_CHROME;
 }
 
 /**
- * Whether `?memory=` / `?token=` may be honoured at all.
+ * Whether `?memory=`, `?token=` and `?apiKey=` may be honoured at all.
  *
  * This is the explicit decision the embed forces, and it is a security one
  * rather than a cosmetic one. An iframe's `src` is written by the *embedding*
@@ -234,8 +250,10 @@ export function atlasChrome(search: string | URLSearchParams | null | undefined)
  * would be theatre — the same build serves it unembedded at the same URL.
  * An operator who does not want that must not build those vars in.
  */
-export function memoryCredentialsAllowed(search: string | URLSearchParams | null | undefined): boolean {
-  return !isEmbedded(search);
+export function memoryCredentialsAllowed(
+  search: string | URLSearchParams | null | undefined, framed: boolean = isFramed(),
+): boolean {
+  return !framed && !isEmbedded(search);
 }
 
 /**

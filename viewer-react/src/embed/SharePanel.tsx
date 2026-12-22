@@ -7,6 +7,7 @@ import {
 } from './embedUrl.js';
 import { copyWithFallback, type ClipboardLike, type CopyStatus } from './clipboard.js';
 import { systemShare, type ShareableLink } from '../native/atlasShell.js';
+import { isInstalledApp } from '../native/bridge.js';
 import { ShareIcon } from '../ui/icons.js';
 import './embed.css';
 
@@ -187,19 +188,19 @@ export function SharePanel({
           </button>
         )}
         <p className="share-note">{privateSource
-          ? 'Recipients see the demo map at this position and time. Private memories, your Memory address, and your token are not included.'
-          : 'Opens the sample map at this camera and moment.'}</p>
+          ? 'Whoever opens it sees the sample trip at this place and time. Your memories, your Memory address and your sign-in are not included.'
+          : 'Opens the map at this place and time.'}</p>
         {unsavedScenes > 0 && (
           <p className="share-refusal" role="note">
-            A link carries a view, not a document. The {unsavedScenes} {unsavedScenes === 1 ? 'scene' : 'scenes'} you
-            have written {unsavedScenes === 1 ? 'is' : 'are'} still only on this device — save the story to Companion
-            Memory, or download it, before sharing, or the person who opens this
-            will not see {unsavedScenes === 1 ? 'it' : 'them'}.
+            {unsavedScenes === 1
+              ? 'The scene you wrote is only on this device, so the link does not show it. To share it, '
+              : `The ${unsavedScenes} scenes you wrote are only on this device, so the link does not show them. To share them, `}
+            export the story and send the file.
           </p>
         )}
       </section>
 
-      <details className="share-section share-embed">
+      {!isInstalledApp() && <details className="share-section share-embed">
         <summary className="share-label" id="share-embed-label">Embed on a page</summary>
         {!embed.ok ? (
           <p className="share-refusal" role="note">{embed.message}</p>
@@ -261,12 +262,12 @@ export function SharePanel({
               </button>
             </div>
             <p className="share-note">
-              The embed is a reading surface: it hides {hiddenInEmbed().join(', ')}, and keeps the globe,
+              The embed is for reading. It hides {hiddenInEmbed().join(', ')}, and keeps the globe,
               the timeline and the story.
             </p>
           </>
         )}
-      </details>
+      </details>}
 
       {/* One status line for both controls, named by the copy message itself.
           `role="status"` so the outcome is announced, not only seen. */}

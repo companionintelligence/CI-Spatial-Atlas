@@ -62,22 +62,27 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-function storeRecord(record: StoredStory): Promise<void> {
+function changeRecords(change: (store: IDBObjectStore) => void): Promise<void> {
   return openDb().then((db) => new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error('Could not save local data for VR.')); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error('Local VR storage was interrupted.')); };
-    const store = tx.objectStore(STORE);
-    store.put(record);
+    change(tx.objectStore(STORE));
+  }));
+}
+
+/** Delete what no headset view can open any more. The hook that loads a story runs this once at launch. */
+export function dropExpiredHandoffs(): Promise<void> {
+  return changeRecords((store) => {
     const cursor = store.openCursor();
     cursor.onsuccess = () => {
       const current = cursor.result;
       if (!current) return;
-      if ((current.value as StoredStory).expiresAt < Date.now()) current.delete();
+      if ((current.value as StoredStory).expiresAt <= Date.now()) current.delete();
       current.continue();
     };
-  }));
+  }).catch(() => undefined); // Without this storage there is nothing to delete.
 }
 
 function getRecord(id: string): Promise<StoredStory | null> {
@@ -102,7 +107,7 @@ export async function writeLocalHandoff(baseStory: Story, source: StorySource, s
     scope,
     expiresAt: Date.now() + LIFETIME_MS,
   };
-  await storeRecord({ ...next, story });
+  await changeRecords((store) => { store.put({ ...next, story } satisfies StoredStory); });
   sessionStorage.setItem(MARKER_KEY, JSON.stringify(next));
 }
 
@@ -121,6 +126,10 @@ export async function readLocalHandoff(baseStory: Story, source: StorySource, me
   return loadStory(record.story);
 }
 
-export function clearLocalHandoff(): void {
+/** End this tab's handoff and delete its copy. Settles whatever happens, so callers need not wait. */
+export async function clearLocalHandoff(): Promise<void> {
+  const pending = marker();
+  if (!pending) return;
   try { sessionStorage.removeItem(MARKER_KEY); } catch { /* no marker can be read */ }
+  await changeRecords((store) => { store.delete(pending.id); }).catch(() => undefined);
 }

@@ -1,17 +1,32 @@
-import { forgetHistoryGrant, hasHistoryGrant } from '../auth/historyGrant.js';
-import { forgetMemoryConnection } from '../memory/auth.js';
-import { isNativeShell } from '../native/bridge.js';
-import { historyConnectHref } from '../ui/memoryConnectHref.js';
+import { endHistoryGrant } from '../auth/historyGrant.js';
+import { endMemoryConnection, nativeMemoryUrl } from '../memory/auth.js';
+import { historyConnectHref, memorySettingsHref } from '../ui/memoryConnectHref.js';
 import { clearLocalHandoff } from './localHandoff.js';
-import { pendingMemoryUrl } from './rememberedMemory.js';
+import { forgetMemoryUrl, pendingMemoryUrl } from './rememberedMemory.js';
 
-/** Forget the approval, or the phone apps' saved sign-in, and open Atlas without it. */
-export async function disconnectMemory(): Promise<void> {
-  if (hasHistoryGrant() && !forgetHistoryGrant()) {
-    throw new Error('Atlas couldn’t disconnect. Check the browser’s storage settings.');
-  }
-  if (isNativeShell()) await forgetMemoryConnection();
+/** A sign-in that Atlas has forgotten but could not end, and the page where the person can. */
+export interface StillListed {
+  kind: 'approval' | 'key';
+  href: string | null;
+}
+
+/**
+ * End the approval, or the phone apps' own sign-in, where it was given, and forget it here either
+ * way, along with the address. Resolves with what could not be ended. `openWithoutMemory` finishes
+ * the job.
+ */
+export async function disconnectMemory(): Promise<StillListed | null> {
+  const memoryUrl = nativeMemoryUrl();
+  const [approvalEnded, keyEnded] = await Promise.all([endHistoryGrant(), endMemoryConnection()]);
   pendingMemoryUrl(null);
-  clearLocalHandoff();
+  forgetMemoryUrl();
+  await clearLocalHandoff();
+  if (!approvalEnded) return { kind: 'approval', href: 'https://hub.ci.computer/user-settings?tab=devices' };
+  if (!keyEnded) return { kind: 'key', href: memoryUrl ? memorySettingsHref(memoryUrl, 'api-keys') : null };
+  return null;
+}
+
+/** Load Atlas again with nothing of the last connection in its address. */
+export function openWithoutMemory(): void {
   window.location.replace(historyConnectHref(window.location.href));
 }

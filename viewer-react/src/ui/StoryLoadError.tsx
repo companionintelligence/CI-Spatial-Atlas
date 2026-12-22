@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 
-import { isMemoryAuthError, nativeMemoryUrl, signInToMemory } from '../memory/auth.js';
+import { isMemoryAuthError } from '../memory/auth.js';
+import { memoryConnectAvailable } from '../memory/available.js';
 import { portalSignInAvailable, startPortalSignIn } from '../auth/portalReturn.js';
-import { DeleteMemoryAccount } from './DeleteMemoryAccount.js';
+import { AccountLinks, DeleteMemoryAccount } from './DeleteMemoryAccount.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
 import { ConnectMemorySheet } from './ConnectMemorySheet.js';
+import { ConnectToMemory } from './ConnectToMemory.js';
+import { DisconnectMemory } from './DisconnectMemory.js';
 import { historyConnectHref, memoryHost } from './memoryConnectHref.js';
-import { SAMPLE_STORY_URL } from '../story/useStory.js';
+import { SAMPLE_STORY_URL, SAVED_SIGN_IN_LATE } from '../story/useStory.js';
 import { isNativeShell } from '../native/bridge.js';
-import { disconnectMemory } from '../story/disconnectMemory.js';
 import { pendingMemoryUrl } from '../story/rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -26,13 +28,10 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
   error: string | null; memoryUrl?: string; historyScope?: boolean;
 }) {
   const authError = Boolean(memoryUrl) && isMemoryAuthError(error);
+  const [view, setView] = useState<'problem' | 'sign in' | 'deleting'>('problem');
   const [change, setChange] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [signInError, setSignInError] = useState<string | null>(null);
+  const [portalError, setPortalError] = useState<string | null>(null);
+  const canConnect = memoryConnectAvailable(env);
   // The Portal sign-in appears only when this build configures it (VITE_OIDC_*); otherwise
   // the email form is the only sign-in, as before.
   const portal = portalSignInAvailable(env);
@@ -41,28 +40,11 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
   // tab and is filed under this Memory connection (auth/portalReturn.ts).
   const beginPortalSignIn = async () => {
     if (!memoryUrl) return;
-    setSignInError(null);
+    setPortalError(null);
     try {
       await startPortalSignIn(env, memoryUrl);
     } catch (err) {
-      setSignInError(err instanceof Error ? err.message : 'Sign-in failed.');
-    }
-  };
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!memoryUrl || !email || !password) return;
-
-    setBusy(true);
-    setSignInError(null);
-
-    try {
-      await signInToMemory({ memoryUrl, email, password });
-      window.location.reload();
-    } catch (err) {
-      setSignInError(err instanceof Error ? err.message : 'Sign-in failed.');
-    } finally {
-      setBusy(false);
+      setPortalError(err instanceof Error ? err.message : 'Sign-in failed.');
     }
   };
 
@@ -70,6 +52,9 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
   sample.searchParams.set('story', SAMPLE_STORY_URL);
   const trySample = <a className="mc-sample" href={sample.href} onClick={() => pendingMemoryUrl(null)}>Explore the sample trip</a>;
   const networkIssue = /couldn.?t reach|network|cors/i.test(error ?? '');
+  const ownerMayHelp = 'Check your connection and that the server is running. If both are fine, ask its owner to let Atlas connect.';
+  const changeConnection = <button className="mc-secondary" type="button" onClick={() => setChange(true)}>Change connection</button>;
+  const changeSheet = change && <ConnectMemorySheet changing onClose={() => setChange(false)}/>;
 
   if (historyScope) {
     const expired = isMemoryAuthError(error) || /expired|connect again/i.test(error ?? '');
@@ -78,88 +63,55 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
         <section className="mc-body">
           <h1>{expired ? 'Reconnect your Memory' : 'Memory is unavailable'}</h1>
           <p role="alert">{expired ? 'Your approval needs to be renewed. Choose your Memory in Companion and return here.'
-            : networkIssue ? 'Check your connection. If the server is online, ask its owner to allow this Atlas address in the Memory app settings.'
-            : error ?? 'Check your connection and try again.'}</p>
+            : networkIssue ? ownerMayHelp : error ?? 'Check your connection and try again.'}</p>
           {!expired && <button className="mc-primary" type="button" onClick={retry}>Try again</button>}
-          {expired ? <HistoryGrantConnect renewal /> :
-            <button className="mc-secondary" type="button" onClick={() => setChange(true)}>Change connection</button>}
+          {expired ? <HistoryGrantConnect renewal/> : changeConnection}
+          <DisconnectMemory/>
           {trySample}
+          <AccountLinks memoryUrl={memoryUrl}/>
         </section>
-        {change && <ConnectMemorySheet onClose={() => setChange(false)} />}
+        {changeSheet}
       </main>
     );
   }
 
+  const late = error === SAVED_SIGN_IN_LATE;
+  // A Memory that the build names would only come back.
+  const canDisconnect = late || (memoryUrl !== undefined && memoryUrl !== env.VITE_MEMORY_URL);
+
   return (
     <main className="mc-recovery">
       <section className="mc-body">
-        <h1>{authError ? 'Sign in to Memory' : memoryUrl ? 'Couldn’t reach Memory' : 'Couldn’t load this story'}</h1>
+        <h1>{late ? 'Looking for your memories' : authError ? 'Sign in to Memory'
+          : memoryUrl ? 'Couldn’t reach Memory' : 'Couldn’t load this story'}</h1>
         {memoryUrl && <p>Server <b>{memoryHost(memoryUrl)}</b></p>}
-        {!deleting && !open && (
+        {view === 'problem' && (
           <div className="mc-flow">
-            <p role="alert">{authError
-              ? 'Sign in to this server, or change the connection to use Companion approval.'
-              : memoryUrl && networkIssue ? 'Check the server address and connection. The server must allow access from this Atlas app.'
-              : error ?? 'Check the link and try again.'}</p>
-            {authError && portal && <button className="mc-primary" type="button" onClick={() => void beginPortalSignIn()}>
+            <p role="alert">{!canConnect || !authError ? memoryUrl && networkIssue ? ownerMayHelp : error ?? 'Check the link and try again.'
+              : env.VITE_MEMORY_URL ? 'Sign in to this server to see your memories.'
+              : isNativeShell() ? 'Sign in to this server again, or change the connection to use Companion approval.'
+              : 'Sign in to this server, or change the connection to use Companion approval, which lasts longer.'}</p>
+            {authError && canConnect && portal && <button className="mc-primary" type="button" onClick={() => void beginPortalSignIn()}>
               Sign in with Companion
             </button>}
-            {authError && <button className={portal ? 'mc-secondary' : 'mc-primary'} type="button" onClick={() => setOpen(true)}>
+            {authError && canConnect && <button className={portal ? 'mc-secondary' : 'mc-primary'} type="button" onClick={() => setView('sign in')}>
               Sign in to Companion Memory
             </button>}
-            {signInError && <p role="alert">{signInError}</p>}
-            <button className={authError ? 'mc-secondary' : 'mc-primary'} type="button" onClick={retry}>Try again</button>
-            {memoryUrl && <button className="mc-secondary" type="button" onClick={() => setChange(true)}>Change connection</button>}
-            {/* A saved sign-in comes back at every launch, so this page has to be able to end it. */}
-            {nativeMemoryUrl() && <button className="mc-secondary" type="button" onClick={() => void disconnectMemory()}>Disconnect</button>}
+            {portalError && <p role="alert">{portalError}</p>}
+            <button className={authError && canConnect ? 'mc-secondary' : 'mc-primary'} type="button" onClick={retry}>Try again</button>
+            {memoryUrl && canConnect && changeConnection}
+            {canDisconnect && <DisconnectMemory/>}
             {trySample}
-            {authError && memoryUrl && <details>
+            {authError && canConnect && <details>
               <summary>Account options</summary>
-              <button className="mc-secondary" type="button" onClick={() => setDeleting(true)}>Delete my account</button>
+              <button className="mc-secondary" type="button" onClick={() => setView('deleting')}>Delete my account</button>
             </details>}
           </div>
         )}
-        {authError && open && (
-          <form className="mc-flow" onSubmit={submit}>
-            <label>
-              Email
-              <input
-                type="email"
-                autoComplete="username"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </label>
-            {signInError && <span className="atlas-auth-error" role="alert">{signInError}</span>}
-            <div className="mc-row">
-              <button className="mc-primary" type="submit" disabled={busy}>
-                {busy ? 'Signing in…' : 'Sign in'}
-              </button>
-              <button className="mc-secondary" type="button" onClick={() => setOpen(false)} disabled={busy}>
-                Cancel
-              </button>
-            </div>
-            <span className="mc-muted">{isNativeShell()
-              ? 'Only this server receives your password. Atlas keeps the access token in your device’s secure storage.'
-              : 'Your access token stays in this browser tab and is never added to the URL.'}</span>
-          </form>
-        )}
-        {authError && deleting && memoryUrl && (
-          <DeleteMemoryAccount memoryUrl={memoryUrl} onClose={() => setDeleting(false)} />
-        )}
+        {view === 'sign in' && memoryUrl && <ConnectToMemory memoryUrl={memoryUrl} onCancel={() => setView('problem')}/>}
+        {view === 'deleting' && memoryUrl && <DeleteMemoryAccount memoryUrl={memoryUrl} onClose={() => setView('problem')}/>}
       </section>
-      {change && <ConnectMemorySheet onClose={() => setChange(false)} />}
+      {changeSheet}
     </main>
   );
 }

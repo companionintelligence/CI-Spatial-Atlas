@@ -258,7 +258,7 @@ describe('import: places', () => {
 
 describe('import: degraded servers', () => {
   it('returns a valid, empty, connected story for a zero-result archive', async () => {
-    // The exact shape verify_empty.ts documents: totalCount 0, no edges.
+    // The shape Memory answers with when nothing matches: totalCount 0, no edges.
     mem = await startFakeMemory({ mode: 'empty' });
 
     const r = await importFromMemory({ url: mem.url });
@@ -294,7 +294,7 @@ describe('import: degraded servers', () => {
 
     expect(r.connected).toBe(true);
     expect(r.story.media).toHaveLength(1);
-    expect(r.warnings.join(' ')).toMatch(/does not expose .?EventType.metadata/i);
+    expect(r.warnings.join(' ')).toMatch(/does not give Atlas the metadata/i);
     // One probe, one retry — and no saved-story pass, since it needs metadata.
     expect(mem.searches).toHaveLength(2);
 

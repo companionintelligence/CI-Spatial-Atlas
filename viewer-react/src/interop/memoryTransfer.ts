@@ -104,7 +104,7 @@ export function parseMemoryFilter(draft: MemoryFilterDraft): ParsedMemoryFilter 
   ];
   const filled = edges.filter((e) => draft[e.key].trim() !== '');
   if (filled.length > 0 && filled.length < 4) {
-    problems.push('Give all four edges of the area, or none — a partial box would import everything.');
+    problems.push('Give all four edges of the area, or none.');
   } else if (filled.length === 4) {
     const values: number[] = [];
     for (const e of edges) {
@@ -151,7 +151,7 @@ export function importProgressLabel(p: MemoryImportProgress): string {
   // Page number only once it means something. "(page 1)" on every one-page
   // import is noise that trains the eye to skip the whole line.
   const page = p.page > 1 ? ` · page ${p.page}` : '';
-  return `${what} — ${count}${page}`;
+  return `${what}: ${count}${page}`;
 }
 
 /** 0–100 for a determinate bar, or null when the server reported no total (in
@@ -165,7 +165,7 @@ export function importProgressPercent(p: MemoryImportProgress): number | null {
 
 export function exportProgressLabel(p: MemoryExportProgress): string {
   const what = p.phase === 'story' ? 'Story' : p.phase === 'media' ? 'Media' : 'Places';
-  return `${what} — ${p.written} of ${p.total}`;
+  return `${what}: ${p.written} of ${p.total}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -198,16 +198,16 @@ export function importSummary(r: MemoryImport): string {
  */
 export function truncationNote(r: MemoryImport): string | null {
   if (!r.stats.truncated) return null;
-  return `This is a partial import — it stopped at ${plural(r.stats.pages, 'page')}. ` +
+  return `This is a partial import. It stopped at ${plural(r.stats.pages, 'page')}. ` +
     'Narrow the dates or the area to bring in the rest.';
 }
 
 export function exportSummary(r: MemoryExportResult): string {
   if (!r.ok) return r.error ?? 'Companion Memory did not confirm the save.';
   const parts = ['Saved to Companion Memory'];
-  if (r.mediaEventIds.length) parts.push(plural(r.mediaEventIds.length, 'media event'));
-  if (r.placeIds.length) parts.push(plural(r.placeIds.length, 'place row'));
-  if (r.failed.length) parts.push(`${plural(r.failed.length, 'entity', 'entities')} the server refused`);
+  if (r.mediaEventIds.length) parts.push(plural(r.mediaEventIds.length, 'item'));
+  if (r.placeIds.length) parts.push(plural(r.placeIds.length, 'place'));
+  if (r.failed.length) parts.push(`${r.failed.length} not saved`);
   return parts.join(' · ');
 }
 

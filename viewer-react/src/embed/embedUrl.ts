@@ -269,10 +269,13 @@ export function embedLink(target: ShareTarget): ShareLink {
   return { ok: true, url: readableCommas(url).toString() };
 }
 
-/** An embed URL → the full-application URL, for the embed bar's way out. */
+/**
+ * An embed URL → the full-application URL, for the embed bar's way out. The page
+ * around the embed wrote that URL, so a Memory it names does not come along.
+ */
 export function appLink(href: string): string {
   try {
-    const url = new URL(href);
+    const url = stripForSharing(new URL(href));
     url.searchParams.delete(EMBED_PARAM);
     return url.toString();
   } catch {
