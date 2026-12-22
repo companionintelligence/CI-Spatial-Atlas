@@ -1,10 +1,10 @@
 {
   "name": "@companion-atlas/viewer-react",
-  "version": "0.3.3",
+  "version": "1.0.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
-  "description": "Consolidated Companion Atlas viewer — Resium (React+Cesium) for desktop/mobile, R3F for WebXR. Phase-1 scaffold (see README).",
+  "description": "The Companion Atlas viewer: Resium (React and Cesium) on computers, phones and tablets, and React Three Fiber in a headset.",
   "scripts": {
     "predev": "npm run build --prefix ../packages/story-schema",
     "dev": "vite --host 127.0.0.1 --port 4174",
