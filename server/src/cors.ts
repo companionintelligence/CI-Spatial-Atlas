@@ -43,6 +43,11 @@ const DEV_ORIGINS = [
   'http://127.0.0.1:8080',
 ];
 
+/** What a browser sends for a page with no origin of its own, such as a sandboxed
+ *  frame on any site. Listing it would open the API to all of them, so it is never
+ *  accepted from `ATLAS_CORS_ORIGINS`. */
+const OPAQUE_ORIGIN = 'null';
+
 export interface CorsPolicy {
   /** Exact origins that may call the API from a browser. Empty means none. */
   origins: string[];
@@ -62,7 +67,8 @@ export interface CorsPolicy {
 export function corsPolicyFromEnv(env: NodeJS.ProcessEnv = process.env): CorsPolicy {
   const raw = env.ATLAS_CORS_ORIGINS?.trim();
   if (raw) {
-    const origins = raw.split(',').map((s) => s.trim()).filter(Boolean).map(normaliseOrigin);
+    const origins = raw.split(',').map((s) => s.trim()).filter(Boolean).map(normaliseOrigin)
+      .filter((origin) => origin !== OPAQUE_ORIGIN);
     return { origins, explicit: true };
   }
   const dev = env.NODE_ENV === 'development' || env.NODE_ENV === 'test';
@@ -74,11 +80,18 @@ export function corsPolicyFromEnv(env: NodeJS.ProcessEnv = process.env): CorsPol
  * trailing slash in the variable must not silently disable a deployment's CORS.
  * Anything that is not a parseable absolute URL is left alone so it fails the
  * exact match rather than being coerced into matching something.
+ *
+ * The native shells load the viewer from a custom scheme (`capacitor://localhost`
+ * on iOS, `tauri://localhost` on macOS and Linux). Their web views send that as
+ * the `Origin`, but `URL.origin` calls every custom scheme opaque and gives the
+ * string `"null"`, so the origin is put together from its parts instead.
  */
 function normaliseOrigin(value: string): string {
   if (value === '*') return value;
   try {
-    return new URL(value).origin;
+    const url = new URL(value);
+    if (url.origin !== OPAQUE_ORIGIN) return url.origin;
+    return url.host ? `${url.protocol}//${url.host}` : value;
   } catch {
     return value;
   }
