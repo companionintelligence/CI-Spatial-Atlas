@@ -13,7 +13,7 @@
 /** The subset of a CZML packet this decision reads. */
 export interface CzmlLike {
   id?: unknown;
-  path?: unknown;
+  position?: unknown;
   model?: unknown;
   polyline?: unknown;
   polygon?: unknown;
@@ -42,11 +42,11 @@ export function keepForGlobe(
   // timeline to scrub.
   if (packet.id === 'document') return true;
 
-  // Authored tracks and 3D models have never had a pin equivalent.
-  if (packet.path !== undefined || packet.model !== undefined) return true;
+  // 3D models and the moving point of a track have never had a pin equivalent.
+  if (packet.model !== undefined || (packet.position as { epoch?: unknown } | undefined)?.epoch !== undefined) return true;
 
   // Neither has any drawn geometry: the pin layer draws points and its own
-  // journey route, never a story's polylines or polygons.
+  // journey route, never a story's tracks, polylines or polygons.
   if (packet.polyline !== undefined || packet.polygon !== undefined) return true;
 
   // A photo/video's image is opt-in — see the doc comment above.

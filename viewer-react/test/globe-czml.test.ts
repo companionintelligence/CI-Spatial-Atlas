@@ -17,7 +17,7 @@ describe('keepForGlobe', () => {
   });
 
   it('keeps tracks and 3D models, as it always did', () => {
-    expect(keepForGlobe({ id: 't', path: {} }, NONE)).toBe(true);
+    expect(keepForGlobe({ id: 't', position: { epoch: '2026-01-01T00:00:00Z', cartographicDegrees: [0, 7, 46, 0] }, point: {} }, NONE)).toBe(true);
     expect(keepForGlobe({ id: 'm', model: {} }, NONE)).toBe(true);
   });
 
@@ -95,6 +95,12 @@ describe('an imported KML story survives the filter', () => {
     for (const item of items) {
       expect(kept, `${item.type} ${item.id} must reach the globe`).toContain(item.id);
     }
+  });
+
+  it('draws all of a track: its moving point, its whole way and every piece of it', () => {
+    const path = [0, 1, 2, 3].map((i) => ({ lat: 64.1 + i / 100, lon: -21.9, time: `2026-01-01T09:0${i}:00Z` }));
+    const { czml } = storyToCzml({ ...story, items: [{ id: 't', type: 'track', path }] } as Story);
+    expect(czml.filter((p) => keepForGlobe(p, NONE)).map((p) => p.id)).toEqual(['document', 't', 't#way', 't#0', 't#1', 't#2']);
   });
 
   it('renders the shapes even when nothing is declared a passthrough', () => {

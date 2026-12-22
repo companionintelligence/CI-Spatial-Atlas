@@ -30,7 +30,7 @@ export const Iso8601 = z.string().min(1).refine((v) => !Number.isNaN(Date.parse(
   message: 'must be a parseable date/time',
 });
 
-/** WGS84 geographic point. `height` is metres above the ellipsoid. */
+/** WGS84 geographic point. `height` is metres above the ellipsoid. Atlas draws pins, walks and rides on the ground whatever it says; see ./ground. */
 export const GeoPoint = z.object({
   lat: z.number(),
   lon: z.number(),

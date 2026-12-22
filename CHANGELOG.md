@@ -44,7 +44,11 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A guided journey over a map without scenes flies as near to each stop as the next one allows. Every stop was seen from 90 km up, so the places of one city looked alike.
 - Seen at a slant, the land no longer falls into lighter and darker squares.
 - On a phone held sideways, a guided journey keeps clear of the camera. "Use offline map" no longer hides behind an open memory.
-- A map whose places share one time zone shows their local time in every view. Without an open memory, the time bar showed UTC.
+- After a slow start, the globe gets its offline map as soon as that has loaded. It stayed without one until the next start.
+- A map whose places and recordings share one time zone shows their local time in every view. Without an open memory, the time bar showed UTC.
+- A recorded walk, ride or flight shows its whole way as soon as its file is open, and in full color the part already traveled. It opened as a single dot.
+- Walks, routes and places whose file gives elevations lie on the map. In the mountains they hung high above it. Flights keep their height.
+- **Fit all** goes closer to a small map, which was never shown from less than 35 km.
 - Map credits show in full on phones, and the controls keep clear of them.
 - Photo cards on the globe no longer slip under the title of the journey, and cards within one city say what each photo shows.
 - The North Pole no longer looks like a hole in the map.
@@ -56,7 +60,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Notes from two maps no longer replace each other when you bring one map into another, and two open windows of Atlas keep each other's notes and scenes.
 - Two files no longer hide each other when their names are dates or in a script such as Japanese or Cyrillic, when they have the same name, or when their places carry the same ids.
 - A map that you exported with a saved view opens with all its places, not only that view. A view that you saved also has a place on the map and in VR.
-- A very long track, such as a day and a half with a point for each second, no longer stops Atlas.
+- A very long track, such as a day and a half with a point for each second, no longer stops Atlas, and recordings of a few hours no longer slow the map.
 - A story opened from a link stays apart from your own map. It showed your notes and scenes, and what you drew on it went into your map.
 - A pin, line or area drawn from far away was saved more than a kilometer below the ground.
 - A click on a note opens all of it without the drawing tools.

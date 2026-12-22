@@ -138,12 +138,7 @@ export function TimeMachine({
   const [hover, setHover] = useState<{ ms: number; index: number } | null>(null);
   const drag = useRef<{ pointer: number; origin: number; last: number } | null>(null);
   const stops = useMemo(() => timeStops(model.memories.filter(canLocate), start, stop), [model.memories, start, stop]);
-  // A walk or a weekend has one local time, whatever part of the globe is in view. A trip across zones has none.
-  const commonZone = useMemo(() => {
-    const zones = new Set(model.memories.filter(canLocate).map(m => m.timeZone));
-    return zones.size === 1 ? [...zones][0] : undefined;
-  }, [model.memories]);
-  const timeZone = searchedPlace ? photoZone(searchedPlace.lat, searchedPlace.lon) : activeMemory?.timeZone ?? commonZone;
+  const timeZone = searchedPlace ? photoZone(searchedPlace.lat, searchedPlace.lon) : activeMemory?.timeZone ?? model.timeline.timeZone;
   const marks = useMemo(() => rulerLabels(stops, start, stop, width, beats, timeZone), [stops, start, stop, width, beats, timeZone]);
   const dots = useMemo(() => groupStops(stops, start, stop, width, beats), [stops, start, stop, width, beats]);
 

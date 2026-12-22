@@ -15,6 +15,7 @@
  * would silently produce an empty file for exactly the pipeline-built stories
  * users most want to share.
  */
+import { hasHeights, liesOnGround } from './ground.js';
 import { cssToKmlColor } from './kml.js';
 import { storyEntities } from './normalize.js';
 import type { GeoPath, GeoPoint, Item, Story, TimeSpec, TrackSample } from './schema.js';
@@ -193,9 +194,6 @@ function pointCoord(p: GeoPoint): string {
   return p.height != null ? `${p.lon},${p.lat},${p.height}` : `${p.lon},${p.lat}`;
 }
 
-const hasHeights = (path: { height?: number }[]): boolean =>
-  path.some((p) => p.height != null && p.height !== 0);
-
 /** KML rings must repeat the opening vertex. `GeoPath` stores them open — see
  *  the note on `GeoPath` — so close them on the way out. */
 function closeRing(ring: GeoPath): GeoPath {
@@ -370,13 +368,11 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
       }
       case 'line': {
         const styleId = styles.add(lineStyleXml(item.color, item.width));
-        const withHeight = hasHeights(item.positions);
-        const clamped = item.clampToGround ?? !withHeight;
         placemarks.push(
           placemarkHead(item, styleId) +
             '    <LineString>\n' +
-            altitudeXml(clamped, true) +
-            `      <coordinates>${coordList(item.positions, withHeight && !clamped)}</coordinates>\n` +
+            altitudeXml(liesOnGround(item), true) +
+            `      <coordinates>${coordList(item.positions, hasHeights(item.positions))}</coordinates>\n` +
             '    </LineString>\n  </Placemark>\n',
         );
         break;
@@ -386,9 +382,9 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
         const withHeight = hasHeights(item.positions);
         const clamped = item.clampToGround ?? !withHeight;
         let geom = '    <Polygon>\n' + altitudeXml(clamped, true);
-        geom += `      <outerBoundaryIs><LinearRing><coordinates>${coordList(closeRing(item.positions), withHeight && !clamped)}</coordinates></LinearRing></outerBoundaryIs>\n`;
+        geom += `      <outerBoundaryIs><LinearRing><coordinates>${coordList(closeRing(item.positions), withHeight)}</coordinates></LinearRing></outerBoundaryIs>\n`;
         for (const hole of item.holes ?? []) {
-          geom += `      <innerBoundaryIs><LinearRing><coordinates>${coordList(closeRing(hole), withHeight && !clamped)}</coordinates></LinearRing></innerBoundaryIs>\n`;
+          geom += `      <innerBoundaryIs><LinearRing><coordinates>${coordList(closeRing(hole), withHeight)}</coordinates></LinearRing></innerBoundaryIs>\n`;
         }
         geom += '    </Polygon>\n';
         placemarks.push(placemarkHead(item, styleId) + geom + '  </Placemark>\n');
@@ -399,7 +395,7 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
         // Sort a copy: the CZML converter does the same, and an out-of-order
         // `<when>` list makes Google Earth's time slider jump backwards.
         const path = [...item.path].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-        placemarks.push(placemarkHead(item, styleId) + trackGeometry(path, trackAs) + '  </Placemark>\n');
+        placemarks.push(placemarkHead(item, styleId) + trackGeometry(path, trackAs, liesOnGround({ ...item, path })) + '  </Placemark>\n');
         break;
       }
       case 'model':
@@ -436,7 +432,8 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
   );
 }
 
-function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString'): string {
+/** On the ground a reader ignores the heights, but they stay in the file. */
+function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString', onGround: boolean): string {
   const withHeight = hasHeights(path);
   if (trackAs === 'LineString') {
     // The fallback: one interval for the whole path, every intermediate
@@ -447,7 +444,7 @@ function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString'):
     return (
       `    <TimeSpan><begin>${iso(first.time)}</begin><end>${iso(last.time)}</end></TimeSpan>\n` +
       '    <LineString>\n' +
-      altitudeXml(!withHeight, true) +
+      altitudeXml(onGround, true) +
       `      <coordinates>${coords}</coordinates>\n` +
       '    </LineString>\n'
     );
@@ -455,7 +452,7 @@ function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString'):
   // The gx:Track content model is all `<when>` then all `<gx:coord>`; Google
   // Earth also tolerates them interleaved, but the grouped form is what the
   // gx schema and libkml expect, so emit that.
-  let out = '    <gx:Track>\n' + altitudeXml(!withHeight, false);
+  let out = '    <gx:Track>\n' + altitudeXml(onGround, false);
   for (const s of path) out += `      <when>${iso(s.time)}</when>\n`;
   // `gx:coord` is SPACE separated — unlike `<coordinates>` two lines above.
   for (const s of path) out += `      <gx:coord>${withHeight ? `${s.lon} ${s.lat} ${s.height ?? 0}` : `${s.lon} ${s.lat}`}</gx:coord>\n`;

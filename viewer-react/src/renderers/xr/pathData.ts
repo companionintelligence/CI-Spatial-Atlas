@@ -1,5 +1,5 @@
 /** Located Story lines that the immersive globe can draw in player space. */
-import { storyEntities, type Story } from '@companion-atlas/story';
+import { liesOnGround, storyEntities, type Story } from '@companion-atlas/story';
 import { EARTH_RADIUS_M } from './worldTransform.js';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { travelLegs, type TravelLeg } from '../../story/travel.js';
@@ -34,9 +34,9 @@ function sampled(points: readonly PathPoint[]): PathPoint[] {
 export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory[], legs?: TravelLeg[]): StoryPath[] {
   const result: StoryPath[] = [];
   let segments = 0;
-  const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2) => {
+  const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2, onGround = false) => {
     if (raw.length < 2 || segments >= MAX_SEGMENTS) return;
-    const points = sampled(raw);
+    const points = onGround ? sampled(raw).map(({ lat, lon }) => ({ lat, lon })) : sampled(raw);
     const needed = points.length - 1 + Number(closed);
     if (segments + needed > MAX_SEGMENTS) return;
     result.push({ id, title: title || 'Imported route', color: color && HEX.test(color) ? color : '#e8f2f4', points, closed, width });
@@ -44,12 +44,12 @@ export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory
   };
 
   for (const item of storyEntities(story)) {
-    if (item.type === 'track') add(item.id, item.title, item.color, item.path, false, 3);
-    if (item.type === 'line') add(item.id, item.title, item.color, item.positions, false, item.width ?? 2);
+    if (item.type === 'track') add(item.id, item.title, item.color, item.path, false, 3, liesOnGround(item));
+    if (item.type === 'line') add(item.id, item.title, item.color, item.positions, false, item.width ?? 2, liesOnGround(item));
     if (item.type === 'polygon') {
       if ((item.outlineWidth ?? 2) > 0) {
-        add(item.id, item.title, item.outlineColor, item.positions, true, item.outlineWidth ?? 2);
-        item.holes?.forEach((ring, i) => add(`${item.id}:hole:${i}`, item.title, item.outlineColor, ring, true, item.outlineWidth ?? 2));
+        add(item.id, item.title, item.outlineColor, item.positions, true, item.outlineWidth ?? 2, item.clampToGround);
+        item.holes?.forEach((ring, i) => add(`${item.id}:hole:${i}`, item.title, item.outlineColor, ring, true, item.outlineWidth ?? 2, item.clampToGround));
       }
     }
   }

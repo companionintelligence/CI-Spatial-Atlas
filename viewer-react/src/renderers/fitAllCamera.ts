@@ -1,5 +1,10 @@
 import * as Cesium from 'cesium';
 
+/** The nearest that a fit goes, in metres: one place and what is around it, or as far as the open
+ * satellite map has to be from a wide screen to be clear. At a start no map is there yet to ask. */
+const nearest = ({ clientWidth, clientHeight }: HTMLCanvasElement) =>
+  Math.max(12_000, 6.4 * Math.max(clientWidth, clientHeight));
+
 /** Project the limb of the ellipsoid into the actual perspective frustum.
  * The angular radius of the visible disc is asin(radius / cameraDistance).
  * Fitting a sphere around just the pins can crop most of a continent, or
@@ -33,7 +38,7 @@ export function fitAllCamera(viewer: Cesium.Viewer, positions: Cesium.Cartesian3
     const sourceHeight = bounds.north - bounds.south;
     // A tight rectangle puts extreme points under the rail or on the canvas
     // edge, especially in a wide desktop view. Leave them readable margins.
-    const minSpan = Cesium.Math.toRadians(1);
+    const minSpan = Cesium.Math.toRadians(nearest(scene.canvas) * 1.2 / 111_320);
     const width = Math.min(Cesium.Math.TWO_PI, Math.max(minSpan, sourceWidth * (aspect > 1 ? 1.2 : 1.08)));
     // The top of a desktop map sits under the global header and story count.
     // Give northern labels room below those overlays when fitting a long route.
@@ -77,10 +82,12 @@ export function fitAllCamera(viewer: Cesium.Viewer, positions: Cesium.Cartesian3
       return;
     }
     // A fixed multiple of the sphere radius can crop an intercontinental
-    // route on a narrow screen. Range 0 lets Cesium fit it to the frustum.
-    // Keep a usable minimum distance for a single point or a tiny cluster.
+    // route on a narrow screen, so fit it to the frustum, with a margin:
+    // the ends of a route otherwise touch the edges of the screen.
     const portrait = scene.canvas.clientHeight > scene.canvas.clientWidth;
-    const range = sphere.radius * 3 < 35_000 ? 35_000 : 0;
+    const { fovy = Math.PI / 3, aspectRatio = 1 } = camera.frustum as Partial<Cesium.PerspectiveFrustum>;
+    const fitted = 1.1 * sphere.radius / (Math.tan(fovy / 2) * Math.min(1, aspectRatio));
+    const range = Math.max(nearest(scene.canvas), fitted);
     void camera.flyToBoundingSphere(sphere, {
       duration: reduceMotion ? 0 : 1.6,
       offset: new Cesium.HeadingPitchRange(0, portrait ? -Math.PI / 2 : -Math.PI / 3, range),

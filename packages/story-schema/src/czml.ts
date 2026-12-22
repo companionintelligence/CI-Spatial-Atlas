@@ -9,7 +9,8 @@
  * Gaussian splats and 3D Tiles are NOT expressible in CZML; they are returned
  * separately in `tilesets` for the viewer to add as `Cesium3DTileset`s.
  */
-import type { GeoPath, Item, Story, TimeSpec, TrackSample } from './schema.js';
+import type { GeoPath, GeoPoint, Item, Story, TimeSpec, TrackSample } from './schema.js';
+import { hasHeights, liesOnGround, metresBetween, standsOnGround } from './ground.js';
 import { storyEntities, timelineBounds } from './normalize.js';
 
 export interface CzmlPacket {
@@ -21,7 +22,6 @@ export interface CzmlPacket {
   point?: unknown;
   billboard?: unknown;
   label?: unknown;
-  path?: unknown;
   polyline?: unknown;
   polygon?: unknown;
   model?: unknown;
@@ -75,6 +75,10 @@ function pacedMultiplier(startIso: string, stopIso: string): number {
   return Math.max(1, spanSec / PLAYBACK_SECONDS);
 }
 
+/** How many pieces all tracks together are lit up in as time passes, and the most for one of them. */
+const TRACK_PIECES = 1_200;
+const PIECES_PER_TRACK = 80;
+
 export function storyToCzml(story: Story): CzmlResult {
   const bounds = timelineBounds(story);
   const docInterval = `${iso(bounds.start)}/${iso(bounds.stop)}`;
@@ -99,8 +103,11 @@ export function storyToCzml(story: Story): CzmlResult {
 
   const czml: CzmlPacket[] = [documentPacket];
   const tilesets: TilesetRef[] = [];
+  const entities = storyEntities(story);
+  const tracks = entities.reduce((n, item) => n + Number(item.type === 'track'), 0);
+  const pieces = Math.max(1, Math.min(PIECES_PER_TRACK, Math.floor(TRACK_PIECES / Math.max(1, tracks))));
 
-  for (const item of storyEntities(story)) {
+  for (const item of entities) {
     switch (item.type) {
       case 'photo':
       case 'video': {
@@ -115,8 +122,8 @@ export function storyToCzml(story: Story): CzmlResult {
           // A billboard needs a *loadable* image; otherwise place a point so an
           // unresolved URI (ci-memory://…) doesn't trigger a fetch error.
           ...(isLoadableImage(img)
-            ? { billboard: { image: img, scale: 0.5, verticalOrigin: 'BOTTOM' } }
-            : { point: { pixelSize: 10, color: cssToRgba('#39c0ff') } }),
+            ? { billboard: { image: img, scale: 0.5, verticalOrigin: 'BOTTOM', ...standing(pos) } }
+            : { point: { pixelSize: 10, color: cssToRgba('#39c0ff'), ...standing(pos) } }),
         });
         // Either a photo or a video may carry a linked reconstruction.
         if (item.derived3d) {
@@ -137,7 +144,7 @@ export function storyToCzml(story: Story): CzmlResult {
           description: item.description,
           availability: availability(item.time, docInterval),
           position: { cartographicDegrees: [item.position.lon, item.position.lat, item.position.height ?? 0] },
-          point: { pixelSize: 12, color: cssToRgba(item.color ?? '#ff4444') },
+          point: { pixelSize: 12, color: cssToRgba(item.color ?? '#ff4444'), ...standing(item.position) },
         });
         break;
       }
@@ -147,7 +154,7 @@ export function storyToCzml(story: Story): CzmlResult {
           name: item.title ?? item.id,
           availability: availability(item.time, docInterval),
           position: { cartographicDegrees: [item.position.lon, item.position.lat, item.position.height ?? 0] },
-          label: { text: item.text, font: '14px sans-serif', showBackground: true },
+          label: { text: item.text, font: '14px sans-serif', showBackground: true, ...standing(item.position) },
         });
         break;
       }
@@ -158,18 +165,19 @@ export function storyToCzml(story: Story): CzmlResult {
         // A single-sample track has no span — extend availability to the doc stop
         // so the entity stays visible instead of flashing for zero seconds.
         const last = path.length > 1 ? iso(path[path.length - 1]!.time) : iso(bounds.stop);
-        const trailTime = Math.max(0, (Date.parse(last) - Date.parse(first)) / 1000);
+        const onGround = liesOnGround({ ...item, path });
+        const color = item.color ?? '#39c0ff';
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
           availability: `${first}/${last}`,
-          position: { epoch: first, cartographicDegrees: relativeSamples(path) },
-          // Cesium otherwise shows only its short default trail. A track from
-          // an imported GPX should grow as time plays and remain wholly visible
-          // at the end, including the route between its waypoints.
-          path: { material: { solidColor: { color: cssToRgba(item.color ?? '#39c0ff') } }, width: 3, leadTime: 0, trailTime },
-          point: { pixelSize: 8, color: cssToRgba(item.color ?? '#39c0ff') },
+          position: { epoch: first, cartographicDegrees: relativeSamples(path, onGround) },
+          point: {
+            pixelSize: 9, color: cssToRgba(color), outlineColor: cssToRgba('#ffffff'), outlineWidth: 2,
+            ...(onGround ? { heightReference: 'CLAMP_TO_GROUND' } : {}),
+          },
         });
+        czml.push(...trackLines(item.id, item.title ?? item.id, path, color, onGround, pieces));
         break;
       }
       case 'line': {
@@ -177,7 +185,7 @@ export function storyToCzml(story: Story): CzmlResult {
         // top-level `position` — set the latter and Cesium draws nothing while
         // reporting no error, because the polyline graphic simply has no
         // hierarchy to build from.
-        const clamp = item.clampToGround ?? !hasHeights(item.positions);
+        const clamp = liesOnGround(item);
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
@@ -273,14 +281,74 @@ export function storyToCzml(story: Story): CzmlResult {
   return { czml, tilesets: dedupedTilesets };
 }
 
+const standing = (p: GeoPoint): { heightReference?: string } => (standsOnGround(p) ? { heightReference: 'CLAMP_TO_GROUND' } : {});
+
 /** CZML sampled positions are [secondsFromEpoch, lon, lat, height, …]. */
-function relativeSamples(path: TrackSample[]): number[] {
+function relativeSamples(path: TrackSample[], onGround: boolean): number[] {
   const epoch = new Date(path[0].time).getTime();
   const out: number[] = [];
   for (const s of path) {
-    out.push((new Date(s.time).getTime() - epoch) / 1000, s.lon, s.lat, s.height ?? 0);
+    out.push((new Date(s.time).getTime() - epoch) / 1000, s.lon, s.lat, onGround ? 0 : s.height ?? 0);
   }
   return out;
+}
+
+/**
+ * The lines of a track: its whole way, softly, so that a file shows where it
+ * goes as soon as it is open, and over it in full color what is already behind
+ * the traveler. Cesium's own `path` can grow too, but works through every
+ * sample again on every frame, which a phone cannot do for an afternoon's ride.
+ * These lines never change. Each piece only appears when its time has come.
+ */
+function trackLines(id: string, name: string, path: TrackSample[], color: string, onGround: boolean, pieces: number): CzmlPacket[] {
+  const line = spaced(path);
+  if (line.length < 2) return [];
+  const polyline = (from: number, to: number, opacity: number) => ({
+    positions: {
+      cartographicDegrees: flatDegrees(line.slice(from, to + 1).map((p) => (onGround ? { lat: p.lat, lon: p.lon } : p))),
+    },
+    // The dark edge keeps the line apart from snow, sand and water.
+    material: { polylineOutline: { color: cssToRgba(color, opacity), outlineColor: cssToRgba('#07141c', opacity * 0.7), outlineWidth: 1.5 } },
+    width: 6,
+    clampToGround: onGround,
+    arcType: 'GEODESIC',
+  });
+  const end = line.length - 1;
+  const packets: CzmlPacket[] = [{ id: `${id}#way`, name, polyline: polyline(0, end, 0.55) }];
+  const step = lengthOf(line) / pieces;
+  let from = 0;
+  let covered = 0;
+  for (let i = 1; i <= end; i += 1) {
+    covered += metresBetween(line[i - 1]!, line[i]!);
+    if (covered < step && i < end) continue;
+    packets.push({
+      id: `${id}#${from}`,
+      name,
+      // Cesium's own last moment: what is behind the traveler stays.
+      availability: `${iso(line[i]!.time)}/9999-12-31T24:00:00Z`,
+      polyline: polyline(from, i, 1),
+    });
+    from = i;
+    covered = 0;
+  }
+  return packets;
+}
+
+function lengthOf(path: readonly GeoPoint[]): number {
+  let metres = 0;
+  for (let i = 1; i < path.length; i += 1) metres += metresBetween(path[i - 1]!, path[i]!);
+  return metres;
+}
+
+/** A recording has a point every second. A line needs one every few metres, and no more than a phone can draw. */
+function spaced(path: TrackSample[]): TrackSample[] {
+  const gap = Math.max(5, lengthOf(path) / 10_000);
+  const line = [path[0]!];
+  for (const p of path) if (metresBetween(line[line.length - 1]!, p) >= gap) line.push(p);
+  const end = path[path.length - 1]!;
+  const last = line[line.length - 1]!;
+  if (end.lat !== last.lat || end.lon !== last.lon) line.push(end);
+  return line;
 }
 
 /** A ring/path → the flat `[lon, lat, height, …]` CZML position list. */
@@ -288,12 +356,6 @@ function flatDegrees(path: GeoPath): number[] {
   const out: number[] = [];
   for (const p of path) out.push(p.lon, p.lat, p.height ?? 0);
   return out;
-}
-
-/** Did the author actually supply elevations, or is this a 2D import? Drives the
- *  clamp-to-terrain default for `line`/`polygon`. */
-function hasHeights(path: GeoPath): boolean {
-  return path.some((p) => p.height != null && p.height !== 0);
 }
 
 function mediaCardHtml(item: Extract<Item, { type: 'photo' | 'video' }>): string {

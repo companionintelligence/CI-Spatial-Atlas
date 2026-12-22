@@ -12,6 +12,7 @@
  *
  * Dependency-free: GeoJSON is already JSON, so there is nothing to parse.
  */
+import { groundLine } from './ground.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPath, GeoPoint, Item, Story as StoryT, TimeSpec } from './schema.js';
 
@@ -223,14 +224,14 @@ export function geoJsonToItems(doc: unknown, opts: GeoJsonImportOptions = {}): I
       }
       case 'LineString': {
         const path = toPath(g.coordinates);
-        if (path.length >= 2) items.push({ ...base, id: idFor(0), type: 'line', ...lineStyle(ctx.props), positions: path });
+        if (path.length >= 2) items.push({ ...base, id: idFor(0), type: 'line', ...lineStyle(ctx.props), positions: path, ...groundLine(path) });
         break;
       }
       case 'MultiLineString': {
         const parts = Array.isArray(g.coordinates) ? g.coordinates : [];
         parts.forEach((c, i) => {
           const path = toPath(c);
-          if (path.length >= 2) items.push({ ...base, id: idFor(i), type: 'line', ...lineStyle(ctx.props), positions: path });
+          if (path.length >= 2) items.push({ ...base, id: idFor(i), type: 'line', ...lineStyle(ctx.props), positions: path, ...groundLine(path) });
         });
         break;
       }

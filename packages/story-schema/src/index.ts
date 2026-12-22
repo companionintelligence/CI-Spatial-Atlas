@@ -10,6 +10,7 @@
 export * from './schema.js';
 export * from './normalize.js';
 export * from './czml.js';
+export { liesOnGround } from './ground.js';
 export * from './geojson.js';
 export * from './kml.js';
 export * from './gpx.js';

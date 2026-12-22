@@ -21,6 +21,18 @@ describe('a GPX route carried into WebXR', () => {
   });
 });
 
+describe('heights in WebXR', () => {
+  const height = (step: number, metres: number) => {
+    const path = [0, 1, 2].map((i) => ({ lat: 46 + i * step, lon: 7.7, height: metres, time: `2026-01-01T09:0${i}:00Z` }));
+    return storyPaths({ schema: 'companion.atlas/story@1', id: 's', title: 'S', scenes: [], items: [{ id: 't', type: 'track', path }] })[0]!.points[1]!.height;
+  };
+
+  it('draws a mountain walk on the globe and a flight above it', () => {
+    expect(height(0.001, 2500)).toBeUndefined();
+    expect(height(0.1, 11_000)).toBe(11_000);
+  });
+});
+
 describe('scrapbook journey links', () => {
   it('connects dated places with a clearly inferred raised arc', () => {
     const memories = [

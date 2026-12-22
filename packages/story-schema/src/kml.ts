@@ -19,6 +19,7 @@
  * a dropped .kml must not require a round-trip to the API.
  */
 import { XMLParser } from 'fast-xml-parser';
+import { hasHeights } from './ground.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPath, GeoPoint, Item, Story as StoryT, TimeSpec, TrackSample } from './schema.js';
 
@@ -352,6 +353,12 @@ function parseCoordinates(raw: unknown): GeoPath {
   return out;
 }
 
+/** KML draws a shape on the ground, whatever heights its points have, unless its `altitudeMode` says otherwise. */
+function onGround(shape: Node, path: GeoPath): { clampToGround?: true } {
+  const modes = asArray(shape.altitudeMode).map((mode) => text(mode) ?? '');
+  return !hasHeights(path) || modes.some((mode) => /^(absolute|relativeTo)/.test(mode)) ? {} : { clampToGround: true };
+}
+
 /** KML rings repeat the first vertex last, same as GeoJSON. See `GeoPath`. */
 function openRing(ring: GeoPath): GeoPath {
   if (ring.length < 2) return ring;
@@ -425,7 +432,8 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
     }
 
     for (const ls of asArray(geom.LineString)) {
-      const path = isNode(ls) ? parseCoordinates(ls.coordinates) : [];
+      if (!isNode(ls)) continue;
+      const path = parseCoordinates(ls.coordinates);
       if (path.length < 2) continue;
       items.push({
         ...base,
@@ -434,6 +442,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
         positions: path,
         color: ctx.style.lineColor,
         width: ctx.style.lineWidth,
+        ...onGround(ls, path),
       });
       part.i += 1;
     }
@@ -462,6 +471,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
         fillOpacity: ctx.style.fillOpacity,
         outlineColor: ctx.style.lineColor,
         outlineWidth: ctx.style.lineWidth,
+        ...onGround(poly, outer),
       });
       part.i += 1;
     }

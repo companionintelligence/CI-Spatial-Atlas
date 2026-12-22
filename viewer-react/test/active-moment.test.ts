@@ -69,6 +69,16 @@ describe('the active story moment', () => {
     expect(clock([['Lands End', 37.7801, -122.5117], ['Reykjavík', 64.147, -21.941]])).toContain('4:10 PM UTC');
   });
 
+  it('knows the time zone of a recording without any place in it', () => {
+    const zone = (lon: number) => deriveModel({
+      schema: story.schema, id: 'ride', title: 'A ride', scenes: [], items: [{ id: 't', type: 'track', path: [
+        { lat: 37.78, lon: -122.51, time: '2026-05-16T16:10:00Z' }, { lat: 37.8, lon, time: '2026-05-16T20:40:00Z' },
+      ] }],
+    }).timeline.timeZone;
+    expect(zone(-122.43)).toBe('America/Los_Angeles');
+    expect(zone(-104.9)).toBeUndefined();
+  });
+
   it('shows a searched destination and its historical civil time', () => {
     const atMs = Date.parse('2026-03-14T08:26:00Z');
     const activeMemory = activeMemoryAt(model.memories, atMs);

@@ -15,7 +15,7 @@ function cameraIn(mode: Cesium.SceneMode, width = 450, height = 800) {
     requestRender,
   };
   const viewer = {
-    camera: { flyTo, flyToBoundingSphere, cancelFlight },
+    camera: { flyTo, flyToBoundingSphere, cancelFlight, frustum: {} },
     scene,
     isDestroyed: () => false,
   } as unknown as Cesium.Viewer;
@@ -55,7 +55,8 @@ describe('fit all located story points', () => {
     const { viewer, flyTo } = cameraIn(Cesium.SceneMode.SCENE2D);
     fitAllCamera(viewer, [Cesium.Cartesian3.fromDegrees(-0.187, 5.6037)], false);
     const bounds = flyTo.mock.lastCall?.[0].destination as Cesium.Rectangle;
-    expect(Cesium.Rectangle.computeWidth(bounds)).toBeGreaterThan(0);
+    // About 14 km from side to side, not a whole region.
+    expect(Cesium.Math.toDegrees(Cesium.Rectangle.computeWidth(bounds))).toBeCloseTo(0.13, 2);
     expect(bounds.north - bounds.south).toBeGreaterThan(0);
   });
 
@@ -80,6 +81,9 @@ describe('fit all located story points', () => {
     expect(flyToBoundingSphere).not.toHaveBeenCalled();
   });
 
+  /** Where a sphere of this size fills the shorter side of the stand-in's screen. */
+  const filled = (sphere: Cesium.BoundingSphere) => sphere.radius / Math.tan(Math.PI / 6);
+
   it('fits all globe points to a portrait frustum from above', () => {
     const { viewer, flyTo, flyToBoundingSphere } = cameraIn(Cesium.SceneMode.SCENE3D);
     fitAllCamera(viewer, places, false);
@@ -91,29 +95,33 @@ describe('fit all located story points', () => {
     }];
     expect(sphere).toBeInstanceOf(Cesium.BoundingSphere);
     expect(options.offset.pitch).toBe(-Math.PI / 2);
-    expect(options.offset.range).toBe(0);
+    expect(options.offset.range / filled(sphere)).toBeCloseTo(1.1);
     expect(options.duration).toBe(1.6);
   });
 
   it('keeps the angled globe view while fitting a desktop frustum', () => {
     const { viewer, flyToBoundingSphere } = cameraIn(Cesium.SceneMode.SCENE3D, 1440, 900);
     fitAllCamera(viewer, places, true);
-    const [, options] = flyToBoundingSphere.mock.lastCall as [Cesium.BoundingSphere, {
+    const [sphere, options] = flyToBoundingSphere.mock.lastCall as [Cesium.BoundingSphere, {
       duration: number;
       offset: Cesium.HeadingPitchRange;
     }];
     expect(options.offset.pitch).toBe(-Math.PI / 3);
-    expect(options.offset.range).toBe(0);
+    expect(options.offset.range / filled(sphere)).toBeCloseTo(1.1);
     expect(options.duration).toBe(0);
   });
 
-  it('keeps a usable distance from a single 3D place', () => {
-    const { viewer, flyToBoundingSphere } = cameraIn(Cesium.SceneMode.SCENE3D);
-    fitAllCamera(viewer, [places[0]], false);
-    const [, options] = flyToBoundingSphere.mock.lastCall as [Cesium.BoundingSphere, {
-      offset: Cesium.HeadingPitchRange;
-    }];
-    expect(options.offset.range).toBe(35_000);
+  it('stays near a single place and a short walk, as far as the map has to be from a wide screen', () => {
+    const range = (points: Cesium.Cartesian3[], width = 450) => {
+      const { viewer, flyToBoundingSphere } = cameraIn(Cesium.SceneMode.SCENE3D, width, 800);
+      fitAllCamera(viewer, points, false);
+      return (flyToBoundingSphere.mock.lastCall as [Cesium.BoundingSphere, { offset: Cesium.HeadingPitchRange }])[1].offset.range;
+    };
+    const walk = [Cesium.Cartesian3.fromDegrees(7.7, 46), Cesium.Cartesian3.fromDegrees(7.75, 46.03)];
+    expect(range([places[0]])).toBe(12_000);
+    expect(range(walk)).toBe(12_000);
+    expect(range(walk, 2560)).toBeCloseTo(16_384);
+    expect(range([walk[0], Cesium.Cartesian3.fromDegrees(8.1, 46.2)])).toBeGreaterThan(30_000);
   });
 
   it.each([[1440, 900, 0.72], [390, 844, 0.84]])(

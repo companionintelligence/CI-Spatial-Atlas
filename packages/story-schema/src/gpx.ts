@@ -1,5 +1,6 @@
 /** GPX 1.0/1.1 waypoints, routes and track segments → canonical Story items. */
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { groundLine } from './ground.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPoint, Item, Story as StoryT, TrackSample } from './schema.js';
 
@@ -130,7 +131,8 @@ function itemsFromRoot(root: Node, opts: GpxImportOptions): Item[] {
         })),
       });
     } else if (points.length >= 2) {
-      items.push({ id, type: 'line', title, description, source: { kind: 'import' }, positions: points.map((p) => p.position) });
+      const positions = points.map((p) => p.position);
+      items.push({ id, type: 'line', title, description, source: { kind: 'import' }, positions, ...groundLine(positions) });
     } else {
       items.push({ id, type: 'marker', title, description, source: { kind: 'import' }, position: points[0]!.position });
     }

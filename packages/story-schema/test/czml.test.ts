@@ -16,11 +16,7 @@ describe('storyToCzml', () => {
     const { czml, tilesets } = storyToCzml(loadStory(scrapbook));
 
     const track = czml.find((p) => p.id === 'trk_walk_day1');
-    expect(track?.path).toBeTruthy();
     expect((track?.position as any).epoch).toBe('2026-05-09T09:20:00.000Z');
-    // The whole route must remain visible at the end of playback. Cesium's
-    // short default trail made long imported walks look like a lone dot.
-    expect((track?.path as { trailTime: number }).trailTime).toBeGreaterThan(60);
 
     const photo = czml.find((p) => p.id === 'ph_comercio');
     expect(photo?.billboard).toBeTruthy();
@@ -46,6 +42,71 @@ const base = {
   timeline: { start: '2026-01-01T00:00:00Z', stop: '2026-01-02T00:00:00Z' },
   scenes: [],
 };
+
+describe('storyToCzml — recorded tracks', () => {
+  type Line = { positions: { cartographicDegrees: number[] }; clampToGround: boolean; material: { polylineOutline: { color: { rgba: number[] } } } };
+  const START = Date.parse('2026-01-01T09:00:00Z');
+  /** Samples `step` degrees of latitude and `seconds` apart, about 111 m for each thousandth of a degree. */
+  const walk = (count: number, step: number, seconds: number, height?: number) => Array.from({ length: count }, (_, i) => ({
+    lat: 46 + i * step, lon: 7.7, height, time: new Date(START + i * seconds * 1000).toISOString(),
+  }));
+  const draw = (path: ReturnType<typeof walk>) => {
+    const packets = storyToCzml(loadStory({ ...base, items: [{ id: 't', type: 'track', path }] })).czml.slice(1);
+    const [dot, way, ...pieces] = packets;
+    return { dot: dot!, way: way?.polyline as Line, pieces, packets };
+  };
+  const heights = (flat: number[], stride: number) => flat.filter((_, i) => i % stride === stride - 1);
+
+  it('shows the whole way at once, and in full color what is behind the traveler', () => {
+    const { packets, way, pieces } = draw(walk(5, 0.01, 600));
+    // The soft line has no time of its own: a file shows where it goes as soon as it is open.
+    expect(packets[1]!.availability).toBeUndefined();
+    expect(way.material.polylineOutline.color.rgba[3]).toBe(140);
+    expect(way.positions.cartographicDegrees.filter((_, i) => i % 3 === 1)).toEqual([46, 46.01, 46.02, 46.03, 46.04]);
+    // Every piece appears when the traveler has passed it, and stays after the walk.
+    expect(pieces.map((p) => p.availability)).toEqual([
+      '2026-01-01T09:10:00.000Z', '2026-01-01T09:20:00.000Z', '2026-01-01T09:30:00.000Z', '2026-01-01T09:40:00.000Z',
+    ].map((from) => `${from}/9999-12-31T24:00:00Z`));
+    expect(pieces.map((p) => (p.polyline as Line).positions.cartographicDegrees[1])).toEqual([46, 46.01, 46.02, 46.03]);
+    expect(pieces.every((p) => (p.polyline as Line).material.polylineOutline.color.rgba[3] === 255)).toBe(true);
+  });
+
+  it('draws a mountain walk on the ground, where its waypoints are', () => {
+    const { dot, way, pieces } = draw(walk(5, 0.01, 600, 2500));
+    expect(way.clampToGround).toBe(true);
+    expect(pieces.every((p) => (p.polyline as Line).clampToGround)).toBe(true);
+    expect(new Set(heights(way.positions.cartographicDegrees, 3))).toEqual(new Set([0]));
+    expect(new Set(heights((dot.position as { cartographicDegrees: number[] }).cartographicDegrees, 4))).toEqual(new Set([0]));
+    expect((dot.point as { heightReference?: string }).heightReference).toBe('CLAMP_TO_GROUND');
+  });
+
+  it('keeps a flight at its height', () => {
+    // A tenth of a degree in 50 seconds is about 800 km/h.
+    const { dot, way } = draw(walk(5, 0.1, 50, 11_000));
+    expect(way.clampToGround).toBe(false);
+    expect(new Set(heights(way.positions.cartographicDegrees, 3))).toEqual(new Set([11_000]));
+    expect(dot.point).not.toHaveProperty('heightReference');
+  });
+
+  it('does not take off for a few wild samples', () => {
+    const path = walk(200, 0.0001, 10, 2500);
+    path[90] = { ...path[90]!, lat: 0, lon: 0 };
+    expect(draw(path).way.clampToGround).toBe(true);
+  });
+
+  it('draws a day of samples with lines that a phone can hold', () => {
+    const { way, pieces } = draw(walk(86_400, 0.00005, 1));
+    expect(way.positions.cartographicDegrees.length / 3).toBeLessThanOrEqual(10_002);
+    expect(pieces.length).toBeLessThanOrEqual(81);
+    // To its very end.
+    expect(way.positions.cartographicDegrees.at(-2)).toBeCloseTo(46 + 86_399 * 0.00005, 9);
+    expect((pieces.at(-1)!.polyline as Line).positions.cartographicDegrees.at(-2)).toBeCloseTo(46 + 86_399 * 0.00005, 9);
+  });
+
+  it('has no line for a recording that stayed in one place', () => {
+    expect(draw(walk(20, 0, 60)).packets.map((p) => p.id)).toEqual(['t']);
+  });
+});
 
 describe('storyToCzml — drawn line and polygon', () => {
   it('puts a line in polyline.positions, not the packet position', () => {

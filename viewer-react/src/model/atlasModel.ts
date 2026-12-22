@@ -69,7 +69,8 @@ export interface AtlasModel {
   stats: { memories: number; places: number; years: number };
   memories: AtlasMemory[];
   focused: AtlasMemory | null;
-  timeline: { startMs: number; stopMs: number; ticks: { label: string; ms: number }[] };
+  /** `timeZone` is set when everything on the map shares one: a walk or a weekend has one local time. */
+  timeline: { startMs: number; stopMs: number; ticks: { label: string; ms: number }[]; timeZone?: string };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -339,6 +340,11 @@ export function deriveModel(story: Story): AtlasModel {
     const { whenDate, whenTime, zoneLabel } = civilTime(memory.timeMs, zone);
     Object.assign(memory, { timeZone: zone, zoneLabel, whenDate, whenTime });
   }
+  const zones = new Set(memories.filter((m) => m.lat != null && m.lon != null).map((m) => m.timeZone));
+  for (const item of storyEntities(story)) {
+    if (item.type !== 'track') continue;
+    for (const end of [item.path[0]!, item.path[item.path.length - 1]!]) zones.add(photoZone(end.lat, end.lon));
+  }
   // Check adjacency after sorting and deduplication, without mutating the story.
   memories.forEach((m, i) => {
     if (m.travelFromPrevious && m.travelFromPrevious.fromId !== memories[i - 1]?.id) delete m.travelFromPrevious;
@@ -382,7 +388,7 @@ export function deriveModel(story: Story): AtlasModel {
     stats: { memories: memories.length, places: places.size, years },
     memories,
     focused: memories[memories.length - 1] ?? memories[0] ?? null,
-    timeline: { startMs, stopMs, ticks },
+    timeline: { startMs, stopMs, ticks, timeZone: zones.size === 1 ? [...zones][0] : undefined },
   };
 }
 
