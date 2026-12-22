@@ -134,7 +134,7 @@ export interface SceneEditorProps {
 
 /** What the app says when the globe cannot give a pose worth storing. */
 export const CAPTURE_UNSETTLED =
-  'That view has no usable position yet — let the globe settle, then capture it again.';
+  'That view has no usable position yet. Let the globe settle, then capture it again.';
 
 /**
  * Decide what a capture attempt should do.
@@ -466,9 +466,9 @@ export function SceneEditor({
             heading="Add a new photo"
             hint={
               <>
-                Uploaded to this Atlas server and attached to this scene the moment
-                it lands — pinned at the scene&rsquo;s own view when it has one, the
-                live globe view otherwise. A video has no still frame, so it can be
+                Uploaded to this Atlas server and attached to this scene. It is
+                pinned at the scene&rsquo;s own view when it has one, or where the
+                globe is now. A video has no still frame, so it can be
                 shown on the globe but not used as a scene background.
               </>
             }
@@ -489,7 +489,7 @@ export function SceneEditor({
                     type="button"
                     className={`sc-thumb${on ? ' active' : ''}${onSlide ? ' showing' : ''}`}
                     aria-pressed={on}
-                    title={c.detail ? `${c.label} — ${c.detail}` : c.label}
+                    title={c.detail ? `${c.label}: ${c.detail}` : c.label}
                     onClick={() => onPatch({ itemIds: toggleAttachment(attached, c.id) })}
                   >
                     {/* Decorative: the button's own text names the picture, and
@@ -627,7 +627,7 @@ export function SceneEditor({
           <p className="sc-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{audioCheck.note}</span></p>
         ) : null}
         <p className="sc-note" id={`${ids}-audio-help`}>
-          Optional. Plays when the slide opens — a reader whose browser blocks autoplay gets a play button instead.
+          Optional. Plays when the slide opens. Where sound cannot start by itself, there is a play button.
         </p>
         {audioProblem ? (
           <p className="sc-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{audioProblem.message}</span></p>
@@ -638,7 +638,7 @@ export function SceneEditor({
         <span className="sc-label" id={`${ids}-view`}>View</span>
         <div className="sc-pose" role="group" aria-labelledby={`${ids}-view`}>
           <p className={`sc-posetext${pose ? '' : ' none'}`}>
-            {pose ?? 'No view stored — this scene will not move the globe.'}
+            {pose ?? 'No view stored. This scene will not move the globe.'}
           </p>
           <div className="sc-row-actions">
             <button type="button" className="sc-action" onClick={capture}>

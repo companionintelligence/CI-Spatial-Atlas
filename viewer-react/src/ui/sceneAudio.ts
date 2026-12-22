@@ -60,6 +60,16 @@ export interface SceneAudioController {
   autoplayArmed(): boolean;
 }
 
+/** Pause a recording while the page is out of sight. The play button starts it again. */
+export function pauseWhenHidden(
+  audio: Pick<SceneAudioController, 'state' | 'pause'>,
+  page: Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'> = document,
+): () => void {
+  const changed = () => { if (page.hidden && audio.state().status === 'playing') audio.pause(); };
+  page.addEventListener('visibilitychange', changed);
+  return () => page.removeEventListener('visibilitychange', changed);
+}
+
 export interface SceneAudioOptions {
   /** Build the element for a URL. Defaults to `new Audio(url)` in a browser. */
   create?: (url: string) => AudioElementLike;

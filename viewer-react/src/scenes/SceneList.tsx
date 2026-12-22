@@ -166,7 +166,7 @@ export function SceneList({
            is right there and the framing is the part nobody guesses. */
         <p className="sc-empty">
           No scenes yet. Frame the globe on the place your story starts, then add
-          a <b>scene from this view</b> — it keeps the camera exactly as you left
+          a <b>scene from this view</b>. It keeps the camera exactly as you left
           it. Give it a title and a few lines, add the next one, and press play.
         </p>
       ) : (

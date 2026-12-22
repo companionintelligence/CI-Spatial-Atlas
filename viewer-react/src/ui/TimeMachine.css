@@ -267,7 +267,7 @@
 @media (max-width: 760px) {
   .atlas-app { --atlas-deck-height: 96px; }
   .atlas-timemachine.time-deck {
-    inset-inline: 18px;
+    inset-inline: calc(18px + var(--atlas-inset-left)) calc(18px + var(--atlas-inset-right));
     bottom: var(--atlas-deck-bottom, calc(60px + env(safe-area-inset-bottom, 0px)));
     gap: 0;
     grid-template-areas: "date date transport" "rate ruler light";
@@ -294,7 +294,7 @@
 @media (max-width: 345px) {
   .time-deck .time-date { padding: 0; width: 100px; }
   .time-date .time-chevron { width: 10px; }
-  .time-transport button { width: 52px; font-size: 10.5px; }
+  .time-transport button { width: 52px; font-size: 11px; }
   .time-stamp { font-size: 11px; }
   .time-stamp strong { font-size: 12px; }
   .time-rate { font-size: 11.5px; }

@@ -3,7 +3,7 @@ import type { Scene, Visibility } from '@companion-atlas/story';
 import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
 import type { TravelLeg } from '../story/travel.js';
 import { canTrace, chosenMode, legMetrics, travelLabel, type TravelChoice } from '../story/travelDisplay.js';
-import { SparkIcon, PlayIcon, PlusIcon, LockIcon, HomeIcon, GlobeIcon, SaveIcon, DownloadIcon, TrashIcon } from './icons.js';
+import { SparkIcon, PlayIcon, LockIcon, HomeIcon, GlobeIcon, SaveIcon, DownloadIcon, TrashIcon } from './icons.js';
 import './scrapbook-travel.css';
 
 export type SaveState =
@@ -92,7 +92,7 @@ const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: Travel
 const NO_SELECTION: ReadonlySet<string> = new Set();
 
 export function ScrapbookDrawer({
-  open, entries, title, visibility, canSave, canClear, saveState,
+  open, entries, title, visibility, canSave, canConnect = true, canClear, saveState,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
   onClose, onTitle, onVisibility, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
@@ -102,6 +102,8 @@ export function ScrapbookDrawer({
   title: string;
   visibility: Visibility;
   canSave: boolean;
+  /** This build can connect a Companion Memory. */
+  canConnect?: boolean;
   /** The authored deck, offered as journey stops. Every scene here is savable
    *  content in its own right whether or not it is checked — checking one
    *  moves it INTO the journey; the rest still travel alongside it. */
@@ -154,7 +156,7 @@ export function ScrapbookDrawer({
         onChange={(e) => onTitle(e.target.value)}
       />}
 
-      {hasDraft && <div className="sb-vis" role="group" aria-label="Sharing when saved">
+      {hasDraft && canSave && <div className="sb-vis" role="group" aria-label="Sharing when saved">
         {VIS_LABEL.map(({ v, label }) => {
           const Icon = VIS_ICON[v];
           return (
@@ -168,7 +170,7 @@ export function ScrapbookDrawer({
 
       {empty ? (
         <p className="sb-empty">
-          Select a moment on the globe, then use <b><PlusIcon /> Save</b> on its card to add it here.
+          Select a moment on the globe, then use <b><SaveIcon /> Save</b> on its card to add it here.
           <button type="button" className="sb-browse" onClick={onClose}>Explore moments</button>
         </p>
       ) : (
@@ -191,7 +193,7 @@ export function ScrapbookDrawer({
 
       {scenes.length > 0 && (
         <div className="sb-scenes">
-          <span className="sb-scenes-label">Scenes — check any to include as journey stops</span>
+          <span className="sb-scenes-label">Scenes: check any to include as journey stops</span>
           <ul className="sb-scene-list">
             {scenes.map((sc) => {
               const on = selectedSceneIds.has(sc.id);
@@ -218,7 +220,7 @@ export function ScrapbookDrawer({
           <p className="sb-scenes-note">
             {selectedSceneIds.size > 0
               ? `${selectedSceneIds.size} scene${selectedSceneIds.size === 1 ? '' : 's'} will play as part of this journey.`
-              : 'Unchecked scenes still save with the story — just not as part of this journey.'}
+              : 'Unchecked scenes still save with the story, but not as part of this journey.'}
           </p>
         </div>
       )}
@@ -253,11 +255,11 @@ export function ScrapbookDrawer({
       </div>}
 
       {saveState.s === 'done' && (
-        <p className="sb-status ok" role="status">Saved to Companion Memory ({saveState.id}) — {saveState.visibility === 'private' ? 'visible only to you' : saveState.visibility === 'unlisted' ? 'your household can see it' : 'public'}.</p>
+        <p className="sb-status ok" role="status">Saved to Companion Memory. {saveState.visibility === 'private' ? 'Only you can see it.' : saveState.visibility === 'unlisted' ? 'Your household can see it.' : 'It is public.'}</p>
       )}
       {saveState.s === 'error' && <p className="sb-status err" role="alert">{saveState.msg}</p>}
       {!canSave && !empty && saveState.s === 'idle' && (
-        <p className="sb-status dim">You can play and download this journey here. Connect a write-enabled Companion Memory to save it there.</p>
+        <p className="sb-status dim">You can play and download this journey here.{canConnect && ' Connect a write-enabled Companion Memory to save it there.'}</p>
       )}
     </aside>
   );

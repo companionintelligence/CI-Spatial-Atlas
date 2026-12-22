@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { InstallAtlas } from './InstallAtlas.js';
+import { searchKeys } from './shortcuts.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import {
   BrandMark, ClockIcon, GlobeIcon, PeopleIcon, ImagesIcon, CameraIcon,
@@ -21,7 +22,8 @@ export function Rail({
   onScenes, scenesOpen, sceneCount, authoring = true, interopEnabled = true,
   onMemory, memoryConnected, memoryOpen, myMap, onAbout,
 }: {
-  onPeople: () => void;
+  /** Omitted when nobody is named on these memories. */
+  onPeople?: () => void;
   peopleOpen: boolean;
   onCollections: () => void;
   collectionsOpen: boolean;
@@ -78,7 +80,7 @@ export function Rail({
   }, []);
   const items: RailItem[] = [
     { label: 'Explore all memories', Icon: GlobeIcon, onClick: onFrameAll },
-    { label: 'People', Icon: PeopleIcon, onClick: onPeople, active: peopleOpen },
+    ...(onPeople ? [{ label: 'People', Icon: PeopleIcon, onClick: onPeople, active: peopleOpen }] : []),
     ...(canPresent ? [{ label: 'Play guided journey', Icon: SlidesIcon, onClick: onPresent }] : []),
     ...(interopEnabled ? [{ label: 'Import & export', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
     ...(authoring ? [
@@ -118,9 +120,9 @@ export function Rail({
 }
 
 const SCENE_MODES: { id: SceneModeName; short: string; label: string }[] = [
-  { id: '3d', short: '3D', label: 'Globe — the world as a sphere' },
-  { id: 'columbus', short: '2.5D', label: 'Flat map with height — keeps 3D tilesets and raised tracks readable' },
-  { id: '2d', short: '2D', label: 'Flat map — best for routes, boundaries and places' },
+  { id: '3d', short: '3D', label: 'Globe' },
+  { id: 'columbus', short: '2.5D', label: 'Flat map with height' },
+  { id: '2d', short: '2D', label: 'Flat map' },
 ];
 
 export function TopBar({
@@ -173,7 +175,7 @@ export function TopBar({
         <BrandMark gradientId="atlas-bm-top" aria-hidden="true" /> <span>Atlas</span>
       </button>
       <nav className="atlas-tools" aria-label="Primary">
-        <button className="atlas-nav-action" title="Search memories and places (⌘K)" aria-label="Search memories (Command K)"
+        <button className="atlas-nav-action" title={`Search memories and places (${searchKeys()})`} aria-label="Search memories and places"
           aria-keyshortcuts="Meta+K Control+K" onClick={onSearch}><SearchIcon/><span>Search</span></button>
         {onJournal && <button className="atlas-nav-action" title="Memories" aria-label="Memories"
           aria-pressed={journalOpen} onClick={onJournal}><ClockIcon/><span>Memories</span></button>}
@@ -200,7 +202,7 @@ export function TopBar({
         <button
           className="atlas-icon-btn"
           data-label="AR"
-          title="View in AR — place the globe in your room"
+          title="View in AR: place the globe in your room"
           aria-label="View in AR"
           onClick={onViewInAR}
         >
@@ -211,7 +213,7 @@ export function TopBar({
         <button
           className="atlas-icon-btn"
           data-label="VR"
-          title="View in VR — local data carries into this browser tab only; other devices need a saved story"
+          title="View in VR on this device"
           aria-label="View in VR"
           onClick={onViewInVR}
         >

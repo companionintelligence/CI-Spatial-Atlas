@@ -19,6 +19,7 @@ import { downloadKml, downloadStoryJson } from './exportFile.js';
 import { summarise } from './useImported.js';
 import type { MemorySource } from '../memory/client.js';
 import type { MemoryImport } from '../memory/import.js';
+import { nativePlatform } from '../native/bridge.js';
 import { ShareIcon, UploadIcon, DownloadIcon } from '../ui/icons.js';
 import { MemoryExportSection, MemoryImportSection } from './MemorySections.js';
 import { MediaUploadSection } from './MediaUploadSection.js';
@@ -50,7 +51,8 @@ export interface InteropPanelProps {
   onFrameImported?: () => void;
   /** The connected CI-Server, or null. Null disables the two Memory sections
    *  rather than hiding the import one — "you could do this if you connected"
-   *  is information; a missing section is not. */
+   *  is information; a missing section is not. A build that cannot connect
+   *  (no `onConnectMemory`) leaves them out. */
   memory: MemorySource | null;
   /**
    * A completed Companion Memory import. **Required**, because the whole point
@@ -216,7 +218,9 @@ export function InteropPanel({
           className="io-file"
           tabIndex={-1}
           aria-hidden="true"
-          accept={INTEROP_ACCEPT}
+          // Android greys out map files whose type it does not know, so there the list is open and
+          // the importer says which files it cannot read.
+          accept={nativePlatform() === 'android' ? undefined : INTEROP_ACCEPT}
           multiple
           onChange={(e) => void take(e.target.files)}
         />
@@ -229,7 +233,7 @@ export function InteropPanel({
 
       {memory?.historyScope ? (
         <p className="io-hint">Your approved connection shows located history on the globe. To import more from Memory or save to it, connect with a separate Memory account.</p>
-      ) : <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} />}
+      ) : (memory || onConnectMemory) && <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} />}
 
       {files.length > 0 && (
         <section className="io-section">

@@ -1,0 +1,142 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentProps } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { InteropPanel } from '../src/interop/InteropPanel.js';
+import { onFileLaunched } from '../src/interop/launchedFiles.js';
+import { pauseWhenHidden } from '../src/ui/sceneAudio.js';
+import { ScrapbookDrawer } from '../src/ui/ScrapbookDrawer.js';
+import { Rail, TopBar } from '../src/ui/Shell.js';
+import { rememberShortcuts, searchKeys, shortcutsEnabled } from '../src/ui/shortcuts.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const none = () => {};
+
+const rail = (more: Partial<ComponentProps<typeof Rail>> = {}) => renderToStaticMarkup(
+  <Rail onFrameAll={none} peopleOpen={false} onCollections={none} collectionsOpen={false} scrapbookCount={0}
+    onPresent={none} onInterop={none} interopOpen={false} canPresent importedCount={0} onDraw={none} drawing={false}
+    onScenes={none} scenesOpen={false} sceneCount={0} onAbout={none} {...more} />,
+);
+
+const drawer = (more: Partial<ComponentProps<typeof ScrapbookDrawer>> = {}) => renderToStaticMarkup(
+  <ScrapbookDrawer open entries={[{ id: 'a', title: 'Pier', timeMs: 0, whenDate: '', whenTime: '', tod: 'day', gradient: '' }]}
+    title="" visibility="private" canSave={false} canClear saveState={{ s: 'idle' }} onClose={none} onTitle={none}
+    onVisibility={none} onRemove={none} onClear={none} onCurate={none} onPlay={none} onSave={none} onDownload={none} {...more} />,
+);
+
+const panel = (more: Partial<ComponentProps<typeof InteropPanel>> = {}) => renderToStaticMarkup(
+  <InteropPanel open onClose={none} story={null} files={[]} onImported={none} onRemoveFile={none} onClearImported={none}
+    memory={null} onMemoryImported={none} {...more} />,
+);
+
+describe('controls that have nothing to do', () => {
+  it('leaves out People when nobody is named, and Connect where a Memory cannot be connected', () => {
+    expect(rail()).not.toContain('People');
+    expect(rail()).not.toContain('Companion Memory');
+    expect(rail({ onPeople: none, onMemory: none })).toMatch(/People.*Connect to Companion Memory/);
+    expect(renderToStaticMarkup(<TopBar onSearch={none} sample />)).not.toContain('Connect');
+  });
+
+  it('asks who can see a journey only when it can be saved', () => {
+    expect(drawer()).not.toContain('Sharing when saved');
+    expect(drawer({ canSave: true })).toContain('Sharing when saved');
+  });
+
+  it('does not point to a connection this build cannot make', () => {
+    expect(drawer()).toContain('Connect a write-enabled Companion Memory');
+    expect(drawer({ canConnect: false })).not.toContain('Companion Memory');
+    expect(panel({ onConnectMemory: none })).toContain('Import from Memory');
+    expect(panel()).not.toContain('Import from Memory');
+  });
+});
+
+describe('the file picker', () => {
+  it('lists every file on Android, which does not know the type of a map file', () => {
+    expect(panel()).toContain('.kml');
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'android' });
+    expect(panel()).not.toContain('accept=');
+  });
+});
+
+describe('files the computer opens with the web app', () => {
+  const launch = (type: string) => {
+    let consumer: (launch: unknown) => void = none;
+    const assign = vi.fn();
+    vi.stubGlobal('launchQueue', { setConsumer: (next: typeof consumer) => { consumer = next; } });
+    vi.stubGlobal('performance', { getEntriesByType: () => [{ type, name: 'https://atlas.example/' }] });
+    vi.stubGlobal('window', { location: { assign } });
+    const take = vi.fn();
+    const stop = onFileLaunched(take);
+    return { open: (launch: unknown) => consumer(launch), take, stop, assign };
+  };
+  const track = new File(['<gpx/>'], 'walk.gpx');
+  const files = [{ getFile: async () => track }, { getFile: async () => { throw new Error('moved'); } }];
+
+  it('takes each file it can read', async () => {
+    const { open, take, stop, assign } = launch('navigate');
+    open({ files });
+    await vi.waitFor(() => expect(take).toHaveBeenCalledTimes(1));
+    expect(take.mock.calls[0]![0]).toBe(track);
+    expect(assign).not.toHaveBeenCalled();
+    stop();
+    open({ files });
+    await Promise.resolve();
+    expect(take).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows a link to a story, but does not reload the map for a plain start or a repeated launch', () => {
+    const link = { targetURL: 'https://atlas.example/?story=trip' };
+    const fresh = launch('navigate');
+    fresh.open({ targetURL: 'https://atlas.example/' });
+    expect(fresh.assign).not.toHaveBeenCalled();
+    fresh.open(link);
+    expect(fresh.assign).toHaveBeenCalledWith(link.targetURL);
+
+    const reloaded = launch('reload');
+    reloaded.open(link);
+    expect(reloaded.assign).not.toHaveBeenCalled();
+    reloaded.open(link);
+    expect(reloaded.assign).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing in a browser without it', () => {
+    expect(onFileLaunched(none)).toBeTypeOf('function');
+  });
+});
+
+describe('the slideshow recording', () => {
+  it('pauses when the app is out of sight, and only if it was playing', () => {
+    const page = Object.assign(new EventTarget(), { hidden: true });
+    const audio = { state: () => ({ url: 'a.mp3', status }), pause: vi.fn() };
+    let status: 'playing' | 'paused' = 'paused';
+    const stop = pauseWhenHidden(audio, page as unknown as Document);
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(audio.pause).not.toHaveBeenCalled();
+    status = 'playing';
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+    stop();
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('keyboard shortcuts', () => {
+  it('stay off once they are switched off', () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    });
+    expect(shortcutsEnabled()).toBe(true);
+    rememberShortcuts(false);
+    expect(shortcutsEnabled()).toBe(false);
+    rememberShortcuts(true);
+    expect(shortcutsEnabled()).toBe(true);
+  });
+
+  it('are named as this computer names them', () => {
+    expect(searchKeys('MacIntel')).toBe('⌘K');
+    expect(searchKeys('Win32')).toBe('Ctrl+K');
+  });
+});

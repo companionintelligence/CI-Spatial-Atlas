@@ -38,7 +38,8 @@ import {
   stepIndex,
   type DeckSlide,
 } from './sceneDeck.js';
-import { createSceneAudio, type AudioElementLike, type AudioStatus, type SceneAudioState } from './sceneAudio.js';
+import { createSceneAudio, pauseWhenHidden, type AudioElementLike, type AudioStatus, type SceneAudioState } from './sceneAudio.js';
+import { isNativeShell } from '../native/bridge.js';
 import '../theme/presenter.css';
 
 export interface PresenterProps {
@@ -133,7 +134,7 @@ function AudioControl({ status, onPlay, onPause }: {
           slide that was supposed to talk is a broken slide unless something on
           screen says otherwise and offers the fix. */}
       {status === 'blocked' && (
-        <span className="pr-audio-hint" role="status">Your browser paused it — press play</span>
+        <span className="pr-audio-hint" role="status">Press play to hear it</span>
       )}
     </div>
   );
@@ -290,6 +291,9 @@ export function Presenter({
   // Unmounting mid-presentation must not leave a voice playing over an app that
   // is no longer showing the slide it belongs to.
   useEffect(() => () => audio.stop(), [audio]);
+
+  // Android keeps playing after the person has left the app.
+  useEffect(() => (open && isNativeShell() ? pauseWhenHidden(audio) : undefined), [open, audio]);
 
   // ---- stepping ------------------------------------------------------------
 

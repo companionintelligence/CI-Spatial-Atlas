@@ -13,7 +13,7 @@
 .sb-vis { border-radius: 12px; }
 .sb-vis button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px; border-radius: 9px; }
 .sb-vis button svg { width: 18px; height: 18px; }
-.sb-vis .lbl { display: inline; position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: nowrap; font-size: 10.5px; }
+.sb-vis .lbl { display: inline; position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: nowrap; font-size: 11px; }
 .sb-empty { padding: 10px 2px; }
 .sb-browse { display: block; margin-top: 12px; min-height: 40px; padding: 0 13px; border: 1px solid var(--atlas-line-2); border-radius: 9px; background: var(--tint); color: var(--atlas-fg-hi); font: 700 12px Manrope, sans-serif; cursor: pointer; }
 .sb-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 6px; }
@@ -319,17 +319,20 @@
   .atlas-connect-action { width: 44px; padding: 0; }
   .atlas-tools { padding: 2px; justify-content: space-evenly; gap: 0; border-radius: 14px; justify-self: center; width: 100%; max-width: 340px; }
   .atlas-tools :is(button.atlas-nav-action, .atlas-icon-btn, summary) { padding: 0; min-width: 44px; height: 44px; }
-  .atlas-more nav { position: fixed; top: var(--content-y); right: 12px; max-width: calc(100vw - 24px); }
+  .atlas-more nav {
+    position: fixed; top: var(--content-y); right: calc(12px + var(--atlas-inset-right));
+    max-width: calc(100vw - 24px - var(--atlas-inset-left) - var(--atlas-inset-right));
+  }
   .atlas-tools svg, .atlas-account svg { width: 20px; height: 20px; }
   .atlas-app .atlas-projection { left: calc(50% - 169px); right: auto; bottom: var(--deck-clear); padding: 2px; }
   .atlas-app .atlas-scenemode { display: none; }
   .atlas-app .atlas-scenemode-cycle { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; }
   .atlas-app:not(:has(.globe-control-tilt)) .atlas-projection { left: calc(50% - 122px); }
-  .route-intro { top: calc(var(--content-y) + 8px); left: 18px; bottom: auto; max-width: 80vw; }
+  .route-intro { top: calc(var(--content-y) + 8px); left: calc(18px + var(--atlas-inset-left)); bottom: auto; max-width: 80vw; }
   .route-intro h1 { font-size: 30px; margin: 5px 0; -webkit-line-clamp: 1; }
-  .route-intro > span { font-size: 9px; }
+  .route-intro > span { font-size: 11px; }
   .route-intro > span::before { width: 16px; }
-  .route-intro .start-journey { position: fixed; top: calc(var(--content-y) + 11px); right: 14px; margin: 0; padding: 0 13px; font-size: 12px; }
+  .route-intro .start-journey { position: fixed; top: calc(var(--content-y) + 11px); right: calc(14px + var(--atlas-inset-right)); margin: 0; padding: 0 13px; font-size: 12px; }
   .route-intro .browse-moments { font-size: 12px; }
   .geo-print { --paper-w: 74px; --tail: 15px; }
   .print-paper { padding: 4px 4px 5px; }
@@ -360,7 +363,11 @@
   .route-intro .start-journey { font-size: 11px; padding: 0 10px; }
 }
 @media (max-height: 590px) {
-  .route-intro { display: none; }
+  /* A phone on its side: the title, then its buttons in one column beside the globe. */
+  .route-intro { max-width: min(34vw, 250px); }
+  .route-intro > span, .route-intro p { display: none; }
+  .route-intro h1, .route-intro.sample h1 { font-size: 20px; margin: 0 0 2px; -webkit-line-clamp: 2; }
+  .route-intro .start-journey { position: static; margin-top: 4px; }
   .atlas-app .atlas-inspector.mobile-peek { max-width: 310px; right: auto; }
   .atlas-app .atlas-inspector.mobile-expanded { max-height: var(--available); }
   .atlas-app .atlas-journal, .atlas-app .atlas-layers-pop,
@@ -413,7 +420,7 @@
   .atlas-presenter .pr-card .pr-card-img { height: 84px; }
 }
 @media (max-width: 355px) {
-  .route-intro > span { font-size: 8px; }
+  .route-intro > span { font-size: 11px; }
   .route-intro .browse-moments { font-size: 11px; gap: 5px; }
 }
 

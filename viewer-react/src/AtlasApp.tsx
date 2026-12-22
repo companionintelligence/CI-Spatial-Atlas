@@ -54,6 +54,8 @@ import { CommandPalette } from './ui/CommandPalette.js';
 import { MemoryConnection } from './ui/MemoryConnection.js';
 import { isNativeShell } from './native/bridge.js';
 import { escapePageLayer, onBack, onFileOpened } from './native/atlasShell.js';
+import { onDesktopFileOpened } from './native/desktopShell.js';
+import { memoryConnectAvailable } from './memory/available.js';
 import { opensOnMyMap, rememberMyMap } from './story/myMap.js';
 import { AboutAtlas } from './ui/AboutAtlas.js';
 import { publicHref } from './native/publicHref.js';
@@ -70,6 +72,9 @@ import { resolveImportedStory, useImported, withImported } from './interop/useIm
 import { applyMemoryPlaces, type MemoryImport } from './memory/import.js';
 import { isFramableBounds, type GeoPlace } from './memory/geocode.js';
 import { useFileDrop } from './interop/useFileDrop.js';
+import { onFileLaunched } from './interop/launchedFiles.js';
+import { rememberShortcuts, shortcutsEnabled } from './ui/shortcuts.js';
+import { useMediaQuery } from './ui/useMediaQuery.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
 import { adjacentMemory, canLocate, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
@@ -84,6 +89,7 @@ import { PeoplePanel, groupByPerson, type PersonGroup } from './ui/PeoplePanel.j
 import { saveStoryToMemory } from './memory/client.js';
 import { StoryLoadError } from './ui/StoryLoadError.js';
 import { useDeviceLocation } from './location/useDeviceLocation.js';
+import type { DevicePosition } from './location/logic.js';
 
 /** How long a journey should take to play back, whatever its real span. */
 const PLAYBACK_SECONDS = 45;
@@ -225,10 +231,7 @@ export function AtlasApp() {
 
   // Reduced-motion gates the app's dominant motion (time autoplay + camera
   // flights), not just the starfield.
-  const reduceMotion = useMemo(
-    () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
-    [],
-  );
+  const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
   const [viewer, setViewer] = useState<Cesium.Viewer | null>(null);
   const [tilted, setTilted] = useState(false);
@@ -260,7 +263,14 @@ export function AtlasApp() {
   }, [viewer]);
   // "Show my location" and "Nearby memories": in memory only, foreground only.
   // See location/useDeviceLocation.ts.
-  const device = useDeviceLocation({ viewer, memories: model?.memories });
+  const showDevice = useRef<(at: DevicePosition) => void>(() => {});
+  const openAlert = useRef<(memoryId: string) => void>(() => {});
+  const device = useDeviceLocation({
+    viewer,
+    memories: model?.memories,
+    onFirstFix: useCallback((at: DevicePosition) => showDevice.current(at), []),
+    onAlertOpened: useCallback((memoryId: string) => openAlert.current(memoryId), []),
+  });
   const [offlinePack, setOfflinePack] = useState(savedMap);
   const [basemap, setBasemap] = useState<string>(() => offlinePack ? 'saved' : DEFAULT_BASEMAP);
   const [satelliteSource, setSatelliteSource] = useState<'ion' | 'esri'>('esri');
@@ -462,6 +472,13 @@ export function AtlasApp() {
     setSoundEnabled(!sound);
     setSound(!sound);
   };
+  const canConnect = memoryConnectAvailable();
+  const [shortcuts, setShortcuts] = useState(shortcutsEnabled);
+  const toggleShortcuts = () => {
+    rememberShortcuts(!shortcuts);
+    setShortcuts(!shortcuts);
+  };
+  const phone = useMediaQuery('(pointer: coarse) and (max-width: 760px)');
 
   // The scrapbook always collects against the *base* story, so a draft survives
   // playing a journey built from it.
@@ -770,6 +787,27 @@ export function AtlasApp() {
   // A user-initiated jump: select + pause, so the camera settles on the memory
   // instead of the playback fly-through carrying on.
   const inspect = useCallback((m: AtlasMemory) => { select(m); pause(); }, [select, pause]);
+
+  // Turning on "Show my location" takes the map there once. After that only the dot moves.
+  showDevice.current = ({ lat, lon }) => {
+    if (!viewer || viewer.isDestroyed()) return;
+    stopMotion();
+    setSearchedPlace(null);
+    setViewContext('free');
+    if (phone) setLayersOpen(false);
+    cue('fly');
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(lon, lat, 5_000),
+      duration: reduceMotion ? 0 : 1.6,
+    });
+  };
+  openAlert.current = (memoryId) => {
+    const memory = memoriesNamed.find((m) => m.id === memoryId);
+    if (!memory) return;
+    setLayersOpen(false);
+    setOpenDrawer(null);
+    inspect(memory);
+  };
 
   /**
    * Where the globe is pointed, in degrees, or null if it is pointed at space.
@@ -1343,6 +1381,13 @@ export function AtlasApp() {
     },
   });
   drawn.current = draw.items;
+  // The tools arm only after the render that switches them on, so choose this one then.
+  const startNote = useRef(false);
+  useEffect(() => {
+    if (!drawing || !startNote.current) return;
+    startNote.current = false;
+    draw.setMode('note');
+  }, [drawing, draw]);
 
   // Also deselects in the authoring controller, not just the card's own React
   // state — otherwise `selection` stays pointed at the note (still drawn with
@@ -1455,8 +1500,9 @@ export function AtlasApp() {
     downloadBlob(blob, `${fileStem(s.title, 'journey')}.story.json`);
   }, [draftStory, journeySources, sb.draft.curated]);
 
-  // ⌘K / Ctrl-K toggles the command palette (never behind the lightbox, which
-  // sits above it — an invisible focused palette would steal keystrokes).
+  // ⌘K / Ctrl-K toggles the command palette (never behind the lightbox or a
+  // dialog, which sit above it — an invisible focused palette would steal
+  // keystrokes).
   //
   // Not bound at all in embed mode, and `preventDefault` is why: an iframe that
   // swallows ⌘K takes the shortcut away from the *host page* whenever the
@@ -1467,7 +1513,7 @@ export function AtlasApp() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (lightboxRef.current) return;
+        if (lightboxRef.current || document.querySelector('dialog[open]')) return;
         setPaletteOpen((o) => !o);
       }
     };
@@ -1479,7 +1525,7 @@ export function AtlasApp() {
   // editor, drawer and focused button its own keys; Space should stop a flight
   // only when the reader is exploring the globe, never while editing a story.
   useEffect(() => {
-    if (!chrome.topBar || presenting || paletteOpen || connectOpen || memoryOpen ||
+    if (!chrome.topBar || presenting || paletteOpen || connectOpen || memoryOpen || aboutOpen ||
         shareOpen || lightbox || openDrawer || layersOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -1491,6 +1537,7 @@ export function AtlasApp() {
         setFocusedId(null);
         return;
       }
+      if (!shortcuts) return;
       const target = e.target;
       if (target instanceof HTMLElement && target.closest('input, textarea, select, button, a, summary, .memory-detail, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       switch (e.key.toLowerCase()) {
@@ -1505,7 +1552,7 @@ export function AtlasApp() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [chrome.topBar, presenting, paletteOpen, connectOpen, memoryOpen,
+  }, [chrome.topBar, presenting, paletteOpen, connectOpen, memoryOpen, aboutOpen, shortcuts,
       shareOpen, lightbox, openDrawer, layersOpen, journalOpen, cleanView, sceneMode, viewContext,
       pointNorth, frameAll, togglePlay, step, pause, focusedId]);
 
@@ -1536,7 +1583,7 @@ export function AtlasApp() {
   useEffect(() => { setSaveState({ s: 'idle' }); }, [sb.draft.memoryIds, sb.draft.title, sb.draft.visibility, sb.draft.captions]);
 
   const playPersonJourney = useCallback((g: PersonGroup) => {
-    const s = curateJourney(g.memories.map(toEntry), { title: `${g.label} — shared memories`, visibility: 'private' });
+    const s = curateJourney(g.memories.map(toEntry), { title: `Memories with ${g.label}`, visibility: 'private' });
     playStory(s, g.memories);
   }, [playStory]);
 
@@ -1597,7 +1644,12 @@ export function AtlasApp() {
   takeOpened.current = takeFiles;
   // The app holds on to a file until someone asks for it, so ask once there is a map to put it on.
   const takesFiles = chrome.interop && !loading && files.ready;
-  useEffect(() => (takesFiles ? onFileOpened((file) => void takeOpened.current([file])) : undefined), [takesFiles]);
+  useEffect(() => {
+    if (!takesFiles) return undefined;
+    const take = (file: File) => void takeOpened.current([file]);
+    const stops = [onFileOpened(take), onDesktopFileOpened(take), onFileLaunched(take)];
+    return () => stops.forEach((stop) => stop());
+  }, [takesFiles]);
 
   // Android's back gesture closes what is on top, in the order the layers cover each other. With
   // nothing left to close, it leaves the app.
@@ -1840,7 +1892,7 @@ export function AtlasApp() {
         onFrameAll={frameAll}
         onDraw={() => setDrawing((d) => !d)}
         drawing={drawing}
-        onPeople={() => toggleDrawer('people')}
+        onPeople={peopleGroups.length ? () => toggleDrawer('people') : undefined}
         peopleOpen={peopleOpen}
         onCollections={() => toggleDrawer('scrapbook')}
         collectionsOpen={sbOpen}
@@ -1853,7 +1905,8 @@ export function AtlasApp() {
         sceneCount={sceneControl.count}
         onInterop={() => toggleDrawer('interop')}
         interopOpen={interopOpen}
-        onMemory={memory && (isNativeShell() || memory.historyScope) ? () => setMemoryOpen((open) => !open) : () => setConnectOpen(true)}
+        onMemory={memory && (isNativeShell() || memory.historyScope) ? () => setMemoryOpen((open) => !open)
+          : canConnect ? () => setConnectOpen(true) : undefined}
         memoryConnected={source === 'memory'}
         memoryOpen={memoryOpen}
         // `memoryToStory` returns `scenes: []`, so gating on scenes hid Present
@@ -1876,7 +1929,7 @@ export function AtlasApp() {
         sample={displaySample}
         localData={hasLocalFiles || onMyMap}
         kept={onMyMap}
-        onConnect={() => setConnectOpen(true)}
+        onConnect={canConnect ? () => setConnectOpen(true) : undefined}
         deviceNote={device.note}
         sceneMode={sceneMode}
         onSceneMode={(mode) => { if (viewContext === 'overview') setViewContext('free'); setSceneMode(mode); }}
@@ -1913,9 +1966,10 @@ export function AtlasApp() {
               <div className="lay-head">This device</div>
               <label className="vis-row"><input type="checkbox" checked={sound} onChange={toggleSound}/>Sound effects</label>
               {typeof navigator.gpu !== 'undefined' && <label className="vis-row"><input type="checkbox" checked={enhanced}
-                onChange={() => setEnhanced(v => !v)}/>Atmosphere · {gpu ? 'WebGPU + WebGL' : 'WebGL'}</label>}
+                onChange={() => setEnhanced(v => !v)}/>Atmosphere effects</label>}
               <label className="vis-row"><input type="checkbox" checked={device.locating} onChange={device.toggleLocating}/>Show my location</label>
               <label className="vis-row"><input type="checkbox" checked={device.nearby} onChange={device.toggleNearby}/>Nearby memory alerts</label>
+              {!phone && <label className="vis-row"><input type="checkbox" checked={shortcuts} onChange={toggleShortcuts}/>Keyboard shortcuts</label>}
             </>}
             onToggleSun={toggleSun}
             onToggleBuildings={() => {
@@ -2008,7 +2062,7 @@ export function AtlasApp() {
               <p>{draw.items.length || sceneControl.count || hasLocalFiles ? 'Your drawings and files are kept on this device.'
                 : 'Add notes and drawings, or open a KML, GPX or GeoJSON file.'}</p>
               <button className="browse-moments" onClick={() => toggleDrawer('interop')}><UploadIcon/>Open a file <b>›</b></button>
-              {chrome.drawing && <button className="start-journey" onClick={() => { setDrawing(true); draw.setMode('note'); }}><PencilIcon/>Add a note</button>}
+              {chrome.drawing && <button className="start-journey" onClick={() => { startNote.current = true; setDrawing(true); }}><PencilIcon/>Add a note</button>}
             </> : <>
               <button className="browse-moments" onClick={() => setJournalOpen(true)}><ImagesIcon/>
                 {model.stats.memories.toLocaleString()} {model.stats.memories === 1 ? 'memory' : 'memories'} · {model.stats.places} {model.stats.places === 1 ? 'place' : 'places'} <b>›</b>
@@ -2124,6 +2178,7 @@ export function AtlasApp() {
         title={sb.draft.title}
         visibility={sb.draft.visibility}
         canSave={!!memory && !memory.historyScope}
+        canConnect={canConnect}
         scenes={sceneControl.scenes}
         selectedSceneIds={journeySceneIds}
         onToggleScene={toggleJourneyScene}
@@ -2246,7 +2301,7 @@ export function AtlasApp() {
         onFrameImported={() => requestFrameImported((v) => v + 1)}
         memory={memory}
         onMemoryImported={onMemoryImported}
-        onConnectMemory={() => setConnectOpen(true)}
+        onConnectMemory={canConnect ? () => setConnectOpen(true) : undefined}
         // Sharing moved here from the top bar: a link and an iframe snippet are
         // ways of getting a view *out*, which is what this panel is. Passed
         // only when sharing is on, so the button cannot open a panel that the

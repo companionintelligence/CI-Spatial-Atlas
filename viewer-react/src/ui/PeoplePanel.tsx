@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { PeopleIcon, PlayIcon } from './icons.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 
@@ -31,7 +30,6 @@ export function PeoplePanel({ open, groups, onClose, onPlayPerson }: {
   onClose: () => void;
   onPlayPerson: (g: PersonGroup) => void;
 }) {
-  const total = useMemo(() => groups.reduce((n, g) => n + g.memories.length, 0), [groups]);
   if (!open) return null;
   return (
     <aside className="atlas-sbdrawer atlas-people" aria-label="People">
@@ -41,7 +39,7 @@ export function PeoplePanel({ open, groups, onClose, onPlayPerson }: {
         <button className="sb-close" aria-label="Close people" onClick={onClose}>✕</button>
       </header>
       {groups.length === 0 ? (
-        <p className="sb-empty">No participants on these memories yet — Companion Memory tags people on events as they're captured.</p>
+        <p className="sb-empty">Nobody is named on these memories yet. Companion Memory adds people as events are captured.</p>
       ) : (
         <ul className="sb-list">
           {groups.map((g) => (
@@ -59,7 +57,7 @@ export function PeoplePanel({ open, groups, onClose, onPlayPerson }: {
         </ul>
       )}
       {groups.length > 0 && (
-        <p className="sb-status dim">{total} appearances across your journey — click ▶ to fly through the memories you share with someone.</p>
+        <p className="sb-status dim">Play a journey to fly through the memories you share with that person.</p>
       )}
     </aside>
   );

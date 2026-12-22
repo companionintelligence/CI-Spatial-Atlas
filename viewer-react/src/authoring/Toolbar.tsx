@@ -199,7 +199,7 @@ const MODE_LABEL: Record<AuthoringMode, string> = {
   note: 'Add a note',
   // Says what it does NOT do, because that is the surprising half: every other
   // tool in this row leaves something behind.
-  measure: 'Measure distance and area — nothing is saved',
+  measure: 'Measure distance and area. Nothing is saved.',
 };
 
 export function AuthoringToolbar({
@@ -513,7 +513,7 @@ export function AuthoringToolbar({
                 />
               )}
               {placeState === 'none' && (
-                <p className="draw-place-name dim">No address here — the pin keeps its coordinates.</p>
+                <p className="draw-place-name dim">No address here. The pin keeps its coordinates.</p>
               )}
             </div>
           )}
@@ -701,7 +701,7 @@ export function AuthoringToolbar({
                   type="button"
                   className={`draw-icon${!style.icon ? ' active' : ''}`}
                   aria-pressed={!style.icon}
-                  aria-label="No icon — plain dot"
+                  aria-label="No icon, plain dot"
                   title="Plain dot"
                   onClick={() => onStyle({ icon: undefined })}
                 >

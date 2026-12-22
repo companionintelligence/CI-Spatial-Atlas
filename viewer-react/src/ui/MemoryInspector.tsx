@@ -109,8 +109,8 @@ function CameraClock({ info, onChange, children }: {
     <button className="atlas-btn primary" type="button" onClick={() => setError(!onChange(day))}>
       {info.corrected ? 'Restore saved time' : 'Use camera time'}
     </button>
-    <p>Updates the timeline, sunlight and weather in this tab. The original stays in Memory.</p>
-    {error && <p role="status">Enable tab storage to keep this choice when entering VR.</p>}
+    <p>Changes the timeline, sunlight and weather here. The time in Memory stays as it is.</p>
+    {error && <p role="status">Atlas could not save this choice.</p>}
   </details>;
 }
 
