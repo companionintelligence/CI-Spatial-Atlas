@@ -1,0 +1,22 @@
+Companion Atlas puts places and dates on a globe that floats in front of you, and plays them back in time order.
+
+It opens with a made-up trip around the world: 300 stops in 20 chapters, with photographs from Wikimedia Commons. The trip is fictional, and Atlas labels it as demo data.
+
+IN THE HEADSET
+- Grip to turn the globe. Zoom with both grips or the stick.
+- Point at a pin and pull the trigger to fly there and see its photo and date.
+- Look at your other hand for a list of every stop.
+- Play the journey, or step to the next or previous stop.
+- Reach into the sky and pull to move through days and years. Day, night and the stars follow.
+
+COMFORT
+The edges of your view narrow while the globe moves, the horizon stays level, and you turn in steps. Each of these can be switched off. Sit or stand; you don't need to walk around.
+
+YOUR OWN PLACES (OPTIONAL)
+If you have a Companion Memory server, open atlas.ci.computer in the headset's browser and connect it there to see your own places in VR.
+
+GOOD TO KNOW
+- Atlas needs an internet connection.
+- There is no advertising and no analytics.
+- Map pictures and Wikipedia articles come from outside services. Each one receives only what it needs to answer.
+- Companion Atlas is for personal, noncommercial use.

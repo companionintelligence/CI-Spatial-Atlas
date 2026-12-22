@@ -11,6 +11,7 @@ describe('the store listing text', () => {
     ['google-play/title', 30], ['google-play/short-description', 80], ['google-play/full-description', 4000],
     ['google-play/release-notes', 500],
     ['microsoft/short-description', 270], ['microsoft/description', 10_000],
+    ['meta-horizon/name', 40], ['meta-horizon/short-description', 500], ['meta-horizon/long-description', 1500],
   ])('%s fits its field', (file, limit) => {
     const length = Buffer.byteLength(read(file));
     expect(length).toBeGreaterThan(0);
@@ -26,9 +27,12 @@ describe('the store listing text', () => {
     expect(Math.max(...terms.map((line) => line.length))).toBeLessThanOrEqual(30);
   });
 
-  it('names no other system in the text for Apple, which refuses it', () => {
+  it('names no other system in the text for Apple and Meta, which refuse it', () => {
     for (const file of ['name', 'subtitle', 'promotional-text', 'keywords', 'description', 'review-notes']) {
       expect(read(`apple/${file}`)).not.toMatch(/\b(android|google play|windows|linux|quest|galaxy)\b/i);
+    }
+    for (const file of ['name', 'short-description', 'long-description', 'keywords']) {
+      expect(read(`meta-horizon/${file}`)).not.toMatch(/\b(android|iphone|ipad|apple|vision pro|windows|steam|pico|galaxy|vive)\b/i);
     }
   });
 });
