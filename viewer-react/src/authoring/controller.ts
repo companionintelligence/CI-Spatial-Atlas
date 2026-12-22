@@ -643,7 +643,7 @@ export function createAuthoringController(
 
   const finishFailureMessage = (d: DraftState): string => {
     const need = d.mode === 'polygon' ? 3 : d.mode === 'line' ? 2 : 1;
-    return `A ${d.mode} needs at least ${need} point${need === 1 ? '' : 's'} — ${d.vertices.length} placed.`;
+    return `A ${d.mode} needs at least ${need} point${need === 1 ? '' : 's'}. You have placed ${d.vertices.length}.`;
   };
 
   /**

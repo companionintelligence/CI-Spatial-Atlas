@@ -24,7 +24,7 @@ import {
   resolvedDimensions,
 } from '../src/layers/cesium.js';
 import { layerFromCatalog, LAYER_CATALOG } from '../src/layers/catalog.js';
-import type { AtlasLayer } from '../src/layers/model.js';
+import type { AtlasLayer, LayerAttribution } from '../src/layers/model.js';
 
 const layer = (over: Partial<AtlasLayer> = {}): AtlasLayer => ({
   id: 'l',
@@ -133,11 +133,12 @@ describe('imagery providers', () => {
   it('carries the credit onto the provider', () => {
     // Not decoration: ODbL, CC BY-SA and the OSM tile policy all make the
     // credit a condition of use.
-    const p = createImageryProvider(layer({
-      attribution: { text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', onScreen: true },
-    }));
-    expect(p.credit?.html).toContain('OpenStreetMap');
-    expect(p.credit?.showOnScreen).toBe(true);
+    const credit = (over: Partial<LayerAttribution>) =>
+      createImageryProvider(layer({ attribution: { text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', ...over } })).credit!;
+    expect(credit({}).showOnScreen).toBe(true);
+    expect(credit({ onScreen: false }).showOnScreen).toBe(false);
+    expect(credit({ url: 'https://www.openstreetmap.org/copyright' }).html)
+      .toBe('<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>');
   });
 
   it('builds every raster entry in the catalog', () => {
@@ -146,7 +147,8 @@ describe('imagery providers', () => {
       if (l.format === 'geojson' || l.format === 'kml' || l.format === 'czml') continue;
       if (l.format === '3d-tiles' || l.format === 'gaussian-splat' || l.format === 'quantized-mesh') continue;
       const p = createImageryProvider(l);
-      expect(p.credit?.html, entry.id).toContain(entry.attribution.text.slice(0, 12));
+      expect(p.credit?.html, entry.id).toContain(entry.attribution.text);
+      expect(p.credit?.showOnScreen, entry.id).toBe(true);
       expect(p.tilingScheme, entry.id).toBeInstanceOf(Cesium.WebMercatorTilingScheme);
     }
   });

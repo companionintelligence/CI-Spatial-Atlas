@@ -125,6 +125,15 @@ describe('a stored value this version did not write', () => {
     expect(readLayers('acct-1', s).map((l) => l.id)).toEqual(['good', 'also-good']);
   });
 
+  it('drops a layer whose catalog entry was withdrawn, but not a person\'s own', () => {
+    const s = fakeStorage({
+      [keyFor('acct-1')]: JSON.stringify([
+        layer('dark', { catalogId: 'carto-dark' }), layer('old-osm', { catalogId: 'osm-standard' }), layer('mine'),
+      ]),
+    });
+    expect(readLayers('acct-1', s).map((l) => l.id)).toEqual(['mine']);
+  });
+
   it('repairs the fields it can', () => {
     const repaired = coerceLayer({
       format: 'xyz',

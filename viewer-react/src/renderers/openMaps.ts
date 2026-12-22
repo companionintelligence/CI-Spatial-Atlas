@@ -1,6 +1,6 @@
 /**
- * The satellite map Atlas may draw without an account, shared by the flat globe
- * (basemaps.ts) and the headset globe (xr/ImageryGlobe.tsx).
+ * The maps Atlas may draw without an account, shared by the flat globe
+ * (basemaps.ts), the layer catalogue and the headset globe (xr/ImageryGlobe.tsx).
  *
  * This file must not import Cesium: the headset page loads without it.
  *
@@ -82,12 +82,33 @@ export function s2cloudlessAttribution(layer: string): string {
     : '<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>';
   return (
     `<a href="https://s2maps.eu">Sentinel-2 cloudless ${year}</a> by EOX IT Services GmbH ` +
-    `(contains modified Copernicus Sentinel data ${year}) — ${licence}`
+    `(contains modified Copernicus Sentinel data ${year}), ${licence}`
   );
 }
 
 /** Sentinel-2 is 10 m per pixel, which level 14 already shows. Above it EOX only enlarge. */
 export const EOX_MAX_LEVEL = 14;
+
+const OSM_LINK = '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const EOX_LINK = '<a href="https://maps.eox.at">EOX</a>';
+
+/**
+ * EOX's drawings of OpenStreetMap, with the credit each asks for. OpenStreetMap's
+ * own tile server is not for apps (https://operations.osmfoundation.org/policies/tiles/).
+ *
+ * Each level is the last with new detail, measured over Paris on 2026-12-21.
+ * EOX answer higher ones too, by enlarging, so asking for them only costs traffic.
+ */
+export const EOX_STREETS = {
+  layer: 'osm_3857',
+  maximumLevel: 14,
+  credit: `Data © ${OSM_LINK} contributors, rendering © ${EOX_LINK} and <a href="https://github.com/mapserver/basemaps">MapServer</a>`,
+};
+export const EOX_TERRAIN = {
+  layer: 'terrain-light_3857',
+  maximumLevel: 13,
+  credit: `Data © ${OSM_LINK} contributors and others, rendering © ${EOX_LINK}`,
+};
 
 /** Esri's credit line, required on the map itself. */
 export const ESRI_IMAGERY_CREDIT =
@@ -114,14 +135,22 @@ export interface SatelliteTiles {
   provider: 'esri' | 'eox';
 }
 
+/** Who draws the satellite map on screen: this build's own choice, or Cesium ion in its place. */
+export type SatelliteSource = SatelliteTiles['provider'] | 'ion';
+
 type Env = Record<string, string | undefined>;
 
+const buildEnv = (): Env => (import.meta as unknown as { env?: Env }).env ?? {};
 const setting = (env: Env, key: string): string | undefined => env[key]?.trim() || undefined;
 
+/** Web Mercator tile template of one EOX layer, from EOX or a deployment's own copy. */
+export function eoxTileUrl(layer: string, env: Env = buildEnv()): string {
+  const root = setting(env, 'VITE_EOX_TILE_URL')?.replace(/\/+$/, '') ?? EOX_WMTS;
+  return `${root}/${layer}/default/g/{z}/{y}/{x}.jpg`;
+}
+
 /** The satellite map for this build: Esri with a key, otherwise EOX. */
-export function satelliteTiles(
-  env: Env = (import.meta as unknown as { env?: Env }).env ?? {},
-): SatelliteTiles {
+export function satelliteTiles(env: Env = buildEnv()): SatelliteTiles {
   const key = setting(env, 'VITE_ARCGIS_API_KEY');
   if (key) {
     return {
@@ -133,11 +162,10 @@ export function satelliteTiles(
       provider: 'esri',
     };
   }
-  const root = setting(env, 'VITE_EOX_TILE_URL')?.replace(/\/+$/, '') ?? EOX_WMTS;
   const layer = setting(env, 'VITE_EOX_S2_LAYER') ?? EOX_DEFAULT_LAYER;
   const credit = s2cloudlessAttribution(layer);
   return {
-    url: `${root}/${layer}/default/g/{z}/{y}/{x}.jpg`,
+    url: eoxTileUrl(layer, env),
     credit,
     creditText: credit.replace(/<[^>]+>/g, ''),
     licence: s2cloudlessLicence(layer),

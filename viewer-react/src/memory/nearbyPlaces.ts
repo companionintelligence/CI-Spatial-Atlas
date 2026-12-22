@@ -18,11 +18,13 @@ interface Page {
 
 export function nearbyUrl(lat: number, lon: number) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  // Two decimals are about a kilometre. `nearbyPages` measures from the real place, so ask
+  // for enough articles to hold the nearest ones to it.
   const params = new URLSearchParams({
     action: 'query', format: 'json', formatversion: '2', origin: '*',
-    generator: 'geosearch', ggscoord: lat.toFixed(3) + '|' + lon.toFixed(3),
-    ggsradius: '10000', ggslimit: '7', ggsnamespace: '0', prop: 'extracts|coordinates|pageprops',
-    exintro: '1', explaintext: '1', exlimit: '7', exchars: '420', ppprop: 'disambiguation',
+    generator: 'geosearch', ggscoord: lat.toFixed(2) + '|' + lon.toFixed(2),
+    ggsradius: '10000', ggslimit: '20', ggsnamespace: '0', prop: 'extracts|coordinates|pageprops',
+    exintro: '1', explaintext: '1', exlimit: '20', exchars: '420', ppprop: 'disambiguation',
   });
   return 'https://en.wikipedia.org/w/api.php?' + params;
 }

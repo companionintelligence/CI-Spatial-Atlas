@@ -13,6 +13,7 @@ import {
   type LayerOptions,
   type StoryLayerKind,
 } from './model.js';
+import { isWithdrawn } from './catalog.js';
 import { defaultOptionsFor, nameFromUrl, sniffLayerFormat } from './sniff.js';
 
 /**
@@ -42,8 +43,8 @@ import { defaultOptionsFor, nameFromUrl, sniffLayerFormat } from './sniff.js';
  * `packages/story-schema/src/schema.ts`), and this writer now uses them.
  *
  * That matters most for **attribution**, which is a licence condition and not
- * presentation: nearly every open source in the catalog (OSM/ODbL, EOX and
- * CARTO/CC BY, OpenSeaMap/CC BY-SA) requires its credit line to be carried and
+ * presentation: nearly every open source in the catalog (OSM/ODbL, EOX/CC BY,
+ * OpenSeaMap/CC BY-SA) requires its credit line to be carried and
  * shown, so a story that holds a layer but drops its credit is a story that
  * cannot lawfully be published. Inside `style` the credit was one
  * unknown-key-dropping renderer or one lossy server round-trip away from
@@ -186,8 +187,8 @@ export function withStoryLayers(story: Story | null, layers: readonly AtlasLayer
       merged.push(replacement);
       mine.delete(existing.id);
     } else if (fromStoryLayer(existing) === null) {
-      // A kind the panel cannot hold (`model`, `pin`, no `uri`). It was never in
-      // the stack, so its absence is not a decision — carry it through.
+      // One the panel cannot hold (`model`, `pin`, no `uri`, withdrawn). It was
+      // never in the stack, so its absence is not a decision — carry it through.
       merged.push(existing);
     }
     // Otherwise: the panel owned this layer and it is gone from the stack. That
@@ -213,7 +214,9 @@ function sameLayers(a: readonly Layer[], b: readonly Layer[]): boolean {
  * Returns `null` for the kinds this manager does not own (`model`, `pin`) and
  * for a layer with no `uri` — a layer with nothing to fetch cannot be drawn,
  * reordered or credited, and putting a dead row in the panel is worse than
- * leaving it to the CZML path that does understand it.
+ * leaving it to the CZML path that does understand it. Also `null` for a layer
+ * from an entry the catalog has withdrawn: it is skipped here and stays in the
+ * author's document.
  *
  * Everything else is read defensively: a story is a document that may have been
  * authored by another tool, hand-edited, or written by an older version of this
@@ -226,6 +229,7 @@ export function fromStoryLayer(layer: Layer, index = 0): AtlasLayer | null {
   if (!uri) return null;
 
   const bag = readBag(layer);
+  if (isWithdrawn(bag.catalogId)) return null;
   // Prefer an explicit statement of the protocol — the schema's `format` first,
   // then the legacy bag copy — then what the URL says, then the schema kind's
   // default. The URL beats the kind because `kind: 'geojson'` is also what a

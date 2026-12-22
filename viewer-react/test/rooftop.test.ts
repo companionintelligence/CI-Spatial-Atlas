@@ -4,6 +4,7 @@ import {
   centerSurface, closeUpPose, markBuildingFailure, detailAt, flyToRooftop, mountAltitudeDetail,
   registerPhotorealisticSurface, registerBuildingSurface, type RooftopStatus,
 } from '../src/renderers/rooftop.js';
+import { ATLAS_LAYER_TAG } from '../src/layers/cesium.js';
 
 const point = { lat: 64.14, lon: -21.94 };
 const location = Cesium.Cartographic.fromDegrees(point.lon, point.lat);
@@ -25,9 +26,11 @@ function setup() {
     positionWC: Cesium.Cartesian3.fromDegrees(point.lon, point.lat, 18_000),
     positionCartographic: Cesium.Cartographic.fromDegrees(point.lon, point.lat, 18_000),
   };
+  const maps: { show: boolean; imageryProvider: { maximumLevel?: number } }[] = [{ show: true, imageryProvider: {} }];
   const viewer = {
     terrainProvider: new Cesium.EllipsoidTerrainProvider(),
     isDestroyed: () => false,
+    imageryLayers: { get length() { return maps.length; }, get: (i: number) => maps[i] },
     camera, scene,
   } as unknown as Cesium.Viewer;
   const changes: RooftopStatus[] = [];
@@ -45,7 +48,7 @@ function setup() {
     registerPhotorealisticSurface(viewer, mesh as unknown as Cesium.Cesium3DTileset);
     return mesh;
   };
-  return { viewer, camera, scene, changes, opts, attach };
+  return { viewer, camera, scene, maps, changes, opts, attach };
 }
 
 describe('flight to the selected surface', () => {
@@ -114,6 +117,23 @@ describe('flight to the selected surface', () => {
     const flight = camera.flyTo.mock.calls[0]![0];
     expect(flight.duration).toBe(0);
     expect(Cesium.Cartographic.fromCartesian(flight.destination as Cesium.Cartesian3).height).toBeCloseTo(145);
+  });
+
+  it('stays where a coarse map still reads, unless there are buildings to look at', async () => {
+    const { viewer, camera, maps, opts, attach } = setup();
+    const height = () => Cesium.Cartographic.fromCartesian(
+      camera.flyTo.mock.calls.at(-1)![0].destination as Cesium.Cartesian3).height;
+    maps.splice(0, 1,
+      { show: true, imageryProvider: { maximumLevel: 0 } },
+      { show: false, imageryProvider: { maximumLevel: 19 } },
+      { show: true, imageryProvider: { maximumLevel: 14 } },
+      Object.assign({ show: true, imageryProvider: { maximumLevel: 18 } }, { [ATLAS_LAYER_TAG]: 'sea-marks' }));
+    flyToRooftop(viewer, point, opts);
+    await Promise.resolve();
+    expect(height()).toBeCloseTo(1_800, 0);
+    attach(78);
+    flyToRooftop(viewer, point, opts);
+    await vi.waitFor(() => expect(height()).toBeCloseTo(130));
   });
 
   it('uses the active terrain sample and ignores unrelated user models', async () => {

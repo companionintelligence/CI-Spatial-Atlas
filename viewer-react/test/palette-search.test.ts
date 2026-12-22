@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import type { GeoPlace } from '../src/memory/geocode.js';
 
@@ -175,6 +177,52 @@ describe('merging memories and places', () => {
     const { paletteItems, paletteGroups } = await load();
     const groups = paletteGroups(paletteItems([memory('a', 'Trip')], [], ''));
     expect(groups.map((g) => g.key)).toEqual(['memory']);
+  });
+});
+
+describe('what somebody types stays here until they ask for places', () => {
+  it('offers to look the words up, and sends them once that is chosen', async () => {
+    const { placeLookup } = await load();
+    expect(placeLookup('both', 'paris', null)).toBe('offer');
+    expect(placeLookup('both', 'paris', 'paris')).toBe('send');
+    // One more letter is a new question.
+    expect(placeLookup('both', 'parish', 'paris')).toBe('offer');
+  });
+
+  it('searches while typing only where the person chose places', async () => {
+    const { placeLookup } = await load();
+    expect(placeLookup('place', 'par', null)).toBe('send');
+    expect(placeLookup('memory', 'paris', 'paris')).toBe('no');
+  });
+
+  it('never sends one letter, or a map position', async () => {
+    const { placeLookup } = await load();
+    for (const scope of ['both', 'place'] as const) {
+      expect(placeLookup(scope, 'p', 'p')).toBe('no');
+      expect(placeLookup(scope, '48.85, 2.29', '48.85, 2.29')).toBe('no');
+    }
+  });
+
+  it('puts the offer where the places will be, and Enter takes it when no memory matches', async () => {
+    const { lookupItem, paletteGroups, paletteItems, paletteKey } = await load();
+    const offer = lookupItem(' paris ');
+    expect(offer.label).toBe('Look up “paris” on the map');
+    const groups = paletteGroups([...paletteItems([memory('a', 'Paris, 2019')], [], 'paris'), offer]);
+    expect(groups.map((g) => g.label)).toEqual(['Memories', 'Places']);
+    expect(paletteKey('Enter', 0, [offer])).toEqual({ type: 'run', item: offer });
+  });
+
+  it('says where a lookup goes and credits OpenStreetMap, unless it only searches memories', async () => {
+    const { CommandPalette } = await load();
+    const nothing = () => {};
+    const palette = (onSelectPlace?: () => void) => renderToStaticMarkup(createElement(CommandPalette, {
+      open: true, memories: [], onClose: nothing, onSelect: nothing, onSelectPlace,
+    }));
+    const html = palette(nothing);
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Places come from Photon, using OpenStreetMap. What you look up is sent there.');
+    expect(html).toContain('href="https://photon.komoot.io/"');
+    expect(html).toContain('href="https://www.openstreetmap.org/copyright"');
+    expect(palette()).not.toContain('Photon');
   });
 });
 
@@ -382,9 +430,11 @@ describe('searching, empty, and unreachable are three different things', () => {
     // …but a search still running is announced even with rows already up, or
     // an empty Places group looks like an answer.
     expect(paletteStatus(items, 'searching')).toBe('Searching places…');
+    // …and so is finding none: a memory is no answer to a lookup.
+    expect(paletteStatus(items, 'none')).toBe('No matching places.');
   });
 
-  it('does not claim to have searched places for a query too short to send', async () => {
+  it('does not claim to have searched places for a query it did not send', async () => {
     const { paletteStatus } = await load();
     expect(paletteStatus([], 'idle')).toBe('No matches');
   });

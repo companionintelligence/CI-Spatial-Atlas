@@ -2,8 +2,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MapLayers } from '../src/ui/MapLayers.js';
+import type { SatelliteSource } from '../src/renderers/openMaps.js';
 
-function basemapPanel(source: 'ion' | 'esri', sceneMode?: '3d' | '2d' | 'columbus'): string {
+function basemapPanel(source: SatelliteSource, sceneMode?: '3d' | '2d' | 'columbus'): string {
   const noop = () => {};
   return renderToStaticMarkup(createElement(MapLayers, {
     open: true,
@@ -25,15 +26,15 @@ describe('Satellite source label', () => {
   it('names ion when its imagery supplies the default map', () => {
     const html = basemapPanel('ion');
     expect(html).toContain('Cesium ion World Imagery');
-    expect(html).not.toContain('Esri World Imagery');
+    expect(html).not.toContain('Sentinel-2 cloudless');
   });
 
-  it('names Esri for the keyless or failed ion fallback', () => {
-    expect(basemapPanel('esri')).toContain('Esri World Imagery');
+  it('names the open map when no key is set or ion failed', () => {
+    expect(basemapPanel('eox')).toContain('Sentinel-2 cloudless 2016');
   });
 
   it('leaves 3D buildings out of a build that has none', () => {
-    const html = basemapPanel('esri');
+    const html = basemapPanel('eox');
     expect(html).not.toContain('3D buildings');
     expect(html).toContain('class="lay-opt active"');
   });

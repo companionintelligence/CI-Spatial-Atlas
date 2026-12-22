@@ -119,8 +119,12 @@ function urlParam(url: string, name: string): string | undefined {
   return undefined;
 }
 
-const creditFor = (layer: AtlasLayer): Cesium.Credit | undefined =>
-  layer.attribution?.text ? new Cesium.Credit(layer.attribution.text, layer.attribution.onScreen === true) : undefined;
+/** Cesium cleans the markup before it draws it, so a story's credit cannot bring a script. */
+const creditFor = ({ attribution }: AtlasLayer): Cesium.Credit | undefined => {
+  if (!attribution?.text) return undefined;
+  const { text, url, onScreen } = attribution;
+  return new Cesium.Credit(url ? `<a href="${url}">${text}</a>` : text, onScreen !== false);
+};
 
 /**
  * The date a time-dimensioned layer should ask for, quantised to the day.
@@ -345,7 +349,7 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
         if (tilesetCredit) {
           try { viewer.creditDisplay.addStaticCredit(tilesetCredit); record.credit = tilesetCredit; } catch { /* older Cesium */ }
         }
-        void Cesium.Cesium3DTileset.fromUrl(layer.url, { showCreditsOnScreen: layer.attribution?.onScreen === true })
+        void Cesium.Cesium3DTileset.fromUrl(layer.url, { showCreditsOnScreen: layer.attribution?.onScreen !== false })
           .then((tileset) => {
             if (!alive() || record.cancelled) { tileset.destroy?.(); return; }
             record.tileset = tileset;

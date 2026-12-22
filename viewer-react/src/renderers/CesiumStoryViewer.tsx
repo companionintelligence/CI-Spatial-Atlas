@@ -4,6 +4,7 @@ import type { TravelLeg } from '../story/travel.js';
 import { packImagery } from '../offline/imagery.js';
 import type { MapPack } from '../offline/maps.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as Cesium from 'cesium';
 import { Viewer, CzmlDataSource, Cesium3DTileset, type CesiumComponentRef } from 'resium';
 import { storyToCzml, timelineBounds, type Story, type Place } from '@companion-atlas/story';
@@ -11,11 +12,13 @@ import type { AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { weatherScenePreset } from './historicalAtmosphere.js';
 import { mountLocalWeather } from './localWeather.js';
-import { BASEMAPS, DEFAULT_BASEMAP, gibsTimesForWindow, offlineImagery, resolveBasemap } from './basemaps.js';
+import { AERIAL_TONE, DEFAULT_BASEMAP, gibsTimesForWindow, offlineImagery, resolveBasemap } from './basemaps.js';
 import { selectBasemapLayers, type MountedBasemapLayers } from './basemapSelection.js';
+import { satelliteTiles, type SatelliteSource } from './openMaps.js';
 import { createTerrain, watchTerrainFailure } from './terrain.js';
 import { watchImageryHealth } from './imageryHealth.js';
 import { fitAllCamera } from './fitAllCamera.js';
+import { restWhenStill } from './frameRate.js';
 import { framePoints } from '../story/localStory.js';
 import { GOOGLE_ION_ASSET_ID, requestGoogleTiles } from './googleTiles.js';
 import { createStorySky } from './storySky.js';
@@ -23,6 +26,7 @@ import { markBuildingFailure, mountAltitudeDetail, registerBuildingSurface, regi
 import { createLayerScene, type LayerScene } from '../layers/cesium.js';
 import type { AtlasLayer } from '../layers/model.js';
 import { keepForGlobe, type CzmlLike } from './globeCzml.js';
+import { AppStopped } from '../ui/AppStopped.js';
 
 const PLACEHOLDER_TOKEN = 'your_cesium_ion_token_here';
 type Located = AtlasMemory & { lat: number; lon: number };
@@ -57,24 +61,6 @@ function applySunLighting(globe: Cesium.Globe, on: boolean, stock: { out: number
   globe.lightingFadeInDistance = on ? LIT_FADE_IN : stock.in;
 }
 
-/** Provider names vary with the visible tiles. Keep the full attribution
- * clear of playback, including when the credit line wraps on a phone. */
-function watchCreditHeight(container: HTMLElement) {
-  if (typeof ResizeObserver === 'undefined') return;
-  const app = container.closest<HTMLElement>('.atlas-app');
-  if (!app) return;
-  const observer = new ResizeObserver(([entry]) => {
-    if (!entry) return;
-    const height = Math.max(26, Math.ceil(entry.contentRect.height));
-    app.style.setProperty('--atlas-credit-height', `${height}px`);
-  });
-  observer.observe(container);
-  return () => {
-    observer.disconnect();
-    app.style.removeProperty('--atlas-credit-height');
-  };
-}
-
 /** Never pass Google's URL or response body through to the UI or console. */
 function buildingFailure(status?: number): string {
   if (status === 401 || status === 403) return 'Google denied 3D tiles. Check Map Tiles API access and billing.';
@@ -85,10 +71,9 @@ function buildingFailure(status?: number): string {
 
 /* OSM is a building-only layer. It never replaces terrain and imagery. */
 export function attachOsmBuildings(viewer: Cesium.Viewer, tiles: Cesium.Cesium3DTileset, failed: () => void) {
-  const { scene, creditDisplay } = viewer;
+  const { scene } = viewer;
   scene.primitives.add(tiles);
   const unregister = registerBuildingSurface(viewer, tiles, 'osm');
-  const stopHeight = watchCreditHeight(creditDisplay.container);
   let active = true;
   const stop = tiles.tileFailed.addEventListener(({ message }: { message?: string }) => {
     if (/status code:\s*(401|403|429)\b/i.test(message ?? '')) {
@@ -99,7 +84,6 @@ export function attachOsmBuildings(viewer: Cesium.Viewer, tiles: Cesium.Cesium3D
     if (!active) return;
     active = false;
     stop();
-    stopHeight?.();
     unregister();
     if (!viewer.isDestroyed()) {
       scene.primitives.remove(tiles);
@@ -164,7 +148,6 @@ export function attachPhotorealisticTiles(
   const partialAfter = performance.now() + 1_500;
   let probeAfter = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const stopHeight = watchCreditHeight(creditDisplay.container);
   // Preload performs traversal and height picking without drawing a Google
   // parent over the raster map. There is no tileVisible event in this pass.
   tileset.show = false;
@@ -207,7 +190,6 @@ export function attachPhotorealisticTiles(
     loaded.clear();
     stopFrame();
     stopFailure();
-    stopHeight?.();
     unregister();
     if (viewer.isDestroyed()) return;
     if (ready) creditDisplay.removeStaticCredit(brand);
@@ -239,9 +221,9 @@ export function attachPhotorealisticTiles(
  * On top of the CZML we lay the interactive *memory layer*: a pin per memory
  * (id `mem:<memoryId>` so a click maps back to the AtlasMemory), a dashed
  * journey arc through the time-ordered memories, and a traveler that glides
- * along it on the clock. Imagery degrades from ion to keyless Esri and keeps
- * a bundled raster beneath either source. `baseLayer={false}` means no
- * ion request fires until we decide to below.
+ * along it on the clock. Imagery degrades from ion to the build's own satellite
+ * map and keeps a bundled raster beneath either source. `baseLayer={false}`
+ * means no ion request fires until we decide to below.
  *
  * A second, optional layer renders named CI-Server Places (`place:<placeId>`
  * ids) — the room-to-planet geographic entities memories happen *in*, distinct
@@ -250,10 +232,20 @@ export function attachPhotorealisticTiles(
  */
 const EMPTY_IDS: readonly string[] = [];
 
+/** What a screen reader says about a picture it cannot describe. */
+export function mapName(memories: number, mode: SceneModeName): string {
+  const map = mode === '3d' ? 'Globe' : 'Map';
+  if (!memories) return `${map} with no memories yet`;
+  return `${map} with ${memories.toLocaleString('en-US')} ${memories === 1 ? 'memory' : 'memories'}. Open Memories for a list.`;
+}
+
 /** The three projections Cesium can draw, named for the app rather than for
  *  Cesium's enum — `SCENE2D` is not a phrase anyone says out loud. */
 export type SceneModeName = '3d' | '2d' | 'columbus';
 export type GlobeStatus = 'loading' | 'ready' | 'offline' | 'slow';
+
+/** Who draws the satellite map without ion. */
+const OWN_SATELLITE = satelliteTiles().provider;
 
 const SCENE_MORPH_SECONDS = 1.2;
 const MAP_MIN_SPAN_METRES = 300;
@@ -345,7 +337,7 @@ export function CesiumStoryViewer({
   memories: AtlasMemory[];
   places?: Place[];
   focusedId: string | null;
-  /** Keyless basemap id from BASEMAPS. */
+  /** Basemap id from BASEMAPS. */
   basemap?: string;
   offlinePack?: MapPack | null;
   /** Cast the real sun terminator across the globe. */
@@ -362,7 +354,7 @@ export function CesiumStoryViewer({
   overview?: boolean;
   onViewer?: (v: Cesium.Viewer | null) => void;
   /** Report which provider actually supplies the default Satellite basemap. */
-  onSatelliteSource?: (source: 'ion' | 'esri') => void;
+  onSatelliteSource?: (source: SatelliteSource) => void;
   onGlobeStatus?: (status: GlobeStatus) => void;
   onBasemapUnavailable?: (reason: string) => void;
   onPick?: (m: AtlasMemory) => void;
@@ -465,6 +457,7 @@ export function CesiumStoryViewer({
   const [ionFailed, setIonFailed] = useState(false);
   const [floorReady, setFloorReady] = useState(false);
   const [ionReady, setIonReady] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const mountedImageryRef = useRef<MountedBasemapLayers>({ offline: null, ion: null, ionExpected: false });
 
   // Latest callbacks / focus without re-running the mount + picking effect.
@@ -508,13 +501,18 @@ export function CesiumStoryViewer({
         (window as unknown as { __atlasViewer?: Cesium.Viewer }).__atlasViewer = v;
       }
       const alive = () => !disposed && !v.isDestroyed();
+      // Cesium reports every drawing error here, in words for developers.
+      v.cesiumWidget.showErrorPanel = (title, _message, error) => {
+        console.error('[cesium]', title, error);
+        if (alive()) setStopped(true);
+      };
       const token = Cesium.Ion.defaultAccessToken;
       const hasIon = basemapRef.current !== 'saved' && Boolean(token) && token !== PLACEHOLDER_TOKEN;
       setIonFailed(false);
       setFloorReady(false);
       setIonReady(false);
       mountedImageryRef.current = { offline: null, ion: null, ionExpected: hasIon };
-      if (!hasIon) onSatelliteSourceRef.current?.('esri');
+      if (!hasIon) onSatelliteSourceRef.current?.(OWN_SATELLITE);
       const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
         Promise.race([p, new Promise<T>((_, r) => setTimeout(() => r(new Error(`${label} timed out`)), ms))]);
 
@@ -560,7 +558,7 @@ export function CesiumStoryViewer({
             await offlineReady;
             if (alive()) {
               mountedImageryRef.current.ionExpected = false;
-              onSatelliteSourceRef.current?.('esri');
+              onSatelliteSourceRef.current?.(OWN_SATELLITE);
               setIonFailed(true);
             }
           }
@@ -630,12 +628,13 @@ export function CesiumStoryViewer({
       // Removing the pins' per-frame closures made it *possible* — 580
       // non-constant properties used to mark the scene dirty on every frame,
       // which defeats the mode outright — and an idle globe still costs a full
-      // 24.6 ms frame forever, so the win is real and worth taking. What is
-      // missing is proof. Its failure mode is that some mutation nobody thought
-      // to follow with a `requestRender` stops appearing at all, which presents
-      // as a frozen app, and that has to be verified against a *running* render
-      // loop: the mode's gate is in the loop, not in `scene.render()`, so
-      // driving `render()` by hand cannot tell you whether it works.
+      // 24.6 ms frame thirty times a second (see frameRate.ts), so the win is
+      // real and worth taking. What is missing is proof. Its failure mode is
+      // that some mutation nobody thought to follow with a `requestRender`
+      // stops appearing at all, which presents as a frozen app, and that has to
+      // be verified against a *running* render loop: the mode's gate is in the
+      // loop, not in `scene.render()`, so driving `render()` by hand cannot
+      // tell you whether it works.
       //
       // The `nudge()` calls below are the groundwork and are already in place;
       // `requestRender` is a no-op while this stays off. Turning it on is one
@@ -682,6 +681,13 @@ export function CesiumStoryViewer({
       // Cesium only reports MOUSE_MOVE over the canvas, so leaving it would strand
       // the hover highlight (and a 'pointer' cursor) on forever.
       const leave = () => { onHoverRef.current?.(null); canvas.style.cursor = ''; };
+      // Cesium cannot rebuild a lost graphics context. It also gives its own up when a viewer closes.
+      const lost = () => {
+        if (!alive()) return;
+        v.useDefaultRenderLoop = false;
+        setStopped(true);
+      };
+      canvas.addEventListener('webglcontextlost', lost);
       canvas.addEventListener('pointerdown', interact);
       canvas.addEventListener('wheel', interact, { passive: true });
       canvas.addEventListener('pointerleave', leave);
@@ -706,6 +712,7 @@ export function CesiumStoryViewer({
       if (host && ro) ro.observe(host);
 
       cleanupInteract = () => {
+        canvas.removeEventListener('webglcontextlost', lost);
         canvas.removeEventListener('pointerdown', interact);
         canvas.removeEventListener('wheel', interact);
         canvas.removeEventListener('pointerleave', leave);
@@ -720,6 +727,8 @@ export function CesiumStoryViewer({
       if (disposed) return;
       const v = ref.current?.cesiumElement;
       if (v && !v.isDestroyed()) { configure(v); return; }
+      // Without WebGL there will never be a viewer, only Cesium's error panel.
+      if (hostRef.current?.querySelector('.cesium-widget-errorPanel')) { setStopped(true); return; }
       raf = requestAnimationFrame(wait);
     };
     wait();
@@ -826,6 +835,17 @@ export function CesiumStoryViewer({
     if (viewer && !viewer.isDestroyed()) return mountAltitudeDetail(viewer);
   }, [viewer]);
 
+  useEffect(() => {
+    if (viewer && !viewer.isDestroyed()) return restWhenStill(viewer);
+  }, [viewer]);
+
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed()) return;
+    const { canvas } = viewer.scene;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', mapName(memories.length, sceneMode));
+  }, [viewer, memories.length, sceneMode]);
+
   // Projection. Cesium morphs between the three rather than rebuilding, so the
   // camera, every data source and the clock survive the change — which is why
   // this is a scene call and not a remount.
@@ -891,7 +911,7 @@ export function CesiumStoryViewer({
         viewer.imageryLayers.remove(mounted.ion, true);
         mounted.ion = null;
         mounted.ionExpected = false;
-        onSatelliteSourceRef.current?.('esri');
+        onSatelliteSourceRef.current?.(OWN_SATELLITE);
         setIonFailed(true);
         return;
       }
@@ -911,11 +931,7 @@ export function CesiumStoryViewer({
       }
       if (layer && entry.create) {
         stopHealth = watchImageryHealth(layer.imageryProvider, unavailable);
-        if (entry.id === DEFAULT_BASEMAP || entry.id === 's2cloudless' || entry.id === 'mapbox-satellite') {
-          layer.contrast = 1.11;
-          layer.saturation = 1.21;
-          layer.gamma = 0.78;
-        }
+        Object.assign(layer, layer === mounted.ion ? AERIAL_TONE : entry.tone);
       }
       nudge(viewer);
     } catch {
@@ -1094,6 +1110,7 @@ export function CesiumStoryViewer({
           <Cesium3DTileset key={t.id} url={t.url} />
         ))}
       </Viewer>
+      {stopped && createPortal(<AppStopped what="The map" />, document.body)}
     </div>
   );
 }

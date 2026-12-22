@@ -5,9 +5,10 @@
  * Photorealistic 3D Tiles). Search does not have to: Photon, Nominatim and
  * Pelias all answer the same question from OpenStreetMap data, all three are
  * self-hostable, and none of them needs a key. That matters more here than for
- * imagery, because a search box is where the user's *typing* goes — every
- * keystroke of "the hospital where dad was" would otherwise be egress to a
- * third party under their terms, tied to the browsing session.
+ * imagery, because a search box is where the user's *typing* goes: "the
+ * hospital where dad was". So nothing is sent until the person asks for places,
+ * the search says where it goes (`ui/PlaceSearchNotice.tsx`), and a deployment
+ * can answer it on its own server.
  *
  * Photon (Komoot) is the default: it is built for exactly this — type-ahead
  * over OSM, tolerant of half-typed words, no key, CORS open, and a documented
@@ -95,14 +96,16 @@ export interface GeoPlace {
 }
 
 /**
- * The smallest box worth pointing a camera at, in degrees — ~550 m of latitude.
+ * The smallest box worth pointing a camera at, in degrees — ~1.1 km of latitude.
  *
- * Chosen as "a city block or larger". Below it the interesting thing on screen
- * is the surroundings, not the footprint, and a camera framed to a 10 m
+ * Chosen as "a neighbourhood or larger". Below it the interesting thing on
+ * screen is the surroundings, not the footprint, and a camera framed to a 10 m
  * rectangle sits at roof height (or under the terrain, which is worse: the
- * globe fills the screen with brown and the user cannot tell they arrived).
+ * globe fills the screen with brown and the user cannot tell they arrived). A
+ * box of a few hundred metres brings it lower than the open satellite map has
+ * detail for.
  */
-export const MIN_FRAME_SPAN_DEG = 0.005;
+export const MIN_FRAME_SPAN_DEG = 0.01;
 
 /**
  * Is this box something a camera can usefully frame?
@@ -297,7 +300,7 @@ function buildUrl(
       // viewbox is x1,y1,x2,y2 = lon,lat,lon,lat. Unbounded: a bias, not a filter —
       // a search for a city you are not looking at must still find it.
       const { lat, lon } = near;
-      p.set('viewbox', `${lon - 1},${lat + 1},${lon + 1},${lat - 1}`);
+      p.set('viewbox', [lon - 1, lat + 1, lon + 1, lat - 1].map(tenth).join(','));
       p.set('bounded', '0');
     }
     if (cfg.email) p.set('email', cfg.email);
@@ -652,6 +655,9 @@ export async function geocode(query: string, opts: GeocodeOptions = {}): Promise
  * Not cached. Forward search is typed a character at a time and repeats
  * constantly; a reverse lookup happens once per placed pin, at a coordinate
  * that is never bit-for-bit the same twice, so a cache would only ever grow.
+ *
+ * Four decimals leave the device, about eleven metres: enough for an address,
+ * and no more than the panel shows.
  */
 export async function reverseGeocode(
   lat: number,
@@ -671,14 +677,14 @@ export async function reverseGeocode(
   const url = new URL(endpoint, globalThis.location?.href ?? 'http://localhost');
   const p = url.searchParams;
   if (provider === 'pelias') {
-    p.set('point.lat', String(lat));
-    p.set('point.lon', String(lon));
+    p.set('point.lat', lat.toFixed(4));
+    p.set('point.lon', lon.toFixed(4));
     p.set('size', '1');
     if (lang) p.set('lang', lang);
   } else {
     // Photon and Nominatim share the plain lat/lon spelling.
-    p.set('lat', String(lat));
-    p.set('lon', String(lon));
+    p.set('lat', lat.toFixed(4));
+    p.set('lon', lon.toFixed(4));
     if (provider === 'nominatim') {
       p.set('format', 'jsonv2');
       p.set('addressdetails', '0');

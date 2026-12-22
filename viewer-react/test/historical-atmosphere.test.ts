@@ -3,7 +3,7 @@ import { weatherScenePreset } from '../src/renderers/historicalAtmosphere.js';
 import type { MemoryWeather } from '../src/memory/weather.js';
 
 const weather = (code: number, extras: Partial<MemoryWeather> = {}): MemoryWeather => ({
-  tempC: 12, code, label: 'Test', source: 'open-meteo-reanalysis', ...extras,
+  tempC: 12, code, label: 'Test', source: 'meteostat', ...extras,
 });
 
 describe('weatherScenePreset', () => {

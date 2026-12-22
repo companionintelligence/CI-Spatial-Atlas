@@ -60,8 +60,7 @@ export function captionSeed(memory: AtlasMemory, weather?: MemoryWeather | null,
     ' · ' + (weather.overrideClock ? 'weather at ' + weather.overrideClock + ' · ' : '') +
     (weather.attribution ? 'approx. ' : '') + Math.round(weather.tempC) + '°C' +
     (weather.code >= 0 ? ', ' + weather.label.toLowerCase() : '');
-  const source = conditions && weather?.attribution
-    ? 'Weather · ' + (weather.day || weather.source === 'meteostat' ? 'Meteostat' : 'Open-Meteo') + ' · CC BY 4.0' : '';
+  const source = conditions && weather?.attribution ? 'Weather · Meteostat · CC BY 4.0' : '';
   const credit = [source, nearbyCredit(nearby?.[0])].filter(Boolean).join('\n');
   const note = displayPlaceName(memory.narrative?.slice(0, maxCaptionLength * 4).trim()) ?? '';
   const quotes = brief ? highlight(subject, note) : note;

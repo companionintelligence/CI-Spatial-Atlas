@@ -163,10 +163,12 @@ describe('Photon (the default)', () => {
     const { calls } = stubGeocoder(photonBerlin);
     const { geocode } = await load();
 
-    await geocode('museum', { near: { lat: 52.51704, lon: -13.38886 } });
-    const url = new URL(calls[0]!);
-    expect(url.searchParams.get('lat')).toBe('52.5');
-    expect(url.searchParams.get('lon')).toBe('-13.4');
+    const near = { lat: 52.31704, lon: -13.38886 };
+    for (const provider of ['photon', 'nominatim', 'pelias'] as const) await geocode('museum', { near, provider });
+    const sent = calls.map((url) => Object.fromEntries(new URL(url).searchParams));
+    expect(sent[0]).toMatchObject({ lat: '52.3', lon: '-13.4' });
+    expect(sent[1]).toMatchObject({ viewbox: '-14.4,53.3,-12.4,51.3' });
+    expect(sent[2]).toMatchObject({ 'focus.point.lat': '52.3', 'focus.point.lon': '-13.4' });
   });
 
   it('asks in a language Photon has, and leaves out one it would refuse', async () => {

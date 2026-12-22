@@ -6,7 +6,7 @@ import { ownPageHref } from '../native/publicHref.js';
 /** Reveal the bundled globe beyond the downloaded footprint. Restrict the
  * provider itself so Cesium won't try to refine unloaded neighbouring tiles. */
 export function packImagery(pack: MapPack): Basemap {
-  const attribution = '<a href="' + ownPageHref('/map-credits.html') + '" target="_blank" rel="noopener noreferrer">' + MAP_CREDIT + '</a>';
+  const attribution = '<a href="' + ownPageHref('/map-credits.html#saved-areas') + '" target="_blank" rel="noopener noreferrer">' + MAP_CREDIT + '</a>';
   return {
     id: 'saved', label: 'Saved area', hint: 'On this server',
     licence: 'Mapterhorn imagery · individual source licences', attribution,

@@ -38,7 +38,7 @@ describe('basemap changes with an ion token', () => {
     expect(collection.get(2)).toBe(user);
   });
 
-  it('uses the Esri satellite overlay when ion failed', () => {
+  it('uses its own satellite overlay when ion failed', () => {
     const collection = new Cesium.ImageryLayerCollection();
     const offline = layer();
     collection.add(offline);
@@ -50,5 +50,21 @@ describe('basemap changes with an ion token', () => {
     expect(collection.length).toBe(2);
     expect(collection.get(0)).toBe(offline);
     expect(collection.get(1).imageryProvider).toBeInstanceOf(Cesium.UrlTemplateImageryProvider);
+  });
+
+  it('credits the bundled globe on the map only while it is the map', () => {
+    const collection = new Cesium.ImageryLayerCollection();
+    const offline = new Cesium.ImageryLayer(new Cesium.UrlTemplateImageryProvider({
+      url: 'https://example.test/{z}/{x}/{y}.png', credit: new Cesium.Credit('Blue Marble'),
+    }));
+    collection.add(offline);
+    const mounted = { offline, ion: null, ionExpected: false };
+    const credited = (id: string) => {
+      selectBasemapLayers(collection, resolveBasemap(id), mounted);
+      return offline.imageryProvider.credit.showOnScreen;
+    };
+    expect(credited('natural')).toBe(true);
+    expect(credited('imagery')).toBe(false);
+    expect(credited('natural')).toBe(true);
   });
 });

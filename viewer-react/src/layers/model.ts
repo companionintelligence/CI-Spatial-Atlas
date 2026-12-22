@@ -88,13 +88,13 @@ export const FORMAT_META: Record<LayerFormat, LayerFormatMeta> = {
   xyz: { category: 'raster', kind: 'imagery', label: 'XYZ tiles', hint: 'Slippy-map template with {z}/{x}/{y}' },
   tms: { category: 'raster', kind: 'imagery', label: 'TMS tiles', hint: 'Like XYZ, but the Y axis is flipped' },
   wmts: { category: 'raster', kind: 'imagery', label: 'WMTS', hint: 'OGC tiled imagery ({TileMatrix}/{TileRow}/{TileCol})' },
-  wms: { category: 'raster', kind: 'imagery', label: 'WMS', hint: 'OGC GetMap — rendered per request, not tiled' },
+  wms: { category: 'raster', kind: 'imagery', label: 'WMS', hint: 'OGC GetMap, rendered per request, not tiled' },
   geojson: { category: 'vector', kind: 'geojson', label: 'GeoJSON', hint: 'Points, lines and polygons' },
   kml: { category: 'vector', kind: 'geojson', label: 'KML', hint: 'Google Earth vector + ground overlays' },
-  czml: { category: 'vector', kind: 'geojson', label: 'CZML', hint: 'Time-dynamic entities — the 4D vector format' },
-  '3d-tiles': { category: '3d', kind: '3d-tiles', label: '3D Tiles', hint: 'tileset.json — photogrammetry, BIM, point clouds' },
+  czml: { category: 'vector', kind: 'geojson', label: 'CZML', hint: 'Entities that change over time' },
+  '3d-tiles': { category: '3d', kind: '3d-tiles', label: '3D Tiles', hint: 'tileset.json: photogrammetry, BIM, point clouds' },
   'gaussian-splat': { category: '3d', kind: 'gaussian-splat', label: 'Gaussian splat', hint: 'Splat reconstruction packaged as 3D Tiles' },
-  'quantized-mesh': { category: 'terrain', kind: 'terrain', label: 'Terrain', hint: 'Quantized-mesh layer.json — real elevation' },
+  'quantized-mesh': { category: 'terrain', kind: 'terrain', label: 'Terrain', hint: 'Quantized-mesh layer.json with real elevation' },
 };
 
 /** Every format, in the order the UI offers them. */
@@ -123,12 +123,8 @@ export interface LayerAttribution {
   licence?: string;
   /** Where the terms live, so the panel can link out to them. */
   url?: string;
-  /**
-   * True when the terms want the credit *on the map*, not merely behind the
-   * "Data attribution" disclosure. Mapbox and CC BY-SA sources ask for this;
-   * Esri's are content with the collapsed list. Cesium's `Credit` takes exactly
-   * this as its second argument.
-   */
+  /** The credit stands on the map itself, as nearly every licence asks. `false`
+   *  keeps it behind the "Data attribution" link only. */
   onScreen?: boolean;
 }
 

@@ -5,8 +5,14 @@ import { isAtlasManagedImagery } from '../layers/cesium.js';
 export interface MountedBasemapLayers {
   offline: Cesium.ImageryLayer | null;
   ion: Cesium.ImageryLayer | null;
-  /** True while ion is loading; false after it fails so Esri can take over. */
+  /** True while ion is loading; false after it fails so the build's own satellite map can take over. */
   ionExpected: boolean;
+}
+
+/** The floor is credited on the map while it is the map. Under another one nobody sees it. */
+function creditFloor({ offline }: MountedBasemapLayers, visible: boolean): void {
+  const credit = offline?.imageryProvider.credit;
+  if (credit) credit.showOnScreen = visible;
 }
 
 /** Keep the local floor and user layers while changing the visible basemap. */
@@ -31,6 +37,7 @@ export function selectBasemapLayers(
   // custom overlay; otherwise the picker changes while the ground stays Bing.
   if (!entry.create || (mounted.ionExpected && entry.id === DEFAULT_BASEMAP)) {
     clearOverlay();
+    creditFloor(mounted, entry.id !== DEFAULT_BASEMAP);
     if (mounted.ion) mounted.ion.show = entry.id === DEFAULT_BASEMAP;
     return entry.id === DEFAULT_BASEMAP ? mounted.ion : mounted.offline;
   }
@@ -39,6 +46,7 @@ export function selectBasemapLayers(
   const provider = entry.create(entry.id === 'gibs' && clock && times ? { clock, times } : undefined);
   const overlay = new Cesium.ImageryLayer(provider);
   clearOverlay();
+  creditFloor(mounted, false);
   if (mounted.ion) mounted.ion.show = false;
   // The layer synchronizer may already have run this tick. A late basemap
   // must not cover selected weather, imported tiles or annotations.

@@ -4,9 +4,10 @@ import type { Camera, Item, Story } from '@companion-atlas/story';
 import { createAuthoringController, type AuthoringController } from './controller.js';
 import { createDraft, snapshot, type AuthoringMode, type DraftSnapshot } from './draft.js';
 import { describeCamera } from './camera.js';
-import { geocode, reverseGeocode, type GeoPlace } from '../memory/geocode.js';
+import { geocode, type GeoPlace } from '../memory/geocode.js';
 import { createHistory, summarize, type HistorySummary } from './history.js';
 import type { Measurement, MeasureMode, MeasureUnits } from './measure.js';
+import { createPinAddress, NO_ADDRESS } from './pinAddress.js';
 import { DEFAULT_STYLE, mergeStyle, type AuthoringStyle } from './style.js';
 import { storyIds, type AuthoringSelection } from './store.js';
 import { hydrateItems, readItems, writeItems, type AuthoringStorage } from './persist.js';
@@ -190,15 +191,18 @@ export function useAuthoring(
   const [units, setUnitsState] = useState<MeasureUnits>(options.units ?? 'metric');
   const [measureMode, setMeasureModeState] = useState<MeasureMode>(options.measureMode ?? 'free');
   const [historyState, setHistoryState] = useState<HistorySummary>(() => summarize(createHistory([])));
-  /** The address of the staged pin, and what the lookup is doing. `idle` before
-   *  a point exists; `none` when the lookup came back with nothing, which is a
-   *  real answer (mid-ocean) and not an error. */
-  const [placeLabel, setPlaceLabelState] = useState('');
-  const [placeState, setPlaceState] = useState<'idle' | 'looking' | 'found' | 'none'>('idle');
+  const [address, setAddress] = useState(NO_ADDRESS);
   const [addressResults, setAddressResults] = useState<GeoPlace[]>([]);
   const [addressBusy, setAddressBusy] = useState(false);
 
   const controllerRef = useRef<AuthoringController | null>(null);
+  /** Mirrored into the controller so the name is on the item the *next* commit
+   *  produces, rather than being React state the commit path would have to
+   *  reach back into. */
+  const [pin] = useState(() => createPinAddress((next) => {
+    setAddress(next);
+    controllerRef.current?.setPlaceLabel(next.label);
+  }));
   /** The last array the controller emitted. Compared by identity so the sync
    *  effect below never hands the controller back the array it just produced —
    *  which would rebuild every entity on every draw. */
@@ -471,16 +475,6 @@ export function useAuthoring(
   const placePoint = useCallback((point: { lat: number; lon: number }): boolean =>
     controllerRef.current?.placePoint(point) ?? false, []);
 
-  /**
-   * Name the staged pin. Mirrored into the controller so the value is on the
-   * item the *next* commit produces, rather than being React state the commit
-   * path would have to reach back into.
-   */
-  const setPlaceLabel = useCallback((label: string) => {
-    setPlaceLabelState(label);
-    controllerRef.current?.setPlaceLabel(label);
-  }, []);
-
   /** Look an address up. Results are offered, never auto-placed: picking the
    *  wrong Springfield should cost a click, not a mystery pin. */
   const searchAddress = useCallback(async (query: string) => {
@@ -497,10 +491,9 @@ export function useAuthoring(
   /** Place one of those results and adopt its label as the pin's name. */
   const useAddress = useCallback((place: GeoPlace) => {
     if (!placePoint({ lat: place.lat, lon: place.lon })) return;
-    setPlaceLabel(place.label);
-    setPlaceState('found');
+    pin.adopt(place);
     setAddressResults([]);
-  }, [placePoint, setPlaceLabel]);
+  }, [placePoint, pin]);
 
   const captureCamera = useCallback((): Camera | null => {
     const next = controllerRef.current?.captureCamera() ?? null;
@@ -514,52 +507,15 @@ export function useAuthoring(
   // drops back to `idle` — so mirror it whenever the draft snapshot moves.
   useEffect(() => { setModeState(draft.mode); }, [draft.mode]);
 
-  /**
-   * Ask what is at the staged pin, whenever the pin moves.
-   *
-   * Keyed on the rounded coordinate rather than on the draft object: the draft
-   * is a fresh object on every hover frame, and a lookup per frame would be a
-   * request per frame at a public geocoder. Five decimal places is about a
-   * metre — finer than anyone can click and finer than any address is.
-   *
-   * A label the author has already accepted from the address box is not
-   * overwritten: they picked that row on purpose, and the reverse lookup for
-   * the same coordinate often answers with something blunter.
-   */
-  const staged = draft.point;
-  const stagedKey = staged ? `${staged.lat.toFixed(5)},${staged.lon.toFixed(5)}` : null;
-  const adoptedRef = useRef<string | null>(null);
+  // Keyed on the coordinate rather than on the draft object, which is a fresh
+  // one on every hover frame.
+  const staged = mode === 'marker' ? draft.point : null;
   useEffect(() => {
-    if (!stagedKey || !staged || mode !== 'marker') {
-      // The pin is gone — so is anything we knew about it.
-      if (!stagedKey) { setPlaceState('idle'); setPlaceLabelState(''); adoptedRef.current = null; }
-      return;
-    }
-    if (!allowGeocoding) {
-      setPlaceState(state => state === 'looking' ? 'idle' : state);
-      return;
-    }
-    if (adoptedRef.current === stagedKey) return;
-    adoptedRef.current = stagedKey;
-
-    const ac = new AbortController();
-    setPlaceState('looking');
-    void reverseGeocode(staged.lat, staged.lon, { signal: ac.signal }).then((place) => {
-      if (ac.signal.aborted) return;
-      if (place) {
-        setPlaceLabelState(place.label);
-        controllerRef.current?.setPlaceLabel(place.label);
-        setPlaceState('found');
-      } else {
-        setPlaceLabelState('');
-        controllerRef.current?.setPlaceLabel('');
-        setPlaceState('none');
-      }
-    });
-    return () => ac.abort();
-    // `staged` is read through the key, which is what changes meaningfully.
+    pin.follow(staged);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stagedKey, mode, allowGeocoding]);
+  }, [pin, staged?.lat, staged?.lon]);
+  // Give up a lookup when they are switched off, and on the way out.
+  useEffect(() => pin.stop, [pin, allowGeocoding]);
 
   const toolbarProps = useMemo<AuthoringToolbarProps>(() => ({
     mode,
@@ -572,9 +528,10 @@ export function useAuthoring(
     onStyle: setStyle,
     noteText,
     onNoteText: setNoteText,
-    placeLabel,
-    placeState,
-    onPlaceLabel: setPlaceLabel,
+    placeLabel: address.label,
+    placeState: address.state,
+    onPlaceLabel: pin.rename,
+    onFindAddress: allowGeocoding && mode === 'marker' ? () => { void pin.find(); } : undefined,
     addressResults,
     addressBusy,
     onSearchAddress: allowGeocoding ? (q: string) => { void searchAddress(q); } : undefined,
@@ -600,7 +557,7 @@ export function useAuthoring(
     mode, setMode, draft, finish, cancel, undoVertex, style, setStyle,
     noteText, setNoteText, selection, deleteSelected, captureCamera, camera, enabled,
     measurement, clearMeasurement, units, setUnits, measureMode, setMeasureMode, historyState, undo, redo,
-    placeLabel, placeState, setPlaceLabel, addressResults, addressBusy, searchAddress, useAddress, allowGeocoding,
+    address, pin, addressResults, addressBusy, searchAddress, useAddress, allowGeocoding,
   ]);
 
   return {

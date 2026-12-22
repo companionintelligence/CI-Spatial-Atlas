@@ -43,7 +43,7 @@ describe('place details and discovery', () => {
     expect(nearbyUrl(91, 0)).toBeNull();
     expect(nearbyUrl(NaN, 0)).toBeNull();
     const url = new URL(nearbyUrl(40.70611, -73.99688)!);
-    expect(url.searchParams.get('ggscoord')).toEqual('40.706|-73.997');
+    expect(url.searchParams.get('ggscoord')).toEqual('40.71|-74.00');
     expect(nearbyUrl(0, 0)).not.toBeNull();
   });
 

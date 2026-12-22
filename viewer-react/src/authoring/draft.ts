@@ -266,14 +266,14 @@ export function snapshot(draft: DraftState): DraftSnapshot {
  */
 export function warningFor(mode: AuthoringMode, vertices: GeoPath): string | null {
   if (mode === 'polygon' && vertices.length >= 4 && ringSelfIntersects(vertices)) {
-    return 'This outline crosses itself — the fill will not render.';
+    return 'This outline crosses itself, so the fill will not show.';
   }
   // Different consequence, so a different sentence. Nothing renders wrong when a
   // measured ring crosses itself; there is simply no area to report, and saying
   // "the fill will not render" would point at a fill the measure tool does not
   // have.
   if (mode === 'measure' && vertices.length >= 4 && ringSelfIntersects(vertices)) {
-    return 'This outline crosses itself — there is no area to report.';
+    return 'This outline crosses itself, so there is no area to report.';
   }
   if (mode === 'line' && vertices.length >= 4 && pathSelfIntersects(vertices)) {
     // Legal, and often intentional (a loop walk). Said once, not refused.
@@ -346,7 +346,7 @@ export function finishDraft(draft: DraftState, opts: FinishOptions): DraftResult
     return {
       ok: false,
       reason: 'measure',
-      message: 'A measurement is a reading, not story content — it is never saved as an item.',
+      message: 'A measurement is a reading, not story content. It is never saved as an item.',
     };
   }
 

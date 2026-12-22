@@ -2,7 +2,7 @@ import type { MemoryWeather } from '../memory/weather.js';
 
 /** A subtle, reversible suggestion for the focused place's historical sky.
  * The renderer owns the original Cesium values and restores them for `null`.
- * Open-Meteo's reanalysis is a regional estimate, so this must not pretend to
+ * The weather station can be many kilometres away, so this must not pretend to
  * reproduce exact clouds at a particular street or obscure the map. */
 export interface HistoricalAtmospherePreset {
   sky: {

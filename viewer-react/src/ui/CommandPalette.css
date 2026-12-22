@@ -1,0 +1,9 @@
+.atlas-cmdk .cmdk-notice {
+  margin: 0;
+  padding: 6px 18px 8px;
+  color: var(--muted-foreground);
+  font: 500 12px/1.45 var(--font-sans);
+}
+@media (pointer: coarse) {
+  .atlas-app .atlas-cmdk .browse-switch button { min-height: 44px; }
+}

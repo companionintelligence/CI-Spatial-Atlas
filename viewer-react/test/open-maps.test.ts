@@ -14,7 +14,7 @@ describe('satelliteTiles', () => {
     const tiles = satelliteTiles({});
     expect(tiles.credit).toContain('href="https://creativecommons.org/licenses/by/4.0/"');
     expect(tiles.creditText).toBe(
-      'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016) — CC BY 4.0',
+      'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0',
     );
   });
 

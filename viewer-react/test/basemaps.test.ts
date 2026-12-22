@@ -9,11 +9,9 @@ import {
   gibsDefaultDate,
   gibsTimesForWindow,
   resolveBasemap,
-  s2cloudlessAttribution,
-  s2cloudlessLicence,
-  s2cloudlessYear,
   type Basemap,
 } from '../src/renderers/basemaps.js';
+import { s2cloudlessAttribution, s2cloudlessLicence, s2cloudlessYear } from '../src/renderers/openMaps.js';
 import { createTerrain, openTerrainUrl, terrainCredit } from '../src/renderers/terrain.js';
 
 /**
@@ -26,7 +24,7 @@ import { createTerrain, openTerrainUrl, terrainCredit } from '../src/renderers/t
  * credit is not a cosmetic defect, it is a breach that ships silently. The
  * suite asserts the credit exists, that it names the right licence, and that
  * the EOX default is the CC BY year rather than one of the NonCommercial ones
- * that would be unusable in a CI-Commercial build.
+ * that a published app may not use.
  *
  * Nothing here reaches the network: every provider is constructed and then
  * inspected, which is all Cesium needs (a tile request happens when a globe
@@ -43,11 +41,20 @@ describe('picker composition', () => {
       'imagery',
       'streets',
       'terrain',
-      'dark',
-      's2cloudless',
       'gibs',
-      'osm',
     ]);
+  });
+
+  it('draws Esri only with an ArcGIS key, in the same places, plus its dark map', () => {
+    const list = buildBasemaps({ VITE_ARCGIS_API_KEY: 'k' });
+    expect(ids(list)).toEqual([...ids(buildBasemaps({})), 'dark']);
+    const url = (id: string) => (list.find((b) => b.id === id)!.create!() as unknown as { url: string }).url;
+    expect(url('imagery')).toContain('/World_Imagery/MapServer/');
+    expect(url('streets')).toContain('/World_Street_Map/MapServer/');
+    expect(url('terrain')).toContain('/terrain-light_3857/');
+    for (const b of buildBasemaps({})) {
+      if (b.create) expect((b.create() as unknown as { url: string }).url, b.id).not.toContain('arcgis');
+    }
   });
 
   it('appends Mapbox only when a token is configured, without moving anything else', () => {
@@ -69,8 +76,8 @@ describe('picker composition', () => {
 
   it('is what the module exports', () => {
     // BASEMAPS is buildBasemaps() over the frozen import.meta.env; the suite
-    // runs with no Mapbox token, so it is the open+Esri set.
-    expect(ids(BASEMAPS)).toContain('s2cloudless');
+    // runs with no keys, so it is the open set.
+    expect(ids(BASEMAPS)).toEqual(ids(buildBasemaps({})));
     expect(ids(BASEMAPS)).toContain(DEFAULT_BASEMAP);
     expect(ids(BASEMAPS)).toContain(OFFLINE_BASEMAP);
   });
@@ -78,7 +85,7 @@ describe('picker composition', () => {
 
 describe('attribution is a condition of use, not a nicety', () => {
   it('carries a credit and a licence on every entry that fetches tiles', () => {
-    for (const b of buildBasemaps({ VITE_MAPBOX_TOKEN: 'pk.test' })) {
+    for (const b of buildBasemaps({ VITE_MAPBOX_TOKEN: 'pk.test', VITE_ARCGIS_API_KEY: 'k' })) {
       if (!b.create) continue;
       expect(b.attribution, `${b.id} has no attribution`).toBeTruthy();
       expect(b.licence, `${b.id} has no licence`).toBeTruthy();
@@ -90,20 +97,25 @@ describe('attribution is a condition of use, not a nicety', () => {
     expect(ids(offline)).toEqual([OFFLINE_BASEMAP]);
   });
 
-  it('puts the credit Cesium will render on the provider itself', () => {
-    const osm = buildBasemaps({}).find((b) => b.id === 'osm')!;
-    const provider = osm.create!();
-    const html = provider.credit!.html;
-    expect(html).toContain('OpenStreetMap');
+  it('puts the credit Cesium will render on the provider itself, and on the map', () => {
     // ODbL attribution belongs on the map, not behind a "Data attribution"
     // disclosure — the OSMF guidelines are explicit about it.
-    expect(provider.credit!.showOnScreen).toBe(true);
+    for (const env of [{}, { VITE_MAPBOX_TOKEN: 'pk.test', VITE_ARCGIS_API_KEY: 'k' }]) {
+      for (const b of buildBasemaps(env)) {
+        if (!b.create) continue;
+        const credit = b.create().credit!;
+        expect(credit.html, b.id).toBe(b.attribution);
+        expect(credit.showOnScreen, b.id).toBe(true);
+      }
+    }
+    expect(buildBasemaps({}).find((b) => b.id === 'streets')!.attribution)
+      .toContain('href="https://www.openstreetmap.org/copyright"');
   });
 });
 
 describe('EOX Sentinel-2 cloudless licensing', () => {
   it('defaults to a CC BY year, not a NonCommercial one', () => {
-    const s2 = buildBasemaps({}).find((b) => b.id === 's2cloudless')!;
+    const s2 = buildBasemaps({}).find((b) => b.id === DEFAULT_BASEMAP)!;
     expect(s2.licence).toBe('CC-BY-4.0');
     expect(s2.attribution).toContain('CC BY 4.0');
     // CC BY 4.0 wants the creator, the source, and an indication that the
@@ -122,7 +134,7 @@ describe('EOX Sentinel-2 cloudless licensing', () => {
 
   it('says NonCommercial out loud when a deployment opts into a later year', () => {
     const s2 = buildBasemaps({ VITE_EOX_S2_LAYER: 's2cloudless-2024_3857' }).find(
-      (b) => b.id === 's2cloudless',
+      (b) => b.id === DEFAULT_BASEMAP,
     )!;
     expect(s2.licence).toBe('CC-BY-NC-SA-4.0');
     expect(s2.attribution).toContain('non-commercial');
@@ -144,8 +156,8 @@ describe('self-hostable endpoints', () => {
       VITE_EOX_TILE_URL: 'https://tiles.example.org/wmts/1.0.0/',
       VITE_OSM_TILE_URL: 'https://osm.example.org/{z}/{x}/{y}.png',
     });
-    const s2 = list.find((b) => b.id === 's2cloudless')!.create!();
-    const osm = list.find((b) => b.id === 'osm')!.create!();
+    const s2 = list.find((b) => b.id === DEFAULT_BASEMAP)!.create!();
+    const osm = list.find((b) => b.id === 'streets')!.create!();
     // Trailing slash trimmed, so the configured value can be pasted either way.
     expect((s2 as unknown as { url: string }).url).toBe(
       'https://tiles.example.org/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg',
@@ -157,7 +169,7 @@ describe('self-hostable endpoints', () => {
     // The bug this guards: UrlTemplateImageryProvider defaults to EPSG:4326,
     // whose {z}/{y}/{x} indices address tiles that do not exist in EOX's `g`
     // matrix set. Well-formed requests, blank globe, nothing logged.
-    const s2 = buildBasemaps({}).find((b) => b.id === 's2cloudless')!.create!();
+    const s2 = buildBasemaps({}).find((b) => b.id === DEFAULT_BASEMAP)!.create!();
     expect(s2.tilingScheme).toBeInstanceOf(Cesium.WebMercatorTilingScheme);
     // 10 m of ground per Sentinel-2 pixel is z14; anything past it is upsample.
     expect((s2 as unknown as { maximumLevel?: number }).maximumLevel).toBe(14);
@@ -225,7 +237,7 @@ describe('resolveBasemap — the globe is always pickable', () => {
   const list = buildBasemaps({});
 
   it('returns the requested entry when it exists', () => {
-    expect(resolveBasemap('osm', list).id).toBe('osm');
+    expect(resolveBasemap('streets', list).id).toBe('streets');
   });
 
   it('falls back to the default for an id that is no longer offered', () => {
@@ -234,7 +246,10 @@ describe('resolveBasemap — the globe is always pickable', () => {
     // viewer reads that as "no overlay", and the globe silently sits on the
     // two-level offline raster with nothing on screen to explain it.
     expect(resolveBasemap('mapbox-satellite', list).id).toBe(DEFAULT_BASEMAP);
-    expect(resolveBasemap('nonsense', list).id).toBe(DEFAULT_BASEMAP);
+    // Choices from before Esri, CARTO and OpenStreetMap's own servers were dropped.
+    for (const old of ['dark', 's2cloudless', 'osm', 'nonsense']) {
+      expect(resolveBasemap(old, list).id).toBe(DEFAULT_BASEMAP);
+    }
     expect(resolveBasemap(undefined, list).id).toBe(DEFAULT_BASEMAP);
   });
 

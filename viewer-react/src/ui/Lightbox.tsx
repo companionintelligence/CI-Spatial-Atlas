@@ -2,6 +2,8 @@ import { displayPlaceName } from '../model/browse.js';
 import { NextIcon, PrevIcon, PinIcon } from './icons.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
+import { photoCredit } from './photoCredits.js';
+import './Lightbox.css';
 
 /** Full-bleed media view for a memory. Shows a real image or playable video when
  *  the story carries a loadable URL, otherwise the memory's tint hero. Focus is
@@ -49,6 +51,7 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
   if (!memory) return null;
   const videoUrl = mediaVideo(memory);
   const url = mediaFull(memory);
+  const credit = videoUrl ? undefined : photoCredit(url);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.target instanceof HTMLVideoElement) return;
@@ -74,6 +77,9 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
           <b>{memory.title}</b>
           {memory.narrative && <p>{memory.narrative}</p>}
           <span>{memory.place ? `${displayPlaceName(memory.place)} · ` : ''}{memory.whenDate} · {memory.whenTime}</span>
+          {credit && <a className="lb-credit" href={credit.href} target="_blank" rel="noopener noreferrer">
+            Photo: {credit.author}, {credit.licence}
+          </a>}
         </figcaption>
         {(onMap || (onSelect && group.length > 1)) && <div className="lb-actions">
           {onSelect && index >= 0 && group.length > 1 && <>

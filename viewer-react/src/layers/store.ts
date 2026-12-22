@@ -9,6 +9,7 @@ import {
   type LayerAvailability,
   type LayerOptions,
 } from './model.js';
+import { isWithdrawn } from './catalog.js';
 import { defaultOptionsFor, nameFromUrl } from './sniff.js';
 
 /**
@@ -61,7 +62,7 @@ function defaultStorage(): LayerStorage | null {
  * and only the first is guaranteed to be well-formed. A field that cannot be
  * repaired falls back to a working default; an entry with no usable URL or an
  * unknown format is dropped, because a layer that cannot be fetched cannot be
- * fixed by guessing.
+ * fixed by guessing. So is one from an entry the catalog has withdrawn.
  */
 export function coerceLayer(raw: unknown, index: number): AtlasLayer | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -71,7 +72,7 @@ export function coerceLayer(raw: unknown, index: number): AtlasLayer | null {
   // stored draft may well have come from a story export someone pasted in.
   const url = typeof p.url === 'string' ? p.url.trim() : typeof p.uri === 'string' ? p.uri.trim() : '';
   if (!url) return null;
-  if (!isLayerFormat(p.format)) return null;
+  if (!isLayerFormat(p.format) || isWithdrawn(p.catalogId)) return null;
   const format = p.format;
 
   const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : nameFromUrl(url);
@@ -111,7 +112,7 @@ function coerceAttribution(raw: unknown): LayerAttribution | null {
     text: a.text.trim(),
     ...(typeof a.licence === 'string' ? { licence: a.licence } : {}),
     ...(typeof a.url === 'string' ? { url: a.url } : {}),
-    ...(a.onScreen === true ? { onScreen: true } : {}),
+    ...(typeof a.onScreen === 'boolean' ? { onScreen: a.onScreen } : {}),
   };
 }
 

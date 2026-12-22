@@ -21,6 +21,7 @@ import { MapLayers } from './ui/MapLayers.js';
 import { VisibilityToggles, type AuthoredCategory } from './ui/VisibilityToggles.js';
 import { NoteCard } from './ui/NoteCard.js';
 import { DEFAULT_BASEMAP } from './renderers/basemaps.js';
+import { satelliteTiles, type SatelliteSource } from './renderers/openMaps.js';
 import { useViewInAR } from './renderers/useViewInAR.js';
 import { probeXRSupport, type XRLike } from './renderers/rendererForDevice.js';
 import { clearLocalHandoff, localHandoffScope, readLocalHandoff, writeLocalHandoff } from './story/localHandoff.js';
@@ -279,7 +280,7 @@ export function AtlasApp() {
   });
   const [offlinePack, setOfflinePack] = useState(savedMap);
   const [basemap, setBasemap] = useState<string>(() => offlinePack ? 'saved' : DEFAULT_BASEMAP);
-  const [satelliteSource, setSatelliteSource] = useState<'ion' | 'esri'>('esri');
+  const [satelliteSource, setSatelliteSource] = useState<SatelliteSource>(() => satelliteTiles().provider);
   // Projection. Starts on the globe because that is what Atlas is for; a story
   // that is really a map is one click from being read as one.
   const [sceneMode, setSceneMode] = useState<SceneModeName>('3d');

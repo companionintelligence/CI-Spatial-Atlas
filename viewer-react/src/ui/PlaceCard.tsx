@@ -35,7 +35,7 @@ export function PlaceCard({ place, onFly, onClose }: {
 
   const coord = place.latitude != null && place.longitude != null
     ? `${Math.abs(place.latitude).toFixed(2)}°${place.latitude >= 0 ? 'N' : 'S'} ${Math.abs(place.longitude).toFixed(2)}°${place.longitude >= 0 ? 'E' : 'W'}`
-    : '—';
+    : 'No position';
   const lastVisit = formatVisit(place.visitStats.lastVisitAt, photoZone(place.latitude ?? undefined, place.longitude ?? undefined));
 
   return (

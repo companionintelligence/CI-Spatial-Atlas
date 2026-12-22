@@ -22,6 +22,7 @@ import {
 } from './style.js';
 import type { AuthoringSelection } from './store.js';
 import type { GeoPlace } from '../memory/geocode.js';
+import { PlaceSearchNotice } from '../ui/PlaceSearchNotice.js';
 import '../theme/authoring.css';
 
 /**
@@ -82,6 +83,8 @@ export interface AuthoringToolbarProps {
   addressBusy?: boolean;
   onSearchAddress?: (query: string) => void;
   onUseAddress?: (place: GeoPlace) => void;
+  /** Look up the staged pin's address, which sends its position to the geocoder. */
+  onFindAddress?: () => void;
 
   selection: AuthoringSelection | null;
   onDelete: () => void;
@@ -206,7 +209,7 @@ export function AuthoringToolbar({
   mode, onMode,
   draft, onFinish, onCancel, onUndoVertex,
   placeLabel = '', placeState = 'idle', onPlaceLabel,
-  addressResults = [], addressBusy = false, onSearchAddress, onUseAddress,
+  addressResults = [], addressBusy = false, onSearchAddress, onUseAddress, onFindAddress,
   style, onStyle,
   noteText, onNoteText,
   selection, onDelete,
@@ -448,6 +451,7 @@ export function AuthoringToolbar({
               onUse={onUseAddress}
             />
           )}
+          {mode === 'marker' && onSearchAddress && <PlaceSearchNotice className="draw-note" />}
           {/* A note is nothing but its text — placing one with none refuses
               ("A note needs some text."), which used to be the FIRST thing a
               person discovered, after already clicking the globe once on the
@@ -484,13 +488,16 @@ export function AuthoringToolbar({
 
           {/* Where the pin actually is, next to the button that commits it —
               so "Finish" is a decision about something the author can see,
-              rather than a leap. Coordinates always; the address when the
-              lookup found one, and an honest word when it did not. */}
+              rather than a leap. Coordinates always; the address once it is
+              asked for, and an honest word when there is none. */}
           {draft.point && (
             <div className="draw-place">
               <p className="draw-coords">
                 {formatLatLon(draft.point.lat, draft.point.lon)}
               </p>
+              {placeState === 'idle' && onFindAddress && (
+                <button type="button" className="draw-action" onClick={onFindAddress}>Find the address</button>
+              )}
               {placeState === 'looking' && <p className="draw-place-name dim">Looking up the address…</p>}
               {placeState === 'found' && placeLabel && (
                 <input

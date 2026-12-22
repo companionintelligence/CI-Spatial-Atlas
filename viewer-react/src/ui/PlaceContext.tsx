@@ -43,7 +43,7 @@ function NearbyLookup({ lat, lon }: { lat: number; lon: number }) {
         {state === 'busy' ? 'Looking nearby…' : state === 'error' ? 'Retry nearby search' : 'Find nearby places on Wikipedia'}
       </button>
       <p className="info-fine" role="status">{state === 'error' ? 'Wikipedia is unavailable right now.' :
-        'Shares this location rounded to three decimal places with Wikipedia.'}</p>
+        'Shares this location with Wikipedia, rounded to about one kilometre.'}</p>
     </>}
   </div>;
 }

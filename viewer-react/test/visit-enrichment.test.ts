@@ -41,7 +41,7 @@ describe('a photo visit from Memory', () => {
     expect(matches[0]?.distanceM).toBeGreaterThan(1100);
     expect(matches[0]?.title).toBe(page.title);
     expect(fetch.mock.calls[0][1]).toMatchObject({ redirect: 'error', referrerPolicy: 'no-referrer', credentials: 'omit' });
-    expect(new URL(fetch.mock.calls[0][0]).searchParams.get('ggscoord')).toBe('25.000|0.001');
+    expect(new URL(fetch.mock.calls[0][0]).searchParams.get('ggscoord')).toBe('25.00|0.00');
     const stored = storage.get('atlas.nearby.v1')!;
     expect(stored).not.toMatch(/25\.0001234|0\.0006789|test-only|first/);
     vi.resetModules();

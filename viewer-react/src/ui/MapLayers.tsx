@@ -1,6 +1,7 @@
 import { OfflineMaps, type OfflineProps } from '../offline/OfflineMaps.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type SVGProps } from 'react';
 import { BASEMAPS, DEFAULT_BASEMAP } from '../renderers/basemaps.js';
+import type { SatelliteSource } from '../renderers/openMaps.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import { CloudIcon, DownloadIcon, BuildingIcon, LayersIcon, PlusIcon, SearchIcon, SunIcon } from './icons.js';
 import {
@@ -21,7 +22,7 @@ import './MapLayers.css';
 
 /** The optional layer manager adds display, overlay stack and catalog tabs. */
 export function MapLayers({
-  open, basemap, satelliteSource = 'esri', sunLighting, buildings, buildingsAvailable, buildingsError, sceneMode = '3d',
+  open, basemap, satelliteSource, sunLighting, buildings, buildingsAvailable, buildingsError, sceneMode = '3d',
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
   layers, display, weatherEffects, onWeather, offline, catalog = LAYER_CATALOG,
 }: {
@@ -29,7 +30,7 @@ export function MapLayers({
   offline?: OfflineProps;
   basemap: string;
   /** The imagery provider actually supplying the default Satellite map. */
-  satelliteSource?: 'ion' | 'esri';
+  satelliteSource?: SatelliteSource;
   sunLighting: boolean;
   buildings: boolean;
   /** The viewer can load buildings through Google Maps or Cesium ion. */
@@ -183,7 +184,7 @@ function Tab({ id, current, onSelect, count, children }: {
 /** Basemap controls and the current satellite provider. */
 function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildingsAvailable, buildingsError, globe, onBasemap, onToggleSun, onToggleBuildings }: {
   basemap: string;
-  satelliteSource: 'ion' | 'esri';
+  satelliteSource?: SatelliteSource;
   sunLighting: boolean;
   buildings: boolean;
   buildingsAvailable: boolean;
@@ -297,7 +298,7 @@ function LayerStackPanel({ control }: { control: LayerControl }) {
       {control.outsideWindow.length > 0 && (
         <p className="laym-note">
           {control.outsideWindow.length} layer{control.outsideWindow.length === 1 ? '' : 's'} switched on
-          {' '}but outside the current time — the globe hides them until the clock reaches their window.
+          {' '}but outside the current time. The globe hides them until the clock reaches their window.
         </p>
       )}
 
@@ -372,13 +373,13 @@ function LayerRow({ layer, control, atTop, atBottom }: {
             pointer drag to call when one is added. */}
         <button
           className="laym-btn" type="button" disabled={atTop}
-          aria-label={`Move ${layer.name} up — draw it in front`}
+          aria-label={`Move ${layer.name} up, in front`}
           title="Move up (in front)"
           onClick={() => control.raise(layer.id)}
         ><ChevronUpIcon /></button>
         <button
           className="laym-btn" type="button" disabled={atBottom}
-          aria-label={`Move ${layer.name} down — draw it behind`}
+          aria-label={`Move ${layer.name} down, behind`}
           title="Move down (behind)"
           onClick={() => control.lower(layer.id)}
         ><ChevronDownIcon /></button>
@@ -441,7 +442,7 @@ function AddLayerForm({ control }: { control: LayerControl }) {
         >
           <option value="auto">Detect the kind from the URL</option>
           {LAYER_FORMATS.map((f) => (
-            <option key={f} value={f}>{FORMAT_META[f].label} — {FORMAT_META[f].hint}</option>
+            <option key={f} value={f}>{FORMAT_META[f].label}: {FORMAT_META[f].hint}</option>
           ))}
         </select>
         <button className="laym-add" type="submit" disabled={control.busy || !url.trim()}>
@@ -482,7 +483,7 @@ function CatalogPanel({ control, catalog }: { control: LayerControl; catalog: Ca
         <input
           type="search"
           value={query}
-          placeholder="Search open data — satellite, topo, night, NASA…"
+          placeholder="Search open data: satellite, topo, night, NASA…"
           aria-label="Search the layer catalog"
           onChange={(e) => setQuery(e.target.value)}
         />

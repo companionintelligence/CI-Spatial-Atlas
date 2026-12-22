@@ -118,6 +118,6 @@ export function OfflineMaps({ viewer, active, select, back }: OfflineProps & { b
           onClick={() => void saveOrDelete(pack)}><TrashIcon /></button>}
       </div>)}
     </>}
-    <p>Saved areas use <a href={ownPageHref('/map-credits.html')} target="_blank" rel="noreferrer">Mapterhorn imagery</a>. Buildings, Street View and live layers require an online map.</p>
+    <p>Saved areas use <a href={ownPageHref('/map-credits.html#saved-areas')} target="_blank" rel="noreferrer">Mapterhorn imagery</a>. Buildings, Street View and live layers require an online map.</p>
   </section>;
 }

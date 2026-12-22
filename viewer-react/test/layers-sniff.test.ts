@@ -141,7 +141,7 @@ describe('validating before adding', () => {
   it('explains a tile template with no placeholders', () => {
     const r = failure('https://example.org/tiles.png', 'xyz');
     expect(r.problem).toContain('{z}/{x}/{y}');
-    expect(r.suggestion).toContain('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+    expect(r.suggestion).toContain('https://tiles.example.org/{z}/{x}/{y}.png');
   });
 
   it('refuses an {s} template with no subdomains', () => {
@@ -247,18 +247,19 @@ describe('the built-in catalog', () => {
   });
 
   it('offers no NonCommercial source in one click', () => {
-    // This repo ships under CI-Commercial-1.0. EOX relicensed s2cloudless from
-    // 2018 onwards to CC BY-NC-SA 4.0, so the catalog carries the 2016 CC BY
-    // mosaic and leaves the newer ones to "add by URL", where the user is
-    // making the licence decision themselves. `renderers/basemaps.ts` draws the
-    // same line for the basemap picker.
+    // The company publishes Atlas in app stores and sells the servers it
+    // connects to. EOX relicensed s2cloudless from 2018 onwards to
+    // CC BY-NC-SA 4.0, so the catalog carries the 2016 CC BY mosaic and leaves
+    // the newer ones to "add by URL", where the user is making the licence
+    // decision themselves. `renderers/openMaps.ts` draws the same line for the
+    // basemap picker.
     for (const e of LAYER_CATALOG) {
       expect(e.attribution.licence, e.id).not.toMatch(/\bNC\b|non-?commercial/i);
     }
   });
 
   it('is searchable by name, tag, licence holder and kind', () => {
-    expect(searchCatalog('openstreetmap').map((e) => e.id)).toContain('osm-standard');
+    expect(searchCatalog('openstreetmap').map((e) => e.id)).toContain('eox-osm');
     expect(searchCatalog('nasa').map((e) => e.id)).toEqual(
       expect.arrayContaining(['gibs-modis-truecolor', 'gibs-viirs-citylights']),
     );

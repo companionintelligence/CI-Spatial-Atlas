@@ -260,5 +260,5 @@ export function describeMeasurement(m: Measurement | null, units: MeasureUnits =
  *  than in the toolbar so the globe label and the panel say the same thing. */
 export function measurementWarning(m: Measurement | null): string | null {
   if (!m) return null;
-  return m.crosses ? 'This outline crosses itself — there is no area to report.' : null;
+  return m.crosses ? 'This outline crosses itself, so there is no area to report.' : null;
 }

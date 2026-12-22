@@ -14,7 +14,7 @@
   background: transparent;
   padding: 8px 12px;
   font: inherit;
-  min-height: 42px;
+  min-height: 44px;
   min-width: 0;
 }
 .offline-maps button { cursor: pointer; }
