@@ -1,0 +1,85 @@
+/** The page that opens in VR by itself (src/renderers/xr/HeadsetApp.tsx), with stand-ins for the canvas and the session. */
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ActionCardProps } from '../src/renderers/xr/ActionCard.js';
+import { HeadsetApp } from '../src/renderers/xr/HeadsetApp.js';
+import type { XRStory } from '../src/renderers/xr/useXRStory.js';
+
+const view = vi.hoisted(() => ({
+  supported: true,
+  session: undefined as { end: () => Promise<void> } | undefined,
+  story: { status: 'loading' } as XRStory,
+  card: undefined as ActionCardProps | undefined,
+}));
+
+vi.mock('@react-three/fiber', () => ({ useFrame: () => {} }));
+vi.mock('@react-three/xr', () => ({
+  useXRSessionModeSupported: () => view.supported,
+  useXR: (select: (state: unknown) => unknown) => select({ session: view.session }),
+}));
+vi.mock('../src/renderers/xr/xrStore.js', () => ({ createAtlasXRStore: () => ({}) }));
+vi.mock('../src/renderers/xr/XRCanvas.js', () => ({ XRCanvas: ({ children }: { children: ReactNode }) => children }));
+vi.mock('../src/renderers/xr/GlobeScene.js', () => ({ GlobeScene: () => null }));
+vi.mock('../src/renderers/xr/useXRStory.js', () => ({ useXRStory: () => view.story }));
+vi.mock('../src/renderers/xr/ActionCard.js', () => ({
+  ActionCard: (props: ActionCardProps) => { view.card = props; return null; },
+}));
+
+const render = () => renderToStaticMarkup(createElement(HeadsetApp));
+const close = vi.fn();
+beforeEach(() => {
+  Object.assign(view, { supported: true, session: undefined, story: { status: 'loading' }, card: undefined });
+  close.mockClear();
+  vi.stubGlobal('window', { location: { host: 'atlas.example.org' }, close });
+  vi.stubGlobal('navigator', { onLine: true });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const memoryUrl = 'https://memory.example.org';
+const failed = (error: string, url?: string): XRStory => ({ status: 'failed', error, memoryUrl: url, historyScope: false });
+
+describe('a card in VR, when there is no globe', () => {
+  it.each<[string, XRStory, boolean]>([
+    ['no connection', failed('Failed to fetch'), false],
+    ['a story that is not there', failed('HTTP 404'), true],
+    ['a Memory that asks for a sign-in', failed('Companion Memory returned HTTP 401.', memoryUrl), true],
+    ['a Memory that does not answer', failed('Couldn’t reach Companion Memory', memoryUrl), true],
+    ['a Memory without places', { status: 'empty' }, true],
+  ])('has a way out besides its other choices: %s', async (_name, story, onLine) => {
+    const end = vi.fn(async () => {});
+    Object.assign(view, { story, session: { end } });
+    vi.stubGlobal('navigator', { onLine });
+    render();
+    const actions = view.card!.actions!;
+    expect(actions.length).toBeGreaterThan(1);
+    actions.at(-1)!.run();
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(end).toHaveBeenCalledOnce();
+  });
+
+  it('has none on the page, where there is nothing to leave', () => {
+    view.story = { status: 'empty' };
+    render();
+    const labels = () => view.card!.actions!.map(({ label }) => label);
+    const onPage = labels();
+    view.session = { end: async () => {} };
+    render();
+    expect(labels().slice(0, -1)).toEqual(onPage);
+  });
+});
+
+describe('the page around it', () => {
+  it.each([true, false])('links to who made the photos, the maps and the software (VR here: %s)', (supported) => {
+    view.supported = supported;
+    const links = [...render().matchAll(/<nav.*<\/nav>/g)][0]![0].matchAll(/href="([^"]+)"/g);
+    const pages = [...links].map(([, href]) => href!);
+    // The last one is written by the build (scripts/build-plugins.ts).
+    expect(pages).toEqual(['/stories/credits.html', '/map-credits.html', '/licenses/THIRD-PARTY-NOTICES.txt']);
+    for (const page of pages.slice(0, 2)) {
+      expect(existsSync(fileURLToPath(new URL(`../public${page}`, import.meta.url)))).toBe(true);
+    }
+  });
+});

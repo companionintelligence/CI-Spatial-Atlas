@@ -11,7 +11,7 @@ import { curvedPlateGeometry } from './curvedPlate.js';
 import { carriesCard, park, UP } from './headFrame.js';
 import { drawPeekPlate } from './peekPlateTexture.js';
 import { peekCredit } from './streetViewPeek.js';
-import { isOutsideLoop, rayOnPanel, useRayTarget } from './rayInput.js';
+import { hearsInput, isOutsideLoop, rayOnPanel, useRayTarget } from './rayInput.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
 export const PLATE_NAME = 'atlas-street-view-plate';
@@ -121,6 +121,8 @@ function StreetControl({ memory, world, hand, onOpenStreet, immersive }: {
     // XR-origin transform is needed here: the same assumption `world.head`
     // already makes.
     const session = state.gl.xr.getSession?.();
+    // As for the list: a system menu takes the hands away, and it stays where it was.
+    if (session && !hearsInput(session)) return;
     const space = state.gl.xr.getReferenceSpace?.();
     if (session && frame && space && carriesCard(session, frame, space, hand, node.position, _hand)) {
       node.position.add(_offset.copy(HAND_OFFSET).applyQuaternion(_hand));

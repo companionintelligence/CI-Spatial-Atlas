@@ -104,7 +104,7 @@ export function ImmersiveStreet({ lat, lon, session, leave, browser, rays, butto
       map.wrapS = RepeatWrapping;
       map.anisotropy = Math.min(4, gl.capabilities.getMaxAnisotropy());
       setShot({ meta, map });
-      cue('arrive');
+      if (hearsInput(session)) cue('arrive');
     }).catch(error => {
       if (live) fail(controller.signal.aborted ? 'timeout' : error instanceof StreetError ? error.kind : 'network');
     }).finally(() => {

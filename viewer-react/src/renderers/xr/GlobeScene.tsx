@@ -20,6 +20,7 @@ import { centroid, journeyButtons, journeyFrame, locatedStops, playbackLabel, st
 import { useWeather } from '../../story/useWeather.js';
 import { cue } from '../../story/sound.js';
 import { weatherScenePreset } from '../historicalAtmosphere.js';
+import { ActionCard } from './ActionCard.js';
 import { ComfortField } from './ComfortField.js';
 import { ComfortPanel } from './ComfortPanel.js';
 import { facing, UP } from './headFrame.js';
@@ -28,8 +29,8 @@ import { helpLines, statusHints, useInputKind, type HintOptions } from './inputH
 import { clockWeather, type PlaceNote } from './visitNote.js';
 import { MemoryPins } from './MemoryPins.js';
 import { Celestials } from './Celestials.js';
-import { InfoPanel, Starfield } from './SceneFurniture.js';
-import { clearAlphaFor, skyboxVisible, type XRMode } from './sessionMode.js';
+import { FacingViewer, InfoPanel, Starfield } from './SceneFurniture.js';
+import { clearAlphaFor, leaveView, skyboxVisible, type XRMode } from './sessionMode.js';
 import { NightShell, SkyLight, useSkyGrab } from './SkyGrab.js';
 import { MEMORY_WINDOW_MS, memoriesInWindow } from './skyTime.js';
 import { resetHistoricalTime, timeCountLabel, timeForMemory } from './timeSelection.js';
@@ -502,11 +503,9 @@ export function GlobeScene({
     cue('open');
     setShowComfort((value) => !value);
   }, []);
-  const leaveSession = useCallback(async () => {
+  const leaveSession = useCallback(() => {
     pause();
-    await session?.end().catch(() => undefined);
-    // An installed app closes. A browser keeps its tab, which has a button for coming back.
-    if (standalone) window.close();
+    void leaveView(session, standalone);
   }, [pause, session, standalone]);
   const takeControl = useCallback((action: MenuAction) => {
     switch (action.kind) {
@@ -517,7 +516,7 @@ export function GlobeScene({
       case 'play': togglePlayback(); break;
       case 'step': step(action.direction); break;
       case 'route': viewRoute(); break;
-      case 'leave': void leaveSession(); break;
+      case 'leave': leaveSession(); break;
     }
   }, [resetTime, returnGlobe, focusedStop, toggleComfortPanel, togglePlayback, step, viewRoute, leaveSession]);
 
@@ -668,9 +667,12 @@ export function GlobeScene({
   const outside = offline && focusedStop && !coversPlace(source, focusedStop.lat, focusedStop.lon);
   const hints = useMemo<HintOptions>(() => ({ play: canPlay, route: routeShortcut, listHand }), [canPlay, routeShortcut, listHand]);
   const status = useMemo(() => [
-    ...statusHints(kind, hints),
-    ...(outside ? ['Outside the saved area'] : detail === 'ready' ? [] : [detail === 'limited' ? 'Limited map detail' : detail === 'loading' ? 'Loading imagery…' : 'Refining imagery…']),
-  ], [outside, detail, kind, hints]);
+    // The help below it says the same, and needs the room.
+    ...(showHelp ? [] : statusHints(kind, hints)),
+    ...(outside ? ['Outside the saved area']
+      : detail === 'limited' ? ['The map didn’t fully load', ...(offline ? [] : ['Check the connection'])]
+        : detail === 'ready' ? [] : [detail === 'loading' ? 'Loading imagery…' : 'Refining imagery…']),
+  ], [outside, detail, offline, showHelp, kind, hints]);
   const help = useMemo(() => helpLines(kind, hints), [kind, hints]);
 
   // The date and time, in the scene, because there is nowhere else to put it.
@@ -796,8 +798,13 @@ export function GlobeScene({
       <group ref={hud} visible={!activeStreet} position={[0, 1.6, 0]}>
         {/* Keep the persistent cards outside the planet's silhouette. The
             centre stays available for routes, pins and the place itself. */}
-        {session &&
-          <InfoPanel world={world} heading={dataLabel || 'Atlas'} lines={status} position={[-0.56, 0.46, -1.22]} />}
+        {session && (
+          <FacingViewer world={world} position={[-0.56, 0.46, -1.22]}>
+            {/* Always in view, so nobody has to find the list to get out. */}
+            <ActionCard heading={dataLabel || 'Atlas'} lines={status}
+              actions={[{ label: menuControls.leave, run: leaveSession }]} rays={rays} order={10} renderOrder={25} />
+          </FacingViewer>
+        )}
         {session && note && !showHelp && !showComfort &&
           <InfoPanel world={world} heading={note.heading} lines={note.lines} position={[-0.56, 0.12, -1.22]} />}
         {session && legLabel &&

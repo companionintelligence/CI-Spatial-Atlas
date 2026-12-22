@@ -47,7 +47,7 @@ import {
   type MenuTime,
 } from './memoryIndex.js';
 import { carriesCard, park } from './headFrame.js';
-import type { RayTarget } from './rayInput.js';
+import { hearsInput, type RayTarget } from './rayInput.js';
 import { RowCard } from './RowCard.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 import { dictate, voiceSearchAvailable, type Dictation } from './voiceSearch.js';
@@ -255,6 +255,8 @@ export function WristMenu({
       lit.current = 0;
       return;
     }
+    // No hand has a place under a system menu, and the list would jump to where it is parked.
+    if (!hearsInput(session)) return;
 
     // --- where the panel is ------------------------------------------------
     riding.current = carriesCard(session, frame, space, other(dominant), _p, _q);

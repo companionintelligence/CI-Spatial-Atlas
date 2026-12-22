@@ -30,8 +30,9 @@ import { displayPlaceName } from '../../model/browse.js';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { aboveHorizon } from '../horizon.js';
 import { earthToPlayer, playerToEarth, geodeticToEarth, type WorldTransform } from './worldTransform.js';
-import { drawLabelCard, labelFontReady, type LabelCard } from './labelCard.js';
-import { paintVisitPhoto } from './memoryPhoto.js';
+import { drawLabelCard, labelFontReady, type LabelCard, type LabelContent } from './labelCard.js';
+import { paintVisitPhoto, photoLine } from './memoryPhoto.js';
+import type { Seat } from './headFrame.js';
 import { boundless, pinOnRay, type RayPin } from './pinRayPick.js';
 import { isOutsideLoop, loopReads, useRayTarget } from './rayInput.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
@@ -43,12 +44,20 @@ const IVORY = new Color('#e8f2f4');
 const PIN_ANGLE = 0.011;
 /** Card height as a fraction of its distance — about 5° tall, comfortably read. */
 const CARD_ANGLE = 0.108;
+/** The gap between a pin and its card, as a fraction of its distance. */
+const CARD_GAP = 0.035;
+/**
+ * The status and the clock beside the globe, as `GlobeScene` hangs them and as fractions of their
+ * distance from the seat: their inner edge, their lower edge, and their middle.
+ */
+const SIDE_CARDS = { inner: 0.27, bottom: 0.22, middle: 0.36 };
 
 const _p = new Vector3();
 const _n = new Vector3();
 const _eye = new Vector3();
 const _m = new Matrix4();
 const _q = new Quaternion();
+const _seat = new Vector3();
 const _scale = new Vector3();
 const _forward = new Vector3();
 const _cameraQuat = new Quaternion();
@@ -269,6 +278,28 @@ export function MemoryPins({ world, memories, focusedId, caption, onPick, maxLab
   );
 }
 
+/** Whether a card over this pin would be behind the status or the clock. Its size is in fractions of its distance. */
+export function behindSideCard(seat: Seat, pin: Vector3, width: number, height: number): boolean {
+  _seat.copy(pin).sub(seat.position).applyQuaternion(_q.copy(seat.quaternion).invert());
+  const depth = -_seat.z;
+  const y = _seat.y / depth;
+  return depth > 0 && y < SIDE_CARDS.middle && y + CARD_GAP + height > SIDE_CARDS.bottom
+    && Math.abs(_seat.x) / depth + width / 2 > SIDE_CARDS.inner;
+}
+
+/** What a memory's card says. Its photo comes later than its words. */
+export function pinCard(memory: AtlasMemory, focused: boolean, caption?: string, photo?: ImageBitmap): LabelContent {
+  const { title, whenDate, whenTime } = memory;
+  const place = displayPlaceName(memory.place);
+  return {
+    title, photo, caption,
+    when: [whenDate, memory.timeEstimated ? 'Time estimated' : whenTime].filter(Boolean).join(' · '),
+    place: place && place !== title ? place : undefined,
+    credit: photo && photoLine(memory),
+    accent: focused ? '#e8f2f4' : '#c5e8dc',
+  };
+}
+
 /**
  * One memory's card. Billboarded to the viewer and floated just above its pin,
  * far enough that the marker stays visible under it.
@@ -284,20 +315,13 @@ function PinLabel({ world, point, focused, caption }: {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const { title, whenDate, whenTime } = memory;
-    const place = displayPlaceName(memory.place);
     const made: LabelCard[] = [];
-    const when = [whenDate, memory.timeEstimated ? 'Time estimated' : whenTime].filter(Boolean).join(' · ');
     // Manrope may not have reached the font set yet; drawing before it has
     // bakes the platform fallback into the texture for good.
     void labelFontReady().then(() => {
       if (signal.aborted) return;
       const display = (photo?: ImageBitmap) => {
-        const card = drawLabelCard({
-          title, when, photo, caption,
-          place: place && place !== title ? place : undefined,
-          accent: focused ? '#e8f2f4' : '#c5e8dc',
-        });
+        const card = drawLabelCard(pinCard(memory, focused, caption, photo));
         made.push(card);
         setLabel({ memory, focused, card });
       };
@@ -330,9 +354,13 @@ function PinLabel({ world, point, focused, caption }: {
       : distance * CARD_ANGLE * (immersive ? 1.36 : 1);
     node.scale.set(height * card.aspect, height, 1);
     // Sit the card above the pin along the *screen's* up axis, so it never
-    // overlaps the marker whichever way the viewer's head is tilted.
-    _n.set(0, 1, 0).applyQuaternion(_cameraQuat);
-    node.position.copy(_p).addScaledVector(_n, height * 0.5 + distance * 0.035);
+    // overlaps the marker whichever way the viewer's head is tilted. A name
+    // that the cards beside the globe would cover hangs below its pin. The
+    // chosen stop is in the middle, and keeps its place.
+    const size = height / distance;
+    const below = immersive && !focused && behindSideCard(world.seat, _p, size * card.aspect, size);
+    _n.set(0, below ? -1 : 1, 0).applyQuaternion(_cameraQuat);
+    node.position.copy(_p).addScaledVector(_n, height * 0.5 + distance * CARD_GAP);
     // On a narrow flat preview the pin can sit at the globe's edge while the
     // card extends off-screen. Keep a selected card inside the visible area;
     // immersive labels keep their true world-space position.

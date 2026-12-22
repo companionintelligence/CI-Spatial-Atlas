@@ -1,10 +1,18 @@
 import { mediaFull, mediaThumb, type AtlasMemory } from '../../model/atlasModel.js';
+import { photoCredit } from '../../ui/photoCredits.js';
 import { isInlinePhoto, safeMediaUrl } from '../../ui/safeUrl.js';
 
 /** One eligible still, requested only for a visible, selected pin. Never
  * derive a third-party thumbnail URL from a private media URL or a location. */
 export function photoSource(memory: AtlasMemory, origin: string): string | null {
   return readableStill(mediaThumb(memory), origin);
+}
+
+/** What the license of a sample photo asks for wherever the photo is shown. A person's own photo has none. */
+export function photoLine(memory: AtlasMemory): string | undefined {
+  const credit = photoCredit(mediaThumb(memory));
+  // The name of a license stays on one line.
+  return credit && `Photo: ${credit.author}, ${credit.licence.replaceAll(' ', '\u00a0')}`;
 }
 
 function readableStill(raw: string | undefined, origin: string): string | null {

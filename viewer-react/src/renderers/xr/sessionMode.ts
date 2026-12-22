@@ -24,3 +24,12 @@ export function skyboxVisible(mode: XRMode): boolean {
 export function clearAlphaFor(mode: XRMode): number {
   return mode === 'immersive-ar' ? 0 : 1;
 }
+
+/** Ends the view. `close` ends an installed app with it; a browser keeps its tab, which has a button for coming back. */
+export async function leaveView(session: XRSession | undefined, close: boolean): Promise<void> {
+  // A row is chosen inside a frame. The emulator ends the session at once, and the rest of that frame
+  // would leave the page with the headset's viewport.
+  await Promise.resolve();
+  await session?.end().catch(() => undefined);
+  if (close) window.close();
+}

@@ -4,6 +4,7 @@ import type { HistoricalAtmospherePreset } from '../historicalAtmosphere.js';
  * tiles near a selected place. Both paths supply in-scene credits. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
+import { useXR } from '@react-three/xr';
 import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector2, type Object3D } from 'three';
 import { TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
 import { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
@@ -15,6 +16,7 @@ import { CityDetail, filterTileMap, photoTileBudget } from './tileQuality.js';
 import { RooftopSurface } from './rooftop.js';
 import { syncTileCameras } from './tileCameras.js';
 import { createTileHealth, recordTileError, recordTileModel, sceneDetailState, type DetailState } from './tileHealth.js';
+import { loadInSession, retryFailedTiles } from './tileQueue.js';
 import { watchTileAttributions } from './tileAttributions.js';
 import { isPhotorealSource, isSavedSource, tilePolicy, type TileSource } from './tilePolicy.js';
 import { MAP_CREDIT, savedMap } from '../../offline/maps.js';
@@ -256,6 +258,8 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
   const detail = useRef<DetailState>('loading');
   const [generation, restart] = useState(0);
   const quietSince = useRef(0);
+  const session = useXR((state) => state.session);
+  useEffect(() => session && loadInSession(session), [session]);
   useEffect(() => {
     health.current = createTileHealth();
     lastModel.current = performance.now();
@@ -308,6 +312,8 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
     };
     next.addEventListener('load-error', loadError);
     next.addEventListener('load-model', loadModel);
+    const retry = () => retryFailedTiles(next);
+    window.addEventListener('online', retry);
     setLayer({ tiles: next, quality });
     if (env.DEV) {
       (window as unknown as { __atlasTiles?: unknown }).__atlasTiles = {
@@ -326,6 +332,7 @@ export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed
       released = true;
       next.removeEventListener('load-error', loadError);
       next.removeEventListener('load-model', loadModel);
+      window.removeEventListener('online', retry);
       if (world.surface === surface) delete world.surface;
       next.dispose();
 

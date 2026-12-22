@@ -12,6 +12,16 @@
 }
 .headset-door h1 { margin: 0; font-size: 24px; }
 .headset-door p { margin: 0; max-width: 36em; font-size: 16px; line-height: 1.5; }
+.headset-door nav { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 24px; }
+.headset-door nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--muted-foreground);
+  font: 500 14px/1.4 var(--font-sans);
+  text-underline-offset: .2em;
+}
+.headset-door nav a:is(:hover, :focus-visible) { color: var(--foreground); }
 
 .atlas-boot { position: fixed; inset: 0; display: grid; place-items: center; }
 .atlas-boot .msg { display: grid; justify-items: center; gap: 16px; width: min(420px, calc(100vw - 32px)); text-align: center; }

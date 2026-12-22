@@ -34,18 +34,21 @@ export function ActionCard({
   const [card, setCard] = useState<LabelCard | null>(null);
   const labels = actions.map(({ label, button }) => (button ? label + NOTE + button : label));
 
-  const words = JSON.stringify([heading, lines, labels]);
+  // The first one is drawn at once, in whatever typeface there is: an empty view is worse than a plain card.
+  const [typeface, setTypeface] = useState(false);
   useEffect(() => {
     let live = true;
-    const draw = () => setCard(drawInfoCard(heading, [...lines, ...labels], 900, minWidth,
-      [...lines.map(() => 'none'), ...labels.map(() => 'select')]));
-    // At once, in whatever typeface there is: an empty view is worse than a plain card.
-    draw();
-    void labelFontReady().then(() => { if (live) draw(); });
+    void labelFontReady().then(() => { if (live) setTypeface(true); });
     return () => { live = false; };
+  }, []);
+
+  const words = JSON.stringify([heading, lines, labels]);
+  useEffect(() => {
+    setCard(drawInfoCard(heading, [...lines, ...labels], 900, minWidth,
+      [...lines.map(() => 'none'), ...labels.map(() => 'select')]));
     // Redraw on content, not on the arrays' identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [words, minWidth]);
+  }, [words, minWidth, typeface]);
   useEffect(() => () => card?.texture.dispose(), [card]);
 
   if (!card) return null;

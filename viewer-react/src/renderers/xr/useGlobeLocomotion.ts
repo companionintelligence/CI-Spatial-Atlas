@@ -53,8 +53,8 @@ import {
 /** An eased move to a new framing — what "take me to this memory" runs. */
 export interface WorldFlight {
   legs: ReturnType<typeof planJourney>;
-  /** `performance.now()` when it started. */
-  start: number;
+  /** Seconds of it that have been shown. */
+  elapsed: number;
 }
 
 /** Shared, mutable handle on the globe — read every frame, never re-rendered. */
@@ -113,11 +113,15 @@ export function cancelFlight(world: WorldHandle): boolean {
  * Scale is interpolated geometrically. Linearly, a flight from a globe in your
  * hands to a street corner spends its first frame covering most of the seven
  * orders of magnitude and the rest crawling — the classic "zoom that lurches".
+ *
+ * It waits while the headset's own menu is in front of it, and after a headset
+ * was taken off it goes on from where it was: that first frame can be minutes long.
  */
-function advanceFlight(world: WorldHandle, now: number): void {
+export function advanceFlight(world: WorldHandle, delta: number, session?: XRSession | null): void {
   const flight = world.flight;
-  if (!flight) return;
-  if (sampleJourney(flight.legs, (now - flight.start) / 1000, world.transform)) {
+  if (!flight || (session && !hearsInput(session))) return;
+  flight.elapsed += Math.min(delta, 0.25);
+  if (sampleJourney(flight.legs, flight.elapsed, world.transform)) {
     world.flight = null;
     cue('arrive');
   }
@@ -331,7 +335,7 @@ export function flyTo(world: WorldHandle, to: WorldTransform, seconds = 1.4, aim
   const from = copyWorldTransform(world.transform, createWorldTransform());
   world.flight = {
     legs: planJourney(from, to, world.head, seconds, aim),
-    start: performance.now(),
+    elapsed: 0,
   };
 }
 
@@ -436,7 +440,7 @@ export function useGlobeLocomotion(world: WorldHandle, group: { current: Object3
       if (world.flight && listening && anyInputActive(listening.inputSources, (source) => pressIsTaken(world.rays, source))) {
         cancelFlight(world);
       }
-      advanceFlight(world, performance.now());
+      advanceFlight(world, delta, session);
     }
 
     if (world.hands !== grab.current.hands) {

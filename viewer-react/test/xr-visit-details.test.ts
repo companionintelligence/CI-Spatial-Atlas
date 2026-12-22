@@ -42,6 +42,15 @@ describe('XR visit details', () => {
     expect(html).not.toContain('Wikipedia');
     expect(html).not.toContain('Draft a scrapbook caption');
   });
+  it('credits a sample photo and links to the page it came from', () => {
+    const details = (url: string) => renderToStaticMarkup(createElement(VisitDetails, {
+      memory: { ...memory, media: { url } }, offline: true, onDismiss() {},
+    }));
+    const html = details('/stories/hallgrimskirkja.jpg');
+    expect(html).toContain('Photo: Steinninn, CC\u00a0BY\u00a04.0');
+    expect(html).toContain('href="https://commons.wikimedia.org/wiki/File:Hallgrimskirkja_mai_2026.jpg"');
+    expect(details('https://media.example.org/still.jpg')).not.toContain('Photo:');
+  });
   it('uses sourced place notes, labels nearby suggestions and limits the rows on the headset', () => {
     expect(visitNote(undefined, 'About the park.', [suggestion])?.lines).toEqual(['About the park.']);
     const note = visitNote(undefined, undefined, [{ ...suggestion, excerpt: 'An unusually long description of the city '.repeat(20) }]);

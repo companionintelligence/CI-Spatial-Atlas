@@ -22,10 +22,24 @@ function StoryGlobe(props: StoryGlobeProps) {
   return <GlobeScene {...scene} standalone />;
 }
 
+/** How long it may take before there is something to choose. */
+const LONG_WAIT_MS = 10_000;
+
+function Loading({ again }: { again: () => void }) {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLong(true), LONG_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return long
+    ? <StatusCard heading="Still loading" lines={['The connection may be slow.']} actions={[{ label: 'Try again', run: again }]} />
+    : <StatusCard heading="Companion Atlas" lines={['Loading the globe…']} />;
+}
+
 function HeadsetStory({ again }: { again: () => void }) {
   const view = useXRStory();
   if (view.status === 'ready') return <StoryGlobe {...view.story} />;
-  if (view.status === 'loading') return <StatusCard heading="Companion Atlas" lines={['Loading the globe…']} />;
+  if (view.status === 'loading') return <Loading again={again} />;
 
   const tryAgain = { label: 'Try again', run: again };
   const sampleTrip = {
@@ -143,6 +157,11 @@ export function HeadsetApp() {
           </button>
         )}
         {refused && <p role="alert">VR did not start. Check the headset for a message, then try again.</p>}
+        <nav aria-label="Credits">
+          <a href="/stories/credits.html" target="_blank" rel="noopener noreferrer">Photo credits</a>
+          <a href="/map-credits.html" target="_blank" rel="noopener noreferrer">Map credits</a>
+          <a href="/licenses/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Open source licenses</a>
+        </nav>
       </section>
     </main>
   );

@@ -34,7 +34,7 @@ import {
   type ComfortSettings,
   type MotionSample,
 } from '../src/renderers/xr/comfort.js';
-import { cancelFlight, flyTo, type WorldHandle } from '../src/renderers/xr/useGlobeLocomotion.js';
+import { advanceFlight, cancelFlight, flyTo, type WorldHandle } from '../src/renderers/xr/useGlobeLocomotion.js';
 import {
   createWorldTransform,
   DEFAULT_LIMITS,
@@ -397,6 +397,29 @@ describe('interrupting a fly-to', () => {
     expect(cancelFlight(w)).toBe(true);
     expect(w.flight).toBeNull();
     expect(cancelFlight(w)).toBe(false);
+  });
+
+  it('waits under a system menu', () => {
+    const w = world();
+    flyTo(w, createWorldTransform(), 1);
+    advanceFlight(w, 0.1, { visibilityState: 'visible-blurred' } as XRSession);
+    expect(w.flight!.elapsed).toBe(0);
+    advanceFlight(w, 0.1, { visibilityState: 'visible' } as XRSession);
+    expect(w.flight!.elapsed).toBeCloseTo(0.1);
+  });
+
+  it('goes on from where it was once a headset is put back on', () => {
+    const w = world();
+    const to = createWorldTransform();
+    to.position.set(0, 1, -2);
+    flyTo(w, to, 1);
+    // The first frame since it was taken off, ten minutes ago.
+    advanceFlight(w, 600);
+    expect(w.flight).not.toBeNull();
+    expect(w.transform.position.distanceTo(to.position)).toBeGreaterThan(0.1);
+    for (let i = 0; i < 90; i++) advanceFlight(w, 1 / 72);
+    expect(w.flight).toBeNull();
+    expect(w.transform.position.distanceTo(to.position)).toBe(0);
   });
 
   it('counts any button as a reason to stop', () => {

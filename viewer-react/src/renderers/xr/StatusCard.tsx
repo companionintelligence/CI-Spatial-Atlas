@@ -9,6 +9,7 @@ import { Quaternion, type Group } from 'three';
 import { ActionCard, type CardAction } from './ActionCard.js';
 import { facing, UP } from './headFrame.js';
 import { createRayInput, useRayInput } from './rayInput.js';
+import { leaveView } from './sessionMode.js';
 
 export interface StatusCardProps {
   heading: string;
@@ -18,7 +19,7 @@ export interface StatusCardProps {
 
 const _orientation = new Quaternion();
 
-export function StatusCard(words: StatusCardProps) {
+export function StatusCard({ heading, lines, actions }: StatusCardProps) {
   const place = useRef<Group>(null);
   /** The session it has been put in front of the person in: null is the page, undefined is nowhere yet. */
   const placedIn = useRef<XRSession | null>();
@@ -50,10 +51,17 @@ export function StatusCard(words: StatusCardProps) {
     placedIn.current = session;
   }, -104);
 
+  // Whatever it says, leaving is one of the choices. On the page there is nothing to leave.
+  const session = useXR((state) => state.session);
+  const exit = { label: 'Exit Atlas', run: () => void leaveView(session, true) };
+
   return (
     <group ref={place}>
+      {/* For the controllers. The globe brings its own light. */}
+      <hemisphereLight groundColor="#33454f" intensity={3} />
       <group position={[0, -0.05, -1.2]}>
-        <ActionCard {...words} rays={rays} order={50} renderOrder={30} />
+        <ActionCard heading={heading} lines={lines} actions={session && actions ? [...actions, exit] : actions}
+          rays={rays} order={50} renderOrder={30} />
       </group>
     </group>
   );
