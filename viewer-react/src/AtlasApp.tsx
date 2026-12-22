@@ -57,6 +57,7 @@ import { escapePageLayer, onBack, onFileOpened } from './native/atlasShell.js';
 import { onDesktopFileOpened } from './native/desktopShell.js';
 import { memoryConnectAvailable } from './memory/available.js';
 import { opensOnMyMap, rememberMyMap } from './story/myMap.js';
+import { reportStoryHref } from './story/reportStory.js';
 import { AboutAtlas } from './ui/AboutAtlas.js';
 import { publicHref } from './native/publicHref.js';
 import { Lightbox } from './ui/Lightbox.js';
@@ -195,6 +196,8 @@ export function AtlasApp() {
     [memImport, loadedStory, isSample, imported, onMyMap],
   );
   const displaySample = isSample && !memImport && !onMyMap;
+  /** Somebody else's story, opened from a link. */
+  const sharedStory = !isSample && !memImport && source === 'story' ? new URLSearchParams(window.location.search).get('story') : null;
   /** Where drawings and scenes are kept: with the connected Memory, or on this
    *  device. The sample has a place of its own, which stays empty: their work
    *  would show there with no way to edit it. */
@@ -1921,6 +1924,7 @@ export function AtlasApp() {
         interopEnabled={chrome.interop}
         myMap={isSample && !memImport && chrome.interop ? { open: mine, show: showMyMap } : undefined}
         onAbout={() => setAboutOpen(true)}
+        reportHref={sharedStory ? reportStoryHref(sharedStory) : undefined}
       />
         )}
         onSearch={() => { pause(); setJournalOpen(false); setOpenDrawer(null); setPaletteOpen(true); }}
@@ -2054,7 +2058,7 @@ export function AtlasApp() {
         {!presenting && chrome.topBar && !focused && !openDrawer && !journalOpen && !drawing &&
           !journey && !searchedPlace && !focusedPlace && !focusedNote && viewContext === 'overview' && (
           <section className={`route-intro${displaySample ? " sample" : ""}`} aria-label="Current journey">
-            <span>{displaySample ? 'Sample journey' : onMyMap ? 'On this device' : 'My history'}</span>
+            <span>{displaySample ? 'Sample journey' : onMyMap ? 'On this device' : sharedStory ? 'Shared story' : 'My history'}</span>
             {source === 'memory' && !memImport && model.memories.length === 0 && <>
               <p>No memories with a location yet.</p>
               {chrome.interop && <button className="start-journey" onClick={() => toggleDrawer('interop')}>Import memories</button>}

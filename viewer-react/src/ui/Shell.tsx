@@ -5,7 +5,7 @@ import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import {
   BrandMark, ClockIcon, GlobeIcon, PeopleIcon, ImagesIcon, CameraIcon,
   SearchIcon, ExchangeIcon, SlidesIcon, PencilIcon, ARIcon,
-  CloudIcon, InfoIcon, PinIcon, PlaneIcon,
+  CloudIcon, FlagIcon, InfoIcon, PinIcon, PlaneIcon,
 } from './icons.js';
 
 /** One entry of the More menu. */
@@ -20,7 +20,7 @@ export function Rail({
   onFrameAll, onPeople, peopleOpen, onCollections, collectionsOpen, scrapbookCount,
   onPresent, onInterop, interopOpen, canPresent, importedCount, onDraw, drawing,
   onScenes, scenesOpen, sceneCount, authoring = true, interopEnabled = true,
-  onMemory, memoryConnected, memoryOpen, myMap, onAbout,
+  onMemory, memoryConnected, memoryOpen, myMap, onAbout, reportHref,
 }: {
   /** Omitted when nobody is named on these memories. */
   onPeople?: () => void;
@@ -55,6 +55,8 @@ export function Rail({
    *  linked story is open, which take the place of both. */
   myMap?: { open: boolean; show: (open: boolean) => void };
   onAbout: () => void;
+  /** Where to report the story on screen, when somebody shared it with a link. */
+  reportHref?: string;
   memoryConnected?: boolean;
   memoryOpen?: boolean;
 }) {
@@ -113,6 +115,7 @@ export function Rail({
           }}>
             <Icon/>{label}{badge ? <b>{badge}</b> : null}
           </button>)}
+        {reportHref && <a href={reportHref}><FlagIcon/>Report this story</a>}
         <InstallAtlas />
       </nav>
     </details>

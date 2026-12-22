@@ -142,7 +142,7 @@
   z-index: var(--z-chrome); pointer-events: none;
 }
 .atlas-mast > * { pointer-events: auto; }
-.atlas-signature, .atlas-tools :is(button.atlas-nav-action, .atlas-icon-btn, summary), .atlas-more nav button, .atlas-connect-action,
+.atlas-signature, .atlas-tools :is(button.atlas-nav-action, .atlas-icon-btn, summary), .atlas-more nav :is(button, a), .atlas-connect-action,
 .atlas-journal button, .route-intro button, .atlas-load button, .dismiss-memory {
   appearance: none; display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; border: 0; background: transparent; color: inherit; gap: 8px;
@@ -162,7 +162,7 @@
 .atlas-tools .atlas-icon-btn::after { display: none; }
 .atlas-tools summary { list-style: none; padding: 0 10px; }
 .atlas-tools summary::-webkit-details-marker { display: none; }
-.atlas-tools :is(.atlas-nav-action, .atlas-icon-btn, summary, nav button):is(:hover,[aria-pressed=true],[aria-expanded=true]),
+.atlas-tools :is(.atlas-nav-action, .atlas-icon-btn, summary, nav button, nav a):is(:hover,[aria-pressed=true],[aria-expanded=true]),
 .atlas-more[open] summary, .atlas-journal button:hover, .atlas-journal button[aria-current] { background: var(--tint); color: var(--atlas-amber); }
 .atlas-tools b { margin-left: auto; font-size: 11px; color: var(--atlas-amber); }
 .atlas-more { position: relative; }
@@ -170,7 +170,7 @@
   position: absolute; top: calc(100% + 14px); right: -4px; width: 262px;
   display: grid; padding: 6px; max-height: calc(100dvh - var(--content-y) - 12px); overflow: auto;
 }
-.atlas-more nav button { justify-content: start; text-align: start; padding: 0 14px; gap: 12px; min-height: 44px; border-radius: 11px; }
+.atlas-more nav :is(button, a) { justify-content: start; text-align: start; text-decoration: none; padding: 0 14px; gap: 12px; min-height: 44px; border-radius: 11px; }
 .atlas-more .atlas-install-help { margin: 6px 14px 10px; font: 500 13px/1.55 var(--font-sans); white-space: normal; }
 #atlas-xr-flat-controls button.atlas-install { display: flex; margin-top: 8px; }
 .atlas-account { gap: 8px; justify-self: end; }

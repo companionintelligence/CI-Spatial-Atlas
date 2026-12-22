@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { InteropPanel } from '../src/interop/InteropPanel.js';
 import { onFileLaunched } from '../src/interop/launchedFiles.js';
+import { reportStoryHref } from '../src/story/reportStory.js';
 import { pauseWhenHidden } from '../src/ui/sceneAudio.js';
 import { ScrapbookDrawer } from '../src/ui/ScrapbookDrawer.js';
 import { Rail, TopBar } from '../src/ui/Shell.js';
@@ -47,6 +48,17 @@ describe('controls that have nothing to do', () => {
     expect(drawer({ canConnect: false })).not.toContain('Companion Memory');
     expect(panel({ onConnectMemory: none })).toContain('Import from Memory');
     expect(panel()).not.toContain('Import from Memory');
+  });
+});
+
+describe("somebody else's story", () => {
+  it('can be reported, with its address filled in', () => {
+    const href = reportStoryHref('/api/stories/7?v=2', 'https://atlas.example/?story=x');
+    const mail = new URL(href);
+    expect(mail.protocol + mail.pathname).toBe('mailto:hello@ci.computer');
+    expect(mail.searchParams.get('body')).toContain('https://atlas.example/api/stories/7?v=2');
+    expect(rail({ reportHref: href })).toContain('Report this story');
+    expect(rail()).not.toContain('Report');
   });
 });
 
