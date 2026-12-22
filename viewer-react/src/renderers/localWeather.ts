@@ -107,10 +107,9 @@ export function mountLocalWeather(
   reducedMotion: boolean, sunLighting: boolean,
 ): () => void {
   const { scene } = viewer;
-  const { skyAtmosphere: sky, fog, globe } = scene;
+  const { skyAtmosphere: sky, globe } = scene;
   const stock = {
     brightness: sky?.brightnessShift ?? 0, saturation: sky?.saturationShift ?? 0,
-    density: fog.visualDensityScalar, minimum: fog.minimumBrightness,
     light: scene.light, scattering: globe.atmosphereLightIntensity,
   };
   const light = new Cesium.SunLight();
@@ -168,10 +167,8 @@ export function mountLocalWeather(
       sky.brightnessShift = stock.brightness + weight * preset.sky.brightnessShift;
       sky.saturationShift = stock.saturation + weight * preset.sky.saturationShift;
     }
-    fog.visualDensityScalar = stock.density * Cesium.Math.lerp(1, preset.fog.visualDensityMultiplier, weight);
-    fog.minimumBrightness = Cesium.Math.lerp(stock.minimum, preset.fog.minimumBrightness, weight);
     const factor = Cesium.Math.lerp(1, preset.sunlightMultiplier, weight);
-    globe.atmosphereLightIntensity = stock.scattering * factor;
+    globe.atmosphereLightIntensity = stock.scattering * factor * Cesium.Math.lerp(1, preset.haze, weight);
     light.intensity = 2 * factor;
     scene.light = sunLighting && weight > 0 ? light : stock.light;
   });
@@ -182,8 +179,6 @@ export function mountLocalWeather(
     if (viewer.isDestroyed()) return;
     if (cloudLayer) scene.primitives.remove(cloudLayer);
     if (sky) { sky.brightnessShift = stock.brightness; sky.saturationShift = stock.saturation; }
-    fog.visualDensityScalar = stock.density;
-    fog.minimumBrightness = stock.minimum;
     globe.atmosphereLightIntensity = stock.scattering;
     scene.light = stock.light;
     scene.requestRender();

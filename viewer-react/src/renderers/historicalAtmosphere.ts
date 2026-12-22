@@ -11,12 +11,8 @@ export interface HistoricalAtmospherePreset {
     /** Add to the original SkyAtmosphere shift. */
     saturationShift: number;
   };
-  fog: {
-    /** Multiply scene.fog.visualDensityScalar, never its tile-culling density. */
-    visualDensityMultiplier: number;
-    /** Suggested scene.fog.minimumBrightness, 0..1. */
-    minimumBrightness: number;
-  };
+  /** Multiply globe.atmosphereLightIntensity: seen from above, fog is a haze over the land. */
+  haze: number;
   /** 0..1; useful for a local cloud layer when one is available. */
   cloudCover: number;
   precipitation: { kind: 'none' | 'rain' | 'snow'; intensity: number };
@@ -52,16 +48,12 @@ export function weatherScenePreset(weather: MemoryWeather | null): HistoricalAtm
   const precipitation = kind === 'snow'
     ? clamp(snowfall / 6 || (snowCode ? 0.2 : 0), 0, 1)
     : kind === 'rain' ? clamp(rain / 8 || (rainCode ? 0.2 : 0), 0, 1) : 0;
-  const fog = weather.code === 45 || weather.code === 48 ? 1 : 0;
   return {
     sky: {
       brightnessShift: cloud || precipitation ? -0.10 * cloud - 0.03 * precipitation : 0,
       saturationShift: cloud ? -0.08 * cloud : 0,
     },
-    fog: {
-      visualDensityMultiplier: 1 + 0.65 * fog + 0.12 * cloud,
-      minimumBrightness: 0.03 + 0.03 * fog,
-    },
+    haze: weather.code === 45 || weather.code === 48 ? 4 : 1,
     cloudCover: cloud,
     precipitation: { kind, intensity: precipitation },
     sunlightMultiplier: clamp(1 - 0.30 * cloud - 0.15 * precipitation, 0.5, 1),

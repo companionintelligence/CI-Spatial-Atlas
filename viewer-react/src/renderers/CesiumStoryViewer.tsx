@@ -607,7 +607,11 @@ export function CesiumStoryViewer({
         v.scene.skyAtmosphere.atmosphereLightIntensity = 64;
         v.scene.skyAtmosphere.saturationShift = 0.08;
       }
+      // Cesium draws either its fog or the haze of the air on a square of the map, and chooses
+      // for each one: at a slant the land fell into darker and lighter squares. The haze is there
+      // from orbit to the ground. Unseen, fog still saves downloads toward the horizon.
       v.scene.fog.enabled = true;
+      v.scene.fog.renderable = false;
       if (v.scene.skyAtmosphere) v.scene.skyAtmosphere.show = true;
       nudge(v);
       // Render the globe at device resolution (crisp on HiDPI), capped for perf.
