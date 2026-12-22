@@ -28,6 +28,19 @@ export function nativePlatform(): 'ios' | 'android' | null {
   return platform === 'ios' || platform === 'android' ? platform : null;
 }
 
+/**
+ * True inside the desktop app (viewer-react/desktop), which Tauri marks with `window.isTauri`.
+ * It has no Capacitor bridge, so `isNativeShell()` is false there.
+ */
+export function isDesktopShell(): boolean {
+  return (globalThis as unknown as { isTauri?: boolean }).isTauri === true;
+}
+
+/** True in any installed app: the phone apps and the desktop app. Not the web app. */
+export function isInstalledApp(): boolean {
+  return isNativeShell() || isDesktopShell();
+}
+
 /** One of the app's plugins, or undefined where it is not installed. */
 export function nativePlugin<T>(name: string): T | undefined {
   return bridge()?.Plugins?.[name] as T | undefined;
