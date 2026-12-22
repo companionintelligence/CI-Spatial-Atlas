@@ -238,7 +238,7 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
       {entryError && <div className="xr-alert" role="alert">{entryError}</div>}
       <footer className="xr-preview-footer">
         {(outside || detail !== 'ready') && <div className="xr-detail" role="status">
-          {outside ? 'Outside the saved area' : detail === 'loading' ? 'Loading imagery…' : detail === 'limited' ? 'Limited map detail' : 'Refining imagery…'}
+          {outside ? 'Outside the saved area' : detail === 'loading' ? 'Loading imagery…' : detail === 'limited' ? 'The map didn’t fully load' : 'Refining imagery…'}
         </div>}
         {times && <div className="xr-journey">
           <button type="button" disabled={!controlsReady} aria-label={action + ' journey'} title={action + ' journey'}

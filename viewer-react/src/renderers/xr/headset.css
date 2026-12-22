@@ -22,6 +22,8 @@
   text-underline-offset: .2em;
 }
 .headset-door nav a:is(:hover, :focus-visible) { color: var(--foreground); }
+.headset-door small { padding: 2px 7px; font-size: 12px; line-height: 1.4; background: #0d131eb8; }
+.headset-door small:empty { display: none; }
 
 .atlas-boot { position: fixed; inset: 0; display: grid; place-items: center; }
 .atlas-boot .msg { display: grid; justify-items: center; gap: 16px; width: min(420px, calc(100vw - 32px)); text-align: center; }

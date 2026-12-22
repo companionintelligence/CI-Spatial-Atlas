@@ -10,15 +10,15 @@ import { localHandoffScope, readLocalHandoff } from '../../story/localHandoff.js
 import { isScrapbook } from '../../story/travelDisplay.js';
 import { usePlaces } from '../../story/usePlaces.js';
 import { useStory } from '../../story/useStory.js';
-import { openingMoment } from './journeyPlayback.js';
+import { locatedStops, openingMoment } from './journeyPlayback.js';
 import { storyPaths } from './pathData.js';
 import type { StoryGlobeProps } from './useStoryGlobe.js';
 
 export type XRStory =
   | { status: 'loading' }
   | { status: 'failed'; error: string | null; memoryUrl?: string; historyScope: boolean }
-  /** Connected, and none of the memories has a place. */
-  | { status: 'empty' }
+  /** Nothing that VR can show: no memory has a place, or the map has notes only. */
+  | { status: 'empty'; memory: boolean }
   | { status: 'ready'; story: StoryGlobeProps };
 
 export function useXRStory(): XRStory {
@@ -69,7 +69,9 @@ export function useXRStory(): XRStory {
       historyScope: historyGrantActive && !localError,
     };
   }
-  if (source === 'memory' && model.memories.length === 0 && storyPaths(story).length === 0) return { status: 'empty' };
+  if (locatedStops(model.memories).length === 0 && storyPaths(story).length === 0) {
+    return { status: 'empty', memory: source === 'memory' && !localStory };
+  }
   return {
     status: 'ready',
     story: {

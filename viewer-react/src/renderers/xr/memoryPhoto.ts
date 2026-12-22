@@ -1,3 +1,4 @@
+import { newMediaUrl } from '../../memory/freshMedia.js';
 import { mediaFull, mediaThumb, type AtlasMemory } from '../../model/atlasModel.js';
 import { photoCredit } from '../../ui/photoCredits.js';
 import { isInlinePhoto, safeMediaUrl } from '../../ui/safeUrl.js';
@@ -50,16 +51,22 @@ async function readStill(response: Response, type: string, signal: AbortSignal) 
   }
 }
 
-/** An unreadable, expired, blocked or oversized image leaves the existing
- * text card in place. The CPU bitmap lives only until the canvas copies it. */
+/** An unreadable, blocked or oversized image leaves the existing text card in
+ * place. A Memory's link lasts five minutes, so one that has run out is renewed
+ * once. The CPU bitmap lives only until the canvas copies it. */
 export async function paintPhoto(
   src: string, signal: AbortSignal, paint: (image: ImageBitmap) => void,
 ): Promise<void> {
   let image: ImageBitmap | undefined;
   try {
-    const response = await fetch(src, {
+    const get = (url: string) => fetch(url, {
       signal, credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'cors', cache: 'no-store',
     });
+    let response = await get(src);
+    if (response.status === 401 || response.status === 403) {
+      const renewed = await newMediaUrl(src);
+      if (renewed && !signal.aborted) response = await get(renewed);
+    }
     const type = response.headers.get('content-type')?.split(';')[0]?.trim() ?? '';
     if (!response.ok || !/^image\/(jpeg|png|webp|avif|gif)$/i.test(type)
       || Number(response.headers.get('content-length')) > MAX_BYTES) {

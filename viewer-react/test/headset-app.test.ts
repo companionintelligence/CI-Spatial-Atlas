@@ -47,7 +47,8 @@ describe('a card in VR, when there is no globe', () => {
     ['a story that is not there', failed('HTTP 404'), true],
     ['a Memory that asks for a sign-in', failed('Companion Memory returned HTTP 401.', memoryUrl), true],
     ['a Memory that does not answer', failed('Couldn’t reach Companion Memory', memoryUrl), true],
-    ['a Memory without places', { status: 'empty' }, true],
+    ['a Memory without places', { status: 'empty', memory: true }, true],
+    ['a map with notes only', { status: 'empty', memory: false }, true],
   ])('has a way out besides its other choices: %s', async (_name, story, onLine) => {
     const end = vi.fn(async () => {});
     Object.assign(view, { story, session: { end } });
@@ -61,7 +62,7 @@ describe('a card in VR, when there is no globe', () => {
   });
 
   it('has none on the page, where there is nothing to leave', () => {
-    view.story = { status: 'empty' };
+    view.story = { status: 'empty', memory: true };
     render();
     const labels = () => view.card!.actions!.map(({ label }) => label);
     const onPage = labels();

@@ -17,9 +17,11 @@ import { createAtlasXRStore } from './xrStore.js';
 
 const xrStore = createAtlasXRStore(false);
 
-function StoryGlobe(props: StoryGlobeProps) {
+type Credited = { onAttributions: (lines: string[]) => void };
+
+function StoryGlobe({ onAttributions, ...props }: StoryGlobeProps & Credited) {
   const { scene } = useStoryGlobe(props);
-  return <GlobeScene {...scene} standalone />;
+  return <GlobeScene {...scene} onAttributions={onAttributions} standalone />;
 }
 
 /** How long it may take before there is something to choose. */
@@ -36,9 +38,9 @@ function Loading({ again }: { again: () => void }) {
     : <StatusCard heading="Companion Atlas" lines={['Loading the globe…']} />;
 }
 
-function HeadsetStory({ again }: { again: () => void }) {
+function HeadsetStory({ again, onAttributions }: { again: () => void } & Credited) {
   const view = useXRStory();
-  if (view.status === 'ready') return <StoryGlobe {...view.story} />;
+  if (view.status === 'ready') return <StoryGlobe {...view.story} onAttributions={onAttributions} />;
   if (view.status === 'loading') return <Loading again={again} />;
 
   const tryAgain = { label: 'Try again', run: again };
@@ -51,8 +53,9 @@ function HeadsetStory({ again }: { again: () => void }) {
     },
   };
   if (view.status === 'empty') {
-    return <StatusCard heading="No places yet"
-      lines={['Memory is connected, but none of its memories', 'have a place on the map.']}
+    return <StatusCard heading="No places yet" lines={view.memory
+      ? ['Memory is connected, but none of its memories', 'have a place on the map.']
+      : ['VR shows places with a date, tracks, lines and areas.', 'This map has none of them.']}
       actions={[sampleTrip, tryAgain]} />;
   }
   if (!navigator.onLine) {
@@ -100,6 +103,7 @@ export function HeadsetApp() {
   const again = useCallback(() => setAttempt((n) => n + 1), []);
   const [connected, setConnected] = useState(false);
   const [refused, setRefused] = useState(false);
+  const [credits, setCredits] = useState<string[]>([]);
   const supported = useXRSessionModeSupported('immersive-vr');
   const asking = useRef(false);
   const pressed = useRef(false);
@@ -141,7 +145,7 @@ export function HeadsetApp() {
       <XRCanvas store={xrStore}>
         <WhenConnected then={connect} />
         <SceneErrorBoundary key={attempt} again={again}>
-          <HeadsetStory again={again} />
+          <HeadsetStory again={again} onAttributions={setCredits} />
         </SceneErrorBoundary>
       </XRCanvas>
       <section className="headset-door">
@@ -162,6 +166,7 @@ export function HeadsetApp() {
           <a href="/map-credits.html" target="_blank" rel="noopener noreferrer">Map credits</a>
           <a href="/licenses/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer">Open source licenses</a>
         </nav>
+        <small>{credits.join(' · ')}</small>
       </section>
     </main>
   );
