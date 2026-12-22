@@ -23,6 +23,7 @@ import { watchImageryHealth } from './imageryHealth.js';
 import { fitAllCamera } from './fitAllCamera.js';
 import { restWhenStill } from './frameRate.js';
 import type { FilePlace } from '../story/filePlaces.js';
+import { recordedWays } from '../story/recordedWays.js';
 import { routeLines } from '../story/routeLines.js';
 import { buildPinLayer, choosePin, pinNames } from './filePins.js';
 import { MEMORY_PREFIX, PIN_PREFIX, PLACE_PREFIX } from '../authoring/ids.js';
@@ -764,9 +765,10 @@ export function CesiumStoryViewer({
 
   // ---- memory layer: pins + journey arc + traveler (rebuilt on memory change) ----
   const scrapbook = isScrapbook(story);
+  const recorded = useMemo(() => recordedWays(story), [story]);
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
-    const ds = buildMemoryLayer(memories, focusedIdRef.current, !hideJourneyRoute, journeyLegs, scrapbook);
+    const ds = buildMemoryLayer(memories, focusedIdRef.current, !hideJourneyRoute, journeyLegs, scrapbook, recorded);
     bindPinVisibility(ds, viewer.scene, true, memoryLabelLayout(ds, viewer.scene, () => focusedIdRef.current),
       pinRoom(viewer.scene, () => focusedIdRef.current && `mem:${focusedIdRef.current}`));
     memLayerRef.current = ds;
@@ -782,7 +784,7 @@ export function CesiumStoryViewer({
       if (memLayerRef.current === ds) memLayerRef.current = null;
       void added.then((d) => { if (!viewer.isDestroyed()) viewer.dataSources.remove(d ?? ds, true); });
     };
-  }, [viewer, memories, hideJourneyRoute, journeyLegs, scrapbook]);
+  }, [viewer, memories, hideJourneyRoute, journeyLegs, scrapbook, recorded]);
 
   // ---- focus highlight: repaint two pins, rather than all of them every frame ----
   useEffect(() => {
@@ -1206,6 +1208,8 @@ export function buildMemoryLayer(
   journeyLegs?: TravelLeg[],
   /** The memories are the stops of a scrapbook, chosen one by one. */
   scrapbook = false,
+  /** Whether a recording already shows the way between two stops. See `recordedWays`. */
+  recorded: (from: Located, to: Located) => boolean = () => false,
 ): Cesium.CustomDataSource {
   const ds = new Cesium.CustomDataSource('atlas-memories');
   const dark = Cesium.Color.fromCssColorString('#141721');
@@ -1278,7 +1282,8 @@ export function buildMemoryLayer(
       dashLength: 18,
       dashPattern: 0b0000000000111111,
     });
-    for (const line of routeLines(route.slice(1).map((to, i) => [route[i]!, to] as const))) {
+    const ways = route.slice(1).map((to, i) => [route[i]!, to] as const);
+    for (const line of routeLines(ways.filter(([from, to]) => !recorded(from, to)))) {
       ds.entities.add({
         parent,
         polyline: {
@@ -1293,7 +1298,7 @@ export function buildMemoryLayer(
         },
       });
     }
-    const travel = routeSampler(route);
+    const travel = routeSampler(route, recorded);
     ds.entities.add({
       id: 'atlas-traveler',
       position: new Cesium.CallbackPositionProperty((time, result) => {
@@ -1354,12 +1359,14 @@ function buildPlacesLayer(places: Place[]): Cesium.CustomDataSource {
 }
 
 /** Follow the same geodesic as Cesium's route line, including crossings
- * of the date line. Cache one active leg and seek by time on large imports. */
-function routeSampler(route: Located[]) {
+ * of the date line. Cache one active leg and seek by time on large imports.
+ * A recording has a dot of its own, so there is no second one beside it. */
+function routeSampler(route: Located[], recorded: (from: Located, to: Located) => boolean) {
   const from = (m: Located) => Cesium.Cartographic.fromDegrees(m.lon, m.lat);
   const position = new Cesium.Cartographic();
   let index = -1;
   let path: Cesium.EllipsoidGeodesic | undefined;
+  let hidden = false;
   return (ms: number, result?: Cesium.Cartesian3) => {
     let lo = 0, hi = route.length - 1;
     while (hi - lo > 1) {
@@ -1370,12 +1377,14 @@ function routeSampler(route: Located[]) {
     const fraction = Cesium.Math.clamp((ms - a.timeMs) / Math.max(1, b.timeMs - a.timeMs), 0, 1);
     if (lo !== index) {
       index = lo;
+      hidden = recorded(a, b);
       // Cesium's inverse geodesic is undefined for nearly antipodal points.
       const angle = Cesium.Cartesian3.angleBetween(
         Cesium.Cartesian3.fromDegrees(a.lon, a.lat), Cesium.Cartesian3.fromDegrees(b.lon, b.lat));
       path = angle > 1e-9 && angle < Math.PI - 0.0125
         ? new Cesium.EllipsoidGeodesic(from(a), from(b)) : undefined;
     }
+    if (hidden) return undefined;
     if (!path || fraction === 0 || fraction === 1) {
       const p = fraction < 0.5 ? a : b;
       return Cesium.Cartesian3.fromDegrees(p.lon, p.lat, 0, undefined, result);
