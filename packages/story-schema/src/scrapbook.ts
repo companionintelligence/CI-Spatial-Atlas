@@ -41,9 +41,27 @@ export interface ScrapbookOptions {
 const isHttp = (u?: string): u is string => !!u && /^https?:\/\//i.test(u);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function day(ms: number): string {
-  const d = new Date(ms);
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+type CalendarDate = { year: number; month?: number; day?: number };
+
+/** The date an entry is known by, and only as much of it as is known. */
+function calendar(entry: ScrapbookEntry): CalendarDate {
+  if (entry.dateText) {
+    const [year, month, day] = entry.dateText.split('-').map(Number);
+    return { year: year!, month: month ? month - 1 : undefined, day };
+  }
+  const d = new Date(entry.timeMs);
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth(), day: d.getUTCDate() };
+}
+
+const monthDay = ({ month, day }: CalendarDate) => `${MONTHS[month!]} ${day}`;
+const full = (date: CalendarDate) => date.month == null ? `${date.year}`
+  : date.day == null ? `${MONTHS[date.month]} ${date.year}` : `${monthDay(date)}, ${date.year}`;
+
+/** "Mar 14–20, 2026", "Mar 1927", "1923–1926". */
+function dateRange(a: CalendarDate, b: CalendarDate): string {
+  if (full(a) === full(b)) return full(a);
+  if (a.day == null || b.day == null || a.year !== b.year) return `${full(a)}–${full(b)}`;
+  return a.month === b.month ? `${monthDay(a)}–${b.day}, ${b.year}` : `${monthDay(a)}–${monthDay(b)}, ${b.year}`;
 }
 
 const writtenTime = (e: ScrapbookEntry): string | undefined =>
@@ -61,18 +79,7 @@ export function journeyTitle(entries: ScrapbookEntry[]): string {
   const to = (last.place ?? last.title).split(',')[0]!.trim();
   const arc = from === to ? from : `${from} → ${to}`;
   if (!dated.length || first.timeEstimated || last.timeEstimated) return arc;
-  const a = new Date(first.timeMs);
-  const b = new Date(last.timeMs);
-  const year = b.getUTCFullYear();
-  if (a.getUTCFullYear() !== year) {
-    return `${arc} · ${day(first.timeMs)}, ${a.getUTCFullYear()}–${day(last.timeMs)}, ${year}`;
-  }
-  const range = day(first.timeMs) === day(last.timeMs)
-    ? `${day(first.timeMs)}, ${year}`
-    : a.getUTCMonth() === b.getUTCMonth()
-      ? `${day(first.timeMs)}–${b.getUTCDate()}, ${year}` // same month: "Mar 14–20"
-      : `${day(first.timeMs)}–${day(last.timeMs)}, ${year}`;
-  return `${arc} · ${range}`;
+  return `${arc} · ${dateRange(calendar(first), calendar(last))}`;
 }
 
 /** Local-solar time-of-day word at a longitude (≈1h per 15°). */
@@ -85,6 +92,11 @@ function todWord(ms: number, lon?: number): string {
 }
 
 /** Build a valid, renderable `Story` from collected entries (chronological). */
+/** By time, with places that have no date after the rest: `timeMs` only parks
+ * them, on an instant the latest dated stop can share. */
+const inOrder = (a: ScrapbookEntry, b: ScrapbookEntry) =>
+  Number(!!a.undated) - Number(!!b.undated) || a.timeMs - b.timeMs;
+
 /**
  * A stable id for a *set* of memories. The story id becomes the server-side
  * idempotency key (sourceId), so it has to change when the set changes —
@@ -109,7 +121,7 @@ function scrapbookId(sorted: ScrapbookEntry[]): string {
 }
 
 export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOptions = {}): Story {
-  const sorted = [...entries].sort((a, b) => a.timeMs - b.timeMs);
+  const sorted = [...entries].sort(inOrder);
   const visibility = opts.visibility ?? 'private';
   const id = opts.id ?? scrapbookId(sorted);
 
@@ -165,7 +177,9 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
     title: opts.title ?? journeyTitle(sorted),
     visibility,
     access: { visibility },
-    ...(timeline ? { timeline } : {}),
+    // With nothing dated, say when it was put together. Without this it saves
+    // to Memory as 1970.
+    ...(timeline ? { timeline } : { createdAt: new Date().toISOString() }),
     media,
     scenes,
     provenance: opts.curatedBy
@@ -180,7 +194,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
  * Deterministic and local — the hook where a Companion LLM curator plugs in.
  */
 export function curateJourney(entries: ScrapbookEntry[], opts: Omit<ScrapbookOptions, 'curatedBy'> = {}): Story {
-  const sorted = [...entries].sort((a, b) => a.timeMs - b.timeMs);
+  const sorted = [...entries].sort(inOrder);
   const narrated = sorted.map((e, i) => ({
     ...e,
     narrative:

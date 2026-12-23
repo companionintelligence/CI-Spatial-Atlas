@@ -47,7 +47,8 @@ export function travelLegs(memories: readonly AtlasMemory[]): TravelLeg[] {
     const startMs = from.timeMs + dwellMs;
     const endMs = to.timeMs;
     const hours = (endMs - startMs) / HOUR;
-    if (from.timeEstimated || to.timeEstimated || dwellMs < 0 || !Number.isFinite(hours) || hours <= 0) {
+    // A date alone says nothing about the hour, so nothing about pace.
+    if (from.dateText || to.dateText || from.timeEstimated || to.timeEstimated || dwellMs < 0 || !Number.isFinite(hours) || hours <= 0) {
       // Keep the original interval so the UI can explain conflicting times.
       legs.push({ from, to, startMs: from.timeMs, endMs, distanceKm, minimumKmh: null, mode: 'invalid' });
       continue;

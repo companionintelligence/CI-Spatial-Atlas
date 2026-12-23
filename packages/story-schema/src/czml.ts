@@ -9,7 +9,7 @@
  * Gaussian splats and 3D Tiles are NOT expressible in CZML; they are returned
  * separately in `tilesets` for the viewer to add as `Cesium3DTileset`s.
  */
-import type { GeoPath, Item, Story, TimeSpec, TrackSample } from './schema.js';
+import type { GeoPath, GeoPoint, Item, Story, TimeSpec, TrackSample } from './schema.js';
 import { storyEntities, timelineBounds } from './normalize.js';
 
 export interface CzmlPacket {
@@ -53,15 +53,35 @@ function iso(d: string): string {
  *  image — Cesium's fetchImage rejects the scheme and logs a console error. */
 const isLoadableImage = (u: string | undefined): u is string => !!u && /^(https?:|data:|blob:)/i.test(u);
 
-/** A TimeSpec → CZML availability interval, defaulting to the doc interval. */
-function availability(time: TimeSpec | undefined, docInterval: string): string {
-  if (!time) return docInterval;
-  const docStop = docInterval.split('/')[1];
-  if (typeof time === 'string') return `${iso(time)}/${docStop ?? iso(time)}`;
-  if (time.at) return `${iso(time.at)}/${docStop ?? iso(time.at)}`;
-  if (time.start && (time.end || time.stop)) return `${iso(time.start)}/${iso((time.end ?? time.stop) as string)}`;
-  if (time.start) return `${iso(time.start)}/${docStop ?? iso(time.start)}`;
-  return docInterval;
+export interface CzmlOptions {
+  /** The clock the caller shows the story on. Defaults to `timelineBounds`. */
+  clock?: { start: string; stop: string };
+  /** Reads a written time at an item's place. Defaults to `Date`'s own rules,
+   * which take a bare date as UTC and an offset-less time as the reader's. */
+  instant?: (value: string, at: GeoPoint | undefined, edge?: 'start' | 'end') => string;
+}
+
+type ReadTime = (value: string, edge?: 'start' | 'end') => string;
+
+/** A TimeSpec → CZML availability interval. Something with no time is left
+ * unrestricted, so no difference between two clocks can hide it. */
+function availability(time: TimeSpec | undefined, docStop: string, read: ReadTime): string | undefined {
+  if (!time) return undefined;
+  const from = (value: string) => {
+    let start = iso(read(value));
+    // A date alone is read at noon, which a clock ending that morning never
+    // reaches. Show it from the start of its day, or at the clock's end.
+    if (value.length <= 10 && Date.parse(start) > Date.parse(docStop) && value <= docStop.slice(0, 10)) {
+      start = new Date(Math.min(Date.parse(iso(read(value, 'start'))), Date.parse(docStop))).toISOString();
+    }
+    return `${start}/${docStop}`;
+  };
+  if (typeof time === 'string') return from(time);
+  if (time.at) return from(time.at);
+  const end = time.end ?? time.stop;
+  if (time.start && end) return `${iso(read(time.start, 'start'))}/${iso(read(end, 'end'))}`;
+  if (time.start) return from(time.start);
+  return undefined;
 }
 
 /** A journey should take roughly this long to play back, whatever its real span:
@@ -75,8 +95,11 @@ function pacedMultiplier(startIso: string, stopIso: string): number {
   return Math.max(1, spanSec / PLAYBACK_SECONDS);
 }
 
-export function storyToCzml(story: Story): CzmlResult {
-  const bounds = timelineBounds(story);
+export function storyToCzml(story: Story, options: CzmlOptions = {}): CzmlResult {
+  const bounds = options.clock ?? timelineBounds(story);
+  const reader = (at: GeoPoint | undefined): ReadTime =>
+    (value, edge) => options.instant?.(value, at, edge) ?? value;
+  const current = story.timeline?.current;
   const docInterval = `${iso(bounds.start)}/${iso(bounds.stop)}`;
 
   // NOTE: Cesium copies this document clock onto the viewer *every time* the
@@ -89,7 +112,7 @@ export function storyToCzml(story: Story): CzmlResult {
     version: '1.0',
     clock: {
       interval: docInterval,
-      currentTime: iso(story.timeline?.current ?? bounds.start),
+      currentTime: iso(current ? reader(undefined)(current) : bounds.start),
       multiplier: story.timeline?.multiplier ?? pacedMultiplier(bounds.start, bounds.stop),
       // Play the journey once and stop; only loop when the story asks to.
       range: story.timeline?.loop === true ? 'LOOP_STOP' : 'CLAMPED',
@@ -100,7 +123,10 @@ export function storyToCzml(story: Story): CzmlResult {
   const czml: CzmlPacket[] = [documentPacket];
   const tilesets: TilesetRef[] = [];
 
+  const docStop = iso(bounds.stop);
   for (const item of storyEntities(story)) {
+    const anchor = 'position' in item ? item.position : 'positions' in item ? item.positions[0] : undefined;
+    const shownWhile = availability(item.time, docStop, reader(anchor));
     switch (item.type) {
       case 'photo':
       case 'video': {
@@ -110,7 +136,7 @@ export function storyToCzml(story: Story): CzmlResult {
           id: item.id,
           name: item.title ?? item.id,
           description: mediaCardHtml(item),
-          availability: availability(item.time, docInterval),
+          availability: shownWhile,
           position: { cartographicDegrees: [pos.lon, pos.lat, pos.height ?? 0] },
           // A billboard needs a *loadable* image; otherwise place a point so an
           // unresolved URI (ci-memory://…) doesn't trigger a fetch error.
@@ -125,7 +151,7 @@ export function storyToCzml(story: Story): CzmlResult {
             url: item.derived3d.uri,
             kind: item.derived3d.kind === 'gaussian-splat' ? 'gaussian-splat' : '3d-tiles',
             position: pos,
-            availability: availability(item.time, docInterval),
+            availability: shownWhile,
           });
         }
         break;
@@ -135,7 +161,7 @@ export function storyToCzml(story: Story): CzmlResult {
           id: item.id,
           name: item.title ?? item.id,
           description: item.description,
-          availability: availability(item.time, docInterval),
+          availability: shownWhile,
           position: { cartographicDegrees: [item.position.lon, item.position.lat, item.position.height ?? 0] },
           point: { pixelSize: 12, color: cssToRgba(item.color ?? '#ff4444') },
         });
@@ -145,7 +171,7 @@ export function storyToCzml(story: Story): CzmlResult {
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
-          availability: availability(item.time, docInterval),
+          availability: shownWhile,
           position: { cartographicDegrees: [item.position.lon, item.position.lat, item.position.height ?? 0] },
           label: { text: item.text, font: '14px sans-serif', showBackground: true },
         });
@@ -198,7 +224,7 @@ export function storyToCzml(story: Story): CzmlResult {
           id: item.id,
           name: item.title ?? item.id,
           description: item.description,
-          availability: availability(item.time, docInterval),
+          availability: shownWhile,
           polyline: {
             positions: { cartographicDegrees: flatDegrees(item.positions) },
             material: { solidColor: { color: cssToRgba(item.color ?? '#39c0ff') } },
@@ -222,7 +248,7 @@ export function storyToCzml(story: Story): CzmlResult {
           id: item.id,
           name: item.title ?? item.id,
           description: item.description,
-          availability: availability(item.time, docInterval),
+          availability: shownWhile,
           polygon: {
             positions: { cartographicDegrees: flatDegrees(item.positions) },
             ...(item.holes?.length ? { holes: { cartographicDegrees: item.holes.map(flatDegrees) } } : {}),
@@ -244,7 +270,7 @@ export function storyToCzml(story: Story): CzmlResult {
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
-          availability: availability(item.time, docInterval),
+          availability: shownWhile,
           position: { cartographicDegrees: [item.position.lon, item.position.lat, item.position.height ?? 0] },
           model: { gltf: item.gltf, scale: item.scale ?? 1 },
         });
@@ -259,7 +285,7 @@ export function storyToCzml(story: Story): CzmlResult {
             url,
             kind: item.type === 'splat' ? 'gaussian-splat' : '3d-tiles',
             position: item.position,
-            availability: item.time ? availability(item.time, docInterval) : undefined,
+            availability: shownWhile,
           });
         }
         break;

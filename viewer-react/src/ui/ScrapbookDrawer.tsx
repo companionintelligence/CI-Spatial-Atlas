@@ -227,6 +227,10 @@ export function ScrapbookDrawer({
         <TravelEditor travel={travel} onTravelMode={onTravelMode} />
       )}
 
+      {!journeyEmpty && entries.some((m) => m.undated) && (
+        <p className="sb-scenes-note">Places with no date are left out when you play the journey.</p>
+      )}
+
       {(!nothingToSave || canClear) && <div className="sb-actions">
         {!nothingToSave && <>
         <button className="atlas-btn primary" disabled={journeyEmpty} onClick={onCurate} aria-label="Draft story" title="Add a draft title and narration on this device">

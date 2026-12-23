@@ -3,7 +3,7 @@ import { ChapterPicker } from './ChapterPicker.js';
 import { useMemo, useState } from 'react';
 import { mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
 import { matchesMemory, terms } from '../model/browse.js';
-import { canLocate, latestLocated } from '../story/resume.js';
+import { canLocate, latestLocated, undatedLast } from '../story/resume.js';
 import { ClockIcon, PlayIcon, PinIcon, CameraIcon } from './icons.js';
 
 type View = 'Moments' | 'Media' | 'Places';
@@ -30,7 +30,7 @@ export function AtlasJournal({ memories, selected, onSelect, onClose, onPlay, on
   const [site, setSite] = useState<string | null>(null);
   const [limit, setLimit] = useState(36);
   const ordered = useMemo(() => memories.filter(canLocate).sort((a, b) =>
-    sample ? a.timeMs - b.timeMs : b.timeMs - a.timeMs), [memories, sample]);
+    undatedLast(a, b) || (sample ? a.timeMs - b.timeMs : b.timeMs - a.timeMs)), [memories, sample]);
   const rows = useMemo(() => {
     const query = terms(filter);
     return ordered.filter(m => matchesMemory(m, query));

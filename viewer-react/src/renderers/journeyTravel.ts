@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import type { Story } from '@companion-atlas/story';
+import { julianMs } from './julianMs.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../story/travel.js';
 import { canTrace, estimatedPosition, isScrapbook } from '../story/travelDisplay.js';
@@ -7,9 +8,24 @@ import { canTrace, estimatedPosition, isScrapbook } from '../story/travelDisplay
 /** The existing CZML layer owns timed tracks. Never draw a second invented
  * cursor alongside the actual samples in a track-bearing document. */
 export function scrapbookPlan(story: Story | null, memories: AtlasMemory[], live: boolean) {
-  if (story?.items?.some(item => item.type === 'track' && item.path.length > 1)) return [];
   if (!story || (!live && !isScrapbook(story))) return undefined;
+  if (story.items?.some(item => item.type === 'track' && item.path.length > 1)) return [];
   return travelLegs(memories);
+}
+
+/** When each recorded track in the story was being made. */
+export function recordedSpans(story: Story) {
+  return (story.items ?? []).flatMap((item) => {
+    if (item.type !== 'track') return [];
+    let startMs = Infinity;
+    let stopMs = -Infinity;
+    for (const sample of item.path) {
+      const ms = Date.parse(sample.time);
+      if (ms < startMs) startMs = ms;
+      if (ms > stopMs) stopMs = ms;
+    }
+    return stopMs > startMs ? [{ startMs, stopMs }] : [];
+  });
 }
 
 const TRACE_HEIGHT = 30;
@@ -52,7 +68,7 @@ export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[]) {
     id: 'atlas-traveler', name: 'Estimated position',
     position: new Cesium.CallbackPositionProperty((time, result) => {
       if (!time) return;
-      const ms = Cesium.JulianDate.toDate(time).getTime();
+      const ms = julianMs(time);
       const leg = activeLeg(legs, ms);
       const p = estimatedPosition(leg, ms);
       if (!p || !leg) return;

@@ -1,4 +1,4 @@
-import { normalizeCamera, sceneHighlightIds, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
+import { normalizeCamera, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
 
 /** The id of the story a file import builds, and so of its own export. */
 export const LOCAL_STORY_ID = 'local-imports';
@@ -27,14 +27,10 @@ export function localStoryBase(sample: Story, now: Date = new Date()): Story {
 }
 
 /** Keep unrepresented features on the globe without drawing an extra CZML
- * billboard under each interactive memory pin. Scene-less stories and the local
- * atlas's own export get pins from their located items in deriveModel. */
-export function importedOverlayIds(items: readonly Item[], standalone: Story | null): string[] {
-  if (!standalone) return items.map((item) => item.id);
-  const pinned = new Set(standalone.scenes.filter((scene) => normalizeCamera(scene.camera)?.location).flatMap(sceneHighlightIds));
-  const fromItems = !standalone.scenes.length || standalone.id === LOCAL_STORY_ID;
-  const hasPin = (item: Item) => fromItems && 'position' in item && !!item.position && (!!item.time || listsWithoutDate(item));
-  return items.filter((item) => !pinned.has(item.id) && !hasPin(item)).map((item) => item.id);
+ * billboard under each interactive memory pin. `pinned` is the model's account of
+ * the items a pin already stands on, or null when the files are only an overlay. */
+export function importedOverlayIds(items: readonly Item[], pinned: ReadonlySet<string> | null): string[] {
+  return items.filter((item) => !pinned?.has(item.id)).map((item) => item.id);
 }
 
 /** Coordinates that can be framed, including GPX tracks and drawn shapes. */

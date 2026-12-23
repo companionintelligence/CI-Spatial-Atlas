@@ -45,7 +45,9 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
   const date = value.split('T')[0] ?? '';
   const time = value.split('T')[1] ?? '';
   const destination = clockTarget(value, shift, start, stop);
-  const days = useMemo(() => daysWithMemories(stops, shift), [stops, shift]);
+  // Stops with no date belong to no day, unless nothing at all is dated.
+  const dated = useMemo(() => stop > start ? stops.filter((s) => !s.undated) : stops, [stops, start, stop]);
+  const days = useMemo(() => daysWithMemories(dated, shift), [dated, shift]);
   const dates = Array.from(days.keys());
   const previous = dates.filter(day => day < date).at(-1);
   const next = dates.find(day => day > date);
@@ -72,11 +74,11 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
         <button type="button" onClick={onClose} aria-label="Close date picker">×</button>
       </div>
       <div className="jump-range">
-        <button type="button" aria-label="First moment" onClick={() => onChoose(start, stops[0]?.timeMs === start ? stops[0] : undefined)}>
+        <button type="button" aria-label="First moment" onClick={() => onChoose(start, dated[0]?.timeMs === start ? dated[0] : undefined)}>
           {clockStamp(start, shift).slice(0, 10)}
         </button>
         <span>→</span>
-        <button type="button" aria-label="Last moment" onClick={() => onChoose(stop, stops.at(-1)?.timeMs === stop ? stops.at(-1) : undefined)}>
+        <button type="button" aria-label="Last moment" onClick={() => onChoose(stop, dated.at(-1)?.timeMs === stop ? dated.at(-1) : undefined)}>
           {clockStamp(stop, shift).slice(0, 10)}
         </button>
       </div>
@@ -176,7 +178,10 @@ export function TimeMachine({
   const clock = timeZone ? civilTime(ms, timeZone) : { ...sun, zoneLabel: lon != null ? 'solar' : 'UTC' };
   // Resting on a stop whose story gave no time, the clock must not supply one.
   const resting = searchedPlace ? undefined
-    : activeMemory?.timeMs === ms ? activeMemory : stops.find((stopAt) => stopAt.timeMs === ms);
+    : activeMemory?.timeMs === ms ? activeMemory
+    // An undated stop is only parked at the end of the clock. Unless it is the
+    // one selected, or nothing is dated at all, the clock keeps its time there.
+    : stops.find((stopAt) => stopAt.timeMs === ms && (!stopAt.undated || stop <= start));
   const untimed = resting && (resting.undated || resting.dateText) ? resting : null;
   const when = untimed ? { ...clock, whenDate: untimed.whenDate, whenTime: '', zoneLabel: '' } : clock;
   const place = searchedPlace?.label || activeMemory?.place;

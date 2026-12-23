@@ -304,7 +304,7 @@ export function MemoryInspector(props: InspectorProps) {
             {panorama && <p>{memory.lat!.toFixed(5)}, {memory.lon!.toFixed(5)}</p>}
             {memory.durationMinutes != null && memory.durationMinutes > 0 && <p>Duration · {formatDuration(memory.durationMinutes)}</p>}
             {memory.category && <p>{memory.category}</p>}
-            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'} · {fmtDate(place.firstMs, memory.timeZone)} – {fmtDate(place.lastMs, memory.timeZone)}</p>}
+            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'}{Number.isFinite(place.firstMs) && ` · ${fmtDate(place.firstMs, memory.timeZone)} – ${fmtDate(place.lastMs, memory.timeZone)}`}</p>}
             {!!memory.tags?.length && <div className="atlas-tags">{memory.tags.map(t => <span className="atlas-tag" key={t}>{t}</span>)}</div>}
           </details>
         </div>

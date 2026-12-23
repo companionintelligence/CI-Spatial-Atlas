@@ -199,7 +199,13 @@ export function narrativeText(scene: Pick<Scene, 'narrative' | 'caption'> | null
  */
 export function toDateTimeLocal(time: Scene['time'] | undefined, place?: { lat: number; lon: number }): string {
   const iso = typeof time === 'string' ? time : (time?.at ?? time?.start);
-  const wall = wallAtPlace(storyInstant(iso, place?.lat, place?.lon).ms, place?.lat, place?.lon);
+  const { ms, precision } = storyInstant(iso, place?.lat, place?.lon);
+  // A date alone has no hour; the field needs one, and midday keeps its day.
+  if (precision) {
+    const [year, month = '01', day = '01'] = iso!.split('-');
+    return `${year}-${month}-${day}T12:00`;
+  }
+  const wall = wallAtPlace(ms, place?.lat, place?.lon);
   return Number.isFinite(wall) ? new Date(wall).toISOString().slice(0, 16) : '';
 }
 
@@ -214,6 +220,16 @@ export function toDateTimeLocal(time: Scene['time'] | undefined, place?: { lat: 
 export function fromDateTimeLocal(value: string, place?: { lat: number; lon: number }): string | null {
   const ms = instantAtPlace(value.trim() ? Date.parse(value + 'Z') : NaN, place?.lat, place?.lon);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/** A typed time is the clock at the scene's place. When its view changes, keep
+ * that reading. Dates and spans do not depend on a zone and stay as they are. */
+export function keepClock(
+  time: Scene['time'] | undefined, from?: { lat: number; lon: number }, to?: { lat: number; lon: number },
+): Scene['time'] | undefined {
+  if (typeof time !== 'string' || storyInstant(time).local) return time;
+  const ms = instantAtPlace(wallAtPlace(Date.parse(time), from?.lat, from?.lon), to?.lat, to?.lon);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : time;
 }
 
 /** True when the scene's time is a span rather than an instant — which this
@@ -375,11 +391,16 @@ export function SceneEditor({
   // attachment. The preview follows the field's verdict, not just storage.
   const audioPreview = audioCheck.state === 'rejected' ? null : playableAudioUrl(scene.audioUrl);
 
+  const setView = (camera: Camera | null) => {
+    const time = keepClock(scene.time, place, normalizeCamera(camera)?.location);
+    onPatch({ camera, ...(time !== scene.time ? { time: time as string } : {}) });
+  };
+
   const capture = () => {
     const outcome = captureOutcome(onCaptureCamera());
     if (!outcome.ok) { setCaptureError(outcome.message); return; }
     setCaptureError(null);
-    onPatch({ camera: outcome.camera });
+    setView(outcome.camera);
   };
 
   return (
@@ -646,7 +667,7 @@ export function SceneEditor({
               <button
                 type="button"
                 className="sc-action ghost"
-                onClick={() => { setCaptureError(null); onPatch({ camera: null }); }}
+                onClick={() => { setCaptureError(null); setView(null); }}
               >
                 Clear view
               </button>

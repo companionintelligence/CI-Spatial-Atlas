@@ -4,24 +4,41 @@ Tested 2026-12-23 at commit `ac69be5`.
 
 ## Update: what has been fixed
 
-The bugs that delete, hide or misdate stories were fixed the same day. The findings below describe 0.3.3 **as tested**, before these changes.
+The bugs that delete, hide or misdate stories were fixed the same day, in two commits after `ac69be5`. Independent review agents went over each, and the problems they confirmed are either fixed or listed under **Still wrong** below. The findings further down describe 0.3.3 **as tested**, before these changes.
 
 | Finding | Now | What changed |
 |---|---|---|
 | 1. Import lost on reload | **Partly** | The browser asks before the page is left, and the import panel says imports aren't kept. **Scenes** and **Draw** stay available afterwards. Imports are still not saved. |
 | 2. `compose` deletes scenes | Fixed | Hand-written scenes stay, in the API and the MCP tool. Only scenes an earlier `compose` made are replaced. |
-| 3. Wrong dates and times | Fixed | A date with no time shows that day and no time. A time with no offset, typed in the scene editor or read from a file, is local to the place (UTC without one). |
-| 4. Undated stops vanish | Fixed | Imported or uploaded places with a title or description are listed and played as **Date unknown**, after the dated ones, with no route line drawn to them. |
-| 5. GPX tracks invisible | Fixed | The whole route is always drawn faintly, the walked part brightly, and it stays after the last point. The invented line between waypoints is gone. |
-| 10. Saved story reopens wrong | Fixed | An export of your local atlas reopens with every stop listed, plus its scenes. |
+| 3. Wrong dates and times | **Partly** | A date with no time shows that day and no time, and offers no hourly weather. A time with no offset, written as `2026-03-01T09:00` (a space works too), is local to the place (UTC without one). Other spellings are still wrong. |
+| 4. Undated stops vanish | Fixed | Imported or uploaded places with a title or description are listed as **Date unknown**, after the dated ones, with no route line drawn to them. The guided journey shows them. The time bar's **Play** and the scrapbook's **Play journey** leave them out. |
+| 5. GPX tracks invisible | Fixed | The whole route is always drawn faintly, the walked part brightly, and it stays after the last point. The straight line between points recorded along the track is gone. |
+| 10. Saved story reopens wrong | **Partly** | An export of your local atlas, opened on its own, reopens with its stops and scenes. Opened together with a second file, it loses its scenes. |
 | 11. Invented date | **Partly** | A scene with no time now reads **Date unknown**. The API still drops unknown fields. |
 
-Still to know:
+Behaviour that changed:
 
+- A time typed in the scene editor is local to the scene's place (UTC if it has no view), not your own time zone.
+- With files imported, going into the VR or AR view now raises the "leave this page?" prompt, because the imports don't come back.
+
+Still wrong:
+
+- `1923/03/19`, `March 19, 1923` and `1923-3-19` are read in the reader's time zone, so they can show a day early. A GPX time with no offset shows **Date unknown**.
 - A GeoJSON `year` property is not read, so Harold's bakery (`year: 1926`) shows **Date unknown**. Write it as `date: "1926"` to show the year.
+- Two places with the same date can swap order when one is as far east as New Zealand.
+- A journey title takes a timed stop's day from UTC, so a morning in Tokyo can be titled the day before.
+- One date-only place beside a GPX track cuts the time ruler down to a single date.
+- The route between two stops is hidden when an unrelated recording covers the same hours.
+- A tilted view with nothing attached is pinned where the camera stood, not on what it looks at. A new photo uploaded into such a scene is pinned there too.
+- A hand-written time with no offset, on a tilted view from another time zone than the attached item, is read on the camera's clock.
+- The scrapbook says checked scenes with no time will play, but only one is shown.
+- **Clear view**, or recapturing somewhere else, would shift a time that came from a photo. Nothing in the app loads such a scene into the editor today.
+- Once a story has a scene you wrote, the guided journey shows only your scenes, not the imported stops.
+- Pressing **Cancel** on the leave prompt after **Disconnect** keeps the page open, but you are already signed out.
+- Safari on iPhone and iPad is documented not to show the leave prompt. Not tried here.
 - Bare map points with no text, drawn shapes and Companion Memory results behave as before.
-- Checked with automated tests, then in headless Chrome with synthetic files. The switch into the VR view was checked with faked headset support. Not checked: a headset or its emulator after these changes, MCP calls, or Companion Memory.
-- Noticed while re-testing, unchanged: once a story has a scene you wrote, **Play journey** shows only your scenes, not the imported stops.
+
+Checked with automated tests (the viewer's in three time zones), then in headless Chrome with synthetic files. Not checked: a headset or its emulator, the leave prompt on the way into VR or AR, MCP calls, uploads, or Companion Memory.
 
 Findings 6 to 9 and 12 to 22 are open.
 

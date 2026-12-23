@@ -63,9 +63,17 @@ export function timelineBounds(story: StoryT): { start: string; stop: string } {
     else if (e.time) times.push(resolveInstant(e.time), endOfDay(e.time));
   }
   for (const sc of story.scenes) if (sc.time) times.push(resolveInstant(sc.time), endOfDay(sc.time));
-  const finite = times.filter((t) => Number.isFinite(t));
-  if (finite.length) {
-    return { start: new Date(Math.min(...finite)).toISOString(), stop: new Date(Math.max(...finite)).toISOString() };
+  // A loop, not Math.min(...): a recorded track can hold more samples than a
+  // call can take as arguments.
+  let first = Infinity;
+  let last = -Infinity;
+  for (const t of times) {
+    if (!Number.isFinite(t)) continue;
+    if (t < first) first = t;
+    if (t > last) last = t;
+  }
+  if (first <= last) {
+    return { start: new Date(first).toISOString(), stop: new Date(last).toISOString() };
   }
   const fallback = story.createdAt ?? story.updatedAt ?? new Date(0).toISOString();
   return { start: fallback, stop: fallback };

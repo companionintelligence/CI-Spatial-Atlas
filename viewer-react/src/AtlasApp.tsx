@@ -1,4 +1,5 @@
 import { advanceStoryTime, storyPlaybackDuration, storyStops } from './model/storyClock.js';
+import { julianMs } from './renderers/julianMs.js';
 import { linkPhotoWeather, retainWeatherDay } from './memory/stationWeather.js';
 import { isScrapbook } from './story/travelDisplay.js';
 import { activeLeg, travelLegs } from './story/travel.js';
@@ -15,7 +16,7 @@ import { framePoints, importedOverlayIds } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera } from './renderers/fitAllCamera.js';
-import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
+import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, sceneStops, visitBound, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
 import { Rail, TopBar } from './ui/Shell.js';
 import { MapLayers } from './ui/MapLayers.js';
 import { VisibilityToggles, type AuthoredCategory } from './ui/VisibilityToggles.js';
@@ -68,7 +69,7 @@ import { useFileDrop } from './interop/useFileDrop.js';
 import { useUnloadWarning } from './interop/useUnloadWarning.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
-import { adjacentMemory, canLocate, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
+import { adjacentMemory, canLocate, latestLocated, readView, rememberView, resumeKey, setXRVisit, undatedLast, xrVisit } from './story/resume.js';
 import { cameraFromPose, poseFromCamera } from './authoring/camera.js';
 import { useScenes, withAuthoredScenes } from './scenes/index.js';
 import { SceneList } from './scenes/SceneList.js';
@@ -178,7 +179,7 @@ export function AtlasApp() {
     [memImport, loadedStory, isSample, imported],
   );
   const displaySample = isSample && !memImport && !hasLocalFiles;
-  const leavingWithData = useUnloadWarning(hasLocalFiles);
+  useUnloadWarning(hasLocalFiles);
   // The scrapbook collects against the *base* story. If that stayed
   // `loadedStory` after an import, every collected id would resolve against a
   // story no longer on screen and the draft would silently empty.
@@ -306,8 +307,8 @@ export function AtlasApp() {
       if (server.visitStats?.visitCount) s.visits = server.visitStats.visitCount;
       const first = server.visitStats?.firstVisitAt ? Date.parse(server.visitStats.firstVisitAt) : NaN;
       const last = server.visitStats?.lastVisitAt ? Date.parse(server.visitStats.lastVisitAt) : NaN;
-      if (Number.isFinite(first)) s.firstMs = Math.min(s.firstMs, first);
-      if (Number.isFinite(last)) s.lastMs = Math.max(s.lastMs, last);
+      s.firstMs = visitBound(Math.min, s.firstMs, first);
+      s.lastMs = visitBound(Math.max, s.lastMs, last);
       if (server.name) s.name = server.name;
     }
     return new Map(summaries.map((p) => [p.id, p]));
@@ -521,7 +522,7 @@ export function AtlasApp() {
     if (!viewer || viewer.isDestroyed()) return;
     const clock = viewer.clock;
     if (reduceMotion) clock.shouldAnimate = false;
-    setCurrentMs(Cesium.JulianDate.toDate(clock.currentTime).getTime());
+    setCurrentMs(julianMs(clock.currentTime));
     setPlaying(clock.shouldAnimate);
     let previousTick = performance.now();
     const onTick = () => {
@@ -529,7 +530,7 @@ export function AtlasApp() {
       if (beats && clock.shouldAnimate && clock.canAnimate) {
         // Don't race across stops after a suspended tab or a stalled tile load.
         const elapsed = Math.max(0, Math.min(250, now - previousTick));
-        const ms = Cesium.JulianDate.toDate(clock.currentTime).getTime();
+        const ms = julianMs(clock.currentTime);
         const next = advanceStoryTime(beats, ms, playbackRate * elapsed / storyPlaybackDuration(beats.length));
         clock.currentTime = Cesium.JulianDate.fromDate(new Date(Math.round(next)));
       }
@@ -548,7 +549,7 @@ export function AtlasApp() {
       }
       if (!reachedEnd.current && now - lastSync.current < 100) return;
       lastSync.current = now;
-      setCurrentMs(Cesium.JulianDate.toDate(clock.currentTime).getTime());
+      setCurrentMs(julianMs(clock.currentTime));
       setPlaying(clock.shouldAnimate);
     };
     clock.onTick.addEventListener(onTick);
@@ -944,7 +945,7 @@ export function AtlasApp() {
         : Cesium.JulianDate.greaterThanOrEquals(clock.currentTime, clock.stopTime);
       if (atEnd) {
         clock.currentTime = Cesium.JulianDate.clone(reverse ? clock.stopTime : clock.startTime);
-        setCurrentMs(Cesium.JulianDate.toDate(clock.currentTime).getTime());
+        setCurrentMs(julianMs(clock.currentTime));
       }
       setJournalOpen(false);
       setOpenDrawer(null);
@@ -975,7 +976,7 @@ export function AtlasApp() {
     let moving = false;
     return viewer.clock.onTick.addEventListener((clock: Cesium.Clock) => {
       if (!clock.shouldAnimate || viewer.isDestroyed()) { moving = false; return; }
-      const ms = Cesium.JulianDate.toDate(clock.currentTime).getTime();
+      const ms = julianMs(clock.currentTime);
       const current = activeLeg(travel, ms);
       if (!current || !canTrace(current)) { moving = false; return; }
       if (!moving) viewer.camera.cancelFlight();
@@ -1243,7 +1244,7 @@ export function AtlasApp() {
     if (!base) return [];
     const selected = sceneControl.scenes.filter((sc) => journeySceneIds.has(sc.id));
     if (selected.length === 0) return [];
-    return deriveModel({ ...base, scenes: selected }).memories;
+    return sceneStops(base, selected);
   }, [journeySceneIds, sceneControl.scenes, baseModel, memImport, loadedStory, imported.items]);
 
   /**
@@ -1267,7 +1268,7 @@ export function AtlasApp() {
     // than whatever the pin happened to resolve to.
     const checkedIn = new Set(journeySceneMemories.map((m) => m.id));
     const memories = sbEntries.filter((m) => !checkedIn.has(m.id));
-    return applyTravelEdits([...memories, ...journeySceneMemories].sort((a, b) => a.timeMs - b.timeMs), sb.draft.travel);
+    return applyTravelEdits([...memories, ...journeySceneMemories].sort((a, b) => undatedLast(a, b) || a.timeMs - b.timeMs), sb.draft.travel);
   }, [sbEntries, journeySceneMemories, sb.draft.travel]);
   const draftLegs = useMemo(() => travelLegs(journeySources), [journeySources]);
 
@@ -1567,8 +1568,8 @@ export function AtlasApp() {
   );
   const { dragging } = useFileDrop((files) => void takeFiles(files), chrome.interop);
   const importedIds = useMemo(
-    () => importedOverlayIds(imported.items, standaloneStory),
-    [imported.items, standaloneStory],
+    () => importedOverlayIds(imported.items, standaloneStory && baseModel ? baseModel.pinnedItemIds : null),
+    [imported.items, standaloneStory, baseModel],
   );
 
 
@@ -1698,12 +1699,11 @@ export function AtlasApp() {
         clearLocalHandoff();
       }
       retainWeatherDay(visitWeather?.day);
-      leavingWithData();
       navigate();
     } catch (e) {
       setHandoffError(e instanceof Error ? e.message : 'Could not move local data into VR.');
     }
-  }, [hasUnsavedLocalView, loadedStory, exportStory, source, journey, memory, visitWeather, leavingWithData]);
+  }, [hasUnsavedLocalView, loadedStory, exportStory, source, journey, memory, visitWeather]);
 
   const viewInAR = directViewInAR
     ? () => { void handoffToXR(directViewInAR); }
@@ -1802,7 +1802,7 @@ export function AtlasApp() {
         canPresent={(story.scenes?.length ?? 0) > 0 || model.memories.length > 0}
         importedCount={imported.items.length}
         // Scenes and drawings outlive a reload; the tools to edit them must too.
-        authoring={!displaySample || draw.items.length > 0 || sceneControl.count > 0}
+        authoring={!displaySample || draw.items.length > 0 || sceneControl.count > 0 || drawing}
         interopEnabled={chrome.interop}
       />
         )}
@@ -1873,6 +1873,7 @@ export function AtlasApp() {
           overview={viewContext === 'overview' && !journey && !presenting}
           story={story}
           memories={model.memories}
+          timeline={model.timeline}
           places={showPlaces ? places : []}
           focusedId={focused?.id ?? null}
           basemap={basemap}

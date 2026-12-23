@@ -87,7 +87,7 @@ export function rulerLabels(stops: readonly Stop[], start: number, stop: number,
   const span = stop - start;
   if (span <= 0 || !Number.isFinite(span)) return [];
   // When no stop has a time of day, a short trip is still labelled by date.
-  const timeless = stops.length > 0 && stops.every((m) => m.dateText || m.undated);
+  const timeless = stops.some((m) => m.dateText) && stops.every((m) => m.dateText || m.undated);
   const format = span > 400 * DAY ? yearMonth : span > 5 * DAY || timeless ? monthDay : span < 5 * MINUTE ? seconds : hourMinute;
   const wall = (ms: number) => zone ? ms + civilTime(ms, zone).offset : ms;
   const dateWithTime = !timeless && span <= 5 * DAY && Math.floor(wall(start) / DAY) !== Math.floor(wall(stop) / DAY);

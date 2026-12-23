@@ -204,6 +204,6 @@ describe('a saved local story, reopened', () => {
     expect(model.memories).toHaveLength(before.length + 1);
     expect(model.stats.places).toBeGreaterThan(0);
     // Listed stops have pins, so they are not drawn a second time underneath.
-    expect(importedOverlayIds(file.items, standaloneStory)).toEqual([]);
+    expect(importedOverlayIds(file.items, deriveModel(standaloneStory!).pinnedItemIds)).toEqual([]);
   });
 });

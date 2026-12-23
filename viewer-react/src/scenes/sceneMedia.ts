@@ -1,4 +1,4 @@
-import { civilTime, photoZone } from '../model/civilTime.js';
+import { civilTime, photoZone, storyInstant } from '../model/civilTime.js';
 /**
  * What a scene may attach: the story entities that can actually stand behind a
  * slide, and the check that says whether a narration URL will ever be heard.
@@ -36,7 +36,7 @@ import { civilTime, photoZone } from '../model/civilTime.js';
  */
 import { sceneHighlightIds, type MediaItem, type Scene, type Story } from '@companion-atlas/story';
 import { isLoadableMedia, loadablePhoto, safeMediaUrl } from '../ui/safeUrl.js';
-import { solarLocal } from '../model/atlasModel.js';
+import { solarLocal, dateLabel } from '../model/atlasModel.js';
 
 // ---------------------------------------------------------------------------
 // Candidates
@@ -170,8 +170,9 @@ type TimeLike = string | { at?: string; start?: string; end?: string; stop?: str
 function whenText(time: TimeLike, lon?: number, lat?: number): string | undefined {
   const iso = typeof time === 'string' ? time : (time?.at ?? time?.start);
   if (!iso) return undefined;
-  const ms = Date.parse(iso);
+  const { ms, precision } = storyInstant(iso, lat, lon);
   if (!Number.isFinite(ms)) return;
+  if (precision) return dateLabel(iso);
   const zone = photoZone(lat, lon);
   return zone ? civilTime(ms, zone).whenDate : solarLocal(ms, lon).whenDate;
 }
