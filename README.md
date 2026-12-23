@@ -159,7 +159,7 @@ Diagrams of the system, the viewer module map and the processing server are in
 
 ### Prerequisites
 
-- **Node.js 22 or newer** (CI and the container images use Node 22).
+- **Node.js 26** (CI and the container images use Node 26).
 - **A GitHub token with `read:packages`** on `companionintelligence`.
   `@companionintelligence/tokens` and `@companionintelligence/config` come from
   GitHub Packages, so `npm install` fails with a 401 without one:
