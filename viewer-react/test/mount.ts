@@ -4,7 +4,7 @@
  */
 import Reconciler from 'react-reconciler';
 import { DefaultEventPriority } from 'react-reconciler/constants';
-import type { ReactElement } from 'react';
+import { createElement, StrictMode, type ReactElement } from 'react';
 
 export interface Node {
   type: string;
@@ -21,7 +21,7 @@ function create(type: string, props: Record<string, unknown>): Node {
     type, props, children: [],
     contains: (other) => other === node || node.children.some((child) => child.contains(other)),
     querySelector: (wanted) => all(node, wanted)[0] ?? null,
-    focus() {},
+    focus() { if (typeof document !== 'undefined') Object.assign(document, { activeElement: node }); },
   };
   return node;
 }
@@ -72,4 +72,11 @@ export function mount(element: ReactElement): { page: Node; unmount: () => void 
   };
   show(element);
   return { page, unmount: () => show(null) };
+}
+
+/** Runs a hook alone. As on the development server, where React runs every effect of a new page twice. */
+export function use<T>(hook: () => T): { current: () => T; unmount: () => void } {
+  let latest: T;
+  const { unmount } = mount(createElement(StrictMode, null, createElement(() => { latest = hook(); return null; })));
+  return { current: () => latest, unmount };
 }

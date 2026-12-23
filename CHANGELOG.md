@@ -18,6 +18,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - **KMZ files.** Atlas opens what Google Earth and My Maps export, without unzipping it first.
 - **Places without a date**, as most map files have them, show their names on the map. A press on a pin, line, area or track opens what the file says about it, and Memories and the search list them.
 - **Saved journeys open again.** After an import from Companion Memory, Import & export offers every journey that you saved there.
+- **Undo** after you delete a scene, clear the scrapbook or take a memory out of it.
 - **Files, sharing and Back in the apps.** Exports go through the share sheet on iPhone and iPad and the file picker on Android, links through the system's share sheet, and KML, KMZ, GPX and GeoJSON files open in Atlas from other apps. Android's Back closes the top panel.
 - **About Atlas**, with the privacy policy, support, map, weather and photo credits, software licenses and the version.
 - **Delete everything on this device**, in About Atlas. An account on a Companion Memory can be deleted from the connected view, and its only administrator is asked who takes over.
@@ -70,6 +71,8 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - On a phone, what Atlas says about your location stays in sight. It could lie behind the open panel.
 - What you drew no longer appears twice when you open an export of your own map, play a journey or open a story that holds it.
 - The switches for notes, pins, outlines and areas also work for what a file brought. Layers that you hid stay hidden while a journey plays, and a 3D layer from a file can be removed.
+- A file that you open while a journey plays ends the journey and shows on the map. It seemed to do nothing.
+- What you export while a journey plays holds each of your scenes once, and a guided journey started from it keeps to the scenes chosen for it. The drawing tools close when a guided journey starts, and the scrapbook no longer counts a scene that you deleted.
 - The guided journey plays a map that holds only scenes of your own. The time bar reaches the dates of a file that you open over a Memory.
 - The scrapbook that you make from a linked story stays with that link.
 - Notes from two maps no longer replace each other when you bring one map into another, and two open windows of Atlas keep each other's notes, scenes and layers.
@@ -91,13 +94,16 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Exports did nothing on iPhone, iPad, Android and the Mac.
 - Photos and videos from a private Memory stopped opening after five minutes. Atlas now asks the Memory for a new link, in VR too. Photos imported from a Memory open again too.
 - **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again.
+- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory. When they are too large to send, Atlas saves the journey without them and says so.
+- Pins and notes without a date have none in Companion Memory either. "Export to Memory" gave them the day of your oldest memory, or January 1, 1970, and after an import they were missing from the map.
 - A note reaches Companion Memory with its words. Journeys made only of scenes no longer replace each other there, and a saved journey no longer lies on the map as a pin without a name.
 - Videos uploaded to Atlas play on Apple devices, and two changes made to a story at the same moment are both kept.
 - Captions from your own Ollama work in the desktop app. On Windows, Ollama first has to allow it: set `OLLAMA_ORIGINS` to `http://tauri.localhost` and restart Ollama. Only one copy of the app runs, so two can no longer overwrite each other.
 - "Nearby memory alerts" can be turned on in the Windows app.
 - Links and embeds copied in an app opened nothing on another device.
 - Place search failed in every language but English, German and French.
-- In the search box, the Enter key that accepts a word in Japanese or Chinese no longer opens the first result. Escape closes an enlarged photo and leaves its memory open.
+- In the search box, the Enter key that accepts a word in Japanese or Chinese no longer opens the first result. The box stays quick on a map with thousands of memories.
+- With the keyboard or a screen reader, you stay where you were when a panel closes, a lookup ends or something is removed. The focus went back to the top of the page. Escape closes one thing at a time, and now also the scrapbook, People, Scenes and Import & export.
 - Fields and buttons are large enough for a finger, the phone apps follow the text size set on the phone, and a phone on its side keeps its title and controls.
 - The scene editor and the "Add a note" tool work on a phone.
 - When Android ends the globe to free memory, Atlas opens it again instead of closing, with the file you opened in the meantime.

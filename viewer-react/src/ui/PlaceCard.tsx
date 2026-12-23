@@ -1,5 +1,4 @@
 import { photoZone } from '../model/civilTime.js';
-import { useEffect } from 'react';
 import { FlagIcon, ClockIcon, PlaneIcon } from './icons.js';
 import type { Place } from '@companion-atlas/story';
 import { isFilePlace, kindOfPlace } from '../story/filePlaces.js';
@@ -29,12 +28,6 @@ export function PlaceCard({ place, onFly, onClose }: {
   onFly: (p: Place) => void;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const coord = place.latitude != null && place.longitude != null
     ? `${Math.abs(place.latitude).toFixed(2)}°${place.latitude >= 0 ? 'N' : 'S'} ${Math.abs(place.longitude).toFixed(2)}°${place.longitude >= 0 ? 'E' : 'W'}`
     : 'No position';

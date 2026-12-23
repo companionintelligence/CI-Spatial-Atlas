@@ -33,6 +33,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type SVGProps } from 'react';
 import type { Scene } from '@companion-atlas/story';
+import { UndoLine } from '../ui/UndoLine.js';
 import type { SceneProblem } from './index.js';
 import './scenes.css';
 
@@ -52,6 +53,9 @@ export interface SceneListProps {
    */
   onCaptureScene?: () => void;
   onRemove: (id: string) => void;
+  /** The scene that was deleted last, and the way back for it. */
+  removed?: Scene | null;
+  onPutBack?: () => void;
   /** One step through the deck. `+1` is later in the story. */
   onMove: (id: string, delta: 1 | -1) => void;
   /** Drop a scene at an explicit position. Omit to disable pointer dragging. */
@@ -102,6 +106,8 @@ export function SceneList({
   onCreate,
   onCaptureScene,
   onRemove,
+  removed,
+  onPutBack,
   onMove,
   onMoveTo,
   problems = [],
@@ -167,6 +173,10 @@ export function SceneList({
           <span>Blank scene</span>
         </button>
       </div>
+
+      {removed && onPutBack && <UndoLine key={removed.id} onUndo={onPutBack}
+        text={removed.title?.trim() ? `“${removed.title.trim()}” was deleted.` : 'The scene was deleted.'}
+        label={`Undo deleting ${removed.title?.trim() || 'the scene'}`} />}
 
       {count === 0 ? (
         /* The empty state is the only screen that has to teach, because nothing

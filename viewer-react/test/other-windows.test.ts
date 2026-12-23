@@ -1,4 +1,4 @@
-import { createElement, StrictMode, useState } from 'react';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Item, Scene } from '@companion-atlas/story';
 import { writeItems } from '../src/authoring/persist.js';
@@ -6,7 +6,7 @@ import { useAuthoring, type AuthoringControl } from '../src/authoring/useAuthori
 import { useLayers } from '../src/layers/index.js';
 import { useScenes, writeScenes, type SceneControl } from '../src/scenes/index.js';
 import { useScrapbook } from '../src/scrapbook/useScrapbook.js';
-import { mount } from './mount.js';
+import { use } from './mount.js';
 
 // Atlas open twice on the same map: what one window keeps, the other one shows and keeps too.
 
@@ -17,13 +17,6 @@ let writes: string[];
 
 /** What the browser tells every other window after one has written. */
 const wrote = (key: string | null) => window.dispatchEvent(Object.assign(new Event('storage'), { key }));
-
-function use<T>(hook: () => T): { current: () => T; unmount: () => void } {
-  let latest: T;
-  // As on the development server, where React runs every effect of a new page twice.
-  const { unmount } = mount(createElement(StrictMode, null, createElement(() => { latest = hook(); return null; })));
-  return { current: () => latest, unmount };
-}
 
 beforeEach(() => {
   stored = new Map();

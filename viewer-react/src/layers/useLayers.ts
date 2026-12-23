@@ -70,6 +70,8 @@ export interface LayerControl {
    *   theirs to keep.
    */
   mergeStoryLayers: (layers: readonly Layer[] | undefined, storyId?: string) => void;
+  /** Take away the layers that came with a story, when it is closed. */
+  dropStoryLayers: (storyId: string) => void;
   /**
    * Every source URL the stack speaks for: the ones it is drawing, plus the
    * story-supplied ones the user has removed.
@@ -274,6 +276,10 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
     }));
   }, []);
 
+  const dropStoryLayers = useCallback((storyId: string) => {
+    setLayers((ls) => ls.filter((l) => l.fromStoryId === storyId).reduce((left, l) => removeFromStack(left, l.id), ls));
+  }, []);
+
   const remove = useCallback((id: string) => {
     // Read the outgoing row through the ref rather than inside the `setLayers`
     // updater: an updater has to stay pure (React invokes it twice under
@@ -315,7 +321,7 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
 
   return {
     layers, stack, count: layers.length, outsideWindow, timeMs, lon,
-    addByUrl, addFromCatalog, mergeStoryLayers, claimedUrls, storyLayers, toStory,
+    addByUrl, addFromCatalog, mergeStoryLayers, dropStoryLayers, claimedUrls, storyLayers, toStory,
     remove, toggle, setVisible, setOpacity, rename, raise, lower, moveTo, clear,
     busy,
   };

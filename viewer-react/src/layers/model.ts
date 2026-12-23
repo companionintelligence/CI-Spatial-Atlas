@@ -359,9 +359,10 @@ export function appendLayer(layers: readonly AtlasLayer[], layer: AtlasLayer): A
  * replaced in place instead — its position in the array, and therefore the diff
  * of a re-saved document, stays stable.
  *
- * The user's row keeps everything else it has, including the fact that it is
- * *theirs*: a source the user added and a story later mentions is still the
- * user's to keep, so no `fromStoryId` is stamped on it here.
+ * The user's row keeps everything else it has: its place in the stack, whether it
+ * is switched on, and the fact that it is *theirs*: a source the user added and a
+ * story later mentions is still the user's to keep, so no `fromStoryId` is stamped
+ * on it here.
  */
 export function adoptStoryLayer(layers: readonly AtlasLayer[], incoming: AtlasLayer): AtlasLayer[] {
   const existing = layers.find((l) => l.url === incoming.url && l.format === incoming.format);
@@ -370,10 +371,8 @@ export function adoptStoryLayer(layers: readonly AtlasLayer[], incoming: AtlasLa
   // Only take the id when it is genuinely free. Two rows sharing an id would
   // collide as React keys and every edit would hit both — strictly worse than
   // the duplicate-on-export this is trying to avoid.
-  const free = existing.id === incoming.id || !layers.some((l) => l.id === incoming.id);
-  const id = free ? incoming.id : existing.id;
-  const renamed = free ? layers.map((l) => (l.id === existing.id ? { ...l, id } : l)) : layers;
-  return raiseToTop(setLayerVisible(renamed, id, true), id);
+  if (layers.some((l) => l.id === incoming.id)) return layers as AtlasLayer[];
+  return layers.map((l) => (l === existing ? { ...l, id: incoming.id } : l));
 }
 
 export function removeLayer(layers: readonly AtlasLayer[], id: string): AtlasLayer[] {

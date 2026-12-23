@@ -45,6 +45,9 @@ interface Answer<T> {
 const refused = ({ res, json }: Answer<unknown>): boolean =>
   res.status === 401 || !!json?.errors?.some((error) => error.extensions?.code === 'UNAUTHENTICATED');
 
+/** Companion Memory did not take a request because of its size. */
+export class TooLargeForMemory extends Error {}
+
 /**
  * POST one GraphQL operation to Companion Memory. The single transport for
  * every memory call in the viewer — import, export, places — so the auth,
@@ -121,6 +124,8 @@ export async function memoryGraphQL<T>(
   const clean = (message: string) => [src.token, src.apiKey, own]
     .reduce((kept: string, sent) => (sent ? kept.split(sent).join('<token>') : kept), message);
 
+  // The body parser refuses it before GraphQL sees it, and so may a proxy in front of it.
+  if (res.status === 413) throw new TooLargeForMemory('This is more than Companion Memory takes at once. Download it as a file instead.');
   if (json?.errors?.length) throw new Error(clean(json.errors[0]?.message ?? 'Companion Memory GraphQL error'));
   if (!res.ok) {
     const hint = res.status === 401 || res.status === 403 ? 'Sign in to Companion Memory and reconnect Atlas.'
@@ -273,11 +278,20 @@ export function writeEvent(
   return save;
 }
 
-/** Save a story into Companion Memory as a located `atlas-story` event. The same story again updates it. */
+/**
+ * Save a story into Companion Memory as a located `atlas-story` event. The same story again updates it.
+ * `withoutPhotos` is the story without the photos stored inside it. It is saved when the whole one is too large.
+ */
 export async function saveStoryToMemory(
   src: MemorySource,
   story: Story,
-  opts: { shareUrl?: string } = {},
-): Promise<{ id: string; title?: string }> {
-  return writeEvent(src, createEventInputFromStory(story, { shareUrl: opts.shareUrl }));
+  { shareUrl, withoutPhotos = story }: { shareUrl?: string; withoutPhotos?: Story } = {},
+): Promise<{ id: string; title?: string; withoutPhotos?: boolean }> {
+  const save = (s: Story) => writeEvent(src, createEventInputFromStory(s, { shareUrl }));
+  try {
+    return await save(story);
+  } catch (error) {
+    if (!(error instanceof TooLargeForMemory) || withoutPhotos === story) throw error;
+    return { ...await save(withoutPhotos), withoutPhotos: true };
+  }
 }

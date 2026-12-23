@@ -62,6 +62,8 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
   const grouping = view === 'Places' && !selectedGroup;
   const count = grouping ? groups.size + undated.length : view === 'Media' ? media.length : entries.length;
   const reset = () => { setSite(null); setLimit(36); };
+  /** Nothing here, but what they look for has no date and is in the other view. */
+  const underPlaces = view !== 'Places' && undated.length > 0 && (!ordered.length || !!filter.trim());
   return (
     <section className="atlas-journal" aria-label="Memory index" onKeyDown={e => {
       if (e.key === 'Escape') { e.stopPropagation(); if (site) reset(); else onClose(); }
@@ -110,9 +112,12 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
             <span><b>{m.title}</b><span>{m.place && m.place !== m.title ? m.place.split(',')[0] + ' · ' : ''}{m.whenDate}</span></span>
           </button>)}
       </div>}
-      {!count && <p className="sb-empty">{!ordered.length && !(places.length && view === 'Places') ? (places.length
-        ? 'What is on this map has no date. It is under Places.' : 'No moments with a location in this view.') :
-        view === 'Media' ? 'No photos or videos match this view.' : 'No matches. Try a place or year.'}</p>}
+      {!count && <p className="sb-empty">{
+        underPlaces ? (ordered.length ? 'Nothing with a date matches.' : 'What is on this map has no date.')
+        : !ordered.length && !places.length ? 'No moments with a location in this view.'
+        : view === 'Media' ? 'No photos or videos match this view.' : 'No matches. Try a place or year.'}</p>}
+      {!count && underPlaces && <button type="button" className="journal-more" onClick={() => { setView('Places'); reset(); }}>
+        {`Show ${undated.length.toLocaleString()} under Places`}</button>}
       {limit < count && <button className="journal-more" onClick={() => setLimit(limit + 36)}>Show more · {count - limit} left</button>}
       {sample && <a className="photo-credit" href={ownPageHref('/stories/credits.html')} target="_blank" rel="noopener">About the sample photographs ↗</a>}
     </section>

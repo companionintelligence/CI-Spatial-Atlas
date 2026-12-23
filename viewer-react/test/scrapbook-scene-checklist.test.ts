@@ -65,6 +65,12 @@ describe('offering the deck as journey stops', () => {
     expect(html).toMatch(/2 scenes will play/);
   });
 
+  it('does not count a chosen scene that was deleted since', () => {
+    const html = render({ scenes: SCENES, selectedSceneIds: new Set(['s1', 'gone']) });
+    expect(html).toMatch(/1 scene will play/);
+    expect(render({ scenes: SCENES, selectedSceneIds: new Set(['gone']) })).not.toContain('will play');
+  });
+
   it('says an unchecked scene still saves, just not as a journey stop', () => {
     const html = render({ scenes: SCENES, selectedSceneIds: new Set() });
     expect(html).toMatch(/still save.*not.*journey/i);

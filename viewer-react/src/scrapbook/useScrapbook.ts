@@ -55,9 +55,12 @@ export function useScrapbook(scope: string | null, before?: string) {
   const [draft, setDraft] = useState<ScrapbookDraft>(() => scope ? read(scope, before) : EMPTY);
   /** The draft as it was last read or written. It is not written again, or it could undo what another window wrote since. */
   const stored = useRef(draft);
+  /** The draft before something was taken out of it, and what it was then. */
+  const [taken, setTaken] = useState<{ all: boolean; from: ScrapbookDraft; left: ScrapbookDraft } | null>(null);
   const readAgain = () => {
     stored.current = scope ? read(scope, before) : EMPTY;
     setDraft(stored.current);
+    setTaken(null);
   };
   // Reset before committing a new account, so the persistence effect never
   // writes the old story's notes into the next account's local draft.
@@ -77,11 +80,13 @@ export function useScrapbook(scope: string | null, before?: string) {
   const add = useCallback((id: string) => {
     setDraft((d) => (d.memoryIds.includes(id) ? d : { ...d, memoryIds: [...d.memoryIds, id], curated: false }));
   }, []);
-  const remove = useCallback((id: string) => {
-    setDraft((d) => ({ ...d, memoryIds: d.memoryIds.filter((x) => x !== id),
-      captions: d.captions?.filter(c => c.id !== id),
-      travel: d.travel?.filter(e => e.fromId !== id && e.toId !== id), curated: false }));
-  }, []);
+  const takeOut = useCallback((left: ScrapbookDraft, all = false) => {
+    setTaken({ all, from: draft, left });
+    setDraft(left);
+  }, [draft]);
+  const remove = useCallback((id: string) => takeOut({ ...draft, memoryIds: draft.memoryIds.filter((x) => x !== id),
+    captions: draft.captions?.filter(c => c.id !== id),
+    travel: draft.travel?.filter(e => e.fromId !== id && e.toId !== id), curated: false }), [draft, takeOut]);
   const setCaption = useCallback((id: string, value: string) => {
     const text = value.trim().slice(0, maxCaptionLength);
     setDraft(d => {
@@ -99,13 +104,15 @@ export function useScrapbook(scope: string | null, before?: string) {
       ],
     }));
   }, []);
-  const clear = useCallback(() => setDraft(EMPTY), []);
+  const clear = useCallback(() => takeOut({ ...EMPTY }, true), [takeOut]);
   const setTitle = useCallback((title: string) => setDraft((d) => ({ ...d, title })), []);
   const setCurated = useCallback((curated: boolean) => setDraft((d) => ({ ...d, curated })), []);
   const has = useCallback((id: string) => draft.memoryIds.includes(id), [draft.memoryIds]);
 
   return {
     draft, add, remove, clear, setTravel, setCaption, setTitle, setCurated, has,
+    /** Puts back what `remove`, or `clear` for all, took out last. Only until the next change, which it would undo as well. */
+    undo: taken?.left === draft ? { all: taken.all, run: () => setDraft(taken.from) } : undefined,
     count: draft.memoryIds.length,
   };
 }

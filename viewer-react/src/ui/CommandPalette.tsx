@@ -72,6 +72,8 @@ export type PlaceState =
   | 'offline';
 
 const NONE: readonly FilePlace[] = [];
+/** So many rows are quick to draw. Who has more of them types a little more. */
+const MOST = 200;
 const LIST_ID = 'atlas-cmdk-list';
 const optId = (i: number) => `atlas-cmdk-opt-${i}`;
 const STATUS_ID = 'atlas-cmdk-status';
@@ -297,6 +299,7 @@ export function paletteStatus(items: readonly PaletteItem[], state: PlaceState):
   const own = items.some((item) => item.kind === 'own');
   if (state === 'unreachable') return `No ${own ? 'other ' : ''}places found. The place search may be unavailable.`;
   // The memories on screen are no answer to somebody who asked for places.
+  if (items.length >= MOST) return `Only the first ${MOST} are listed. Type more to find the others.`;
   if (items.length > 0) return state !== 'none' ? undefined : own ? 'No other places found.' : 'No matching places.';
   // Nothing at all. `idle` means the geocoder was not asked, so promising it
   // searched places would be a lie.
@@ -467,8 +470,8 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
       const own = scope === 'memory' ? [] : ownPlaceItems(ownPlaces, query);
       const remote = scope === 'memory' ? [] : lookup === 'offer' ? [lookupItem(query)] : paletteItems([], places, query);
       return [
-        ...(scope === 'both' && placesEnabled ? local.slice(0, 6) : local),
-        ...own.slice(0, scope === 'both' ? 6 : 200),
+        ...local.slice(0, scope === 'both' && placesEnabled ? 6 : MOST),
+        ...own.slice(0, scope === 'both' ? 6 : MOST),
         ...remote,
       ];
     },

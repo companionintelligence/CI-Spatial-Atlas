@@ -1,0 +1,44 @@
+/** What somebody types in. */
+export const FIELD = 'textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="range"])';
+
+/**
+ * Keeps the place of somebody who uses the keyboard or a screen reader. When what they were on leaves
+ * the page, because a panel closed or a row was removed, the browser starts again at the top. This
+ * goes back to the last control before it that is still there: mostly the one that opened the panel,
+ * or the row above.
+ */
+export function keepKeyboardPlace(): () => void {
+  /** Where the focus was, the latest last. */
+  let been: HTMLElement[] = [];
+  // Whoever clicks goes on with the mouse, and would find the space bar pressing a button instead of playing.
+  let mouse = false;
+  const pointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; };
+  const key = () => { mouse = false; };
+  const focus = ({ target }: FocusEvent) => {
+    if (target instanceof HTMLElement) been = [...been.filter((el) => el !== target && el.isConnected), target].slice(-30);
+  };
+  const lost = () => !mouse && document.activeElement === document.body && been.length > 0 &&
+    !been[been.length - 1].isConnected;
+  const goBack = () => {
+    if (!lost()) return;
+    for (const el of [...been].reverse()) {
+      // A field would open the keyboard of a phone.
+      if (!el.isConnected || el.matches(FIELD)) continue;
+      el.focus();
+      if (document.activeElement === el) return;
+    }
+    been = [];
+  };
+  // What closes a panel may have another place for the focus, and says so in the next frame at the latest.
+  const watch = new MutationObserver(() => { if (lost()) requestAnimationFrame(goBack); });
+  watch.observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('pointerdown', pointer, true);
+  document.addEventListener('keydown', key, true);
+  document.addEventListener('focusin', focus);
+  return () => {
+    watch.disconnect();
+    document.removeEventListener('pointerdown', pointer, true);
+    document.removeEventListener('keydown', key, true);
+    document.removeEventListener('focusin', focus);
+  };
+}

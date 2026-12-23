@@ -156,6 +156,7 @@ describe('the list of memories', () => {
     story: story([]), memories: [], selected: null, sample: false, onSelect: () => {}, onClose: () => {}, onPlay: () => {}, onMedia: () => {}, ...more,
   })).page;
   const old = places(cafe, { id: 'mill', type: 'marker', title: 'Old mill', position: at });
+  const dinner = { id: 'm', title: 'Dinner', timeMs: 0, lat: 1, lon: 2, tod: 'day', whenDate: 'Jan 1', whenTime: '', gradient: '' } as AtlasMemory;
 
   it('opens with the places when nothing on the map has a date', () => {
     const onPlace = vi.fn();
@@ -173,11 +174,25 @@ describe('the list of memories', () => {
     await vi.waitFor(() => expect(words(page)).not.toContain('Old mill'));
     expect(words(page)).toContain('Harbor cafe');
     all(page, 'button').find((b) => words(b) === 'Moments')!.props.onClick();
-    await vi.waitFor(() => expect(words(page)).toContain('What is on this map has no date. It is under Places.'));
+    await vi.waitFor(() => expect(words(page)).toContain('What is on this map has no date.'));
+    all(page, 'button').find((b) => words(b) === 'Show 1 under Places')!.props.onClick();
+    await vi.waitFor(() => expect(words(page)).toContain('Harbor cafe'));
+  });
+
+  it('says so too when only something else has a date', async () => {
+    const page = journal({ memories: [dinner], places: old });
+    const type = (value: string) => all(page, 'input')[0]!.props.onChange({ target: { value } });
+    type('lemon');
+    await vi.waitFor(() => expect(words(page)).toContain('Nothing with a date matches. Show 1 under Places'));
+    type('nowhere');
+    await vi.waitFor(() => expect(words(page)).toContain('No matches. Try a place or year.'));
+    type('');
+    all(page, 'button').find((b) => words(b).startsWith('Media'))!.props.onClick();
+    await vi.waitFor(() => expect(words(page)).toContain('No photos or videos match this view.'));
+    expect(words(page)).not.toContain('under Places');
   });
 
   it('starts with the moments when there are some, and is empty when there is nothing', () => {
-    const dinner = { id: 'm', title: 'Dinner', timeMs: 0, lat: 1, lon: 2, tod: 'day', whenDate: 'Jan 1', whenTime: '', gradient: '' } as AtlasMemory;
     expect(words(journal({ memories: [dinner], places: old }))).not.toContain('Harbor cafe');
     expect(words(journal({}))).toContain('No moments with a location in this view.');
   });

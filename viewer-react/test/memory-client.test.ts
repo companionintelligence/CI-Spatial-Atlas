@@ -1,10 +1,11 @@
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { fetchMemoryStory, memoryOrigin } from '../src/memory/client.js';
+import type { Story } from '@companion-atlas/story';
+import { fetchMemoryStory, memoryOrigin, saveStoryToMemory, TooLargeForMemory } from '../src/memory/client.js';
 
 const PORT = 4611;
 const N = 250; // deliberately more than one server page
-let mode: 'ok' | 'gqlerror' | 'unauth' = 'ok';
+let mode: 'ok' | 'gqlerror' | 'unauth' | 'save' = 'ok';
 let lastHeaders: http.IncomingHttpHeaders = {};
 let lastQuery = '';
 let lastVariables: Record<string, unknown> = {};
@@ -38,6 +39,12 @@ const server = http.createServer(async (req, res) => {
   if (mode === 'unauth') {
     res.writeHead(401, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ errors: [] }));
+  }
+  if (mode === 'save') {
+    const tooLarge = b.length > 5000;
+    res.writeHead(tooLarge ? 413 : 200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(tooLarge ? { statusCode: 413, message: 'request entity too large' }
+      : { data: { createEvent: { id: 'e1', title: 'Trip' }, updateEvent: { id: 'e1' } } }));
   }
   const first = Math.min(variables.first ?? 100, 100); // the server CLAMPS to 100
   const start = variables.after ? Number(String(variables.after).slice(1)) + 1 : 0;
@@ -125,6 +132,20 @@ describe('Companion Memory client', () => {
   it('gives an actionable message on 401', async () => {
     mode = 'unauth';
     await expect(fetchMemoryStory(src)).rejects.toThrow(/sign in|token/i);
+  });
+
+  it('saves a journey without its photos when it is too large with them, and says so', async () => {
+    mode = 'save';
+    const journey = (photo: string) => ({
+      schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [{ id: 'sb-a', title: 'Harbor' }],
+      media: [{ id: 'sb-media-a', kind: 'image', uri: `data:image/png;base64,${photo}`, location: { lat: 1, lon: 2 } }],
+    }) as unknown as Story;
+    const [small, large] = [journey('AAAA'), journey('A'.repeat(6000))];
+    expect(await saveStoryToMemory(src, small, { withoutPhotos: small })).toEqual({ id: 'e1', title: 'Trip' });
+    expect(await saveStoryToMemory(src, large, { withoutPhotos: small })).toEqual({ id: 'e1', title: 'Trip', withoutPhotos: true });
+    const failed = saveStoryToMemory(src, large);
+    await expect(failed).rejects.toBeInstanceOf(TooLargeForMemory);
+    await expect(failed).rejects.toThrow(/more than Companion Memory takes at once/);
   });
 
   it('explains CORS/network failure instead of a bare TypeError', async () => {

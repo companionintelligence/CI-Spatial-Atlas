@@ -74,6 +74,9 @@ export interface SceneControl {
   /** Change one scene. `null` on a field clears it; absent leaves it alone. */
   update: (id: string, patch: ScenePatch) => void;
   remove: (id: string) => void;
+  /** The scene that was removed last. `putBack` returns it to its place. */
+  removed: Scene | null;
+  putBack: () => void;
   /** One step through the deck. `+1` is later in the story. */
   move: (id: string, delta: 1 | -1) => void;
   /** Drop a scene at a position (drag reorder). */
@@ -122,6 +125,7 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   const [scenes, setScenesState] = useState<Scene[]>([]);
   const [adoptedFrom, setAdoptedFrom] = useState<string | null>(null);
   const [notKept, setNotKept] = useState(false);
+  const [removed, setRemoved] = useState<{ scene: Scene; at: number } | null>(null);
 
   /** The deck as of *now*, readable from a callback that must not be rebuilt
    *  every time it changes — and the value each mutation derives the next deck
@@ -171,6 +175,8 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
     setAdoptedFrom(bucket.adoptedFrom);
   }, [scope]);
   useEffect(hydrate, [hydrate]);
+  // What was removed from one deck is not put into another.
+  useEffect(() => setRemoved(null), [scope]);
   useOtherWindows(keyFor(scope), hydrate);
 
   const create = useCallback((init: SceneInit = {}) => {
@@ -200,9 +206,19 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   }, [commit]);
 
   const remove = useCallback((id: string) => {
-    const next = removeFromDeck(scenesRef.current, id);
-    if (next !== scenesRef.current) commit(next);
+    const deck = scenesRef.current;
+    const next = removeFromDeck(deck, id);
+    if (next === deck) return;
+    const at = deck.findIndex((s) => s.id === id);
+    setRemoved({ scene: deck[at], at });
+    commit(next);
   }, [commit]);
+
+  const putBack = useCallback(() => {
+    if (!removed) return;
+    setRemoved(null);
+    commit(moveSceneToIndex(upsertScene(scenesRef.current, removed.scene), removed.scene.id, removed.at));
+  }, [removed, commit]);
 
   const move = useCallback((id: string, delta: 1 | -1) => {
     const next = moveScene(scenesRef.current, id, delta);
@@ -254,6 +270,8 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
     createFromMemory,
     update,
     remove,
+    removed: removed?.scene ?? null,
+    putBack,
     move,
     moveTo,
     setScenes,

@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import type { Item } from '@companion-atlas/story';
 import './PlaceCard.css';
 
@@ -17,12 +16,6 @@ export function NoteCard({ note, onClose }: {
   note: Item & { type: 'note' };
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
     <aside className="atlas-inspector note-card" aria-label="Note detail">
       <div className="atlas-insp-body">

@@ -3,13 +3,14 @@ import type { Scene } from '@companion-atlas/story';
 import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
 import type { TravelLeg } from '../story/travel.js';
 import { canTrace, chosenMode, legMetrics, travelLabel, type TravelChoice } from '../story/travelDisplay.js';
+import { UndoLine } from './UndoLine.js';
 import { SparkIcon, PlayIcon, SaveIcon, DownloadIcon, TrashIcon } from './icons.js';
 import './scrapbook-travel.css';
 
 export type SaveState =
   | { s: 'idle' }
   | { s: 'saving' }
-  | { s: 'done'; id: string }
+  | { s: 'done'; id: string; withoutPhotos?: boolean }
   | { s: 'error'; msg: string };
 
 const MODE_LABELS: Record<TravelChoice, string> = {
@@ -81,7 +82,7 @@ const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: Travel
 const NO_SELECTION: ReadonlySet<string> = new Set();
 
 export function ScrapbookDrawer({
-  open, entries, title, canSave, canConnect = true, canClear, saveState,
+  open, entries, title, canSave, canConnect = true, canClear, saveState, undo,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
   onClose, onTitle, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
@@ -101,6 +102,8 @@ export function ScrapbookDrawer({
   onToggleScene?: (id: string) => void;
   /** True when the raw draft holds anything — even ids this story can't resolve. */
   canClear: boolean;
+  /** Brings back what was removed last: one memory, or everything. */
+  undo?: { all: boolean; run: () => void };
   saveState: SaveState;
   onClose: () => void;
   onTitle: (t: string) => void;
@@ -193,8 +196,8 @@ export function ScrapbookDrawer({
               memories alone, so this says so exactly where the confusion would
               start. */}
           <p className="sb-scenes-note">
-            {selectedSceneIds.size > 0
-              ? `${selectedSceneIds.size} scene${selectedSceneIds.size === 1 ? '' : 's'} will play as part of this journey.`
+            {checkedInCount > 0
+              ? `${checkedInCount} scene${checkedInCount === 1 ? '' : 's'} will play as part of this journey.`
               : 'Unchecked scenes still save with the story, but not as part of this journey.'}
           </p>
         </div>
@@ -203,6 +206,10 @@ export function ScrapbookDrawer({
       {!journeyEmpty && !!travel?.length && onTravelMode && (
         <TravelEditor travel={travel} onTravelMode={onTravelMode} />
       )}
+
+      {undo && <UndoLine key={entries.length} onUndo={undo.run}
+        text={undo.all ? 'The scrapbook was cleared.' : 'The memory was removed.'}
+        label={undo.all ? 'Undo clearing the scrapbook' : 'Undo removing the memory'} />}
 
       {(!nothingToSave || canClear) && <div className="sb-actions">
         {!nothingToSave && <>
@@ -230,7 +237,9 @@ export function ScrapbookDrawer({
       </div>}
 
       {saveState.s === 'done' && (
-        <p className="sb-status ok" role="status">Saved to Companion Memory.</p>
+        <p className="sb-status ok" role="status">{saveState.withoutPhotos
+          ? 'Saved to Companion Memory without its photos, which are too large to send. The downloaded story has them.'
+          : 'Saved to Companion Memory.'}</p>
       )}
       {saveState.s === 'error' && <p className="sb-status err" role="alert">{saveState.msg}</p>}
       {!canSave && !empty && saveState.s === 'idle' && (
