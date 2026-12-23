@@ -7,8 +7,8 @@ import { canTrace, estimatedPosition, isScrapbook } from '../story/travelDisplay
 /** The existing CZML layer owns timed tracks. Never draw a second invented
  * cursor alongside the actual samples in a track-bearing document. */
 export function scrapbookPlan(story: Story | null, memories: AtlasMemory[], live: boolean) {
+  if (story?.items?.some(item => item.type === 'track' && item.path.length > 1)) return [];
   if (!story || (!live && !isScrapbook(story))) return undefined;
-  if (story.items?.some(item => item.type === 'track' && item.path.length > 1)) return [];
   return travelLegs(memories);
 }
 

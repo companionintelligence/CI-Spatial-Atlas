@@ -644,10 +644,12 @@ export function GlobeScene({
     const when = activeMemory?.timeZone ? civilTime(activeMs, activeMemory.timeZone)
       : { ...sun, zoneLabel: activeMemory ? 'solar' : 'UTC' };
     const days = Math.round(MEMORY_WINDOW_MS / 86_400_000);
+    // Resting on a stop whose story gave no time, the clock must not supply one.
+    const untimed = activeMemory?.timeMs === activeMs && (activeMemory.undated || activeMemory.dateText);
     return {
-      heading: when.whenDate,
+      heading: untimed ? activeMemory.whenDate : when.whenDate,
       lines: [
-        activeMemory ? `${when.whenTime} ${when.zoneLabel} · ${sun.tod}` : `${when.whenTime} UTC`,
+        ...(untimed ? [] : [activeMemory ? `${when.whenTime} ${when.zoneLabel} · ${sun.tod}` : `${when.whenTime} UTC`]),
         ...clockWeather(weather),
         timeCountLabel(timeFiltered, windowed.length, memories.length, days),
       ],

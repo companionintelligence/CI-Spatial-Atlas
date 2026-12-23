@@ -189,6 +189,8 @@ export interface SceneSourceMemory {
   narrative?: string;
   /** Epoch ms. */
   timeMs?: number;
+  dateText?: string;
+  undated?: boolean;
   lat?: number;
   lon?: number;
   place?: string;
@@ -228,7 +230,8 @@ export function sceneFromMemory(memory: SceneSourceMemory, init: SceneInit = {},
   const camera = init.camera !== undefined ? init.camera : derived;
   const time =
     init.time ??
-    (memory.timeMs != null && Number.isFinite(memory.timeMs) ? new Date(memory.timeMs).toISOString() : undefined);
+    (memory.undated ? undefined : memory.dateText ??
+      (memory.timeMs != null && Number.isFinite(memory.timeMs) ? new Date(memory.timeMs).toISOString() : undefined));
 
   return createScene(
     {

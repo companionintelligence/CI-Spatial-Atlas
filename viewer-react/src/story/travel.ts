@@ -34,7 +34,7 @@ function estimateMode(km: number, hours: number, kmh: number): TravelLeg['mode']
 /** Work only between consecutive observations. A dated stop with no
  * coordinates interrupts the chain. Undated records have no place in it. */
 export function travelLegs(memories: readonly AtlasMemory[]): TravelLeg[] {
-  const ordered = memories.filter(m => Number.isFinite(m.timeMs)).sort((a, b) => a.timeMs - b.timeMs);
+  const ordered = memories.filter(m => Number.isFinite(m.timeMs) && !m.undated).sort((a, b) => a.timeMs - b.timeMs);
   const legs: TravelLeg[] = [];
   for (let i = 1; i < ordered.length; i++) {
     const from = ordered[i - 1]!;

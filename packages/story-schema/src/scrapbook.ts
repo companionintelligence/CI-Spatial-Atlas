@@ -17,6 +17,10 @@ export interface ScrapbookEntry {
   place?: string;
   timeMs: number;
   timeEstimated?: boolean;
+  /** The source's own bare date, written back as it was. */
+  dateText?: string;
+  /** The source had no date: `timeMs` only orders the entry and is never written. */
+  undated?: boolean;
   durationMinutes?: number;
   /** Explicit choice using the source entry id, before scene ids are assigned. */
   travelFromPrevious?: TravelFromPrevious;
@@ -42,16 +46,21 @@ function day(ms: number): string {
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
 }
 
+const writtenTime = (e: ScrapbookEntry): string | undefined =>
+  e.undated ? undefined : e.dateText ?? new Date(e.timeMs).toISOString();
+
 /** "Reykjavík → San Francisco · Mar 14–20, 2026" (falls back gracefully). */
 export function journeyTitle(entries: ScrapbookEntry[]): string {
   if (entries.length === 0) return 'My journey';
-  const sorted = [...entries].sort((a, b) => a.timeMs - b.timeMs);
+  // A stop with no date has no claim on either end of the arc or the range.
+  const dated = entries.filter((e) => !e.undated);
+  const sorted = [...(dated.length ? dated : entries)].sort((a, b) => a.timeMs - b.timeMs);
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
   const from = (first.place ?? first.title).split(',')[0]!.trim();
   const to = (last.place ?? last.title).split(',')[0]!.trim();
   const arc = from === to ? from : `${from} → ${to}`;
-  if (first.timeEstimated || last.timeEstimated) return arc;
+  if (!dated.length || first.timeEstimated || last.timeEstimated) return arc;
   const a = new Date(first.timeMs);
   const b = new Date(last.timeMs);
   const year = b.getUTCFullYear();
@@ -120,7 +129,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
       caption: e.title,
       description: e.narrative,
       locationName: e.place,
-      capturedAt: e.timeEstimated ? undefined : new Date(e.timeMs).toISOString(),
+      capturedAt: e.timeEstimated ? undefined : writtenTime(e),
       location: { lat: e.lat, lon: e.lon },
       people: e.people,
     });
@@ -132,7 +141,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
     title: e.title,
     place: e.place,
     narrative: e.narrative,
-    time: new Date(e.timeMs).toISOString(),
+    time: writtenTime(e),
     timeEstimated: e.timeEstimated,
     durationMinutes: e.durationMinutes,
     // Selection or reordering can change the previous stop. Never attach a
@@ -145,8 +154,9 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
       : {}),
   }));
 
-  const timeline = sorted.length
-    ? { start: new Date(sorted[0]!.timeMs).toISOString(), stop: new Date(sorted[sorted.length - 1]!.timeMs).toISOString() }
+  const dated = sorted.filter((e) => !e.undated);
+  const timeline = dated.length
+    ? { start: new Date(dated[0]!.timeMs).toISOString(), stop: new Date(dated[dated.length - 1]!.timeMs).toISOString() }
     : undefined;
 
   return loadStory({
@@ -175,7 +185,7 @@ export function curateJourney(entries: ScrapbookEntry[], opts: Omit<ScrapbookOpt
     ...e,
     narrative:
       e.narrative ??
-      (e.timeEstimated
+      (e.timeEstimated || e.dateText
         ? `Stop ${i + 1} of ${sorted.length}${e.place ? ` at ${e.place}` : ''}.`
         : `${todWord(e.timeMs, e.lon)}${e.place ? ` over ${e.place}` : ''} — stop ${i + 1} of ${sorted.length} on this journey.`),
   }));

@@ -65,6 +65,7 @@ import { resolveImportedStory, useImported, withImported } from './interop/useIm
 import { applyMemoryPlaces, type MemoryImport } from './memory/import.js';
 import { isFramableBounds, type GeoPlace } from './memory/geocode.js';
 import { useFileDrop } from './interop/useFileDrop.js';
+import { useUnloadWarning } from './interop/useUnloadWarning.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
 import { adjacentMemory, canLocate, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
@@ -109,6 +110,8 @@ const toEntry = (m: AtlasMemory): ScrapbookEntry => ({
   timeMs: m.timeMs,
   durationMinutes: m.durationMinutes,
   timeEstimated: m.timeEstimated,
+  dateText: m.dateText,
+  undated: m.undated,
   travelFromPrevious: m.travelFromPrevious,
   lat: m.lat,
   lon: m.lon,
@@ -175,6 +178,7 @@ export function AtlasApp() {
     [memImport, loadedStory, isSample, imported],
   );
   const displaySample = isSample && !memImport && !hasLocalFiles;
+  const leavingWithData = useUnloadWarning(hasLocalFiles);
   // The scrapbook collects against the *base* story. If that stayed
   // `loadedStory` after an import, every collected id would resolve against a
   // story no longer on screen and the draft would silently empty.
@@ -416,7 +420,8 @@ export function AtlasApp() {
   }, [model, focusedId, memoriesNamed]);
 
   const related = useMemo(
-    () => (focused ? memoriesAround(memoriesNamed.filter(m => m.id !== focused.id), focused.timeMs, 4) : []),
+    // A stop with no date is near nothing in time, and nothing is near it.
+    () => (focused && !focused.undated ? memoriesAround(memoriesNamed.filter(m => m.id !== focused.id && !m.undated), focused.timeMs, 4) : []),
     [memoriesNamed, focused],
   );
 
@@ -1693,11 +1698,12 @@ export function AtlasApp() {
         clearLocalHandoff();
       }
       retainWeatherDay(visitWeather?.day);
+      leavingWithData();
       navigate();
     } catch (e) {
       setHandoffError(e instanceof Error ? e.message : 'Could not move local data into VR.');
     }
-  }, [hasUnsavedLocalView, loadedStory, exportStory, source, journey, memory, visitWeather]);
+  }, [hasUnsavedLocalView, loadedStory, exportStory, source, journey, memory, visitWeather, leavingWithData]);
 
   const viewInAR = directViewInAR
     ? () => { void handoffToXR(directViewInAR); }
@@ -1795,7 +1801,8 @@ export function AtlasApp() {
         // scenes, so the honest question is whether there is anything to show.
         canPresent={(story.scenes?.length ?? 0) > 0 || model.memories.length > 0}
         importedCount={imported.items.length}
-        authoring={!displaySample}
+        // Scenes and drawings outlive a reload; the tools to edit them must too.
+        authoring={!displaySample || draw.items.length > 0 || sceneControl.count > 0}
         interopEnabled={chrome.interop}
       />
         )}

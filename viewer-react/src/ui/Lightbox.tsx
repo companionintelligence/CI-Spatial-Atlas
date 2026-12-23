@@ -73,7 +73,7 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
         <figcaption className="lb-cap">
           <b>{memory.title}</b>
           {memory.narrative && <p>{memory.narrative}</p>}
-          <span>{memory.place ? `${displayPlaceName(memory.place)} · ` : ''}{memory.whenDate} · {memory.whenTime}</span>
+          <span>{memory.place ? `${displayPlaceName(memory.place)} · ` : ''}{[memory.whenDate, memory.whenTime].filter(Boolean).join(' · ')}</span>
         </figcaption>
         {(onMap || (onSelect && group.length > 1)) && <div className="lb-actions">
           {onSelect && index >= 0 && group.length > 1 && <>

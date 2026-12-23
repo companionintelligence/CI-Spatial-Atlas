@@ -9,7 +9,7 @@ export function terms(value: string): string[] {
 
 export function matchesMemory(m: AtlasMemory, words: string[]): boolean {
   if (!words.length) return true;
-  const day = Number.isFinite(m.timeMs) ? new Date(m.timeMs).toISOString().slice(0, 10) : '';
+  const day = m.undated || !Number.isFinite(m.timeMs) ? '' : m.dateText ?? new Date(m.timeMs).toISOString().slice(0, 10);
   const text = terms([m.title, m.place, m.narrative, m.whenDate, day, m.category, m.tags?.join(' ')].join(' ')).join(' ');
   return words.every(word => text.includes(word));
 }

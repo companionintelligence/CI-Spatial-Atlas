@@ -36,7 +36,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { z } from 'zod';
 
 import { canRead, canWrite, isAuthenticated, type AuthContext } from './auth.js';
-import { sceneInstantFromTime } from './compose.js';
+import { composeScenes, timelineFor } from './compose.js';
 import type { SuiteConnectors } from './connectors.js';
 import { ingest, reconstruct } from './pipeline.js';
 import { LayerAttribution, LayerFormat } from './schema.js';
@@ -323,7 +323,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Auto-compose story',
       description:
-        'Automatically sequence a story\'s geolocated media into time-ordered scenes with camera flights and a fitted timeline. This is the one-shot "turn my media into a scrapbook map" path.',
+        'Automatically sequence a story\'s geolocated media into time-ordered scenes with camera flights and a fitted timeline. Scenes added by hand are kept. This is the one-shot "turn my media into a scrapbook map" path.',
       inputSchema: { storyId: z.string() }
     },
     async ({ storyId }) => {
@@ -334,23 +334,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       const located = story.media.filter((m): m is MediaItem & { location: NonNullable<MediaItem['location']> } => !!m.location);
       if (located.length === 0) return err('No geolocated media to compose. Ingest media with GPS first.');
 
-      const ordered = [...located].sort(
-        (a, b) => sceneInstantFromTime(a.capturedAt) - sceneInstantFromTime(b.capturedAt)
-      );
-
-      const scenes: Scene[] = ordered.map((m, i) => ({
-        id: `scene_auto_${i}`,
-        title: m.caption ?? `Stop ${i + 1}`,
-        narrative: m.caption,
-        time: m.capturedAt,
-        camera: { location: { lat: m.location.lat, lon: m.location.lon }, pitch: -40, range: 2600 },
-        mediaIds: [m.id],
-        transition: { kind: 'fly', durationMs: 1800 }
-      }));
-
-      const times = ordered.map((m) => m.capturedAt).filter((t): t is string => !!t);
-      const timeline =
-        times.length >= 2 ? { start: times[0], stop: times[times.length - 1], multiplier: 600, loop: true } : story.timeline;
+      const scenes = composeScenes(story.scenes, story.media, { narrate: true });
+      const timeline = timelineFor(scenes, story.timeline);
 
       const updated = await store.updateStory(storyId, { scenes, timeline });
       return ok({ sceneCount: scenes.length, timeline: updated?.timeline, story: updated });

@@ -9,7 +9,7 @@ import { coversPlace, type MapPack } from '../offline/maps.js';
 import { useLayoutEffect, useRef, useId, useState } from 'react';
 import { ExternalArrow, StreetViewDialog } from './StreetViewDialog.js';
 import { PinIcon, ClockIcon, CameraIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
-import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
+import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary, whenClock, whenLine } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
 import './MemoryInspector.css';
@@ -150,7 +150,7 @@ function VisitList({ title, items, selected, choose }: {
       return <button type="button" key={m.id} className="visit-row"
         aria-current={m.id === selected ? 'true' : undefined} onClick={() => choose(m)}>
         {photo ? <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <PinIcon/>}
-        <span><b>{m.title}</b><small>{m.whenDate} · {m.whenTime}</small></span>
+        <span><b>{m.title}</b><small>{[m.whenDate, m.whenTime].filter(Boolean).join(' · ')}</small></span>
         {m.id === selected && <span className="current-stop">Here</span>}
       </button>;
     })}
@@ -199,8 +199,8 @@ export function MemoryInspector(props: InspectorProps) {
   const context = sample ? samplePlaceContext(memory.id) : undefined;
   const site = displayPlaceName(memory.place || place?.name);
   const city = site?.split(',')[0];
-  const time = memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' ' + (memory.zoneLabel ?? (memory.lon == null ? 'UTC' : 'solar'));
-  const dateLine = <span className="memory-time"><ClockIcon/>{memory.whenDate} · {time}</span>;
+  const time = whenClock(memory);
+  const dateLine = <span className="memory-time"><ClockIcon/>{whenLine(memory)}</span>;
   const peekWeather = weather
     ? [weather.overrideClock ? 'Chosen' : weather.illustrative ? 'Sample' : null, Math.round(weather.tempC) + '°C', weather.code >= 0 ? weather.label : null]
       .filter(Boolean).join(' · ') : null;

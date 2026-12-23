@@ -41,13 +41,13 @@ import {
   CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, CORS_METHODS,
   corsOriginCheck, corsPolicyFromEnv, type CorsPolicy,
 } from './cors.js';
-import { sceneInstantFromTime } from './compose.js';
+import { composeScenes } from './compose.js';
 import type { SuiteConnectors } from './connectors.js';
 import { registerMediaRoutes } from './media.js';
 import { objectStoreConfigFromEnv, uploadLimitsFromEnv, type ObjectStore, type UploadLimits } from './object-store.js';
 import { exchangeAuthorizationCode, type TokenExchangeEnv } from './oidc-exchange.js';
 import { ingest, reconstruct } from './pipeline.js';
-import type { MediaItem, Scene } from './schema.js';
+import type { Scene } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
 
 declare module 'fastify' {
@@ -260,16 +260,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     async (req, reply) => {
       const story = await writableStory(req.params.id, req, reply);
       if (!story) return reply;
-      const located = story.media.filter((m): m is MediaItem & { location: NonNullable<MediaItem['location']> } => !!m.location);
-      const ordered = [...located].sort((a, b) => sceneInstantFromTime(a.capturedAt) - sceneInstantFromTime(b.capturedAt));
-      const scenes: Scene[] = ordered.map((m, i) => ({
-        id: `scene_auto_${i}`,
-        title: m.caption ?? `Stop ${i + 1}`,
-        time: m.capturedAt,
-        camera: { location: { lat: m.location.lat, lon: m.location.lon }, pitch: -40, range: 2600 },
-        mediaIds: [m.id],
-        transition: { kind: 'fly', durationMs: 1800 }
-      }));
+      const scenes = composeScenes(story.scenes, story.media);
       const updated = await store.updateStory(req.params.id, { scenes });
       return updated;
     }

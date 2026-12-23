@@ -97,7 +97,7 @@ function* connections(memories: readonly AtlasMemory[], scrapbook: boolean, legs
     }
     return;
   }
-  const places = memories.filter((m) => m.lat != null && m.lon != null).sort((a, b) => a.timeMs - b.timeMs);
+  const places = memories.filter((m) => m.lat != null && m.lon != null && !m.undated).sort((a, b) => a.timeMs - b.timeMs);
   for (let i = 1; i < places.length; i++) yield { from: places[i - 1]!, to: places[i]! };
 }
 

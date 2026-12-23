@@ -145,3 +145,34 @@ describe('storyToCzml — drawn line and polygon', () => {
     ).toThrow();
   });
 });
+
+describe('storyToCzml recorded tracks', () => {
+  const walk = (id: string, day: string) => ({
+    id,
+    type: 'track' as const,
+    path: [
+      { lat: 45.9, lon: 6.8, time: `2026-07-${day}T08:00:00Z` },
+      { lat: 45.91, lon: 6.82, time: `2026-07-${day}T09:00:00Z` },
+    ],
+  });
+  const story = () => loadStory({
+    schema: 'companion.atlas/story@1', id: 'hike', title: 'Hike', createdAt: '2026-07-01T00:00:00Z',
+    scenes: [], items: [walk('day1', '01'), walk('day2', '02')],
+  });
+  const packet = (id: string) => storyToCzml(story()).czml.find((p) => p.id === id) as any;
+
+  it('keeps a walked track on the globe after its last sample', () => {
+    // Day one ends a day before the story does.
+    const day1 = packet('day1');
+    expect(day1.availability).toBe('2026-07-01T08:00:00.000Z/2026-07-02T09:00:00.000Z');
+    // The trail has to reach back to the start from the very end of the story.
+    expect(day1.path.trailTime).toBe(25 * 3600);
+  });
+
+  it('draws the whole route faintly, so it is there before playback', () => {
+    const route = packet('day1~route');
+    expect(route.availability).toBeUndefined();
+    expect(route.polyline.positions.cartographicDegrees).toEqual([6.8, 45.9, 0, 6.82, 45.91, 0]);
+    expect(route.polyline.material.solidColor.color.rgba?.[3] ?? route.polyline.material.solidColor.color[3]).toBeLessThan(160);
+  });
+});

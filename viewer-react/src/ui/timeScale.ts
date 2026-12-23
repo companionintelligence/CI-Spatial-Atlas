@@ -5,7 +5,7 @@ import type { AtlasMemory } from '../model/atlasModel.js';
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 
-export type Stop = Pick<AtlasMemory, 'timeMs' | 'id' | 'title' | 'place'>;
+export type Stop = Pick<AtlasMemory, 'timeMs' | 'id' | 'title' | 'place' | 'dateText' | 'undated'>;
 
 /** Chronological, including simultaneous memories. Some imported stories have
  * a narrower explicit playback range than their complete list of memories. */
@@ -86,9 +86,11 @@ const seconds = utc({ hour: 'numeric', minute: '2-digit', second: '2-digit' });
 export function rulerLabels(stops: readonly Stop[], start: number, stop: number, width: number, beats?: readonly number[], zone?: string) {
   const span = stop - start;
   if (span <= 0 || !Number.isFinite(span)) return [];
-  const format = span > 400 * DAY ? yearMonth : span > 5 * DAY ? monthDay : span < 5 * MINUTE ? seconds : hourMinute;
+  // When no stop has a time of day, a short trip is still labelled by date.
+  const timeless = stops.length > 0 && stops.every((m) => m.dateText || m.undated);
+  const format = span > 400 * DAY ? yearMonth : span > 5 * DAY || timeless ? monthDay : span < 5 * MINUTE ? seconds : hourMinute;
   const wall = (ms: number) => zone ? ms + civilTime(ms, zone).offset : ms;
-  const dateWithTime = span <= 5 * DAY && Math.floor(wall(start) / DAY) !== Math.floor(wall(stop) / DAY);
+  const dateWithTime = !timeless && span <= 5 * DAY && Math.floor(wall(start) / DAY) !== Math.floor(wall(stop) / DAY);
   const size = dateWithTime ? 136 : format === seconds ? 108 : 84;
   const label = (ms: number) => (dateWithTime ? monthDay.format(wall(ms)) + ' · ' : '') + format.format(wall(ms));
   const intervals = Math.max(1, Math.min(8, Math.floor(width / size) - 1));

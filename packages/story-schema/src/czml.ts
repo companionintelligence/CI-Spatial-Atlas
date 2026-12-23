@@ -155,21 +155,37 @@ export function storyToCzml(story: Story): CzmlResult {
         // Don't trust input order; sort a copy by time before sampling.
         const path = [...item.path].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
         const first = iso(path[0]!.time);
-        // A single-sample track has no span — extend availability to the doc stop
-        // so the entity stays visible instead of flashing for zero seconds.
-        const last = path.length > 1 ? iso(path[path.length - 1]!.time) : iso(bounds.stop);
-        const trailTime = Math.max(0, (Date.parse(last) - Date.parse(first)) / 1000);
+        // Stay available to the end of the story, not just to the last sample,
+        // or a finished day's walk disappears while the trip carries on.
+        const lastMs = path.length > 1 ? Date.parse(path[path.length - 1]!.time) : -Infinity;
+        const until = iso(new Date(Math.max(lastMs, Date.parse(bounds.stop))).toISOString());
+        // The trail has to reach back to the start from any later playhead.
+        const trailTime = Math.max(0, (Date.parse(until) - Date.parse(first)) / 1000);
+        const color = item.color ?? '#39c0ff';
         czml.push({
           id: item.id,
           name: item.title ?? item.id,
-          availability: `${first}/${last}`,
+          availability: `${first}/${until}`,
           position: { epoch: first, cartographicDegrees: relativeSamples(path) },
           // Cesium otherwise shows only its short default trail. A track from
           // an imported GPX should grow as time plays and remain wholly visible
           // at the end, including the route between its waypoints.
-          path: { material: { solidColor: { color: cssToRgba(item.color ?? '#39c0ff') } }, width: 3, leadTime: 0, trailTime },
-          point: { pixelSize: 8, color: cssToRgba(item.color ?? '#39c0ff') },
+          path: { material: { solidColor: { color: cssToRgba(color) } }, width: 3, leadTime: 0, trailTime },
+          point: { pixelSize: 8, color: cssToRgba(color) },
         });
+        // The trail only reaches the playhead, which starts at the first sample.
+        // A faint full route shows where the track goes before anyone presses play.
+        if (path.length > 1) {
+          czml.push({
+            id: `${item.id}~route`,
+            name: item.title ?? item.id,
+            polyline: {
+              positions: { cartographicDegrees: flatDegrees(path) },
+              width: 2,
+              material: { solidColor: { color: cssToRgba(color, 0.4) } },
+            },
+          });
+        }
         break;
       }
       case 'line': {

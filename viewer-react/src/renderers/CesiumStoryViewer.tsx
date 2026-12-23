@@ -1203,7 +1203,7 @@ export function buildMemoryLayer(
     if (showRoute) addTravelLayer(ds, journeyLegs);
     return ds;
   }
-  const route = [...located].sort((a, b) => a.timeMs - b.timeMs);
+  const route = located.filter((m) => !m.undated).sort((a, b) => a.timeMs - b.timeMs);
   if (showRoute && route.length > 1) {
     ds.entities.add({
       id: 'atlas-route',
