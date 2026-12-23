@@ -58,6 +58,10 @@ screen. Show the map, or a stop whose photo is CC0 or in the public domain: Coit
 Sphinx, Singapore, Senso-ji, Sydney Harbour Bridge, Auckland Harbour Bridge or the Eiffel Tower. Keep the map
 credit in the picture. A photo under CC BY or CC BY-SA needs its own credit there too.
 
+Google Play has a field that describes each picture for people who cannot see it, and Microsoft one for a caption.
+[google-play/picture-descriptions.txt](../../docs/store-listing/google-play/picture-descriptions.txt) has a line
+for each, in this order: globe, memory, guided journey, own map, Map panel, list.
+
 ## 3. Privacy answers
 
 **What leaves the device.** Every request also shows the service the device's network address.

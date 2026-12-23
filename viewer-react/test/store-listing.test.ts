@@ -28,6 +28,13 @@ describe('the store listing text', () => {
     expect(Math.max(...terms.map((line) => line.length))).toBeLessThanOrEqual(30);
   });
 
+  it('describes each picture in the 140 characters that Google Play takes', () => {
+    const pictures = read('google-play/picture-descriptions').split('\n');
+    expect(pictures.length).toBeGreaterThanOrEqual(4);
+    expect(pictures.length).toBeLessThanOrEqual(8);
+    expect(Math.max(...pictures.map((line) => line.length))).toBeLessThanOrEqual(140);
+  });
+
   it('names no other system in the text for Apple and Meta, which refuse it', () => {
     const apple = ['name', 'subtitle', 'promotional-text', 'keywords', 'description', 'review-notes'].map((file) => `apple/${file}`);
     for (const file of [...apple, 'mac/description', 'mac/review-notes']) {
