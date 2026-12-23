@@ -30,16 +30,17 @@ export const EMBED_PARAM = 'embed';
 /**
  * Parameters that must never survive into a shared or embedded URL.
  *
- * `memory` is a private Companion Memory address and `token` is a bearer JWT —
+ * `memory` is a private Companion Memory address, `token` is a bearer JWT and
+ * `apiKey` is a Memory server's key —
  * an iframe `src` lives in the *host page's* HTML, so anything in it is
  * readable by that page, by its readers, by its analytics, and by anyone the
  * page's Referer reaches. `code` and `state` are the OAuth authorization code
  * and CSRF nonce that `auth/portal.ts` reads off the redirect URL; copying a
  * link straight after signing in would otherwise publish a live, single-use
- * credential. All four are stripped on the way out *and* refused on the way in
+ * credential. All of them are stripped on the way out *and* refused on the way in
  * (see `memoryCredentialsAllowed`).
  */
-export const CREDENTIAL_PARAMS = ['memory', 'token', 'code', 'state'] as const;
+export const CREDENTIAL_PARAMS = ['memory', 'token', 'apiKey', 'code', 'state'] as const;
 
 /**
  * Parameters that are not secret but are noise from a failed sign-in

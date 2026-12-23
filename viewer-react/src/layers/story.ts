@@ -268,7 +268,7 @@ export interface AdoptOptions {
    * genuinely the document's. Omit for layers the user brought deliberately —
    * a dropped `.story.json` — which are theirs to keep and to persist.
    */
-  storyId?: string;
+  storyId?: string | undefined;
   /**
    * Source URLs the user has removed. A merge that ignored these would undo
    * every removal on the next re-render that produced a new story object, which
@@ -296,7 +296,7 @@ export function adoptStoryLayers(
   const { storyId, dismissed } = opts;
   const incoming = fromStoryLayers(storyLayers)
     .filter((l) => !dismissed?.has(l.url))
-    .map((l) => (storyId ? { ...l, fromStoryId: storyId } : l));
+    .map((l) => (storyId != null ? { ...l, fromStoryId: storyId } : l));
   // Identity when there is nothing to add: the caller feeds this to `setLayers`
   // on every document change, and a fresh array each time would re-persist the
   // stack and re-run every memo that depends on it for no reason.
