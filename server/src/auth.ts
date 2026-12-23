@@ -7,7 +7,8 @@
  * in a JWKS at `<portal-origin>/api/auth/jwks`. An EdDSA token is verified with
  * `jose.jwtVerify` against `createRemoteJWKSet`; an ML-DSA-65 token with
  * `@noble/post-quantum` against the same cached key set (`portal-ml-dsa.ts`),
- * then the same claim checks. Both enforce **issuer** and **audience** (Portal
+ * then the same claim checks. An EdDSA token is refused unless the operator turned
+ * the requirement off (`PORTAL_ML_DSA_REQUIRED` below). Both enforce **issuer** and **audience** (Portal
  * issues per-client tokens, so `aud === client_id`, our `companion-atlas`). The
  * verified `sub` subject scopes every story to its owner.
  *
@@ -17,6 +18,8 @@
  *                             token `iss` is `<portal-origin>/api/auth`)
  *   COMPANION_OIDC_JWKS_URI   optional; derived from the issuer otherwise
  *   COMPANION_OIDC_AUDIENCE   comma-separated allowed client ids (= our client id)
+ *   PORTAL_ML_DSA_REQUIRED    `off` takes EdDSA tokens again, for a Portal that has
+ *                             no ML-DSA-65 key; anything else requires ML-DSA-65
  *   ATLAS_DEV_SUBJECT         dev subject used when the issuer is unset
  *   ATLAS_ALLOW_DEV_AUTH      `1` to permit the issuer-less dev bypass in an
  *                             environment that is not marked development/test
@@ -67,6 +70,8 @@ export interface OidcConfig {
   jwksUri: string;
   /** Allowed audiences (Portal client ids). `aud` must match one. */
   audience: string[];
+  /** Refuse a token that is not signed ML-DSA-65. On unless `PORTAL_ML_DSA_REQUIRED=off`. */
+  requireMlDsa: boolean;
 }
 
 /** Read OIDC config from env, or `null` when auth is disabled (no issuer). */
@@ -83,16 +88,21 @@ export function oidcConfigFromEnv(env: NodeJS.ProcessEnv = process.env): OidcCon
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  return { issuer: base, jwksUri, audience };
+  const requireMlDsa = env.PORTAL_ML_DSA_REQUIRED?.trim().toLowerCase() !== 'off';
+  return { issuer: base, jwksUri, audience, requireMlDsa };
 }
 
 /**
- * True: this server verifies ML-DSA-65 Portal tokens. A client may ask Portal for
- * an ML-DSA-65 token only when every party that checks it accepts ML-DSA-65
- * (ADR 004, decision 3, rule 1). This server checks `companion-atlas` tokens, so
- * the code exchange (`oidc-exchange.ts`) forwards the request only while this holds.
+ * A token whose signature this server no longer takes. Accepting EdDSA beside ML-DSA-65
+ * would protect nothing: whoever can forge EdDSA just sends an EdDSA token (Companion Hub
+ * ADR 004, decision 4). `oidc-exchange.ts` asks the Portal for ML-DSA-65 at every sign-in.
  */
-export const VERIFIES_ML_DSA_65 = true;
+export class MlDsaRequiredError extends Error {
+  constructor() {
+    super('token is not signed ML-DSA-65');
+    this.name = 'MlDsaRequiredError';
+  }
+}
 
 // One remote JWKS per endpoint (jose caches keys + honours cache headers). The
 // same set serves the ML-DSA-65 path, which reads its cached keys directly.
@@ -114,7 +124,8 @@ function remoteJwks(uri: string): RemoteJwks {
  *
  * A token whose header says ML-DSA-65 is checked against `mlDsaKeys`, Portal's
  * key set (in `verifyBearer`, the same remote JWKS as `keys`), with the same
- * claim checks. Without `mlDsaKeys` such a token is refused.
+ * claim checks. Without `mlDsaKeys` such a token is refused. Any other token is
+ * refused while `cfg.requireMlDsa` is on.
  */
 export async function verifyToken(
   token: string,
@@ -134,6 +145,8 @@ export async function verifyToken(
       audience: cfg.audience,
       requiredClaims,
     });
+  } else if (cfg.requireMlDsa) {
+    throw new MlDsaRequiredError();
   } else {
     payload = await verifyClassic(token, cfg, keys, requiredClaims);
   }
@@ -257,6 +270,16 @@ export function assertAuthSafeToBoot(env: NodeJS.ProcessEnv = process.env): void
   );
 }
 
+/** Said once: any caller can send such a token, so one line a request would let them fill the log. */
+let warnedMlDsaRequired = false;
+function warnMlDsaRequired(): void {
+  if (warnedMlDsaRequired) return;
+  warnedMlDsaRequired = true;
+  console.warn(
+    '[auth] Refused a token that is not signed ML-DSA-65. Sign in again to get one. If your Portal has no ML-DSA-65 key, set PORTAL_ML_DSA_REQUIRED=off.',
+  );
+}
+
 /**
  * Verify an `Authorization: Bearer …` header and return its auth context.
  *
@@ -277,7 +300,8 @@ export async function verifyBearer(authorization?: string, env: NodeJS.ProcessEn
   try {
     const jwks = remoteJwks(cfg.jwksUri);
     return await verifyToken(token, cfg, jwks, jwks);
-  } catch {
+  } catch (error) {
+    if (error instanceof MlDsaRequiredError) warnMlDsaRequired();
     // Invalid signature, issuer, audience, or expiry → unauthenticated.
     return ANONYMOUS;
   }

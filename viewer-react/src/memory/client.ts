@@ -3,7 +3,6 @@ import {
   PLACES_QUERY, placesFromResponse, type Place,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
-import { noteRefusedToken } from '../auth/tokenAlg.js';
 
 function endpointOf(url: string): { endpoint: string; origin: string } {
   const trimmed = url.replace(/\/+$/, '');
@@ -89,11 +88,6 @@ export async function memoryGraphQL<T>(
   const text = await res.text();
   let json: { data?: T; errors?: { message?: string }[] } | undefined;
   try { json = JSON.parse(text) as typeof json; } catch { /* not JSON (proxy/HTML error page) */ }
-
-  // A refused ML-DSA-65 sign-in token: something in front of this Memory (an older Hub's
-  // gateway) does not accept it. The next sign-in asks for Ed25519 (ADR 004, decision 6).
-  // The person-approved history grant is addressed to the appliance and is not ours to change.
-  if (res.status === 401 && !src.historyScope) noteRefusedToken(memoryOrigin(src), src.token);
 
   if (json?.errors?.length) throw new Error(json.errors[0]?.message ?? 'Companion Memory GraphQL error');
   if (!res.ok) {
