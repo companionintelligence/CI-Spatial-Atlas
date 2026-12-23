@@ -112,6 +112,10 @@ export const Provenance = z
     memoryId: z.string().optional(),
     query: z.string().optional(),
     importedAt: z.string().optional(),
+    /** When it was drawn in Atlas, which is no date of the thing itself. */
+    drawnAt: z.string().optional(),
+    /** The id that the thing had where it was saved from. */
+    sourceId: z.string().optional(),
   })
   .passthrough();
 

@@ -77,12 +77,14 @@ Memory answers GraphQL at `/graphql` (port 3030 directly, `/api/graphql` behind 
   returns events with a place. Atlas pages through them 100 at a time and puts them back in time order.
   The type is `"event"`: `"EventType"` returns nothing. Preview and media addresses are signed paths
   relative to the Memory. A journey that Atlas saved (`eventType: "atlas-story"`) opens as a story and is
-  not shown as a memory.
+  not shown as a memory. A note or pin that Atlas saved without a date (`"atlas-place"`) is shown as a place.
 - **Writing.** `createEvent` makes one event for each source. Sent again, it changes only the title, time
   and place, so `updateEvent` follows with the description and the metadata, which holds the story. An
   update replaces all of the metadata, where Memory keeps notes of its own too, so Atlas sends those back
-  with it: `createEvent` answers with them. If `updateEvent` answers null, the person deleted the event in
+  with it: `createEvent` answers with them. It also answers with the description, which Atlas replaces only
+  if nobody has changed it since the last save. If `updateEvent` answers null, the person deleted the event in
   Memory: `restoreEvent` brings it back, and `updateEvent` is sent again. Everything is saved as `private`.
+  Memory needs a date for every event, so an `atlas-place` has the day on which it was drawn or saved.
 - **Credentials.** `Authorization: Bearer <token>`, or `x-api-key` for a Memory key.
 - **Code.** Queries and mapping are in `@companion-atlas/story` (`memory.ts`), shared by the viewer and
   the server. The server's transport is [`server/src/ci-memory-client.ts`](../server/src/ci-memory-client.ts).

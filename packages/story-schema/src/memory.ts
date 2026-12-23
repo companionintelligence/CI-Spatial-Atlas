@@ -78,6 +78,7 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
             category
             durationMinutes
             sourceSystem
+            sourceId
             # 'ingest' means the source gave no date and startTime is only the
             # import wall clock — such rows must not be placed on a timeline.
             timeSource
@@ -150,10 +151,10 @@ export const REFRESH_MEDIA_QUERY = /* GraphQL */ `
 `;
 
 /** Memory has one event for each (sourceSystem, sourceId). Sent again, this brings its title, time and
- *  place up to date and leaves its description and metadata as they were: see `writeMemoryEvent`. */
+ *  place up to date and leaves the rest of it as it was: see `writeMemoryEvent`. */
 const CREATE_EVENT_MUTATION = /* GraphQL */ `
   mutation AtlasCreateEvent($input: CreateEventInput!) {
-    createEvent(input: $input) { id title metadata }
+    createEvent(input: $input) { id title description eventType metadata }
   }
 `;
 
@@ -217,11 +218,15 @@ interface MemoryEventNode {
   category?: string | null;
   durationMinutes?: number | null;
   sourceSystem?: string | null;
+  sourceId?: string | null;
   timeSource?: string | null;
   location?: MemoryPlaceRef | null;
 }
 
 const STORY_EVENT = 'atlas-story';
+/** Something saved from Atlas that has a place and no date, such as a note. Memory wants a date for
+ *  each event, so this one's only says when it was made. */
+export const PLACE_EVENT = 'atlas-place';
 
 /** A journey saved from Atlas is a story to open. As a memory it would be a pin that says nothing. */
 function isMemory(node: MemoryEventNode | undefined): node is MemoryEventNode & { id: string } {
@@ -370,7 +375,8 @@ export function memoryToStory(
     schema: STORY_SCHEMA_ID,
     id: opts.id ?? 'companion-memory',
     title: opts.title ?? 'Companion Memory',
-    ...(timeline ? { timeline } : {}),
+    // Without any date, the clock would stand at the start of 1970.
+    ...(timeline ? { timeline } : { createdAt: new Date().toISOString() }),
     media,
     items: markers,
     scenes: [],
@@ -408,8 +414,9 @@ export function locatedMarkersFromMemory(result: unknown): Extract<Item, { type:
       id: `mem:${node.id}`,
       type: 'marker',
       position,
-      ...(node.startTime ? { time: { at: node.startTime } } : {}),
-      source: { kind: 'ci-memory', memoryId: node.id },
+      ...(node.startTime && node.eventType !== PLACE_EVENT ? { time: { at: node.startTime } } : {}),
+      // With the id that it has on the device it was saved from, which may still show it.
+      source: { kind: 'ci-memory', memoryId: node.id, ...(node.sourceSystem === 'companion-atlas' && node.sourceId ? { sourceId: node.sourceId } : {}) },
       title: node.title ?? node.locationName ?? undefined,
       description: node.description ?? undefined,
       ...placeFields(node),
@@ -480,10 +487,19 @@ export function createEventInputFromStory(story: Story, opts: { shareUrl?: strin
 
 const NOT_CONFIRMED = 'Companion Memory did not confirm the save.';
 
+/** The description that Atlas gave the event the last time. Up to 0.3.3 it did not note it. */
+function lastWords(noted: Record<string, unknown>): string {
+  const { words, story, item, mediaItem } = noted as Record<string, { description?: string } | undefined> & { words?: string };
+  return words ?? (story ?? item)?.description ?? mediaItem?.description ?? '';
+}
+
 /**
  * Save an event as it is now, whether Memory has none yet, an earlier version of it, or one that the
  * person deleted there: saving it again asks for it back. Rejects unless Memory confirmed all of it,
  * because an earlier version that stayed in place looks just like a save.
+ *
+ * A description that is no longer the one Atlas wrote is the person's own. It stays, as Memory itself
+ * keeps a title, time and place that they corrected.
  *
  * @param send Sends one GraphQL operation and resolves with its `data`.
  */
@@ -491,21 +507,30 @@ export async function writeMemoryEvent(
   send: (query: string, variables: Record<string, unknown>) => Promise<unknown>,
   input: CreateEventInput,
 ): Promise<{ id: string; title?: string }> {
-  const answer = await send(CREATE_EVENT_MUTATION, { input }) as {
-    createEvent?: { id?: string; title?: string; metadata?: Record<string, unknown> | null };
+  const words = input.description ?? '';
+  const metadata = { ...input.metadata, words };
+  const answer = await send(CREATE_EVENT_MUTATION, { input: { ...input, metadata } }) as {
+    createEvent?: {
+      id?: string; title?: string; description?: string | null; eventType?: string | null;
+      metadata?: Record<string, unknown> | null;
+    };
   } | null;
-  const { id, title, metadata: noted } = answer?.createEvent ?? {};
+  const { id, title, description, eventType, metadata: noted } = answer?.createEvent ?? {};
   if (!id) throw new Error(NOT_CONFIRMED);
 
   // Only what `createEvent` left as it was. Memory takes a title, time or place in an update for the
-  // person's own correction, and would keep it when Atlas saves the next one. A description that the
-  // story does not have is not sent either: the person may have written one in Memory.
+  // person's own correction, and would keep it when Atlas saves the next one.
   // An update replaces all of the metadata, and Memory notes there which place it found by itself.
   // Without that note it takes the place for the person's own, and a pin moved in Atlas stays put.
+  const there = description ?? '';
+  const event = {
+    id,
+    ...(there !== words && there === lastWords(noted ?? {}) ? { description: words } : {}),
+    ...(eventType && eventType !== input.eventType ? { eventType: input.eventType } : {}),
+    metadata: { ...noted, ...metadata },
+  };
   const update = async () => {
-    const written = await send(UPDATE_EVENT_MUTATION, {
-      input: { id, description: input.description, metadata: { ...noted, ...input.metadata } },
-    }) as { updateEvent?: { id?: string } | null } | null;
+    const written = await send(UPDATE_EVENT_MUTATION, { input: event }) as { updateEvent?: { id?: string } | null } | null;
     return !!written?.updateEvent?.id;
   };
   if (!await update()) {

@@ -13,7 +13,7 @@ import { buildScrapbookStory, curateJourney, scrapbookId, storyEntities, type Ca
 import { useStory } from './story/useStory.js';
 import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
-import { drawnByTools, filePlaces, isFilePlace, isHidden } from './story/filePlaces.js';
+import { drawnByTools, filePlaces, isFilePlace, isHidden, withoutDrawn } from './story/filePlaces.js';
 import { isPin } from './renderers/filePins.js';
 import { northUp, tiltView } from './renderers/turnView.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
@@ -83,6 +83,7 @@ import { rememberShortcuts, shortcutsEnabled } from './ui/shortcuts.js';
 import { watchCreditHeight } from './ui/creditHeight.js';
 import { useMediaQuery } from './ui/useMediaQuery.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
+import { readItems } from './authoring/persist.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
 import { adjacentMemory, awayFrom, canLocate, fingerprint, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
 import { cameraFromPose, poseFromCamera } from './authoring/camera.js';
@@ -214,9 +215,14 @@ export function AtlasApp() {
   const files = useImported(isSample && chrome.interop);
   const imported = useMemo(() => isSample && !mine
     ? { ...files, items: [], layers: [], files: files.files.filter((file) => file.error) } : files, [files, isSample, mine]);
+  /** What came from their Memory. Their drawings are saved there too, and are on the globe already. */
+  const memoryStory = useMemo(() => {
+    const found = memImport?.story ?? (source === 'memory' ? loadedStory : null);
+    return found && withoutDrawn(found, readItems(memory?.url ?? null));
+  }, [memImport, source, loadedStory, memory?.url]);
   const { baseStory, importedItems, stories, hasLocalFiles, usingLocalStory } = useMemo(
-    () => resolveImportedStory(memImport?.story ?? loadedStory, isSample && !memImport, imported.files, onMyMap),
-    [memImport, loadedStory, isSample, imported, onMyMap],
+    () => resolveImportedStory(memoryStory ?? loadedStory, isSample && !memImport, imported.files, onMyMap),
+    [memoryStory, loadedStory, isSample, memImport, imported, onMyMap],
   );
   const displaySample = isSample && !memImport && !onMyMap;
   /** Somebody else's story, opened from a link. */
@@ -1127,7 +1133,7 @@ export function AtlasApp() {
       returnTime.current = opened.timeMs ?? Date.parse(saved.timeline?.start ?? '');
       introDone.current = false;
       journeyMapRef.current = new Map(saved.scenes.map(sc => [sc.id, sc.id.replace(/^sb-/, '')]));
-      setJourney(saved);
+      setJourney(withoutDrawn(saved, drawn.current));
     }).catch(() => { if (live) setHandoffError('Could not reopen the local scrapbook.'); });
     return () => { live = false; };
   }, [loadedStory, source, opened.timeMs, memory]);
@@ -1286,7 +1292,8 @@ export function AtlasApp() {
     stopMotion();
     reachedEnd.current = false;
     setPlaybackRate(1);
-    setJourney(s);
+    // The drawing tools show what they have here, also while a journey plays.
+    setJourney(withoutDrawn(s, drawn.current));
     // Only one drawer can be open at once now, so "close whichever of these
     // sent us here" is just "close whatever is open".
     setOpenDrawer(null);
@@ -1767,18 +1774,19 @@ export function AtlasApp() {
     return () => stops.forEach((stop) => stop());
   }, []);
   const importedIds = useMemo(() => {
+    if (journey) return importedOverlayIds(journey.items ?? [], journey, model?.memories ?? []);
     // What the author of a linked story drew is with the drawing tools.
     const shared = sharedStory && loadedStory
       ? storyEntities(loadedStory).filter((item) => item.source?.kind !== 'manual') : [];
-    return importedOverlayIds([...shared, ...importedItems], baseStory, baseModel?.memories ?? []);
-  }, [sharedStory, loadedStory, importedItems, baseStory, baseModel]);
+    return importedOverlayIds([...memoryStory?.items ?? [], ...shared, ...importedItems], baseStory, baseModel?.memories ?? []);
+  }, [journey, model, sharedStory, loadedStory, memoryStory, importedItems, baseStory, baseModel]);
   const drawnTwice = useSameSet(useMemo(
-    () => story ? drawnByTools(story, draw.items, journey ?? (isSample ? null : loadedStory)) : new Set<string>(),
+    () => story ? drawnByTools(story, draw.items, journey || isSample ? null : loadedStory) : new Set<string>(),
     [story, draw.items, journey, isSample, loadedStory]));
-  /** What came from files or a linked story and is no memory. */
+  /** What came from files, a Memory, a linked story or a saved journey and is no memory. */
   const otherPlaces = useMemo(
-    () => story && !journey ? filePlaces(story, importedIds.filter((id) => !drawnTwice.has(id))) : [],
-    [story, journey, importedIds, drawnTwice]);
+    () => story ? filePlaces(story, importedIds.filter((id) => !drawnTwice.has(id))) : [],
+    [story, importedIds, drawnTwice]);
   /** The ones that are not switched off. */
   const shownPlaces = useMemo(
     () => otherPlaces.filter((place) => !isHidden(place.item, hiddenCategories)), [otherPlaces, hiddenCategories]);
@@ -1892,9 +1900,8 @@ export function AtlasApp() {
   /** The story with the drawn shapes and layers. */
   const drawnStory = useMemo(() => {
     // Their own work replaces what has the same id, and a file can use that id for something else.
-    const base = !story ? story
-      : journey ? { ...story, items: story.items?.filter((item) => item.source?.kind !== 'manual') }
-        : usingLocalStory ? withOwnIds(story, idsOf(draw.items, sceneControl.scenes), 'file') : story;
+    const base = story && !journey && usingLocalStory
+      ? withOwnIds(story, idsOf(draw.items, sceneControl.scenes), 'file') : story;
     // `story` is still nullable here — the loading/error guards sit below.
     // `toStory` returns its argument unchanged when the stack is empty, so a
     // user with no layers keeps today's object identity and the viewer does not
@@ -1919,7 +1926,7 @@ export function AtlasApp() {
       if (hasUnsavedLocalView && loadedStory && drawnStory && exportStory) {
         // The editor export also contains unchecked scenes. In a running
         // journey, hand off only what the reader chose.
-        const selected = journey ? withLocalScrapbookPhotos(journey, journeyMedia.current) : exportStory;
+        const selected = journey ? withLocalScrapbookPhotos(drawnStory, journeyMedia.current) : exportStory;
         await writeLocalHandoff(loadedStory, source, selected, memory);
       } else {
         clearLocalHandoff();
@@ -2226,7 +2233,7 @@ export function AtlasApp() {
               setFollowTravel(v => !v);
             } : undefined} />
         )}
-        {!journey && memImport && model.memories.length === 0 && (
+        {!journey && memImport && !storyEntities(memImport.story).length && (
           <div className="atlas-journey-chip" role="status">
             <span>That import matched nothing with coordinates. Widen the range or the area.</span>
             <button onClick={clearImport}>Clear import</button>

@@ -16,6 +16,7 @@
  *     `{errors:[…]}` body**.
  *   - `createEvent` has one row for each (sourceSystem, sourceId). Sent again, it answers with
  *     that row, and brings only its title, times and place up to date.
+ *   - `updateEvent` takes an empty description for a wish to clear it, and a missing one for none.
  *   - Memory links an event to a place by itself, and notes that in the `metadata`. A link without
  *     the note is the person's own choice, so the place then stays as it is.
  *   - A deleted row stays, out of sight: `createEvent` still answers with it, `updateEvent`
@@ -116,12 +117,13 @@ function matches(e: FakeEvent, v: Record<string, unknown>): boolean {
 
 /** The `EventType` projection, minus anything the selection didn't ask for. */
 function project(e: FakeEvent, query: string): unknown {
-  const { eventType, metadata, sourceId: _sourceId, deleted: _deleted, ...rest } = e;
+  const { eventType, metadata, sourceId, deleted: _deleted, ...rest } = e;
   return {
     node: {
       __typename: 'EventType',
       ...rest,
       ...(/^\s*eventType$/m.test(query) ? { eventType: eventType ?? 'event' } : {}),
+      ...(/^\s*sourceId$/m.test(query) ? { sourceId: sourceId ?? null } : {}),
       ...(/\bmetadata\b/.test(query) ? { metadata: metadata ?? null } : {}),
     },
     cursor: `c:${e.id}`,
@@ -199,13 +201,16 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
       }
       return send(200, { data: { createEvent: {
         id: row.id, title: row.title, startTime: row.startTime, ...(wantsMetadata ? { metadata: row.metadata } : {}),
+        ...(/\bdescription\b/.test(query) ? { description: row.description ?? null } : {}),
+        ...(/\beventType\b/.test(query) ? { eventType: row.eventType } : {}),
       } } });
     }
 
     if (isUpdateEvent) {
-      const { id, description, metadata } = variables.input as FakeEvent;
+      const { id, description, eventType, metadata } = variables.input as FakeEvent;
       const row = state.events.find((e) => e.id === id && !e.deleted);
       if (row && description != null) row.description = description.trim() ? description : undefined;
+      if (row && eventType) row.eventType = eventType;
       if (row && metadata) row.metadata = metadata;
       return send(200, { data: { updateEvent: row ? { id } : null } });
     }

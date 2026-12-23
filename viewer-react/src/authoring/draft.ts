@@ -390,7 +390,7 @@ export function finishDraft(draft: DraftState, opts: FinishOptions): DraftResult
     ...(opts.title ? { title: opts.title } : {}),
     ...(opts.description ? { description: opts.description } : {}),
     ...(opts.time ? { time: opts.time } : {}),
-    source: { kind: 'manual' as const },
+    source: { kind: 'manual' as const, drawnAt: new Date().toISOString() },
   };
 
   switch (mode) {

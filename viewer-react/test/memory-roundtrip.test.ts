@@ -9,7 +9,7 @@
  * survive and the parts that provably don't.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STORY_SCHEMA_ID, buildScrapbookStory, loadStory, type Item, type Story } from '@companion-atlas/story';
+import { STORY_SCHEMA_ID, buildScrapbookStory, loadStory, timelineBounds, type Item, type Story } from '@companion-atlas/story';
 import { fetchMemoryStory, saveStoryToMemory } from '../src/memory/client.js';
 import { exportStoryToMemory, planExport, placesFromStory } from '../src/memory/export.js';
 import { importFromMemory, resetMemoryCapabilities } from '../src/memory/import.js';
@@ -125,7 +125,7 @@ describe('export: the plan (pure, no network)', () => {
       return { title, description };
     };
     // Memory shows both, so words that fit in the title are not said twice.
-    expect(words({ text: NOTE })).toEqual({ title: NOTE, description: '' });
+    expect(words({ text: NOTE })).toEqual({ title: NOTE, description: undefined });
     expect(words({ text: 'Dinner\r\nWe waited an hour.\n' })).toEqual({ title: 'Dinner', description: 'Dinner\r\nWe waited an hour.' });
     expect(words({ title: 'Dinner', text: NOTE })).toEqual({ title: 'Dinner', description: NOTE });
     const long = words({ text: '🍜'.repeat(200) });
@@ -259,6 +259,74 @@ describe('story → memory → story', () => {
     // Cut down to one line, it does not keep the words it had.
     await exportStoryToMemory({ url: mem.url }, withNote(story, 'Adler'));
     expect(await next()).toContainEqual({ title: 'Adler', description: undefined });
+
+    // What the person writes about it in Memory stays, whatever Atlas saves later.
+    mem.events.find((row) => row.sourceId === 'pacific-journey:note-1')!.description = 'With Anna.';
+    await exportStoryToMemory({ url: mem.url }, withNote(story, `Adler\n${NOTE}`));
+    expect(await next()).toContainEqual({ title: 'Adler', description: 'With Anna.' });
+  });
+
+  it('gives a note without a date the day it was drawn, and shows it as a place without one', async () => {
+    mem = await startFakeMemory();
+    const position = { lat: 37.8, lon: -122.4 };
+    const note: Item = {
+      id: 'draw-note-3f9a2c01', type: 'note', text: 'Meet here', position, source: { kind: 'manual', drawnAt: '2026-05-04T10:00:00.000Z' },
+    };
+    const old: Item = { id: 'draw-marker-1', type: 'marker', title: 'Blue door', position, source: { kind: 'manual' } };
+    const story = { ...sampleStory(), media: [], items: [note, old] };
+    const before = new Date().toISOString();
+    const saved = await exportStoryToMemory({ url: mem.url }, story);
+
+    const [first, second] = mem.events;
+    expect([first!.eventType, second!.eventType]).toEqual(['atlas-place', 'atlas-place']);
+    expect(first!.startTime).toBe('2026-05-04T10:00:00.000Z');
+    expect(second!.startTime! >= before).toBe(true);
+    expect(saved.lossy).toContainEqual(expect.stringContaining('on the day you drew or saved them'));
+
+    const shown = (await fetchMemoryStory({ url: mem.url })).items!;
+    expect(shown.map(({ title, time, source }) => [title, time, source?.sourceId]).sort()).toEqual([
+      ['Blue door', undefined, 'pacific-journey:draw-marker-1'], ['Meet here', undefined, 'drawing:draw-note-3f9a2c01'],
+    ]);
+    // Imported, each is again what it was.
+    expect((await importFromMemory({ url: mem.url })).story.items).toEqual([note, old]);
+
+    // Up to 0.3.3 it was a memory of the day on which the story begins.
+    first!.eventType = 'atlas-media';
+    await exportStoryToMemory({ url: mem.url }, story);
+    expect(first!.eventType).toBe('atlas-place');
+  });
+
+  it('has one event for a drawing that is in two stories', async () => {
+    mem = await startFakeMemory();
+    const note = (id: string): Item => ({ id, type: 'note', text: 'Meet here', position: { lat: 1, lon: 2 }, source: { kind: 'manual' } });
+    for (const id of ['companion-memory', 'scrapbook-2-abc']) {
+      const items = [note('draw-note-3f9a2c01'), note('draw-note-1'), note('blue-door')];
+      await exportStoryToMemory({ url: mem.url }, { ...sampleStory(), id, media: [], items });
+    }
+    // The other ids can stand for another note in another story.
+    expect(mem.events.filter((row) => row.eventType === 'atlas-place').map((row) => row.sourceId).sort()).toEqual([
+      'companion-memory:blue-door', 'companion-memory:draw-note-1', 'drawing:draw-note-3f9a2c01',
+      'scrapbook-2-abc:blue-door', 'scrapbook-2-abc:draw-note-1',
+    ]);
+  });
+
+  it('does not copy the photos of a journey, which are memories already', () => {
+    const photo = (id: string) => ({ id, title: 'Pier', timeMs: 0, lat: 1, lon: 2, media: { url: 'https://memory.test/static/1.jpg' } });
+    const journey = buildScrapbookStory([photo('mem:e1'), photo('from-a-file')]);
+    expect(planExport(journey).media.map((event) => event.sourceId)).toEqual([`${journey.id}:sb-media-from-a-file`]);
+  });
+
+  it('puts what Atlas saved on the time bar, also when the archive has other dates', async () => {
+    mem = await startFakeMemory({
+      events: [{ id: 'e1', title: 'Ferry', startTime: '2026-04-01T19:00:00.000Z', locationCoordinates: { type: 'Point', coordinates: [-122.4, 37.8] } }],
+    });
+    await exportStoryToMemory({ url: mem.url }, sampleStory());
+    const { story } = await importFromMemory({ url: mem.url });
+    expect(timelineBounds(story)).toEqual({ start: '2019-06-01T02:00:00.000Z', stop: '2026-04-01T19:00:00.000Z' });
+  });
+
+  it('says nothing about dates where everything has one', () => {
+    expect(planExport(sampleStory()).lossy.join(' ')).not.toContain('needs a date');
   });
 
   it('round-trips a story whose entities all came from memory', async () => {

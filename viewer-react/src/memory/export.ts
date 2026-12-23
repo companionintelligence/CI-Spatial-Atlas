@@ -12,7 +12,7 @@
  *
  * CI-Server has one event for each (sourceSystem, sourceId), so exporting twice
  * updates it and does not duplicate it, and one that was deleted there comes
- * back (`writeEvent`, client.ts). Three event shapes leave here:
+ * back (`writeEvent`, client.ts). Four event shapes leave here:
  *
  *   `atlas-story`  one per story. `metadata.story` is the whole canonical
  *                  document, which is what makes the round-trip lossless for
@@ -21,6 +21,8 @@
  *   `atlas-media`  one per authored located entity. `metadata.item` is the
  *                  canonical `Item`, so a re-import restores the media URL and
  *                  place that `createEvent` itself has no fields for.
+ *   `atlas-place`  the same for an entity without a date, such as a note. It is
+ *                  no memory of the day that its event has.
  *   (places)       carried inside the story event's `metadata.places` by
  *                  default; optionally *also* written as real Place rows, see
  *                  `createPlaces` — which is off by default and unverified.
@@ -56,14 +58,15 @@
  */
 import {
   createEventInputFromStory,
+  PLACE_EVENT,
   storyEntities,
-  timelineBounds,
   type CreateEventInput,
   type Item,
   type MediaItem,
   type Place,
   type Story,
 } from '@companion-atlas/story';
+import { isUniqueId } from '../authoring/store.js';
 import { memoryGraphQL, writeEvent, type MemorySource } from './client.js';
 import { isSchemaGap } from './import.js';
 
@@ -150,9 +153,14 @@ export interface MemoryExportPlan {
  *  place a second pin on the same spot for the same memory. */
 const isDerived = (id: string) => id.endsWith('#derived');
 
-/** Was this entity already in Companion Memory before Atlas touched it? */
+/** Was this entity already in Companion Memory before Atlas touched it? A journey gives its photos ids of its own. */
 function isFromMemory(item: Item, media?: MediaItem): boolean {
-  return item.source?.kind === 'ci-memory' || !!item.source?.memoryId || !!media?.sourceMemoryId;
+  return item.source?.kind === 'ci-memory' || !!item.source?.memoryId || !!media?.sourceMemoryId || item.id.startsWith('sb-media-mem:');
+}
+
+/** What tells its event from the others. A drawing has one, however many stories show it. */
+function sourceIdOf(item: Item, story: Story): string {
+  return item.source?.kind === 'manual' && isUniqueId(item.id) ? `drawing:${item.id}` : `${story.id}:${item.id}`;
 }
 
 function positionOf(item: Item): { lat: number; lon: number } | undefined {
@@ -171,6 +179,12 @@ function timeOf(item: Item): string | undefined {
   return undefined;
 }
 
+/** When something without a date of its own was drawn, if that is known. */
+function drawnAt(item: Item): string | undefined {
+  const at = item.source?.drawnAt;
+  return typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : undefined;
+}
+
 /** The first line of a note, short enough to be its title. */
 function firstLine(text: string): string {
   const line = [...text.split(/\r?\n/, 1)[0]!];
@@ -185,21 +199,18 @@ function wordsOf(item: Item, source?: MediaItem): Pick<CreateEventInput, 'title'
 
   const text = item.text.trim();
   const name = title || firstLine(text);
-  // Empty, not left out: a note that was cut down to its title must not keep the longer text it had.
-  return { title: name || undefined, description: text && text !== name ? text : description ?? '' };
+  return { title: name || undefined, description: text && text !== name ? text : description };
 }
 
 /**
  * Build every `createEvent` input an export would send, without sending any.
  *
- * Anything skipped is reported rather than dropped: an entity with no
- * coordinates or no time cannot become a CI-Server event (both columns are
- * required), and silently losing it is how an export comes back missing three
- * pins that nobody can account for.
+ * Anything skipped is reported rather than dropped: silently losing an entity is
+ * how an export comes back missing three pins that nobody can account for.
  */
 export function planExport(story: Story, opts: MemoryExportOptions = {}): MemoryExportPlan {
   const mode = opts.media ?? 'authored';
-  const bounds = timelineBounds(story);
+  const now = new Date().toISOString();
   const mediaById = new Map((story.media ?? []).map((m) => [m.id, m]));
   const places = opts.includePlaces === false ? [] : (opts.places ?? placesFromStory(story));
 
@@ -216,23 +227,18 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
       }
       const position = positionOf(item);
       if (!position) { skipped.push({ id: item.id, reason: 'it has no place on the map' }); continue; }
-      // `startTime` is NOT NULL server-side. Falling back to the story's own
-      // start keeps an undated entity placeable instead of dropping it; it is a
-      // real (documented) approximation, not a true capture time.
-      const startTime = timeOf(item) ?? bounds.start;
+      const time = timeOf(item);
 
       events.push({
         ...wordsOf(item, source),
-        eventType: 'atlas-media',
-        startTime,
+        eventType: time ? 'atlas-media' : PLACE_EVENT,
+        startTime: time ?? drawnAt(item) ?? now,
         endTime: typeof item.time === 'object' ? item.time?.end ?? item.time?.stop : undefined,
         locationName: item.placeName ?? source?.locationName ?? undefined,
         locationCoordinates: { type: 'Point', coordinates: [position.lon, position.lat] },
         sourceType: 'media',
         sourceSystem: 'companion-atlas',
-        // Story-scoped so the same media in two stories stays two rows, and so
-        // re-exporting the same story updates rather than duplicates.
-        sourceId: `${story.id}:${item.id}`,
+        sourceId: sourceIdOf(item, story),
         metadata: {
           atlas: 'media',
           storyId: story.id,
@@ -267,6 +273,9 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
     'Companion Memory shows the story at one place. The whole trip comes back when you open it in Atlas.',
     'Routes and camera moves are kept for Atlas. Other apps will not show them.',
   ];
+  if (events.some((event) => event.eventType === PLACE_EVENT)) {
+    lossy.push('Companion Memory needs a date for everything. Notes and places without one are listed there on the day you drew or saved them.');
+  }
   if (mode === 'authored' && skipped.some((s) => s.reason.startsWith('already a Companion Memory'))) {
     lossy.push('Memories that came from Companion Memory were not saved again, so this copy is not complete on its own.');
   }

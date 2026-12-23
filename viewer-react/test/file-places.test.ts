@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { Item, Place, Story } from '@companion-atlas/story';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
-import { drawnByTools, filePlaces, isHidden, kindOfPlace, placeLine, type FilePlace } from '../src/story/filePlaces.js';
+import { drawnByTools, filePlaces, isHidden, kindOfPlace, placeLine, withoutDrawn, type FilePlace } from '../src/story/filePlaces.js';
 import { AtlasJournal } from '../src/ui/AtlasJournal.js';
 import { PlaceCard } from '../src/ui/PlaceCard.js';
 import { all, mount, words } from './mount.js';
@@ -88,6 +88,45 @@ describe('what the drawing tools draw already', () => {
     const linked = story([note, cafe]);
     expect([...drawnByTools(linked, [note], linked)]).toEqual(['draw-note-1']);
     expect([...drawnByTools(linked, [], linked)]).toEqual(['draw-note-1']);
+  });
+});
+
+describe('what comes from a Memory', () => {
+  const drawing = (id: string, text: string, position = at) =>
+    ({ id, type: 'note', text, position, source: { kind: 'manual' } }) as unknown as Item;
+  const mine = drawing('draw-note-3f9a2c01', 'Meet at noon');
+  const texts = (from: Story, drawn: Item[]) => withoutDrawn(from, drawn).items!.map((item) => [item.id, 'text' in item ? item.text : item.title]);
+
+  it('keeps the drawings of another device', () => {
+    const journey = story([mine, cafe]);
+    expect(withoutDrawn(journey, [])).toBe(journey);
+    expect(withoutDrawn(journey, [drawing('draw-note-77aa00bb', 'Something else')])).toBe(journey);
+  });
+
+  it('leaves out the ones of this device, also when they were changed since', () => {
+    expect(texts(story([mine, cafe]), [mine])).toEqual([['cafe', 'Harbor cafe']]);
+    expect(texts(story([mine, cafe]), [drawing(mine.id, 'Meet at one', { lat: 1, lon: 2 })])).toEqual([['cafe', 'Harbor cafe']]);
+  });
+
+  it('does not take somebody else\u2019s first note for one\u2019s own, which had the same id up to 0.3.3', () => {
+    const [here, there] = [drawing('draw-note-1', 'Mine'), drawing('draw-note-1', 'Theirs', { lat: 1, lon: 2 })];
+    const scene = { id: 's', title: 'S', itemIds: ['draw-note-1'] };
+    const journey = withoutDrawn(story([there], { scenes: [scene] } as unknown as Partial<Story>), [here]);
+    expect(journey.items!.map(({ id }) => id)).toEqual(['draw-note-1-saved']);
+    expect(journey.scenes[0]!.itemIds).toEqual(['draw-note-1-saved']);
+    expect(texts(story([here]), [here])).toEqual([]);
+  });
+
+  it('leaves out an event that is a saved drawing of this device', () => {
+    const event = (sourceId: string, position = at) =>
+      ({ id: 'mem:e1', type: 'marker', title: 'Meet at noon', position, source: { kind: 'ci-memory', memoryId: 'e1', sourceId } }) as unknown as Item;
+    const kept = (item: Item, drawn: Item) => withoutDrawn(story([item]), [drawn]).items!.length;
+    expect(kept(event(`companion-memory:${mine.id}`, { lat: 1, lon: 2 }), mine)).toBe(0);
+    expect(kept(event('companion-memory:draw-note-77aa00bb'), mine)).toBe(1);
+    // Two devices that counted have one event for both notes, the one that was saved last.
+    const first = drawing('draw-note-1', 'Mine');
+    expect(kept(event('companion-memory:draw-note-1'), first)).toBe(0);
+    expect(kept(event('companion-memory:draw-note-1', { lat: 1, lon: 2 }), first)).toBe(1);
   });
 });
 

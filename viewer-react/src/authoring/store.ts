@@ -49,10 +49,13 @@ export interface AuthoringSelection {
 /**
  * An id for a new drawn item, such as `draw-polygon-3f9a2c01`. It names the type
  * because people read these ids in `Scene.itemIds` and in a KML `<Placemark id>`.
- * Up to 0.3.3 they were counted (`draw-polygon-1`), so two maps had the same ones.
  */
 export const newItemId = (type: Item['type'], existing: Iterable<string>, prefix = 'draw'): string =>
   randomId(`${prefix}-${type}-`, existing);
+
+/** Whether `newItemId` made it, so that nothing else has it. Up to 0.3.3 the ids of drawings were counted,
+ *  and everybody's first note is `draw-note-1`. */
+export const isUniqueId = (id: string): boolean => /^draw-[a-z]+-[0-9a-f]{8,}$/.test(id);
 
 /** Every id a story already uses, across both entity forms. */
 export function storyIds(story: Story | null | undefined, extra: Item[] = []): string[] {

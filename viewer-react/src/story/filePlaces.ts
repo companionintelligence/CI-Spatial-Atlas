@@ -1,6 +1,6 @@
 import { storyEntities, type GeoPoint, type Item, type Place, type Story } from '@companion-atlas/story';
 import { cropNoteLabel, itemAnchor } from '../authoring/draft.js';
-import { authoredItems } from '../authoring/store.js';
+import { authoredItems, isUniqueId } from '../authoring/store.js';
 import { idsOf, withOwnIds } from '../interop/ownIds.js';
 
 /**
@@ -57,9 +57,32 @@ export function filePlaces(story: Story, ids: readonly string[]): FilePlace[] {
   return places;
 }
 
+/** Whether an event of a Memory is this drawing, saved there. */
+function isSaved(drawing: Item, event: Item): boolean {
+  if (!event.source?.sourceId?.endsWith(`:${drawing.id}`)) return false;
+  if (isUniqueId(drawing.id)) return true;
+  const [here, there] = [itemAnchor(drawing), itemAnchor(event)];
+  return !!here && !!there && Math.abs(here.lat - there.lat) < 1e-6 && Math.abs(here.lon - there.lon) < 1e-6;
+}
+
+/**
+ * What comes from a Memory, such as a saved journey, without the drawings that this device has: the
+ * drawing tools show those and save them again. Everything else was drawn on another device.
+ */
+export function withoutDrawn(story: Story, drawn: readonly Item[]): Story {
+  if (!drawn.length || !story.items?.length) return story;
+  const here = new Set(drawn.map((item) => item.id));
+  const without = (from: Story, mine: (item: Item) => boolean): Story =>
+    from.items!.some(mine) ? { ...from, items: from.items!.filter((item) => !mine(item)) } : from;
+  // Changed since it was saved or not, it is the same drawing.
+  const others = without(story, (item) =>
+    (here.has(item.id) && isUniqueId(item.id)) || drawn.some((drawing) => isSaved(drawing, item)));
+  return without(withOwnIds(others, idsOf(drawn), 'saved'), (item) => here.has(item.id));
+}
+
 /**
  * The ids of what the story holds and the drawing tools draw as well: a copy of one's own drawings in an
- * opened export or a playing journey, and what the tools have taken over from somebody's story (`taken`).
+ * opened export, and what the tools have taken over from somebody's story (`taken`).
  */
 export function drawnByTools(story: Story, drawn: readonly Item[], taken: Story | null): Set<string> {
   const ids = new Set(taken ? authoredItems(taken).map((item) => item.id) : []);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { historyDraftScope } from '../auth/historyGrant.js';
 import { applyPhotoClocks, changePhotoClocks, readPhotoChoices, savePhotoChoices, type PhotoClock } from '../model/photoClock.js';
-import { loadStory, type Story } from '@companion-atlas/story';
+import { loadStory, timelineBounds, type Story } from '@companion-atlas/story';
 import { fetchMemoryStory, type MemorySource, type PartialMemory } from '../memory/client.js';
 import { keepMediaFresh } from '../memory/freshMedia.js';
 import { memoryScopeFromSearch } from '../memory/scope.js';
@@ -286,6 +286,8 @@ export function useStory(): {
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           s = loadStory(await res.json());
+          // Without a single date in it, its clock would stand at the start of 1970.
+          if (timelineBounds(s).stop === new Date(0).toISOString()) s.createdAt = new Date().toISOString();
           // No `?story=` and no memory source means we fell back to the bundled
           // demo. Flag it so the shell can label it rather than passing fixtures
           // off as the user's own memories.

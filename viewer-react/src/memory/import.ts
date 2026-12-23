@@ -36,6 +36,7 @@
 import {
   loadStory,
   memoryToStory,
+  PLACE_EVENT,
   readGeoJsonPoint,
   STORY_SCHEMA_ID,
   type GeoPoint,
@@ -434,7 +435,7 @@ function readMetadata(raw: unknown): Record<string, unknown> | undefined {
  *
  * They must not go through the generic media/marker mapping: an `atlas-story`
  * event would land on the globe as an anonymous pin at its anchor coordinate,
- * and an `atlas-media` event would lose its image entirely (CI-Server's
+ * and an `atlas-media` or `atlas-place` event would lose its image or shape (CI-Server's
  * `createEvent` has no media fields, so the URL lives in `metadata`). The
  * saved-story pass reconstructs both from their metadata instead.
  */
@@ -650,7 +651,7 @@ export async function importFromMemory(
       const saved = await searchPhase(
         src,
         // `hasLocation: null` — an unlocated story is still the author's story.
-        { ...filters, hasLocation: null, eventTypes: ['atlas-story', 'atlas-media'] },
+        { ...filters, hasLocation: null, eventTypes: ['atlas-story', 'atlas-media', PLACE_EVENT] },
         ctl,
         report('stories'),
         warnings,
@@ -719,7 +720,8 @@ export async function importFromMemory(
   // and not three layers away in a Cesium entity.
   let story: Story;
   try {
-    story = loadStory({ ...base, media, items });
+    // `base` knows only the dates of the archive, and what Atlas saved can have others.
+    story = loadStory({ ...base, timeline: undefined, media, items });
   } catch (e) {
     warnings.push(`Some place names and photo details are missing (${scrub(e, src)}).`);
     story = base;

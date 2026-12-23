@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY, gatewayMediaPath, mediaItemsFromMemory, memoryToStory, readGeoJsonPoint,
-  createEventInputFromStory, loadStory, storyEntities, writeMemoryEvent,
+  createEventInputFromStory, loadStory, storyEntities, timelineBounds, writeMemoryEvent,
 } from '../src/index.js';
 import atlas from './fixtures/atlas-story.json';
 
@@ -139,7 +139,10 @@ describe('memoryToStory (read path)', () => {
   });
 
   it('produces an empty (but valid) Story from a shapeless result', () => {
+    const before = new Date().toISOString();
     const story = memoryToStory({});
+    // Its clock stands at today, not at the start of 1970.
+    expect(timelineBounds(story).start >= before).toBe(true);
     expect(story.media).toEqual([]);
     expect(story.scenes).toEqual([]);
   });
@@ -177,12 +180,60 @@ describe('writeMemoryEvent', () => {
 
   it('writes what a repeated createEvent leaves as it was', async () => {
     const { asked, send } = memoryWith({ deleted: false });
+    const metadata = { ...input.metadata, words: input.description };
     expect(await writeMemoryEvent(send, input)).toEqual({ id: 'ev1', title: 'Pacific Journey' });
     expect(asked).toEqual([
-      ['createEvent', input],
+      ['createEvent', { ...input, metadata }],
       // No title, time or place: Memory would take them for the person's own, and keep them from then on.
-      ['updateEvent', { id: 'ev1', description: input.description, metadata: input.metadata }],
+      ['updateEvent', { id: 'ev1', description: input.description, metadata }],
     ]);
+  });
+
+  /** What Atlas sends as the description of an event that Memory has like this. */
+  async function sentWords(there: { description: string | null; metadata: object }, words: string | undefined) {
+    let update: Record<string, unknown> = {};
+    await writeMemoryEvent(async (query, variables) => {
+      if (query.includes('createEvent(')) return { createEvent: { id: 'ev1', ...there } };
+      update = variables.input as Record<string, unknown>;
+      return { updateEvent: { id: 'ev1' } };
+    }, { ...input, description: words });
+    expect(update.metadata).toMatchObject({ words: words ?? '' });
+    return update.description;
+  }
+
+  it('brings its own words up to date', async () => {
+    const eight = { description: 'Dinner at eight', metadata: { words: 'Dinner at eight' } };
+    expect(await sentWords(eight, 'Dinner at nine')).toBe('Dinner at nine');
+    // Memory takes an empty text for a wish to clear it.
+    expect(await sentWords(eight, undefined)).toBe('');
+    expect(await sentWords(eight, 'Dinner at eight')).toBeUndefined();
+    expect(await sentWords({ description: null, metadata: { words: '' } }, 'Dinner at nine')).toBe('Dinner at nine');
+  });
+
+  it('leaves the words that the person wrote in Memory', async () => {
+    const anna = 'With Anna at the harbor.';
+    for (const metadata of [{ words: 'Dinner at eight' }, { words: '' }, { item: { id: 'n', type: 'note' } }, {}]) {
+      expect(await sentWords({ description: anna, metadata }, 'Dinner at nine')).toBeUndefined();
+      expect(await sentWords({ description: anna, metadata }, undefined)).toBeUndefined();
+    }
+  });
+
+  it('knows what version 0.3.3 wrote, which did not note it', async () => {
+    const description = 'Dinner at eight';
+    for (const metadata of [{ story: { description } }, { item: { description } }, { item: {}, mediaItem: { description } }]) {
+      expect(await sentWords({ description, metadata }, 'Dinner at nine')).toBe('Dinner at nine');
+    }
+  });
+
+  it('changes the type of an event that is of another one now', async () => {
+    const sent: Record<string, unknown>[] = [];
+    const save = (eventType: string) => writeMemoryEvent(async (query, variables) => {
+      sent.push(variables.input as Record<string, unknown>);
+      return query.includes('createEvent(') ? { createEvent: { id: 'ev1', eventType: 'atlas-media' } } : { updateEvent: { id: 'ev1' } };
+    }, { ...input, eventType });
+    await save('atlas-place');
+    await save('atlas-media');
+    expect([sent[1]!.eventType, sent[3]!.eventType]).toEqual(['atlas-place', undefined]);
   });
 
   it('keeps what Memory has noted on the event, and nothing that Atlas wrote there earlier', async () => {
