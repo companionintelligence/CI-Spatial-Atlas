@@ -423,6 +423,26 @@ gh workflow run native-release.yml --ref main -f tag=vX.Y.Z
 gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publish=true
 ```
 
+Start the images in the same minute, without waiting for the installers:
+
+```sh
+commit=$(gh api repos/companionintelligence/ci-spatial-atlas/commits/main --jq .sha)
+gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publish=true
+gh workflow run publish-image.yml --ref main -f tag=vX.Y.Z -f commit="$commit" -f publish=true
+```
+
+The installer run creates the tag when it finishes, on the commit `main` had when it started.
+The image run builds `commit`, pushes the images as `:sha-<short>`, and adds `:vX.Y.Z` and
+`:latest` only once that tag is on the same commit. It waits up to 30 minutes after the builds:
+
+- If the installers took longer, use **Re-run failed jobs** on the image run once the tag
+  exists. Nothing is built again.
+- If the installer run failed, cancel the image run. `:latest` has not moved.
+- If `main` moved between the two commands, the tag is on another commit and the image run
+  refuses. Start it again with only `tag`.
+
+To build the images of a tag that already exists, leave `commit` out.
+
 Each release is a `vX.Y.Z` tag, and the tag must match the version in every
 `package.json`, `viewer-react/desktop` and
 `viewer-react/mobile/ios/version.xcconfig` (see the head of
