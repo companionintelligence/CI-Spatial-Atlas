@@ -228,3 +228,9 @@ describe('credits', () => {
     expect(String(element?.get)).toContain('rebuildCredit');
   });
 });
+
+describe('a layer picked from the catalog', () => {
+  it('counts as added by the user', () => {
+    for (const entry of LAYER_CATALOG) expect(layerFromCatalog(entry).addedByUser).toBe(true);
+  });
+});
