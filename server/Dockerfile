@@ -19,7 +19,9 @@
 
 # CI uses the public mirror for Docker Hub images on shared runners.
 ARG ATLAS_REGISTRY=docker.io
-FROM ${ATLAS_REGISTRY}/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
+# Runs on the build machine's own processor, not emulated: only compiled JavaScript leaves
+# this stage, and it is the same for every architecture.
+FROM --platform=$BUILDPLATFORM ${ATLAS_REGISTRY}/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/story-schema/package.json packages/story-schema/
@@ -36,6 +38,8 @@ COPY server/ server/
 RUN npm run build -w server
 
 # Production dependencies only, from the same lockfile, for the runtime stage.
+# Stays on the target architecture: this node_modules ships in the image, and a future
+# dependency may contain native code.
 FROM ${ATLAS_REGISTRY}/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./

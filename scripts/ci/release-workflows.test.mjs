@@ -1,9 +1,10 @@
-// What the release workflows do with key material, and what their gated triggers carry, checked by
-// running the workflows' own step text with the platform tools stubbed. Nothing is signed or
-// uploaded. Run by `npm run test:ci`. TEST_BASH=/bin/bash runs the steps under that shell.
+// What the release workflows do with key material, which names they give the images, and what their
+// gated triggers carry, checked by running the workflows' own step text with the platform tools
+// stubbed. Nothing is signed or uploaded. Run by `npm run test:ci`. TEST_BASH=/bin/bash runs the
+// steps under that shell.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -327,4 +328,151 @@ test('ci-local restore keeps the deploy input: the commented original declares i
   const inputs = (lines) => lines.slice(lines.indexOf('    inputs:')).join('\n');
   assert.equal(inputs(restored), inputs(live));
   assert.match(inputs(live), /\n {6}deploy:\n(?:.*\n)* {8}default: false$/);
+});
+
+// --- images built before the release tag exists ---------------------------------------------------
+
+const GIT_ENV = {
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com',
+};
+
+function git(cwd, ...args) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, ...GIT_ENV } });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+/** A stand-in for the GitHub repository (two versions on main, one on a branch) and a clone of it. */
+function repository() {
+  const dir = scratch();
+  const origin = path.join(dir, 'owner/atlas');
+  mkdirSync(origin, { recursive: true });
+  git(origin, 'init', '-q', '-b', 'main');
+  const commit = (version) => {
+    writeFileSync(path.join(origin, 'package.json'), JSON.stringify({ version }));
+    git(origin, 'add', '.');
+    git(origin, 'commit', '-q', '-m', version);
+    return git(origin, 'rev-parse', 'HEAD');
+  };
+  const old = commit('0.3.3');
+  const release = commit('0.4.0');
+  git(origin, 'checkout', '-q', '-b', 'side');
+  writeFileSync(path.join(origin, 'side'), '');
+  const side = commit('0.4.0');
+  git(origin, 'checkout', '-q', 'main');
+  const clone = path.join(dir, 'clone');
+  git(dir, 'clone', '-q', origin, clone);
+  return { dir, origin, clone, old, release, side };
+}
+
+test('an image run given a commit refuses anything that could mislabel the release', () => {
+  const check = script(step(workflow('publish-image.yml'), 'Check the commit and the tag'));
+  const repo = repository();
+  const tryIt = (COMMIT, TAG = 'v0.4.0') => {
+    const result = run(check, repo.clone, { PATH: process.env.PATH, ...GIT_ENV, COMMIT, TAG });
+    return { ok: result.status === 0, said: result.stdout + result.stderr };
+  };
+
+  assert.equal(tryIt(repo.release).ok, true, 'a commit on main, before its tag exists');
+  assert.equal(tryIt(repo.release, 'v0.4.0-rc.1').ok, true, 'a release candidate');
+
+  const marker = path.join(repo.dir, 'ran');
+  for (const bad of [repo.release.slice(0, 12), repo.release.toUpperCase(), 'main', `${repo.release}\n`, ` ${repo.release}`, `$(touch ${marker})`, `--help; touch ${marker}`]) {
+    assert.match(tryIt(bad).said, /must be a full commit id/, JSON.stringify(bad));
+  }
+  assert.equal(existsSync(marker), false, 'the input is never run as a command');
+  for (const bad of ['main', '0.4.0', 'v0.4', 'v0.4.0/x', 'v0.4.0\nlatest']) {
+    assert.match(tryIt(repo.release, bad).said, /must be a release tag/, JSON.stringify(bad));
+  }
+  assert.match(tryIt(repo.side).said, /is not on main/);
+  assert.match(tryIt('0'.repeat(40)).said, /is not on main/);
+  assert.match(tryIt(repo.old).said, /does not match version 0\.3\.3/);
+
+  git(repo.origin, 'tag', 'v0.4.0', repo.release);
+  assert.equal(tryIt(repo.release).ok, true, 'the tag is already on this commit');
+  git(repo.origin, 'tag', '-f', 'v0.4.0', repo.old);
+  assert.match(tryIt(repo.release).said, /already exists on/);
+  // An annotated tag has an id of its own; what counts is the commit it points at.
+  git(repo.origin, 'tag', '-f', '-a', '-m', 'x', 'v0.4.0', repo.release);
+  assert.equal(tryIt(repo.release).ok, true, 'an annotated tag on this commit');
+});
+
+test('images get the version and latest only once the tag is on the commit they were built from', () => {
+  const wait = script(step(workflow('publish-image.yml'), 'Wait for the tag'));
+  const repo = repository();
+  const attempt = (sleep) => {
+    const dir = scratch();
+    const stub = tools(dir, { fake: { sleep } });
+    const result = run(wait, dir, {
+      ...stepEnv(dir, stub), ...GIT_ENV, TAG: 'v0.4.0', COMMIT: repo.release,
+      GITHUB_SERVER_URL: path.dirname(path.dirname(repo.origin)), GITHUB_REPOSITORY: 'owner/atlas',
+    });
+    return { ok: result.status === 0, said: result.stdout + result.stderr, stub };
+  };
+
+  const never = attempt('exit 0');
+  assert.equal(never.ok, false);
+  assert.match(never.said, /There is no tag v0\.4\.0 after 30 minutes/);
+  assert.equal(never.stub.args('sleep'), '15\n'.repeat(120), 'it waited 30 minutes');
+
+  // The tag appears during the first wait.
+  const appears = attempt(`git -C "${repo.origin}" tag v0.4.0 ${repo.release}`);
+  assert.equal(appears.ok, true, appears.said);
+  assert.equal(appears.stub.args('sleep'), '15\n');
+
+  git(repo.origin, 'tag', '-f', 'v0.4.0', repo.old);
+  const elsewhere = attempt('exit 0');
+  assert.equal(elsewhere.ok, false);
+  assert.match(elsewhere.said, /but these images were built from/);
+});
+
+test('a run given a commit pushes only the commit name; an ordinary run pushes what it always did', () => {
+  const steps = workflow('publish-image.yml').split(/^      - name: /m).filter((text) => text.startsWith('Compute tags\n'));
+  assert.equal(steps.length, 2, 'the viewer and the API each compute their tags');
+  const repo = repository();
+  git(repo.clone, 'checkout', '-q', repo.release);
+  const short = git(repo.clone, 'rev-parse', '--short', 'HEAD');
+  for (const text of steps) {
+    const tags = (INPUT_TAG, COMMIT, GITHUB_REF) => {
+      const output = path.join(scratch(), 'output');
+      const result = run(script(text), repo.clone, {
+        PATH: process.env.PATH, ...GIT_ENV, IMAGE_NAME: 'reg/img', GITHUB_OUTPUT: output, INPUT_TAG, COMMIT, GITHUB_REF,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return /^tags=(.*)$/m.exec(readFileSync(output, 'utf8'))[1];
+    };
+    const sha = `reg/img:sha-${short}`;
+    assert.equal(tags('v0.4.0', repo.release, 'refs/heads/main'), sha);
+    assert.equal(tags('v0.4.0', '', 'refs/heads/main'), `${sha},reg/img:v0.4.0,reg/img:latest`);
+    assert.equal(tags('feat/x', '', 'refs/heads/feat/x'), `${sha},reg/img:feat-x`);
+  }
+});
+
+test('naming the images points both at the digests that were pushed, and stops without one', () => {
+  const name = script(step(workflow('publish-image.yml'), 'Add the version and latest'));
+  const viewer = `sha256:${'a'.repeat(64)}`;
+  const api = `sha256:${'b'.repeat(64)}`;
+  const attempt = (GITHUB_REF, API_DIGEST = api) => {
+    const dir = scratch();
+    const stub = tools(dir, { fake: { docker: '' } });
+    const result = run(name, dir, { ...stepEnv(dir, stub), TAG: 'v0.4.0', VIEWER_DIGEST: viewer, API_DIGEST, GITHUB_REF });
+    return { ok: result.status === 0, calls: stub.args('docker') };
+  };
+  const image = (part, digest, names) =>
+    `buildx imagetools create ${names.map((n) => `--tag ghcr.io/companionintelligence/companion-atlas-${part}:${n} `).join('')}ghcr.io/companionintelligence/companion-atlas-${part}@${digest}\n`;
+  for (const [ref, names] of [['refs/heads/main', ['v0.4.0', 'latest']], ['refs/heads/other', ['v0.4.0']]]) {
+    const done = attempt(ref);
+    assert.equal(done.ok, true);
+    assert.equal(done.calls, image('viewer', viewer, names) + image('api', api, names));
+  }
+  assert.equal(attempt('refs/heads/main', '').ok, false);
+});
+
+test('the commit input reaches the image workflow only as an expression, never inside a script', () => {
+  const text = workflow('publish-image.yml');
+  const uses = text.split('\n').filter((line) => line.includes('inputs.commit'));
+  assert.ok(uses.length > 0);
+  for (const line of uses) assert.match(line, /^ +(if|ref|COMMIT): /, line);
 });
