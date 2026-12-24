@@ -1,5 +1,8 @@
 import { particleField } from './precipitation.js';
 import * as Cesium from 'cesium';
+import { mountGpuPrecipitation } from './gpuPrecipitation.js';
+import { lightning } from './lightning.js';
+import type { SkyStage } from './sky/skyStage.js';
 import type { HistoricalAtmospherePreset } from './historicalAtmosphere.js';
 
 /** Local weather fades out on departure. Distances are measured to the
@@ -9,7 +12,7 @@ export function weatherWeight(distance: number, inner = 30_000, outer = 260_000)
   return t * t * (3 - 2 * t);
 }
 
-/** A light lens effect close to the ground. Hourly totals control density,
+/** The canvas version, for browsers without WebGPU. A light lens effect close to the ground. Hourly totals control density,
  * not exact timing or measured particle velocities. Draw only during nearby
  * rain or snow and never cover the viewer controls or intercept a gesture. */
 function precipitation(viewer: Cesium.Viewer, preset: HistoricalAtmospherePreset) {
@@ -84,7 +87,7 @@ function precipitation(viewer: Cesium.Viewer, preset: HistoricalAtmospherePreset
 
 export function mountLocalWeather(
   viewer: Cesium.Viewer, preset: HistoricalAtmospherePreset, lat: number, lon: number,
-  reducedMotion: boolean, sunLighting: boolean,
+  reducedMotion: boolean, sunLighting: boolean, stage: SkyStage | null = null,
 ): () => void {
   const { scene } = viewer;
   const { skyAtmosphere: sky, fog, globe } = scene;
@@ -96,7 +99,8 @@ export function mountLocalWeather(
   const light = new Cesium.SunLight();
   const target = Cesium.Cartesian3.fromDegrees(lon, lat);
   const enu = Cesium.Transforms.eastNorthUpToFixedFrame(target);
-  const clouds = preset.cloudCover > 0.15
+  // Billboards stand in for the marched clouds where the sky pass cannot run.
+  const clouds = !stage && preset.cloudCover > 0.15
     ? scene.primitives.add(new Cesium.CloudCollection({ noiseDetail: 8, show: false })) : null;
   if (clouds) {
     // Deterministic golden-angle spacing leaves the stop itself visible.
@@ -117,8 +121,17 @@ export function mountLocalWeather(
       });
     }
   }
-  const particles = !reducedMotion && preset.precipitation.intensity > 0
-    ? precipitation(viewer, preset) : null;
+  let particles: { draw(weight: number): void; destroy(): void } | null = null;
+  let disposed = false;
+  if (!reducedMotion && preset.precipitation.intensity > 0) {
+    void mountGpuPrecipitation(viewer, preset, enu).catch(() => null).then((layer) => {
+      if (disposed || viewer.isDestroyed()) { layer?.destroy(); return; }
+      particles = layer ?? precipitation(viewer, preset);
+      scene.requestRender();
+    });
+  }
+  stage?.setLocal({ preset, lat, lon, still: reducedMotion });
+  const storm = stage && preset.thunder && !reducedMotion ? lightning() : null;
   let lastWeight = -1;
   const remove = scene.preRender.addEventListener(() => {
     const distance = Cesium.Cartesian3.distance(viewer.camera.positionWC, target);
@@ -126,8 +139,13 @@ export function mountLocalWeather(
     // A normal story arrival sits 12–18 km above its site. Retain a light
     // trace of the weather there and fade it before the regional overview.
     particles?.draw(weatherWeight(distance, 2_000, 34_000));
+    if (storm && stage && weight > 0) {
+      const bolt = storm(performance.now());
+      stage.flash(bolt.strength, bolt.east, bolt.north);
+    }
     if (weight === lastWeight) return;
     lastWeight = weight;
+    stage?.setWeight(weight);
     if (clouds) {
       clouds.show = weight > 0;
       for (let i = 0; i < clouds.length && weight > 0; i++) {
@@ -151,8 +169,10 @@ export function mountLocalWeather(
   });
   scene.requestRender();
   return () => {
+    disposed = true;
     remove();
     particles?.destroy();
+    stage?.setLocal(null);
     if (viewer.isDestroyed()) return;
     if (clouds) scene.primitives.remove(clouds);
     if (sky) { sky.brightnessShift = stock.brightness; sky.saturationShift = stock.saturation; }

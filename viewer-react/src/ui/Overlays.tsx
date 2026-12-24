@@ -80,17 +80,33 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
     if (!viewer || viewer.isDestroyed()) { setPlaced([]); return; }
     const scene = viewer.scene;
 
+    const view = new Cesium.Matrix4(), lens = new Cesium.Matrix4();
+    const anchors = new WeakMap<AtlasMemory, Cesium.Cartesian3>();
+    let seen: AtlasMemory[] | null = null;
+    let mode: Cesium.SceneMode | undefined, lastWidth = 0, lastHeight = 0;
+
     const project = () => {
       if (viewer.isDestroyed()) return;
-      const located = memoriesRef.current.filter((m) => m.lat != null && m.lon != null);
+      const { camera } = scene;
+      const projection = camera.frustum.projectionMatrix;
+      // This runs after every frame. A still view cannot move a card.
+      if (seen === memoriesRef.current && mode === scene.mode && mode !== Cesium.SceneMode.MORPHING &&
+        lastWidth === scene.canvas.clientWidth && lastHeight === scene.canvas.clientHeight &&
+        Cesium.Matrix4.equals(view, camera.viewMatrix) && Cesium.Matrix4.equals(lens, projection)) return;
+      seen = memoriesRef.current;
+      mode = scene.mode;
+      Cesium.Matrix4.clone(camera.viewMatrix, view);
+      Cesium.Matrix4.clone(projection, lens);
       const next: { m: AtlasMemory; x: number; y: number; below: boolean }[] = [];
-      const width = scene.canvas.clientWidth;
-      const height = scene.canvas.clientHeight;
+      const width = lastWidth = scene.canvas.clientWidth;
+      const height = lastHeight = scene.canvas.clientHeight;
       const compact = width <= 760 || height <= 590;
       const cardW = compact ? 74 : 106;
       const cardH = compact ? 74 : 102;
-      for (const m of located) {
-        const carto = Cesium.Cartesian3.fromDegrees(m.lon!, m.lat!);
+      for (const m of seen) {
+        if (m.lat == null || m.lon == null) continue;
+        let carto = anchors.get(m);
+        if (!carto) anchors.set(m, carto = Cesium.Cartesian3.fromDegrees(m.lon, m.lat));
         if (!pinVisible(scene, carto)) continue;
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, carto);
         if (!win || win.x < 0 || win.x > width || win.y < 0 || win.y > height) continue;

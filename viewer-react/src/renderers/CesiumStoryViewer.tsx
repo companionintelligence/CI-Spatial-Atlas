@@ -11,6 +11,9 @@ import type { AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { weatherScenePreset } from './historicalAtmosphere.js';
 import { mountLocalWeather } from './localWeather.js';
+import { mountSkyStage, type SkyStage } from './sky/skyStage.js';
+import { skyQuality } from './sky/model.js';
+import { governFrames } from './frameGovernor.js';
 import { BASEMAPS, DEFAULT_BASEMAP, gibsTimesForWindow, offlineImagery, resolveBasemap } from './basemaps.js';
 import { selectBasemapLayers, type MountedBasemapLayers } from './basemapSelection.js';
 import { createTerrain, watchTerrainFailure } from './terrain.js';
@@ -334,7 +337,7 @@ export function frameProjection(viewer: Cesium.Viewer, mode: Cesium.SceneMode, v
 
 export function CesiumStoryViewer({
   story, memories, places = [], focusedId, basemap = DEFAULT_BASEMAP, offlinePack = null, sunLighting = false,
-  weather = null, weatherLocation = null, weatherEffects = true, mapFocus = null,
+  weather = null, weatherLocation = null, weatherEffects = true, atmosphere = true, onAtmosphere, mapFocus = null,
   buildings = false, overview = false,
   onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable, onBuildingSource, onSatelliteSource,
   onGlobeStatus, onBasemapUnavailable,
@@ -353,6 +356,10 @@ export function CesiumStoryViewer({
   /** Historical conditions for the current place and timeline moment. */
   weather?: MemoryWeather | null;
   weatherEffects?: boolean;
+  /** Draw the physical sky, clouds and night lights where the GPU can. */
+  atmosphere?: boolean;
+  /** Whether that sky is running, as opposed to Cesium's stock one. */
+  onAtmosphere?: (running: boolean) => void;
   weatherLocation?: Pick<AtlasMemory, 'lat' | 'lon'> | null;
   /** The place to preserve when a phone switches between globe and map. */
   mapFocus?: Pick<AtlasMemory, 'lat' | 'lon'> | null;
@@ -476,6 +483,7 @@ export function CesiumStoryViewer({
   const onPickPlaceRef = useRef(onPickPlace); onPickPlaceRef.current = onPickPlace;
   const onHoverRef = useRef(onHover); onHoverRef.current = onHover;
   const onInteractRef = useRef(onInteract); onInteractRef.current = onInteract;
+  const onAtmosphereRef = useRef(onAtmosphere); onAtmosphereRef.current = onAtmosphere;
   const buildingSourceRef = useRef(onBuildingSource);
   buildingSourceRef.current = onBuildingSource;
   const onBuildingsUnavailableRef = useRef(onBuildingsUnavailable);
@@ -625,21 +633,10 @@ export function CesiumStoryViewer({
       v.resolutionScale = Math.min(2, dpr) / dpr;
       v.scene.msaaSamples = 2;
 
-      // NOT enabled here, deliberately: `v.scene.requestRenderMode = true`.
-      //
-      // Removing the pins' per-frame closures made it *possible* — 580
-      // non-constant properties used to mark the scene dirty on every frame,
-      // which defeats the mode outright — and an idle globe still costs a full
-      // 24.6 ms frame forever, so the win is real and worth taking. What is
-      // missing is proof. Its failure mode is that some mutation nobody thought
-      // to follow with a `requestRender` stops appearing at all, which presents
-      // as a frozen app, and that has to be verified against a *running* render
-      // loop: the mode's gate is in the loop, not in `scene.render()`, so
-      // driving `render()` by hand cannot tell you whether it works.
-      //
-      // The `nudge()` calls below are the groundwork and are already in place;
-      // `requestRender` is a no-op while this stays off. Turning it on is one
-      // line plus a pass over every mutation site.
+      // `requestRenderMode` stays off. Its failure mode is a mutation that
+      // nobody followed with a `requestRender` never appearing, which reads as
+      // a frozen app. `governFrames` below slows an idle globe down instead,
+      // so a missed nudge costs an eighth of a second at worst.
 
       // Picking: click/hover a pin → map its id back to the AtlasMemory or Place
       // it came from, by the `mem:`/`place:` prefix each layer's entities carry.
@@ -963,6 +960,44 @@ export function CesiumStoryViewer({
     nudge(viewer); // plain property sets on `globe`; Cesium cannot see them
   }, [viewer, sunLighting]);
 
+  // ---- physical sky ----
+  // Mounted after the viewer and allowed to fail: until it resolves, and
+  // wherever it cannot run, Cesium's own atmosphere stays on.
+  const [sky, setSky] = useState<SkyStage | null>(null);
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed() || !atmosphere) return;
+    const controller = new AbortController();
+    let stage: SkyStage | null = null;
+    void mountSkyStage(viewer, controller.signal).then((next) => {
+      if (controller.signal.aborted) { next?.destroy(); return; }
+      stage = next;
+      setSky(next);
+      if ((import.meta as unknown as { env: { DEV?: boolean } }).env.DEV) {
+        (window as unknown as { __atlasSky?: SkyStage | null }).__atlasSky = next;
+      }
+      onAtmosphereRef.current?.(Boolean(next));
+    }).catch(() => { /* The stock atmosphere is still in place. */ });
+    return () => {
+      controller.abort();
+      stage?.destroy();
+      setSky(null);
+      onAtmosphereRef.current?.(false);
+    };
+  }, [viewer, atmosphere]);
+
+  useEffect(() => { sky?.setSunLit(sunLighting); }, [sky, sunLighting]);
+
+  const drifting = useRef(false);
+  drifting.current = Boolean(sky && weather && weatherEffects && !reduceMotion && sceneMode === '3d');
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed()) return;
+    return governFrames(viewer, {
+      start: skyQuality(navigator),
+      ambient: () => drifting.current,
+      onQuality: quality => sky?.setQuality(quality),
+    });
+  }, [viewer, sky]);
+
   // ---- a memory's estimated historical atmosphere ----
   // The sun's astronomical direction is still owned by viewer.clock. Archive
   // weather only adjusts its strength and places a few translucent local clouds
@@ -975,8 +1010,8 @@ export function CesiumStoryViewer({
     const preset = weatherScenePreset(weather);
     if (!weatherEffects || !preset || sceneMode !== '3d' ||
         lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
-    return mountLocalWeather(viewer, preset, lat, lon, reduceMotion, sunLighting);
-  }, [viewer, weather, weatherLocation?.lat, weatherLocation?.lon, sceneMode, weatherEffects, reduceMotion, sunLighting]);
+    return mountLocalWeather(viewer, preset, lat, lon, reduceMotion, sunLighting, sky);
+  }, [viewer, weather, weatherLocation?.lat, weatherLocation?.lon, sceneMode, weatherEffects, reduceMotion, sunLighting, sky]);
 
   // ---- Google Photorealistic 3D Tiles (buildings) ----
   // Loaded on demand, not at mount: it is a metered Google service and a heavy
