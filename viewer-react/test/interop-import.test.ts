@@ -105,6 +105,33 @@ describe('importText', () => {
     expect(overlap).toEqual([]);
   });
 
+  it('says that a story is from a newer Atlas, and that other JSON is no map', () => {
+    const story = { schema: 'companion.atlas/story@1', id: 's', title: 'S', items: [], scenes: [] };
+    expect(importText('trip.json', JSON.stringify({ ...story, schema: 'companion.atlas/story@2' })))
+      .toMatchObject({ items: [], error: expect.stringContaining('from a newer version of Atlas') });
+    // Also where the version comes after more than Atlas reads to tell what a file is.
+    expect(importText('trip.json', JSON.stringify({ note: 'x'.repeat(5000), ...story, schema: 'companion.atlas/story@12' })).error)
+      .toContain('newer version');
+    for (const text of ['{}', '[]', '{"name":"atlas","version":"1.0.0","type":"module"}', '{"schema":"else"}']) {
+      expect([text, importText('package.json', text).error]).toEqual([text, expect.stringContaining('Not a KML')]);
+    }
+    expect(importText('trip.json', JSON.stringify(story)).error).toBeUndefined();
+    expect(importText('empty.geojson', '{"type":"FeatureCollection","features":[]}').error).toBeUndefined();
+  });
+
+  it('names what is not on the globe in a story, as with latitude and longitude swapped', () => {
+    const story = (more: object) => importText('trip.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 's', title: 'S', scenes: [], ...more })).error;
+    const market = { id: 'a', type: 'marker', title: 'Fish market' };
+    expect(story({ items: [{ ...market, position: { lat: 139.7, lon: 35.7 } }] })).toMatch(/^“Fish market” is not on the globe: latitude 139.7, longitude 35.7\./);
+    expect(story({ items: [{ id: 'way', type: 'line', positions: [{ lat: 1, lon: 2 }, { lat: 100, lon: 2 }] }] })).toContain('“way” is not on the globe');
+    expect(story({ media: [{ id: 'm', kind: 'image', uri: 'https://example.test/a.jpg', caption: 'Harbor', location: { lat: 1, lon: 5000 } }] })).toContain('longitude 5000');
+    for (const camera of [{ lat: 140, lon: 10, height: 900 }, { location: { lat: 140, lon: 10 } }]) {
+      expect(story({ scenes: [{ id: 's1', title: 'Arrival', camera }] })).toContain('“Arrival” is not on the globe');
+    }
+    // One more turn around the Earth is still a place.
+    expect(story({ items: [{ ...market, position: { lat: 35.7, lon: 139.7 - 360 } }], scenes: [{ id: 's1' }] })).toBeUndefined();
+  });
+
   it('gives a file opened again the ids it had', () => {
     expect(importText('trip.kml', KML)).toEqual(importText('trip.kml', KML));
   });

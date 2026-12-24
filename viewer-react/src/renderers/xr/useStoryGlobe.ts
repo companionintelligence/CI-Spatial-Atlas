@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Place, Story } from '@companion-atlas/story';
 import { useNearbyPlaces } from '../../memory/nearbyPlaces.js';
+import { displayPlaceName } from '../../model/browse.js';
 import { deriveModel, type AtlasMemory } from '../../model/atlasModel.js';
 import { useScrapbook } from '../../scrapbook/useScrapbook.js';
 import { samplePlaceContext } from '../../story/samplePlaces.js';
@@ -75,7 +76,8 @@ export function useStoryGlobe({
       onPlaying: setPlaying,
       dataLabel: offline ? [dataLabel, 'Saved map'].filter(Boolean).join(' · ') : dataLabel,
       focusedId: focused,
-      caption: current && saved ? captionExcerpt(saved, current.title, current.whenDate) : undefined,
+      caption: current && saved
+        ? captionExcerpt(saved, current.title, current.undated ? '' : current.whenDate, displayPlaceName(current.place)) : undefined,
       note,
       onFocus: focus,
       onClearFocus: clearFocus,

@@ -1,4 +1,4 @@
-import { sceneHighlightIds, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
+import { storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
 import { placeInView } from '../authoring/camera.js';
 
 /** The id of someone's own map, and of every export of one. */
@@ -17,14 +17,14 @@ export function localStoryBase(sample: Story, now: Date = new Date()): Story {
   };
 }
 
-/** The imported items that the globe draws itself. The others have a pin: their own, as one of the
- * `memories` of the story, or that of a scene which shows them. A photo with a pin of its own is still
- * listed, for the Images checkbox. */
-export function importedOverlayIds(items: readonly Item[], story: Story | null, memories: readonly { id: string }[]): string[] {
-  const scenes = new Set(story?.scenes.filter((scene) => placeInView(scene.camera)).flatMap(sceneHighlightIds));
-  const pinned = new Set(memories.map((memory) => memory.id));
+/** The imported items that no memory stands for: neither one of their own nor that of a scene which `covered`
+ * them. A photo with a pin of its own is still listed, for the Images checkbox. */
+export function importedOverlayIds(
+  items: readonly Item[], model: { covered: ReadonlySet<string>; memories: readonly { id: string }[] } | null,
+): string[] {
+  const pinned = new Set(model?.memories.map((memory) => memory.id));
   return items
-    .filter(({ id, type }) => !scenes.has(id) && (!pinned.has(id) || type === 'photo' || type === 'video'))
+    .filter(({ id, type }) => !model?.covered.has(id) && (!pinned.has(id) || type === 'photo' || type === 'video'))
     .map((item) => item.id);
 }
 

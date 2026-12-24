@@ -42,7 +42,7 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
           <strong>No places yet</strong>
           <span>{view.memory
             ? 'Memory is connected, but none of its memories have a place on the map.'
-            : 'VR shows places with a date, tracks, lines and areas. This map has none of them.'}</span>
+            : 'VR shows photos, named places, tracks, lines and areas. This map has none of them.'}</span>
           <a className="atlas-btn primary" href={mapFromXR(window.location.href).href}>Return to map</a>
         </div>
       </div>

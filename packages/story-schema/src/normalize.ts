@@ -42,12 +42,21 @@ const NO_DATE = ['0001-01-01', '0000-01-01', '-000001-11-30', '9999-12-31', '+27
 /** A year as people write it. The one before 1 is 1 BC. */
 export const yearName = (year: number): string => (year > 0 ? String(year) : `${1 - year} BC`);
 
-/** An instant as text → epoch ms, or NaN where the text holds no date. */
+/** A time without a time zone. Databases write a space before the hour. */
+const WALL_TIME = /^((?:-?\d{4}|[+-]\d{6})(?:-\d\d){0,2})[T ](\d\d:\d\d(?::\d\d(?:\.\d+)?)?)$/;
+
+/** An instant as text → epoch ms, or NaN where the text holds no date. Without a time zone it is UTC, whoever reads it. */
 export function instantMs(text: string): number {
   // `Date` wants six digits for a year before 1, and reads -0044-03-15 as March 2044.
-  const ms = Date.parse(text.startsWith('-') ? text.replace(/^-(\d{4})(?!\d)/, '-00$1') : text);
+  const ms = Date.parse(text.replace(WALL_TIME, '$1T$2Z').replace(/^-(\d{4})(?!\d)/, '-00$1'));
   // Zero in another time zone is up to half a day away.
   return NO_DATE.some((none) => Math.abs(ms - none) < 1.5 * DAY) ? NaN : ms;
+}
+
+/** What the clocks said at a time without a time zone, as if it were UTC. Other times have an instant of their own. */
+export function wallTime(text: string): number | undefined {
+  const ms = WALL_TIME.test(text) ? instantMs(text) : NaN;
+  return Number.isNaN(ms) ? undefined : ms;
 }
 
 const timeText = (time: unknown): string | undefined =>
@@ -70,6 +79,15 @@ export function dayOnly(time: unknown): DayOnly | undefined {
   const [, text = '', month, day] = match;
   const ms = instantMs(text);
   return Number.isNaN(ms) ? undefined : { text, ms, unit: day ? 'day' : month ? 'month' : 'year' };
+}
+
+/** Where that day, month or year is over, in UTC. */
+export function dayEnd({ ms, unit }: Pick<DayOnly, 'ms' | 'unit'>): number {
+  const end = new Date(ms);
+  if (unit === 'year') end.setUTCFullYear(end.getUTCFullYear() + 1);
+  else if (unit === 'month') end.setUTCMonth(end.getUTCMonth() + 1);
+  else end.setUTCDate(end.getUTCDate() + 1);
+  return end.getTime();
 }
 
 /** "May 1, 2024", "May 2024" or "2024". */
@@ -101,13 +119,12 @@ export function resolveInstant(time: unknown, lon?: number): number {
 export const sceneInstant = (scene: Pick<Scene, 'time' | 'camera'>): number =>
   resolveInstant(scene.time, normalizeCamera(scene.camera)?.location?.lon);
 
-/** When an entity takes place. The points of a track have times of their own. */
-export function itemInstant(item: Item): number {
-  const at = 'position' in item ? item.position : 'positions' in item ? item.positions[0] : undefined;
-  return resolveInstant(item.time, at?.lon);
-}
+const placeOf = (item: Item) =>
+  ('position' in item ? item.position : 'positions' in item ? item.positions[0] : undefined);
 
-const LENGTH = { day: DAY, month: 31 * DAY, year: 366 * DAY };
+/** When an entity takes place. The points of a track have times of their own. */
+export const itemInstant = (item: Item): number => resolveInstant(item.time, placeOf(item)?.lon);
+
 const isInstant = (text: string | undefined): text is string => !!text && !dayOnly(text) && !Number.isNaN(instantMs(text));
 
 /** Resolve a story's clock bounds. Uses `timeline` when present (accepting
@@ -116,12 +133,16 @@ const isInstant = (text: string | undefined): text is string => !!text && !dayOn
 export function timelineBounds(story: StoryT): { start: string; stop: string } {
   const { start, stop = story.timeline?.end ?? start } = story.timeline ?? {};
   const end = resolveInstant(stop);
-  const times = [resolveInstant(start), end];
+  const times: number[] = [];
+  /** What has no hour: where its day begins, and the instant that stands for it. */
+  const days: { from: number; ms: number }[] = [];
   let lastDay = end;
   const add = (time: unknown, ms: number) => {
-    times.push(ms);
+    const from = dayOnly(time)?.ms;
+    if (from === undefined) { times.push(ms); return; }
+    days.push({ from, ms });
     // A story that ends at midnight still has the day that begins there, when something is on it without an hour.
-    if (ms > lastDay && (dayOnly(time)?.ms ?? Infinity) <= end) lastDay = ms;
+    if (ms > lastDay && from <= end) lastDay = ms;
   };
   for (const e of storyEntities(story)) {
     if (e.type === 'track') for (const s of e.path) times.push(instantMs(s.time));
@@ -129,23 +150,30 @@ export function timelineBounds(story: StoryT): { start: string; stop: string } {
   }
   for (const sc of story.scenes) if (sc.time) add(sc.time, sceneInstant(sc));
 
-  const finite = times.filter((t) => Number.isFinite(t));
+  const finite = [resolveInstant(start), end, ...times, ...days.map(({ ms }) => ms)].filter((t) => Number.isFinite(t));
   if (!finite.length) {
     const made = [story.createdAt, story.updatedAt].find((at) => Number.isFinite(resolveInstant(at))) ?? new Date(0).toISOString();
-    return { start: made, stop: made };
+    // Nothing on the map has a date, so this is only the light on it. That is better by day.
+    const at = storyEntities(story).map(placeOf).find((place) => place) ??
+      story.scenes.map((scene) => normalizeCamera(scene.camera)?.location).find((place) => place);
+    const light = at ? new Date(Math.floor(resolveInstant(made) / DAY) * DAY + dayHour(at.lon) * HOUR).toISOString() : made;
+    return { start: light, stop: light };
   }
   // A long track has more points than one call may have arguments, so no `Math.min(...finite)`.
   const bound = (text: string | undefined, pick: (a: number, b: number) => number): string => {
     const day = dayOnly(text);
     // A day, month or year that a story names holds all that happens on it, in every time zone.
-    const near = day
-      ? finite.filter((t) => t >= day.ms - DAY / 2 && t <= day.ms + LENGTH[day.unit] + DAY / 2)
-      : finite;
+    const near = day ? [
+      resolveInstant(text),
+      ...times.filter((t) => t >= day.ms - DAY / 2 && t <= dayEnd(day) + DAY / 2),
+      ...days.filter(({ from }) => from >= day.ms && from < dayEnd(day)).map(({ ms }) => ms),
+    ] : finite;
     return new Date(near.reduce((a, b) => pick(a, b))).toISOString();
   };
+  const exact = (text: string): string => (WALL_TIME.test(text) ? new Date(instantMs(text)).toISOString() : text);
   return {
-    start: isInstant(start) ? start : bound(start, Math.min),
-    stop: !isInstant(stop) ? bound(stop, Math.max) : lastDay > end ? new Date(lastDay).toISOString() : stop,
+    start: isInstant(start) ? exact(start) : bound(start, Math.min),
+    stop: !isInstant(stop) ? bound(stop, Math.max) : lastDay > end ? new Date(lastDay).toISOString() : exact(stop),
   };
 }
 

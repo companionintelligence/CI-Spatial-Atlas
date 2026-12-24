@@ -175,8 +175,7 @@ export const STORAGE_NOT_CONFIGURED =
   '(`docker compose up storage` provides the store locally).';
 
 export const NOT_SIGNED_IN =
-  'Uploads from this viewer are sent without a sign-in token, so the Atlas API refused the request. ' +
-  'Against a development API running with authentication disabled, uploads work without one.';
+  'The server refused this file. It takes photos and videos only with a sign-in, which Atlas does not send yet.';
 
 /**
  * Turn an HTTP status and whatever body came with it into one honest failure.

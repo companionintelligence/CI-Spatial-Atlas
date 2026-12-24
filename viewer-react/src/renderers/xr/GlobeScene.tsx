@@ -97,7 +97,7 @@ export interface JourneyControls {
 export interface GlobeSceneProps {
   story: Story;
   memories: AtlasMemory[];
-  timeline: { startMs: number; stopMs: number };
+  timeline: { startMs: number; stopMs: number; undated?: boolean };
   journey: JourneyPlayback | null;
   openingMs: number | null;
   onTime: (ms: number | null) => void;
@@ -275,12 +275,14 @@ export function GlobeScene({
   const liveMs = useRef(openingMs ?? opening.current?.timeMs ?? span.startMs);
   const lastPush = useRef(0);
   const [activeMs, setActiveMs] = useState(liveMs.current);
-  const [timeFiltered, setTimeFiltered] = useState(!!opening.current);
+  // Beside a memory without a date, no moment is chosen.
+  const openingTime = !!opening.current && !opening.current.undated;
+  const [timeFiltered, setTimeFiltered] = useState(openingTime);
   useEffect(() => {
     liveMs.current = openingMs ?? opening.current?.timeMs ?? span.startMs;
     setActiveMs(liveMs.current);
-    setTimeFiltered(!!opening.current);
-  }, [span.startMs, openingMs]);
+    setTimeFiltered(openingTime);
+  }, [span.startMs, openingMs, openingTime]);
 
   const getLiveMs = useCallback(() => liveMs.current, []);
 
@@ -297,17 +299,18 @@ export function GlobeScene({
     setTimeFiltered(true);
     setActiveMs(ms);
     onTime(ms);
+    if (span.undated) return;
     // Keep the pin, B/Y, Street View and return link on the same stop.
     const stop = journey ? activeMemoryAt(stops, ms) : nearestMemory(stops, ms);
     if (!stop || Math.abs(ms - stop.timeMs) > MEMORY_WINDOW_MS) {
       if (focusedStop) onClearFocus();
     } else if (stop !== focusedStop) onFocus(stop);
-  }, [stops, journey, focusedStop, onFocus, onClearFocus, onTime, pushEvery]);
+  }, [stops, journey, focusedStop, onFocus, onClearFocus, onTime, pushEvery, span.undated]);
 
   const selectMemoryTime = useCallback((memory: AtlasMemory) => {
     pause();
-    const next = timeForMemory(memory.timeMs, span);
-    onTime(next.instantMs);
+    const next = memory.undated ? resetHistoricalTime(span) : timeForMemory(memory.timeMs, span);
+    onTime(next.filtered ? next.instantMs : null);
     liveMs.current = next.instantMs;
     setActiveMs(next.instantMs);
     setTimeFiltered(next.filtered);
@@ -346,9 +349,9 @@ export function GlobeScene({
 
   const activeMemory = useMemo(() => {
     if (!timeFiltered) return null;
-    if (focusedStop?.timeMs === activeMs) return focusedStop;
+    if (span.undated || focusedStop?.timeMs === activeMs) return focusedStop ?? null;
     return journey ? activeMemoryAt(windowed, activeMs) : nearestMemory(windowed, activeMs);
-  }, [windowed, focusedStop, activeMs, timeFiltered, journey]);
+  }, [windowed, focusedStop, activeMs, timeFiltered, journey, span.undated]);
   const weather = useWeather(activeMemory, activeMs);
   const weatherPreset = useMemo(() => weatherScenePreset(weather), [weather]);
 
@@ -497,9 +500,9 @@ export function GlobeScene({
   }, [journey, canPlay, activeStreet, pause, takeTime, onPlaying, timeFiltered, stops, world]);
 
   const step = useCallback((direction: number) => {
-    const stop = stepStop(stops, focusedId, direction, timeFiltered ? liveMs.current : null);
+    const stop = stepStop(stops, focusedId, direction, timeFiltered && !span.undated ? liveMs.current : null);
     if (stop) travel(stop);
-  }, [stops, focusedId, timeFiltered, travel]);
+  }, [stops, focusedId, timeFiltered, span.undated, travel]);
   const toggleComfortPanel = useCallback(() => {
     cue('open');
     setShowComfort((value) => !value);
@@ -689,23 +692,24 @@ export function GlobeScene({
     const when = activeMemory?.timeZone ? civilTime(activeMs, activeMemory.timeZone)
       : { ...sun, zoneLabel: activeMemory ? 'solar' : 'UTC' };
     const days = Math.round(MEMORY_WINDOW_MS / 86_400_000);
-    const guess = activeMemory?.timeEstimated && activeMemory.timeMs === activeMs ? activeMemory : null;
+    const count = memories.length > 0
+      ? [timeCountLabel(timeFiltered && !span.undated, windowed.length, memories.length, days)] : [];
+    // Until somebody turns the sky, a map without any date has no time to show.
+    if (span.undated && !timeFiltered) return { heading: 'No dates', lines: count };
+    const guess = activeMemory?.timeEstimated && !activeMemory.undated && activeMemory.timeMs === activeMs ? activeMemory : null;
+    const time = guess ? guess.whenTime : activeMemory ? `${when.whenTime} ${when.zoneLabel} · ${sun.tod}` : `${when.whenTime} UTC`;
     return {
       heading: (guess ?? when).whenDate,
-      lines: [
-        guess ? guess.whenTime : activeMemory ? `${when.whenTime} ${when.zoneLabel} · ${sun.tod}` : `${when.whenTime} UTC`,
-        ...clockWeather(weather),
-        ...(memories.length > 0 ? [timeCountLabel(timeFiltered, windowed.length, memories.length, days)] : []),
-      ],
+      lines: [...(time ? [time] : []), ...clockWeather(weather), ...count],
     };
-  }, [activeMs, activeMemory, windowed, memories, timeFiltered, weather]);
+  }, [activeMs, activeMemory, windowed, memories, timeFiltered, weather, span.undated]);
   const [legLabel, metrics] = playbackLabel(journey, timeFiltered ? activeMs : null);
 
   const menuTime = useMemo(() => ({
     date: clock.heading,
-    filtered: timeFiltered,
+    filtered: timeFiltered && !span.undated,
     windowDays: Math.round(MEMORY_WINDOW_MS / 86_400_000),
-  }), [clock.heading, timeFiltered]);
+  }), [clock.heading, timeFiltered, span.undated]);
   const menuControls = useMemo(() => ({
     play: canPlay,
     steps: stops.length > 1,

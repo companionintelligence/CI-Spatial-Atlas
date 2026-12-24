@@ -284,7 +284,8 @@ describe('import: a zero where a program knew no date', () => {
     const { story } = await importFromMemory({ url: mem.url });
 
     expect(story.items).toHaveLength(1);
-    expect(Math.abs(Date.now() - deriveModel(story).timeline.startMs)).toBeLessThan(60_000);
+    // Not to the hour, because it is day on the map then.
+    expect(Math.abs(Date.now() - deriveModel(story).timeline.startMs)).toBeLessThan(86_400_000);
   });
 });
 

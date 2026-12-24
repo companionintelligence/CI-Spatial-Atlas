@@ -135,7 +135,8 @@ export function selectMemories(memories: readonly AtlasMemory[], query: MemoryQu
   }
   // No origin yet (nothing has been rendered) falls back to recency rather than
   // to an arbitrary order — the list must never come back empty-looking.
-  return matched.sort((a, b) => b.timeMs - a.timeMs || a.id.localeCompare(b.id));
+  return matched.sort((a, b) =>
+    Number(!!a.undated) - Number(!!b.undated) || b.timeMs - a.timeMs || a.id.localeCompare(b.id));
 }
 
 // ---------------------------------------------------------------------------
@@ -253,7 +254,7 @@ function memoryLabel(m: AtlasMemory, state: MenuState): string {
   const nearby = state.order === 'nearby' && state.origin && m.lat != null && m.lon != null;
   return nearby
     ? `${title} · ${formatKm(haversineKm(state.origin!, { lat: m.lat!, lon: m.lon! }))}`
-    : `${title} · ${m.whenDate}`;
+    : [title, m.whenDate].filter(Boolean).join(' · ');
 }
 
 function searchRow(state: MenuState): MenuRow {

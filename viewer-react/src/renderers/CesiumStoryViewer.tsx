@@ -24,7 +24,8 @@ import { fitAllCamera, watchBars } from './fitAllCamera.js';
 import { restWhenStill } from './frameRate.js';
 import type { FilePlace } from '../story/filePlaces.js';
 import { recordedWays } from '../story/recordedWays.js';
-import { routeLines } from '../story/routeLines.js';
+import { byTime } from '../model/storyClock.js';
+import { onTheWay, routeLines } from '../story/routeLines.js';
 import { buildPinLayer, choosePin, pinNames } from './filePins.js';
 import { MEMORY_PREFIX, PIN_PREFIX, PLACE_PREFIX } from '../authoring/ids.js';
 import { notePointer, pressedEntity, toCartesians } from '../authoring/pick.js';
@@ -448,7 +449,7 @@ export function CesiumStoryViewer({
   const { czml, tilesets } = useMemo(() => storyToCzml(story), [story]);
   const gibsTimes = useMemo(() => {
     const window = timelineBounds(story);
-    return gibsTimesForWindow(new Date(window.start), new Date(window.stop), undefined, memories);
+    return gibsTimesForWindow(new Date(window.start), new Date(window.stop), undefined, memories.filter((m) => !m.undated));
   }, [story, memories]);
   // `storyToCzml` turns a story's 3d-tiles and gaussian-splat layers into
   // tilesets, and the layer stack now also adopts those same layers (AtlasApp
@@ -1281,8 +1282,7 @@ export function buildMemoryLayer(
     if (showRoute) addTravelLayer(ds, journeyLegs, scrapbook);
     return ds;
   }
-  // Nobody knows when a photo without a date was on the way.
-  const route = located.filter((m) => !(m.itemType && m.timeEstimated && !m.day)).sort((a, b) => a.timeMs - b.timeMs);
+  const route = located.filter(onTheWay).sort(byTime);
   if (showRoute && route.length > 1) {
     // Its lines are its children, so that they all come and go with it.
     const parent = ds.entities.add({ id: 'atlas-route' });

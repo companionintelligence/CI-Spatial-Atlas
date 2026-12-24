@@ -1,3 +1,5 @@
+import type { AtlasMemory } from '../model/atlasModel.js';
+
 /**
  * Which ways a map draws between the memories of a journey.
  *
@@ -5,6 +7,10 @@
  * cover the town and say nothing, so such a town is one stop, and a way taken often is one line.
  */
 export interface Stop { lat: number; lon: number }
+
+/** Nobody knows when something without a date was on the way. Scenes without any date keep the order of their author. */
+export const onTheWay = (m: Pick<AtlasMemory, 'offClock' | 'itemType' | 'timeEstimated' | 'day'>): boolean =>
+  !m.offClock && !(m.itemType && m.timeEstimated && !m.day);
 
 /** More memories than this in one town, and it is one stop. */
 const CROWD = 50;

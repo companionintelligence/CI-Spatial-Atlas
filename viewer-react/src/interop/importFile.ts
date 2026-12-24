@@ -19,12 +19,15 @@ import {
   gpxToItems,
   kmlToItems,
   loadStory,
+  normalizeCamera,
+  pointAt,
   storyEntities,
   STORY_SCHEMA_ID,
   type Item,
   type Layer,
   type Story,
 } from '@companion-atlas/story';
+import { exactItems, exactTimes } from '../story/exactTimes.js';
 import { detectFormat, type InteropFormat } from './detectFormat.js';
 import { kmlFromKmz } from './kmz.js';
 
@@ -81,7 +84,28 @@ export function importText(fileName: string, text: string): ImportedFile {
   const key = fileKey(fileName, text);
   // A story keeps its own ids, because its scenes go by them.
   if (file.story) return { ...file, key };
-  return { ...file, key, items: file.items.map((item) => ({ ...item, id: `${item.id}-${key}` })) };
+  return { ...file, key, items: exactItems(file.items).map((item) => ({ ...item, id: `${item.id}-${key}` })) };
+}
+
+const NO_MAP = "Not a KML, KMZ, GPX, GeoJSON or Atlas story file. Check the file's contents, not just its name.";
+const NEWER_STORY = 'This story is from a newer version of Atlas. Update Atlas, or reload this page, and open it again.';
+
+const isGeoJson = (doc: unknown): boolean =>
+  /^(?:Feature(?:Collection)?|(?:Multi)?(?:Point|LineString|Polygon)|GeometryCollection)$/.test(
+    String((doc as { type?: unknown } | null)?.type));
+
+/** Names the first place that is not on Earth. People and programs swap latitude and longitude, and then a memory is somewhere else. */
+function offTheGlobe(story: Story): string | undefined {
+  const places = [
+    ...storyEntities(story).flatMap((item) => {
+      const points = 'position' in item ? [item.position] : 'positions' in item ? item.positions : 'path' in item ? item.path : [];
+      return points.map((at) => ({ name: item.title ?? item.id, at }));
+    }),
+    ...story.scenes.map((scene) => ({ name: scene.title ?? scene.id, at: normalizeCamera(scene.camera)?.location })),
+  ];
+  const lost = places.find(({ at }) => at && !pointAt(at.lat, at.lon));
+  return lost?.at && `“${lost.name}” is not on the globe: latitude ${lost.at.lat}, longitude ${lost.at.lon}. ` +
+    'Latitude goes from -90 to 90 and longitude from -180 to 180.';
 }
 
 function parse(fileName: string, text: string): ImportedFile {
@@ -101,20 +125,20 @@ function parse(fileName: string, text: string): ImportedFile {
         // Media can push the root schema beyond the sniff window. Check the
         // parsed document before routing a .json file to the GeoJSON importer.
         const parsed = JSON.parse(text);
-        if (format === 'geojson' && parsed?.schema !== STORY_SCHEMA_ID) {
-          return { fileName, format, items: geoJsonToItems(parsed, { idPrefix }) };
+        const schema = String(parsed?.schema ?? '');
+        if (!schema.startsWith('companion.atlas/story@')) {
+          if (!isGeoJson(parsed)) return { fileName, format: 'unknown', items: [], error: NO_MAP };
+          return { fileName, format: 'geojson', items: geoJsonToItems(parsed, { idPrefix }) };
         }
-        const story = loadStory(parsed);
+        if (schema !== STORY_SCHEMA_ID) return { fileName, format: 'story', items: [], error: NEWER_STORY };
+        const story = exactTimes(loadStory(parsed));
+        const lost = offTheGlobe(story);
+        if (lost) return { fileName, format: 'story', items: [], error: lost };
         return { fileName, format: 'story', story, items: storyEntities(story), layers: story.layers ?? [] };
       }
 
       default:
-        return {
-          fileName,
-          format,
-          items: [],
-          error: "Not a KML, KMZ, GPX, GeoJSON or Atlas story file. Check the file's contents, not just its name.",
-        };
+        return { fileName, format, items: [], error: NO_MAP };
     }
   } catch (err) {
     return { fileName, format, items: [], error: describe(err) };

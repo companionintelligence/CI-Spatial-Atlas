@@ -112,7 +112,9 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
             <button key={memory.id} type="button" aria-current={i === closest}
               onClick={() => onChoose(memory.timeMs, memory)}>
               <span>{memory.title}</span>
-              <time dateTime={new Date(memory.timeMs).toISOString()}>{memory.timeEstimated ? memory.whenTime : clockFace(memory.timeMs, shift).whenTime} · {memory.place || memory.whenDate}</time>
+              <time dateTime={memory.timeEstimated && memory.day || new Date(memory.timeMs).toISOString()}>{
+                [memory.timeEstimated ? memory.whenTime : clockFace(memory.timeMs, shift).whenTime, memory.place || memory.whenDate]
+                  .filter(Boolean).join(' · ')}</time>
             </button>
           ))}
         </div>
@@ -142,9 +144,13 @@ export function TimeMachine({
   const [hover, setHover] = useState<{ ms: number; index: number } | null>(null);
   const drag = useRef<{ pointer: number; origin: number; last: number } | null>(null);
   const stops = useMemo(() => timeStops(model.memories.filter(canLocate), start, stop), [model.memories, start, stop]);
+  /** The ones that have a place on the clock. */
+  const dated = useMemo(() => stops.filter((m) => !m.undated), [stops]);
   const timeZone = searchedPlace ? photoZone(searchedPlace.lat, searchedPlace.lon) : activeMemory?.timeZone ?? model.timeline.timeZone;
-  const marks = useMemo(() => rulerLabels(stops, start, stop, room, beats, timeZone), [stops, start, stop, room, beats, timeZone]);
-  const dots = useMemo(() => groupStops(stops, start, stop, width, beats), [stops, start, stop, width, beats]);
+  const { recorded } = model.timeline;
+  const marks = useMemo(() => rulerLabels(dated, start, stop, room, beats, timeZone, recorded),
+    [dated, start, stop, room, beats, timeZone, recorded]);
+  const dots = useMemo(() => groupStops(dated, start, stop, width, beats), [dated, start, stop, width, beats]);
 
   useEffect(() => {
     const el = ruler.current;
@@ -199,23 +205,26 @@ export function TimeMachine({
   if (!shown) return null;
   const lon = searchedPlace?.lon ?? activeMemory?.lon;
   const sun = solarLocal(ms, lon);
+  const noDates = !!model.timeline.undated;
   // The clock has to stand at some hour of a day without one. That hour is not the place's own.
   const here = activeMemory ?? activeMemoryAt(model.memories, ms);
-  const guess = !searchedPlace && here?.timeEstimated && here.timeMs === ms ? here : null;
-  const when = guess ? { whenDate: guess.whenDate, whenTime: guess.whenTime, zoneLabel: '' }
+  const guess = !searchedPlace && here?.timeEstimated && (here.undated || here.timeMs === ms) ? here : null;
+  const when = noDates ? { whenDate: 'No dates', whenTime: 'on this map', zoneLabel: '' }
+    : guess ? { whenDate: guess.whenDate, whenTime: guess.whenTime, zoneLabel: '' }
     : timeZone ? civilTime(ms, timeZone) : { ...sun, zoneLabel: lon != null ? 'solar' : 'UTC' };
   const place = searchedPlace?.label || activeMemory?.place;
   const zone = when.zoneLabel;
-  const valueText = [when.whenDate, when.whenTime, zone, place].filter(Boolean).join(' ');
+  const clockText = [when.whenTime, zone].filter(Boolean).join(' ');
+  const valueText = [when.whenDate, clockText, place].filter(Boolean).join(' ');
   const reverse = playbackRate < 0;
   const replay = !playing && (reverse ? ms <= start : ms >= stop);
   // Two photographs can share either endpoint. The physical order of these
   // ties must agree with adjacentMemory, which preserves source order.
   const first = stops[0];
   const last = stops.at(-1);
-  const selected = activeMemory && activeMemory.timeMs === ms && canLocate(activeMemory) ? activeMemory : null;
-  const prev = first && (first.timeMs < ms || (selected && first.timeMs === ms && first.id !== selected.id));
-  const next = last && (last.timeMs > ms || (selected && last.timeMs === ms && last.id !== selected.id));
+  const selected = activeMemory && (activeMemory.undated || activeMemory.timeMs === ms) && canLocate(activeMemory) ? activeMemory : null;
+  const prev = first && (selected ? first.id !== selected.id : first.timeMs < ms);
+  const next = last && (selected ? last.id !== selected.id : last.timeMs > ms || noDates);
   const closePicker = () => {
     setJumpOpen(false);
     opener.current?.focus({ preventScroll: true });
@@ -230,7 +239,7 @@ export function TimeMachine({
   function point(e: React.PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     const radius = e.shiftKey ? 0 : e.pointerType === 'mouse' ? 8 : 14;
-    return seekAt(stops, start, stop, e.clientX - box.left, box.width, radius, beats);
+    return seekAt(dated, start, stop, e.clientX - box.left, box.width, radius, beats);
   }
 
   function begin(e: React.PointerEvent<HTMLDivElement>) {
@@ -282,7 +291,7 @@ export function TimeMachine({
     onScrubEnd(target);
   };
 
-  const marker = hover && stops[hover.index];
+  const marker = hover && dated[hover.index];
   const preview = hover && (marker?.timeEstimated ? { ...marker, zoneLabel: '' }
     : timeZone ? civilTime(hover.ms, timeZone) : { ...solarLocal(hover.ms), zoneLabel: 'UTC' });
 
@@ -296,10 +305,10 @@ export function TimeMachine({
         }
       }}
     >
-      <button type="button" className="time-date" ref={opener} title={'Jump to date · ' + valueText}
-        aria-label={'Jump to date · ' + valueText} aria-expanded={jumpOpen}
+      <button type="button" className="time-date" ref={opener} title={noDates ? undefined : 'Jump to date · ' + valueText}
+        aria-label={noDates ? 'No dates on this map' : 'Jump to date · ' + valueText} aria-expanded={jumpOpen}
         aria-controls={jumpOpen ? pickerId : undefined} aria-haspopup="dialog"
-        disabled={!canPlay && !stops.length}
+        disabled={noDates || (!canPlay && !stops.length)}
         onClick={() => { if (playing) onTogglePlay(); setJumpOpen(!jumpOpen); }}>
         <svg className="time-calendar" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor"
           fill="none" strokeWidth="1.65" strokeLinecap="round">
@@ -308,13 +317,13 @@ export function TimeMachine({
         </svg>
         <span className="time-stamp">
           <strong>{when.whenDate}</strong>
-          <span>{when.whenTime} {zone}</span>
+          {clockText && <span>{clockText}</span>}
         </span>
-        <svg className="time-chevron" aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor"
-          fill="none" strokeWidth="1.5" strokeLinecap="round"><path d="m4 10 4-4 4 4" /></svg>
+        {!noDates && <svg className="time-chevron" aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor"
+          fill="none" strokeWidth="1.5" strokeLinecap="round"><path d="m4 10 4-4 4 4" /></svg>}
       </button>
       {jumpOpen && (
-        <DateJump id={pickerId} timeZone={timeZone} lon={lon} ms={ms} start={start} stop={stop} stops={stops} onChoose={jump} onClose={closePicker} />
+        <DateJump id={pickerId} timeZone={timeZone} lon={lon} ms={ms} start={start} stop={stop} stops={dated} onChoose={jump} onClose={closePicker} />
       )}
       <div className="time-transport">
         <button type="button" title="Previous memory" aria-label="Previous memory" disabled={!prev} onClick={() => onStep(-1)}>
@@ -359,11 +368,11 @@ export function TimeMachine({
           {hover && preview && (
             <div className="time-preview" aria-hidden="true" style={{ left: position(fractionAt(hover.ms)) }}>
               {marker && <strong>{marker.place || marker.title}</strong>}
-              <span>{preview.whenDate} · {preview.whenTime} {preview.zoneLabel}</span>
+              <span>{[preview.whenDate, [preview.whenTime, preview.zoneLabel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
             </div>
           )}
         </div>
-      ) : <div className="time-still">Single moment</div>}
+      ) : <div className="time-still">{!noDates ? 'Single moment' : stops.length > 1 ? 'Previous and Next go from place to place' : ''}</div>}
       {onPlaybackRate && (
         <label className="time-rate" title="Playback speed and direction">
           <span aria-hidden="true">{reverse ? '←' : '→'} {Math.abs(playbackRate)}×</span>

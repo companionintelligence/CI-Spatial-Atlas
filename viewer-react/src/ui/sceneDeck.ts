@@ -1,5 +1,5 @@
 import { civilTime, photoZone } from '../model/civilTime.js';
-import { reachable } from '../authoring/camera.js';
+import { placeInView, reachable } from '../authoring/camera.js';
 /**
  * The presentation deck: everything about stepping through `story.scenes[]`
  * that is not React.
@@ -28,6 +28,7 @@ import {
 import { parseMarkdown, plainText, type MdBlock } from './markdown.js';
 import { loadablePhoto, safeMediaUrl } from './safeUrl.js';
 import { solarLocal } from '../model/atlasModel.js';
+import { byTime } from '../model/storyClock.js';
 import { haversineMetres, type LatLon } from '../location/logic.js';
 import { OWN_MAP } from '../story/localStory.js';
 
@@ -259,6 +260,8 @@ export interface DeckMemory {
   timeMs: number;
   /** Nobody knows the hour, and without `day` not even the date. */
   timeEstimated?: boolean;
+  /** `timeMs` is only the end of the clock. */
+  undated?: boolean;
   day?: string;
   lat?: number;
   lon?: number;
@@ -302,7 +305,7 @@ function viewingRanges(places: readonly LatLon[]): number[] {
  * is not a presentation.
  */
 function scenesFromMemories(memories: readonly DeckMemory[]): Scene[] {
-  const stops = [...memories].sort((a, b) => a.timeMs - b.timeMs);
+  const stops = [...memories].sort(byTime);
   const located = stops.filter((m): m is DeckMemory & LatLon => m.lat != null && m.lon != null);
   const ranges = viewingRanges(located);
   const rangeAt = new Map(located.map((m, i) => [m as DeckMemory, ranges[i]!]));
@@ -311,8 +314,7 @@ function scenesFromMemories(memories: readonly DeckMemory[]): Scene[] {
       id: m.id,
       title: m.title,
       narrative: m.narrative,
-      time: (m.timeEstimated && m.day) || new Date(m.timeMs).toISOString(),
-      timeEstimated: m.timeEstimated,
+      ...(m.undated ? {} : { time: (m.timeEstimated && m.day) || new Date(m.timeMs).toISOString(), timeEstimated: m.timeEstimated }),
       // card-left keeps the globe visible beside the text. A projected memory
       // has a place worth looking at; fullscreen would hide it.
       layout: 'card-left' as const,
@@ -350,6 +352,8 @@ export interface BuildDeckOptions {
    * separate argument rather than scenes merged into `story`.
    */
   authored?: readonly Scene[] | null;
+  /** What the reader wrote for a stop, by its id. It takes the place of the stop's own text, except in scenes of their own. */
+  captions?: ReadonlyMap<string, string>;
 }
 
 /** Which of the three sources a deck was built from. Returned so a caller (and
@@ -426,7 +430,7 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
   const own = new Set(source === 'authored' ? scenes : story.scenes);
   const background = backgroundsOf(story);
   return scenes.map((scene, index) => {
-    const body = parseMarkdown(sceneNarrative(scene));
+    const body = parseMarkdown((source !== 'authored' && opts.captions?.get(scene.id)) || sceneNarrative(scene));
     const camera = slideCamera(scene.camera);
     const timeMs = sceneTimeMs(scene.time, camera?.lon);
     return {
@@ -440,7 +444,7 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
       backgroundUrl: background(scene),
       tintClass: `pr-tint-${index % TINTS}`,
       timeMs,
-      when: timeMs == null ? null : whenLabel(scene, timeMs, camera),
+      when: timeMs == null ? null : whenLabel(scene, timeMs, placeInView(scene.camera)),
       camera,
       framed: own.has(scene),
       transition: sceneTransition(scene, opts.reduceMotion),
@@ -450,13 +454,14 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
 }
 
 // Use the same civil clock for a presented photo as its map card, and like there no hour that nobody knows.
-export function whenLabel(scene: Scene, ms: number, camera: SlideCamera | null): { date: string; time: string } {
+// A date alone has no time beside it.
+export function whenLabel(scene: Scene, ms: number, at?: LatLon): { date: string; time: string } {
   const day = dayOnly(scene.time);
-  const zone = photoZone(camera?.lat, camera?.lon);
-  const s = zone ? civilTime(ms, zone) : solarLocal(ms, camera?.lon);
+  const zone = photoZone(at?.lat, at?.lon);
+  const s = zone ? civilTime(ms, zone) : solarLocal(ms, at?.lon);
   return {
     date: day ? dayOnlyName(day) : s.whenDate,
-    time: day || scene.timeEstimated ? 'Time estimated' : s.whenTime,
+    time: day ? '' : scene.timeEstimated ? 'Time estimated' : s.whenTime,
   };
 }
 

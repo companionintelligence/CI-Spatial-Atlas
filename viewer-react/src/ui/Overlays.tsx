@@ -4,7 +4,7 @@ import { pinVisible } from '../renderers/pinVisibility.js';
 import { cardLabel, cardPlace, GAP, isCompact, type Box } from './cardPlace.js';
 import { boxOf } from './mapRooms.js';
 import { PinIcon, ImagesIcon, ClockIcon } from './icons.js';
-import { mediaThumb, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
+import { mediaThumb, whenLine, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
 
 export function StatsRibbon({ stats }: { stats: AtlasModel['stats'] }) {
   const cells = [
@@ -156,7 +156,7 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
             className={`geo-print${below ? ' is-below' : ''}${m.id === hoveredId ? ' hover' : ''}`}
             onClick={() => onSelect(m)}
             style={{ left: x, top: y }}
-            aria-label={[m.title, m.place, `${m.whenDate} ${m.whenTime}`].filter(Boolean).join(', ')}
+            aria-label={[m.title, m.place, whenLine(m).replace(' · ', ' ')].filter(Boolean).join(', ')}
           >
             <span className="print-paper" style={{
               left: `clamp(calc(var(--paper-w) / 2 + 6px - ${x}px), 0px, calc(100vw - ${x}px - var(--paper-w) / 2 - 6px))`,

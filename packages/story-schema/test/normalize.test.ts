@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
-import { dayOnly, dayOnlyName, detectFormat, loadStory, resolveInstant, storyEntities, timelineBounds, type Story } from '../src/index.js';
+import { afterEach, describe, it, expect } from 'vitest';
+import {
+  dayOnly, dayOnlyName, detectFormat, instantMs, loadStory, resolveInstant, storyEntities, timelineBounds, wallTime, type Story,
+} from '../src/index.js';
 import atlas from './fixtures/atlas-story.json';
 import scrapbook from './fixtures/earth2-scrapbook.json';
 
@@ -77,6 +79,8 @@ const NO_DATE = [
   '0000-01-01', '-0001-11-30', '-000001-11-30T00:00:00.000Z', '9999-12-31T23:59:59.9999999Z', '+275760-09-13', '+275760-09-13T00:00:00.000Z',
 ];
 
+afterEach(() => { delete process.env.TZ; });
+
 describe('dates in a story', () => {
   const name = (text: string) => dayOnlyName(dayOnly(text)!);
   const dayAt = (ms: number, timeZone: string) =>
@@ -94,6 +98,18 @@ describe('dates in a story', () => {
 
   it('takes what a program writes for "no date" as none', () => {
     for (const text of NO_DATE) expect([text, resolveInstant(text), dayOnly(text)]).toEqual([text, Infinity, undefined]);
+  });
+
+  it('reads a time without a time zone as the same moment for everyone', () => {
+    const texts = ['2024-05-01T10:00', '2024-05-01T10:00:00.000', '2024-05-01 10:00:00'];
+    for (const zone of ['America/Los_Angeles', 'Asia/Tokyo', 'UTC']) {
+      process.env.TZ = zone;
+      expect([zone, ...texts.map(instantMs)]).toEqual([zone, ...texts.map(() => Date.parse('2024-05-01T10:00:00Z'))]);
+      expect([zone, ...texts.map(wallTime)]).toEqual([zone, ...texts.map(() => Date.parse('2024-05-01T10:00:00Z'))]);
+      expect([zone, instantMs('-0044-03-15T10:00')]).toEqual([zone, Date.parse('-000044-03-15T10:00:00Z')]);
+    }
+    expect(['2024-05-01T10:00:00Z', '2024-05-01T10:00:00+02:00', '2024-05-01', '0001-01-01T00:00:00', 'Tuesday'].map(wallTime))
+      .toEqual(Array(5).fill(undefined));
   });
 
   it('puts a day without an hour on that day, wherever it was', () => {
@@ -118,8 +134,20 @@ describe('the time range of a story', () => {
     expect(timelineBounds(story(days, '2019-01-01T00:00:00Z', '2024-05-01', '2024-05-10', '2024-05-11T05:00:00Z', '2026-01-01T00:00:00Z')))
       .toEqual({ start: '2024-05-01T11:00:00.000Z', stop: '2024-05-11T05:00:00.000Z' });
     expect(timelineBounds(story({ start: '1939', stop: '1945' }, '1945-05-08T12:00:00Z')).stop).toBe('1945-05-08T12:00:00.000Z');
+    // The places of the days around it have no hour either, and are not on it.
+    const around = ['2024-04', '2024-04-30', '2024-05-02', '2024-05-10', '2024-05-11'];
+    expect(timelineBounds(story(days, ...around))).toEqual({ start: '2024-05-01T11:00:00.000Z', stop: '2024-05-10T18:00:00.000Z' });
+    expect(timelineBounds(story({ start: '2024-02', stop: '2024-02' }, '2024-01-31', '2024-02-29', '2024-03-01')))
+      .toEqual({ start: '2024-02-01T11:00:00.000Z', stop: '2024-02-29T18:00:00.000Z' });
     const midnight = { start: '2024-05-01T00:00:00Z', stop: '2024-05-10T00:00:00Z' };
     expect(timelineBounds(story(midnight, '2024-05-10', '2024-05-11'))).toEqual({ ...midnight, stop: '2024-05-10T18:00:00.000Z' });
+  });
+
+  it('has its own hours when it names them without a time zone', () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const hours = { start: '2024-05-01T09:00:00', stop: '2024-05-01 18:00' };
+    expect(timelineBounds(story(hours, '2024-05-01T12:00:00Z')))
+      .toEqual({ start: '2024-05-01T09:00:00.000Z', stop: '2024-05-01T18:00:00.000Z' });
   });
 
   it('comes from what is on the map where the story has no real date', () => {
@@ -133,5 +161,9 @@ describe('the time range of a story', () => {
     expect(timelineBounds(empty).start).toBe('2026-01-01T00:00:00Z');
     expect(timelineBounds({ ...empty, createdAt: zero, updatedAt: '2026-02-01T00:00:00Z' }).start).toBe('2026-02-01T00:00:00Z');
     expect(timelineBounds({ ...empty, createdAt: zero }).start).toBe('1970-01-01T00:00:00.000Z');
+    // The same with places on it, and then it is day there.
+    expect(timelineBounds(story(undefined, zero))).toEqual({ start: '2026-01-01T18:00:00.000Z', stop: '2026-01-01T18:00:00.000Z' });
+    const slide = { id: 'a', camera: { location: { lat: 35.7, lon: 139.7 } } };
+    expect(timelineBounds({ ...empty, scenes: [slide] }).start).toBe('2026-01-01T04:00:00.000Z');
   });
 });

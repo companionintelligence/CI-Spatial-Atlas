@@ -1,5 +1,5 @@
 import { displayPlaceName } from '../model/browse.js';
-import type { AtlasMemory } from '../model/atlasModel.js';
+import { whenLine, type AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import type { NearbyPlace } from '../memory/nearbyPlaces.js';
 import { localInference } from './ollamaCaption.js';
@@ -55,10 +55,9 @@ export function captionSeed(memory: AtlasMemory, weather?: MemoryWeather | null,
   }
   const subject = parts.join(' · ');
   // Of a day that the source wrote, only the hour is unknown.
-  const when = memory.timeEstimated ? memory.whenDate + (memory.day ? '' : ' (estimated)') :
-    memory.whenDate + ' · ' + memory.whenTime + ' ' + (memory.zoneLabel ?? (memory.lon == null ? 'UTC' : 'solar'));
+  const when = memory.undated ? '' : memory.timeEstimated ? memory.whenDate + (memory.day ? '' : ' (estimated)') : whenLine(memory);
   const conditions = !weather || weather.illustrative ? '' :
-    ' · ' + (weather.overrideClock ? 'weather at ' + weather.overrideClock + ' · ' : '') +
+    (when && ' · ') + (weather.overrideClock ? 'weather at ' + weather.overrideClock + ' · ' : '') +
     (weather.attribution ? 'approx. ' : '') + Math.round(weather.tempC) + '°C' +
     (weather.code >= 0 ? ', ' + weather.label.toLowerCase() : '');
   const source = conditions && weather?.attribution ? 'Weather · Meteostat · CC BY 4.0' : '';

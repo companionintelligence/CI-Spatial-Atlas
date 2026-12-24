@@ -14,6 +14,7 @@
  * plumbing (which hand, which frame, what to draw) lives in `SkyGrab.tsx`.
  */
 import { Vector3 } from 'three';
+import { byTime } from '../../model/storyClock.js';
 
 export const DAY_MS = 86_400_000;
 export const TAU = Math.PI * 2;
@@ -160,7 +161,7 @@ export function clampToSpan(ms: number, startMs: number, stopMs: number): number
  * reason the pin layer needs a hard label cap. Once time is a real axis the
  * window does the work instead: what you see is what was happening then.
  */
-export function memoriesInWindow<T extends { timeMs: number }>(
+export function memoriesInWindow<T extends { timeMs: number; undated?: boolean; offClock?: boolean }>(
   memories: readonly T[],
   centreMs: number,
   halfWindowMs = MEMORY_WINDOW_MS,
@@ -168,8 +169,9 @@ export function memoriesInWindow<T extends { timeMs: number }>(
   if (!Number.isFinite(centreMs)) return [...memories];
   const half = Math.abs(halfWindowMs);
   return memories
-    .filter((m) => Number.isFinite(m.timeMs) && Math.abs(m.timeMs - centreMs) <= half)
-    .sort((a, b) => a.timeMs - b.timeMs);
+    // Where nothing has a date, no time hides anything. Beside others, nobody can say that it was then.
+    .filter((m) => (m.undated ? !m.offClock : Number.isFinite(m.timeMs) && Math.abs(m.timeMs - centreMs) <= half))
+    .sort(byTime);
 }
 
 /**

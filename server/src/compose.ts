@@ -3,27 +3,41 @@
  * narrative. Used by the `atlas_auto_compose` MCP tool and the REST endpoint.
  */
 
-import { resolveInstant } from '@companion-atlas/story';
+import { normalizeCamera, resolveInstant, sceneHighlightIds } from '@companion-atlas/story';
 
 import type { MediaItem, Scene, Story } from './schema.js';
 
 type LocatedMedia = MediaItem & { location: NonNullable<MediaItem['location']> };
 
+/** The scenes that are made here. A person or an assistant wrote every other one. */
+const MADE_HERE = /^scene_auto_/;
+
 /** Where the viewer puts it in time. Without a date that is the end. */
 const instantOf = (item: LocatedMedia) => resolveInstant(item.capturedAt, item.location.lon);
 
-/**
- * A scene with a camera flight for each photo and video that has a place, in the order of their dates,
- * and the clock that plays them. Without any there is nothing to change, so scenes that somebody wrote
- * by hand stay.
- */
-export function composed(media: MediaItem[]): Partial<Pick<Story, 'scenes' | 'timeline'>> {
-  const ordered = media
-    .filter((item): item is LocatedMedia => !!item.location)
-    .sort((a, b) => instantOf(a) - instantOf(b));
-  if (ordered.length === 0) return {};
+/** When a scene begins and when it ends, in the words of the story. */
+function edgesOf({ time, camera }: Scene): { text: string; ms: number }[] {
+  const lon = normalizeCamera(camera)?.location?.lon;
+  return (typeof time === 'string' ? [time] : [time?.start, time?.stop]).flatMap((text) => {
+    const ms = resolveInstant(text, lon);
+    return text && Number.isFinite(ms) ? [{ text, ms }] : [];
+  });
+}
 
-  const scenes = ordered.map((item, i): Scene => ({
+/**
+ * A scene with a camera flight for each photo and video that has a place and is in no other scene, in
+ * the order of their dates, and the clock that plays the story. They replace the ones that were made here
+ * before, or come at the end the first time. Scenes that somebody wrote stay as they are. Without any
+ * media that have a place there is nothing to change.
+ */
+export function composed(story: Pick<Story, 'scenes' | 'media'>): Partial<Pick<Story, 'scenes' | 'timeline'>> {
+  const located = story.media.filter((item): item is LocatedMedia => !!item.location);
+  if (located.length === 0) return {};
+
+  const written = story.scenes.filter((scene) => !MADE_HERE.test(scene.id));
+  const shown = new Set(written.flatMap(sceneHighlightIds));
+  const ordered = located.filter((item) => !shown.has(item.id)).sort((a, b) => instantOf(a) - instantOf(b));
+  const made = ordered.map((item, i): Scene => ({
     id: `scene_auto_${i}`,
     title: item.caption || `Stop ${i + 1}`,
     time: item.capturedAt,
@@ -33,10 +47,13 @@ export function composed(media: MediaItem[]): Partial<Pick<Story, 'scenes' | 'ti
     transition: { kind: 'fly', durationMs: 1800 },
   }));
 
-  const times = ordered.filter((item) => Number.isFinite(instantOf(item))).map((item) => item.capturedAt!);
+  const before = story.scenes.findIndex((scene) => MADE_HERE.test(scene.id));
+  const scenes = before < 0 ? [...written, ...made] : written.toSpliced(before, 0, ...made);
+
+  const edges = scenes.flatMap(edgesOf).sort((a, b) => a.ms - b.ms);
   // One date is no span to play, so the story then keeps the clock it has.
-  if (times.length < 2) return { scenes };
-  return { scenes, timeline: { start: times[0], stop: times[times.length - 1], multiplier: 600, loop: true } };
+  if (edges.length < 2) return { scenes };
+  return { scenes, timeline: { start: edges[0]!.text, stop: edges.at(-1)!.text, multiplier: 600, loop: true } };
 }
 
 /** Haversine distance in metres — used to pace camera flight durations. */

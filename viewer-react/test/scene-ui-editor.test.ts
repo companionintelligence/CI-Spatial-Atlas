@@ -31,8 +31,9 @@ import {
   type SceneEditorProps,
 } from '../src/scenes/SceneEditor.js';
 import { MEMORY_SCENE_PITCH_DEG, MEMORY_SCENE_RANGE_M, patchScene, sceneFromMemory } from '../src/scenes/model.js';
-import { SCENE_LAYOUTS, buildDeck, sceneLayout, slideCamera } from '../src/ui/sceneDeck.js';
-import { all, mount } from './mount.js';
+import { placeInView } from '../src/authoring/camera.js';
+import { SCENE_LAYOUTS, buildDeck, sceneLayout } from '../src/ui/sceneDeck.js';
+import { all, mount, words } from './mount.js';
 
 const noop = () => {};
 
@@ -108,7 +109,7 @@ describe('the moment field', () => {
   beforeEach(() => { process.env.TZ = 'America/Los_Angeles'; });
   afterEach(() => { delete process.env.TZ; });
   const market = { lon: 139.77, lat: 35.665, height: 4000 };
-  const tokyo = momentClock(slideCamera(market));
+  const tokyo = momentClock(placeInView(market));
 
   it('takes nine o\'clock in Tokyo for nine o\'clock in Tokyo, and the slide says so too', () => {
     const time = fromDateTimeLocal('2024-05-01T09:00', tokyo)!;
@@ -122,15 +123,15 @@ describe('the moment field', () => {
   });
 
   it('is UTC without a view, like the slide', () => {
-    expect(momentClock(null)).toBe(0);
-    const scene = { id: 'a', time: fromDateTimeLocal('2024-05-01T09:00', momentClock(null))! };
+    expect(momentClock(undefined)).toBe(0);
+    const scene = { id: 'a', time: fromDateTimeLocal('2024-05-01T09:00', momentClock(undefined))! };
     expect(render({ scene })).toContain('Moment<span> · UTC</span>');
     expect(buildDeck({ schema: STORY_SCHEMA_ID, id: 's', title: 's', scenes: [scene] })[0]!.when!.time).toBe('9:00 AM');
   });
 
   it('round-trips every year that the field can show', () => {
     for (const typed of ['0079-08-24T13:00', '0800-12-25T09:30', '1889-03-31T12:00', '2024-05-01T10:30', '9999-06-15T23:59']) {
-      for (const clock of [tokyo, 'Europe/Rome', momentClock(null)]) expect(toDateTimeLocal(fromDateTimeLocal(typed, clock)!, clock)).toBe(typed);
+      for (const clock of [tokyo, 'Europe/Rome', momentClock(undefined)]) expect(toDateTimeLocal(fromDateTimeLocal(typed, clock)!, clock)).toBe(typed);
     }
   });
 
@@ -202,6 +203,26 @@ describe('the moment field', () => {
     field().onChange(holds(''));
     await has('', undefined);
     unmount();
+  });
+
+  it('keeps the hour on the slide when the scene gets another view, and only then writes a time', async () => {
+    const typed = fromDateTimeLocal('2026-07-01T20:00', momentClock(undefined))!;
+    const patched = (scene: Partial<Scene>, press: string, view: Camera = { lat: 35.68, lon: 139.69, height: 5000, pitch: -90 }) => {
+      const onPatch = vi.fn();
+      const { page, unmount } = mount(createElement(SceneEditor, {
+        scene: { id: 'a', ...scene }, index: 0, count: 1, onPatch, onRemove: noop, onCaptureCamera: () => view,
+      }));
+      all(page, 'button').find((b) => words(b) === press)!.props.onClick();
+      unmount();
+      return onPatch.mock.calls;
+    };
+    const camera = { lat: 35.68, lon: 139.69, height: 5000, pitch: -90 };
+    const inTokyo = '2026-07-01T11:00:00.000Z';
+    expect(patched({ time: typed }, 'Capture this view')).toEqual([[{ camera, time: inTokyo }]]);
+    expect(patched({ time: inTokyo, camera }, 'Clear view')).toEqual([[{ camera: null, time: typed }]]);
+    expect(patched({ time: inTokyo, camera }, 'Recapture from this view')).toEqual([[{ camera }]]);
+    expect(patched({ time: '2026-07-01' }, 'Capture this view')).toEqual([[{ camera }]]);
+    expect(patched({}, 'Capture this view')).toEqual([[{ camera }]]);
   });
 
   it('warns before collapsing a span into an instant', () => {

@@ -1183,7 +1183,14 @@ export function createAuthoringController(
     },
     getStyle: () => ({ ...style }),
 
-    setNoteText(text) { noteText = text; },
+    setNoteText(text) {
+      noteText = text;
+      // "A note needs some text." is no longer true.
+      if (draft.mode === 'note' && draft.warning && text.trim()) {
+        draft = { ...draft, warning: null };
+        emitDraft();
+      }
+    },
     getNoteText: () => noteText,
 
     setItems(next) {

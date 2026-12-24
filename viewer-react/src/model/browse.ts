@@ -16,7 +16,7 @@ const holds = (texts: (string | undefined)[], words: string[]): boolean => {
 
 export function matchesMemory(m: AtlasMemory, words: string[]): boolean {
   if (!words.length) return true;
-  const day = m.day ?? (Number.isFinite(m.timeMs) ? wallClock(m.timeMs).stamp.split('T')[0] : '');
+  const day = m.day ?? (!m.undated && Number.isFinite(m.timeMs) ? wallClock(m.timeMs).stamp.split('T')[0] : '');
   return holds([m.title, m.place, m.narrative, m.whenDate, day, m.category, m.tags?.join(' ')], words);
 }
 

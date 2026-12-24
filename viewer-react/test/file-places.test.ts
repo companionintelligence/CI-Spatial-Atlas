@@ -167,7 +167,7 @@ describe('the list of memories', () => {
   const old = places(cafe, { id: 'mill', type: 'marker', title: 'Old mill', position: at });
   const dinner = { id: 'm', title: 'Dinner', timeMs: 0, lat: 1, lon: 2, tod: 'day', whenDate: 'Jan 1', whenTime: '', gradient: '' } as AtlasMemory;
 
-  it('opens with the places when nothing on the map has a date', () => {
+  it('opens with the places when nothing on the map is a memory', () => {
     const onPlace = vi.fn();
     const page = journal({ places: old, onPlace });
     expect(words(page)).toContain('Harbor cafe');
@@ -183,16 +183,16 @@ describe('the list of memories', () => {
     await vi.waitFor(() => expect(words(page)).not.toContain('Old mill'));
     expect(words(page)).toContain('Harbor cafe');
     all(page, 'button').find((b) => words(b) === 'Moments')!.props.onClick();
-    await vi.waitFor(() => expect(words(page)).toContain('What is on this map has no date.'));
+    await vi.waitFor(() => expect(words(page)).toContain('There are no memories on this map.'));
     all(page, 'button').find((b) => words(b) === 'Show 1 under Places')!.props.onClick();
     await vi.waitFor(() => expect(words(page)).toContain('Harbor cafe'));
   });
 
-  it('says so too when only something else has a date', async () => {
+  it('says so too when no memory matches', async () => {
     const page = journal({ memories: [dinner], places: old });
     const type = (value: string) => all(page, 'input')[0]!.props.onChange({ target: { value } });
     type('lemon');
-    await vi.waitFor(() => expect(words(page)).toContain('Nothing with a date matches. Show 1 under Places'));
+    await vi.waitFor(() => expect(words(page)).toContain('No memory matches. Show 1 under Places'));
     type('nowhere');
     await vi.waitFor(() => expect(words(page)).toContain('No matches. Try a place or year.'));
     type('');

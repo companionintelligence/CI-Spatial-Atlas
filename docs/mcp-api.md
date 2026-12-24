@@ -89,7 +89,7 @@ may read and change every story in the file, and what they create belongs to
 | `atlas_add_scene` | Append a narrative scene (scrapbook page / keyframe) | `storyId`, `title`, `narrative?`, `time?`, `camera?`, `mediaIds?` |
 | `atlas_set_timeline` | Set the playback clock | `storyId`, `start`, `stop`, `multiplier?`, `loop?` |
 | `atlas_add_layer` | Attach a 3D‑tiles / splat / terrain / imagery / geojson layer | `storyId`, `kind`, `name?`, `uri?`, `format?`, `attribution?`, `availability?`, `opacity?`, `visible?`, `order?` |
-| `atlas_auto_compose` | Put the media that have a place in order of time, as scenes with camera flights and a timeline. They replace the scenes of the story | `storyId` |
+| `atlas_auto_compose` | Put the media that have a place in order of time, as scenes with camera flights and a timeline. Scenes that were added in another way stay, and media in one of them do not get a second scene | `storyId` |
 | `atlas_get_story` | Return the full story document | `storyId` |
 | `atlas_list_stories` | List the public stories and your own | `after?` (`<updatedAt>,<id>` of the last story you were given) |
 | `atlas_publish_story` | Publish; returns a shareable viewer URL, and saves a copy to Companion Memory | `storyId`, `visibility?` (`unlisted` unless you say otherwise), `notify?` |
@@ -168,4 +168,5 @@ Most MCP tools have a REST equivalent on `atlas-api` (`server/src/api.ts`), e.g.
 `GET /api/public/stories/:id` (the viewer's fetch target), `GET /api/jobs/:id`.
 `atlas_query_memory`, `atlas_set_timeline` and `atlas_add_layer` have none. The `media` and
 `publish` routes take the same inputs as the tools, and `publish` gives the same answer. A
-body that would make the story unreadable gets a 400 with `"error": "invalid_body"`.
+body that would make the story unreadable gets a 400 with `"error": "invalid_body"`. Names that
+a route does not know change nothing, and the answer lists them: `"ignored": ["lat", "date"]`.

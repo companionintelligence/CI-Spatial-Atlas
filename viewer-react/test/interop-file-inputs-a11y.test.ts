@@ -42,7 +42,7 @@ const panel = (): string =>
   } as InteropPanelProps));
 
 const section = (): string =>
-  renderToStaticMarkup(createElement(MediaUploadSection, { api: null, onUploaded: noop }));
+  renderToStaticMarkup(createElement(MediaUploadSection, { api: { baseUrl: 'https://atlas.example/api' }, onUploaded: noop }));
 
 /** Every `<input type="file" ...>` tag in the markup, as an attribute map. */
 function fileInputs(html: string): Record<string, string>[] {
@@ -102,6 +102,12 @@ describe('file inputs in the Import & export panel', () => {
     // walk, and Enter on each trigger opening the chooser), not by this test.
     expect(hasButton(panel(), 'Choose files')).toBe(true);
     expect(hasButton(section(), 'Choose a file')).toBe(true);
+  });
+
+  it('offers no button that can do nothing, and keeps the set-up of a server out of the way', () => {
+    const html = renderToStaticMarkup(createElement(MediaUploadSection, { api: null, onUploaded: noop }));
+    expect(hasButton(html, 'Choose a file')).toBe(false);
+    expect(html).toMatch(/Photos and videos can’t be added here\.<details><summary>Why, for the person who runs this server<\/summary>/);
   });
 });
 

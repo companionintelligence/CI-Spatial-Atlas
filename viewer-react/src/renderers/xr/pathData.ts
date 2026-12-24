@@ -2,9 +2,10 @@
 import { liesOnGround, storyEntities, type Story } from '@companion-atlas/story';
 import { EARTH_RADIUS_M } from './worldTransform.js';
 import type { AtlasMemory } from '../../model/atlasModel.js';
+import { byTime } from '../../model/storyClock.js';
 import { travelLegs, type TravelLeg } from '../../story/travel.js';
 import { canTrace, isScrapbook, travelLabel } from '../../story/travelDisplay.js';
-import { lineBetween, type Stop } from '../../story/routeLines.js';
+import { lineBetween, onTheWay, type Stop } from '../../story/routeLines.js';
 
 export interface PathPoint { lat: number; lon: number; height?: number }
 export interface StoryPath {
@@ -98,10 +99,8 @@ function* connections(memories: readonly AtlasMemory[], scrapbook: boolean, legs
     }
     return;
   }
-  // Nobody knows when a photo without a date was on the way.
-  const places = memories.filter((m): m is AtlasMemory & Stop => m.lat != null && m.lon != null
-    && !(m.itemType && m.timeEstimated && !m.day))
-    .sort((a, b) => a.timeMs - b.timeMs);
+  const places = memories.filter((m): m is AtlasMemory & Stop => m.lat != null && m.lon != null && onTheWay(m))
+    .sort(byTime);
   const line = lineBetween(places);
   // From the newest one back, so that a way taken often is there for its last time.
   const ways = [];

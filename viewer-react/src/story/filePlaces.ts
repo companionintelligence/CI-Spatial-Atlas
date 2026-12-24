@@ -2,11 +2,13 @@ import { storyEntities, type GeoPoint, type Item, type Place, type Story } from 
 import { cropNoteLabel, itemAnchor } from '../authoring/draft.js';
 import { authoredItems, isUniqueId } from '../authoring/store.js';
 import { idsOf, withOwnIds } from '../interop/ownIds.js';
+import type { AtlasMemory } from '../model/atlasModel.js';
 
 /**
- * Something from a file, or from somebody's story, that is no memory: a place without a date, a line,
- * an area or a track. Map files are full of them. On the globe it can be pressed, it is in the list of
+ * Something from a file, or from somebody's story, that is no memory: a line, an area, a track, or a point
+ * that says nothing. Map files are full of them. On the globe it can be pressed, it is in the list of
  * places and in the search, and its card shows the name and the text that the file has for it.
+ * A place without a date is a memory, and has its pin from here.
  */
 export interface FilePlace extends Place { name: string; item: Item }
 
@@ -16,11 +18,18 @@ const KIND: Partial<Record<Item['type'], string>> = {
 
 export const isFilePlace = (place: Place | null | undefined): place is FilePlace => !!place && 'item' in place;
 export const kindOfPlace = (place: FilePlace): string => KIND[place.item.type]!;
-/** One line for a list: what it is, and how its text begins. */
-export const placeLine = (place: FilePlace): string => {
-  const text = place.description?.split('\n', 1)[0];
-  return text ? `${kindOfPlace(place)} · ${cropNoteLabel(text, 80)}` : kindOfPlace(place);
+const withText = (kind: string, text?: string): string => {
+  const first = text?.trim().split('\n', 1)[0];
+  return first ? `${kind} · ${cropNoteLabel(first, 80)}` : kind;
 };
+/** One line for a list: what it is, and how its text begins. */
+export const placeLine = (place: FilePlace): string => withText(kindOfPlace(place), place.description);
+/** The same for a memory that has no date. */
+export const undatedLine = ({ itemType, narrative }: Pick<AtlasMemory, 'itemType' | 'narrative'>): string =>
+  withText(itemType === 'marker' ? 'Pin' : itemType === 'photo' ? 'Photo' : itemType === 'video' ? 'Video' : 'Memory', narrative);
+/** Where and when a memory was. Where nothing on the map has a date, what it is instead. */
+export const memoryLine = (memory: AtlasMemory, place = memory.place): string =>
+  [place, memory.whenDate || undatedLine(memory)].filter(Boolean).join(' · ');
 
 const middle = <T>(path: readonly T[]): T | undefined => path[Math.floor(path.length / 2)];
 

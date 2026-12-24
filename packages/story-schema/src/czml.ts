@@ -11,7 +11,7 @@
  */
 import type { GeoPath, GeoPoint, Item, Story, TimeSpec, TrackSample } from './schema.js';
 import { fartherThan, halfway, heightOf, liesOnGround, metresBetween, simplified, splitLongLegs, standsOnGround } from './ground.js';
-import { dayOnly, instantMs, storyEntities, timelineBounds } from './normalize.js';
+import { dayEnd, dayOnly, instantMs, storyEntities, timelineBounds } from './normalize.js';
 
 export interface CzmlPacket {
   id: string;
@@ -68,12 +68,8 @@ const asHtml = (words: string): string =>
 /** When a span is over. A last day, month or year without an hour belongs to it. */
 function endOf(text: string | undefined): string {
   const last = dayOnly(text);
-  if (!last) return iso(text);
-  const end = new Date(last.ms);
-  if (last.unit === 'year') end.setUTCFullYear(end.getUTCFullYear() + 1);
-  else if (last.unit === 'month') end.setUTCMonth(end.getUTCMonth() + 1);
-  else end.setUTCDate(end.getUTCDate() + 1);
-  return iso(end.toISOString());
+  const end = last && dayEnd(last);
+  return iso(Number.isFinite(end) ? new Date(end!).toISOString() : text);
 }
 
 /** A TimeSpec → CZML availability interval. What has no time is always there. */

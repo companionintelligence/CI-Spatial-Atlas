@@ -220,6 +220,31 @@ describe('"click points" reads a pin\'s own position, not the terrain under the 
   });
 });
 
+describe('a note whose place was chosen before its words', () => {
+  it('waits there, and stops asking for the words once they are written', () => {
+    controller.setMode('note');
+    click(2, 2);
+    expect(controller.getDraft()).toMatchObject({ vertexCount: 1, warning: 'A note needs some text.' });
+    controller.setNoteText('   ');
+    expect(controller.getDraft().warning).toBe('A note needs some text.');
+    controller.setNoteText('We');
+    expect(controller.getDraft()).toMatchObject({ vertexCount: 1, warning: null });
+    controller.setNoteText('We found the old boathouse.');
+    expect(controller.finish()).toMatchObject({ type: 'note', text: 'We found the old boathouse.' });
+    expect(controller.getDraft().vertexCount).toBe(0);
+  });
+
+  it('leaves the reason of another tool alone', () => {
+    controller.setMode('line');
+    click(1, 1);
+    controller.finish();
+    const { warning } = controller.getDraft();
+    expect(warning).toBeTruthy();
+    controller.setNoteText('Words for later');
+    expect(controller.getDraft().warning).toBe(warning);
+  });
+});
+
 describe('a committed note clears its own text before the next one is typed', () => {
   it('resets the controller\'s copy of noteText once the click that places it lands', () => {
     controller.setMode('note');

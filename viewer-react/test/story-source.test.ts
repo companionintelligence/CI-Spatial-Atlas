@@ -103,6 +103,23 @@ describe('credentials in the address', () => {
   });
 });
 
+describe('a story without a single date', () => {
+  it('has the clock of today, wherever its places are', async () => {
+    for (const lon of [undefined, 2.3, -122.4, 139.7]) {
+      vi.stubGlobal('fetch', async () => Response.json({
+        schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [],
+        items: lon === undefined ? [] : [{ id: 'house', type: 'marker', title: 'The house', position: { lat: 40, lon } }],
+      }));
+      open('https://atlas.example/?story=/trip.json');
+      let now!: ReturnType<typeof useStory>;
+      const { unmount } = mount(createElement(() => { now = useStory(); return null; }));
+      await vi.waitFor(() => expect(now.loading).toBe(false));
+      unmount();
+      expect([lon, now.story!.createdAt?.slice(0, 4)]).toEqual([lon, String(new Date().getUTCFullYear())]);
+    }
+  });
+});
+
 describe('a Memory with more than Atlas loads at once', () => {
   /** Answers for Companion, for a Memory with this many visits, and for a story file. */
   const online = (count: number) => vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {

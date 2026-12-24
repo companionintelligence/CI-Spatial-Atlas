@@ -69,7 +69,7 @@ import { exchangeAuthorizationCode } from './oidc-exchange.js';
 import { ingest, reconstruct, type ReconstructBackend } from './pipeline.js';
 import { publishStory } from './publish.js';
 import {
-  isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, MAX_JSON_BYTES, parseText,
+  ignoredIn, isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, MAX_JSON_BYTES, parseText,
 } from './request-bodies.js';
 import type { Scene, Story } from './schema.js';
 import { D1Store } from './store-d1.js';
@@ -466,7 +466,7 @@ app.post('/api/stories', requireAuth, async (c) => {
     author: auth.subject,
     access: { visibility: 'private', oidcSubject: auth.subject },
   });
-  return c.json(story, 201);
+  return c.json({ ...story, ...ignoredIn('story', body) }, 201);
 });
 
 app.get('/api/stories/:id', async (c) => {
@@ -509,7 +509,7 @@ app.post('/api/stories/:id/media', requireAuth, async (c) => {
     );
     job = j.id;
   }
-  return c.json({ mediaIds: media.map((m) => m.id), reconstructJob: job }, 201);
+  return c.json({ mediaIds: media.map((m) => m.id), reconstructJob: job, ...ignoredIn('media', body) }, 201);
 });
 
 app.post('/api/stories/:id/scenes', requireAuth, async (c) => {
@@ -529,7 +529,7 @@ app.post('/api/stories/:id/scenes', requireAuth, async (c) => {
     transition: body.transition ?? { kind: 'fly', durationMs: 1800 },
   };
   const added = await store.addScene(story.id, scene);
-  return added ? c.json(added, 201) : c.json({ error: 'not_found' }, 404);
+  return added ? c.json({ ...added, ...ignoredIn('scene', body) }, 201) : c.json({ error: 'not_found' }, 404);
 });
 
 app.post('/api/stories/:id/compose', requireAuth, async (c) => {
@@ -537,7 +537,7 @@ app.post('/api/stories/:id/compose', requireAuth, async (c) => {
   const { story, refusal } = await writableStory(c, store, c.req.param('id')!);
   if (!story) return refusal;
 
-  const updated = await store.updateStory(story.id, composed(story.media));
+  const updated = await store.updateStory(story.id, composed);
   return updated ? c.json(updated) : c.json({ error: 'not_found' }, 404);
 });
 

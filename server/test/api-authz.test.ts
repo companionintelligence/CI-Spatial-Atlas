@@ -17,9 +17,9 @@ import type { FastifyInstance } from 'fastify';
 import { buildApi } from '../src/api.js';
 import { createConnectors } from '../src/connectors.js';
 import { newObjectKey } from '../src/object-store.js';
-import { isAddMediaBody, isAddSceneBody } from '../src/request-bodies.js';
+import { ignoredIn, isAddMediaBody, isAddSceneBody } from '../src/request-bodies.js';
 import { InMemoryStore } from '../src/store.js';
-import { PUBLISH_TEXTS, READABLE_BODIES, UNREADABLE_BODIES } from './bodies.js';
+import { BODIES_WITH_MORE, PUBLISH_TEXTS, READABLE_BODIES, UNREADABLE_BODIES } from './bodies.js';
 import { fakeObjectStore, type FakeObjectStore } from './fake-object-store.js';
 import { startIssuer, type Issuer } from './jwks-harness.js';
 
@@ -350,6 +350,18 @@ it.each([
 ])('a list of %s is read as far as the first wrong one, because each costs memory', (name, accepts) => {
   const list = Object.defineProperty([1, 2], 1, { get: () => { throw new Error('read on'); } });
   expect(accepts({ title: 'Geyser', [name]: list })).toBe(false);
+});
+
+it.each(BODIES_WITH_MORE)('POST /api/stories/%s with %j ignores %j, and says so', async (route, payload, ignored) => {
+  const url = route ? `/api/stories/${(await seed('user_alice')).id}/${route}` : '/api/stories';
+  const res = await app.inject({ method: 'POST', url, payload, headers: alice });
+  expect([res.statusCode, res.json().ignored]).toEqual([201, ignored]);
+});
+
+it('names no more than twenty of them', () => {
+  const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`x${i}`, 1]));
+  expect(ignoredIn('scene', { title: 'Geyser', ...many }).ignored).toHaveLength(20);
+  expect(ignoredIn('media', { sources: Array.from({ length: 50 }, () => ({ uri: 'https://example.test/a.jpg', lat: 1 })) }).ignored).toHaveLength(20);
 });
 
 it('what the routes take opens in the viewer', async () => {

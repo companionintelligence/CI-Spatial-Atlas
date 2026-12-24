@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type { Scene } from '@companion-atlas/story';
 import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
+import { memoryLine } from '../story/filePlaces.js';
 import type { TravelLeg } from '../story/travel.js';
 import { canTrace, chosenMode, legMetrics, travelLabel, type TravelChoice } from '../story/travelDisplay.js';
 import { UndoLine } from './UndoLine.js';
@@ -84,7 +85,7 @@ const NO_SELECTION: ReadonlySet<string> = new Set();
 export function ScrapbookDrawer({
   open, entries, title, canSave, canConnect = true, canClear, saveState, undo,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
-  travel, onTravelMode,
+  travel, onTravelMode, playsWithoutSome = false,
   onClose, onTitle, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
 }: Partial<TravelEditorProps> & {
   open: boolean;
@@ -100,6 +101,8 @@ export function ScrapbookDrawer({
   /** Which of `scenes`, by id, are checked in as journey stops. */
   selectedSceneIds?: ReadonlySet<string>;
   onToggleScene?: (id: string) => void;
+  /** Some stops have no date, and the clock that plays the journey passes them by. */
+  playsWithoutSome?: boolean;
   /** True when the raw draft holds anything — even ids this story can't resolve. */
   canClear: boolean;
   /** Brings back what was removed last: one memory, or everything. */
@@ -160,7 +163,7 @@ export function ScrapbookDrawer({
                 {t ? <img className="ph" src={t} alt="" loading="lazy" /> : <div className="ph" style={{ background: m.gradient }} aria-hidden="true" />}
                 <div className="sb-item-body">
                   <b>{m.title}</b>
-                  <span>{m.place ? `${m.place} · ` : ''}{m.whenDate}</span>
+                  <span>{memoryLine(m)}</span>
                 </div>
                 <button className="sb-remove" aria-label={`Remove ${m.title}`} onClick={() => onRemove(m.id)}>✕</button>
               </li>
@@ -206,6 +209,8 @@ export function ScrapbookDrawer({
       {!journeyEmpty && !!travel?.length && onTravelMode && (
         <TravelEditor travel={travel} onTravelMode={onTravelMode} />
       )}
+
+      {playsWithoutSome && <p className="sb-scenes-note">Stops without a date are left out when the journey plays.</p>}
 
       {undo && <UndoLine key={entries.length} onUndo={undo.run}
         text={undo.all ? 'The scrapbook was cleared.' : 'The memory was removed.'}

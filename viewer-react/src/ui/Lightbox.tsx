@@ -1,7 +1,7 @@
 import { displayPlaceName } from '../model/browse.js';
 import { NextIcon, PrevIcon, PinIcon } from './icons.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
+import { mediaFull, mediaThumb, mediaVideo, whenLine, type AtlasMemory } from '../model/atlasModel.js';
 import { photoCredit } from './photoCredits.js';
 import './Lightbox.css';
 
@@ -77,7 +77,7 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
         <figcaption className="lb-cap">
           <b>{memory.title}</b>
           {memory.narrative && <p>{memory.narrative}</p>}
-          <span>{memory.place ? `${displayPlaceName(memory.place)} · ` : ''}{memory.whenDate} · {memory.whenTime}</span>
+          <span>{[displayPlaceName(memory.place), whenLine(memory)].filter(Boolean).join(' · ')}</span>
           {credit && <a className="lb-credit" href={credit.href} target="_blank" rel="noopener noreferrer">
             Photo: {credit.author}, {credit.licence}
           </a>}

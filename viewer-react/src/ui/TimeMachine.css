@@ -148,7 +148,7 @@
 
 /* The ruler stays in UTC when crossing time zones. Its handle, ink dots and
    density marks share one scale, from the first instant to the last. */
-.time-still { grid-area: ruler; text-align: center; font-size: 13px; color: var(--deck-muted); }
+.time-still { grid-area: ruler; text-align: center; text-wrap: balance; font-size: 13px; color: var(--deck-muted); }
 .time-ruler {
   grid-area: ruler;
   position: relative;

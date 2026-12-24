@@ -57,9 +57,13 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The scrapbook that you make from a linked story stays with that link.
 - A scene made from a memory has its pin at that place. It could be thousands of kilometers away.
 - A very long scene text no longer stops the guided journey.
+- A story opened from a link begins with its title, its first stop and all its places in view. It opened on the card of the last stop, and its title was nowhere to be seen.
+- A journey with a stop that has no date, or with a single date, plays from slide to slide and leaves no stop out.
+- The guided journey shows the caption that you wrote for a stop. Only the scrapbook's own journey did.
+- A photo that you add to a scene lands at the place in view. It could land where the camera stood, far outside the picture.
 - Every layout of a scene fits every screen. On phones the cards of "Card below" and "Split" lay under the clock, and on all devices a box cut off the words of a full-screen scene.
 - The name of a journey has the dates of its cards. An evening in California counted as the next day.
-- You type the "Moment" of a scene in the local time of its place, and the field says which time that is. It used the clock of your device.
+- You type the "Moment" of a scene in the local time of its place, and the field says which time that is. It used the clock of your device. The hour stays when you frame the view somewhere else.
 
 #### The map
 - Seen at a slant, the land no longer falls into lighter and darker squares.
@@ -78,6 +82,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The switches for notes, pins, outlines and areas also work for what a file brought. Layers that you hid stay hidden while a journey plays, and a 3D layer from a file can be removed.
 - A pin, line or area drawn from far away was saved more than a kilometer below the ground.
 - A click on a note opens all of it without the drawing tools.
+- A note whose place you choose first waits there for its words, and Enter or **Place note** puts it down. Atlas went on asking for words that you had already written.
 - A line between places on opposite sides of the Earth, such as Spain and New Zealand, is drawn. It never appeared, and neither did any line after it.
 - Numbers that cannot be right no longer stop the map: a height of 1e15 meters, a view from absurdly far away, or a story with its places in meters instead of degrees.
 - Opening a second file no longer makes the lines and areas of the first one disappear.
@@ -97,6 +102,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A very long track, such as a day and a half with a point for each second, no longer stops Atlas, and recordings of a few hours no longer slow the map.
 - A story opened from a link stays apart from your own map. It showed your notes and scenes, and what you drew on it went into your map.
 - When one of several files cannot be opened, Atlas says which. KML files whose tags have a prefix open.
+- A file that is no map, and a story from a newer version of Atlas, get a message that says so. They came in as an empty map. A story with a place that is not on the globe names that place.
 - Descriptions in KML, GPX and GeoJSON files show as words, with their line breaks and the addresses of their links. They showed as HTML code.
 - A KML recording with pauses opens, with a track for each part. It was left out. A KML file whose descriptions hold unescaped tags came in empty.
 - A file whose places all share one id opens quickly. It could take minutes.
@@ -116,8 +122,9 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A map whose places and recordings share one time zone shows their local time in every view. Without an open memory, the time bar showed UTC.
 - A date before the year 1000 or after 9999 no longer stops Atlas. One such place in a file, a linked story or a connected Memory was enough, at every start. Now you see "Aug 24, 79" and "Mar 15, 45 BC".
 - A date that only means that there is none, such as 0001-01-01, 0000-00-00 or 12/31/9999, no longer puts a place in the year 1, 2001 or 9999.
-- A date without an hour is that day everywhere. In the Americas it was shown on the day before, with an hour that nobody knew. Now it says "Time estimated".
-- A photo that has a place and no date is on the map and in Memories, marked "Time estimated". It was left out without a word.
+- A date without an hour is that day everywhere. In the Americas it was shown on the day before, with an hour that nobody knew.
+- Photos and named places without a date are on the map, in Memories, in the guided journey and in VR, after the dated ones and marked "Date unknown". They were left out without a word. A map without a single date says so on the time bar, where **Previous** and **Next** go from place to place.
+- A time without a time zone, as cameras and many files write it, is the local time of its place. It was read in the time zone of whoever opened the file.
 - A map with thousands of dated places no longer freezes Atlas when you open it.
 - 01.05.2024 is May 1. It was January 5, and 13.05.2024 was lost. Dates that ArcGIS and lists of earthquakes write as numbers are read. "Pier 39" is no date any more, and neither is a day that does not exist, such as 2023-02-29, with which a story could fail to open in Safari.
 - Something from a file that is dated to a single day shows on the map on that day, and the last day, month or year of a span counts.
@@ -138,7 +145,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Map credits show in full on phones, and the controls keep clear of them.
 - On an iPhone or iPad, one tap is enough to go from the Map panel to another button. Buttons no longer stay lit after a tap.
 - The date and time fields no longer overlap on an iPhone.
-- On a phone, what Atlas says about your location stays in sight. It could lie behind the open panel.
+- On a phone, your location and what Atlas says about it stay in sight. They could lie behind an open card or panel.
 - Drawing works on a phone: the panel is smaller, "Finish" stays in sight, and closing the panel keeps a pin, line or area that is complete.
 - Exports did nothing on iPhone, iPad, Android and the Mac.
 - Fields and buttons are large enough for a finger, and a phone on its side keeps its title and controls.
@@ -160,7 +167,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Links and embeds copied in an app opened nothing on another device.
 - Place search failed in every language but English, German and French.
 - In the search box, the Enter key that accepts a word in Japanese or Chinese no longer opens the first result. The box stays quick on a map with thousands of memories.
-- With the keyboard or a screen reader, you stay where you were when a panel closes, a lookup ends or something is removed. The focus went back to the top of the page. Escape closes one thing at a time, and now also the scrapbook, People, Scenes and Import & export.
+- With the keyboard or a screen reader, you stay where you were when a panel closes, a lookup ends or something is removed. The focus went back to the top of the page. Escape closes one thing at a time, and now also the scrapbook, People, Scenes and Import & export. The Tab key reaches "Play journey" right after the menu, no longer behind the whole map.
 - An address that does not exist answers 404 instead of the viewer.
 - When Atlas cannot start, it blames the connection only when there is none.
 - The size fields of Share > Embed take what you type. They jumped to 320 at the first digit. The Share panel stays on the screen with the largest text.
@@ -185,7 +192,8 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Publishing a story saves a copy to Companion Memory, and the answer says whether that worked (`savedToMemory`, `memoryError`). It saved nothing and did not say so. Atlas cannot send the link to anybody yet, and the answer says that too (`"notified": false`).
 - `atlas_query_memory` uses the words it is given and finds up to 500 memories instead of 100. A search until a day, month or year includes all of it.
 - The server refuses a time, a place or a visibility that would make a story unreadable. One scene with a time in words closed the whole story to everybody.
-- Composing over the API keeps the scenes that you wrote when no photo has a place.
+- Composing a story again, over the API or through an assistant, keeps the scenes that you wrote. It deleted them. Only the scenes that it made itself are made again.
+- When a server takes no photos or videos, Atlas says just that. It showed the instructions meant for the person who sets up the server.
 - WebM videos, and videos with a signed address, are added to a story as videos.
 - `docker compose up viewer` passes the `NODE_AUTH_TOKEN` of your shell on to the build, which failed without it. `VITE_MEMORY_TOKEN` and `VITE_MEMORY_API_KEY` are gone from Compose, because a build with either one always stopped. The development stack starts from a fresh clone.
 - The viewer reads `viewer-react/.env`, and Docker Compose reads `.env` in the root of the repository. The README named only the second. In `.env.default`, no comment stands behind an empty setting any more, because Compose took it as the value.

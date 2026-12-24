@@ -1,5 +1,6 @@
 import { EARTH_RADIUS_METRES, haversineMetres, validLatLon, type LatLon } from '../location/logic.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
+import { byTime } from '../model/storyClock.js';
 
 export interface TravelLeg {
   from: AtlasMemory;
@@ -34,7 +35,7 @@ function estimateMode(km: number, hours: number, kmh: number): TravelLeg['mode']
 /** Work only between consecutive observations. A dated stop with no
  * coordinates interrupts the chain. Undated records have no place in it. */
 export function travelLegs(memories: readonly AtlasMemory[]): TravelLeg[] {
-  const ordered = memories.filter(m => Number.isFinite(m.timeMs)).sort((a, b) => a.timeMs - b.timeMs);
+  const ordered = memories.filter(m => !m.undated && Number.isFinite(m.timeMs)).sort(byTime);
   const legs: TravelLeg[] = [];
   for (let i = 1; i < ordered.length; i++) {
     const from = ordered[i - 1]!;

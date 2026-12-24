@@ -45,6 +45,18 @@ describe('attributed historical weather', () => {
     expect(html).not.toContain('Look up weather');
   });
 
+  it('claims no hour for a stop dated without one', async () => {
+    const get = vi.fn();
+    vi.stubGlobal('fetch', get);
+    for (const unknown of [{ day: '2026-03-05', timeEstimated: true }, { day: undefined, timeEstimated: true, undated: true }]) {
+      const dated = { ...bridge, ...unknown, weather: undefined };
+      expect(weatherAt(dated)).toBeNull();
+      expect(await lookUpWeather({ ...privateStop, ...unknown })).toBe(false);
+      expect(renderToStaticMarkup(createElement(DayWeather, { memory: dated }))).not.toContain('Look up weather');
+    }
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it('never invents clear skies or precipitation totals for an incomplete station day', () => {
     const partial = memories.map(m => weatherAt(m)).find(w => w && w.code < 0 && w.cloudCoverPct == null);
     expect(partial?.label).toBe('Sky unknown');

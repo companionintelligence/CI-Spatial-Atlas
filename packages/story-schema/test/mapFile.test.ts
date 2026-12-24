@@ -70,7 +70,17 @@ describe('a date in a file', () => {
     ]) {
       expect([text, dateIn(text)]).toEqual([text, '2024-05-01T10:00:00.000Z']);
     }
-    expect(dateIn('13.05.2024 10:30')).toBe(new Date(2024, 4, 13, 10, 30).toISOString());
+  });
+
+  it('has the hour that is written, wherever it is read', () => {
+    for (const text of ['13.05.2024 10:30', '5/13/2024 10:30 AM', '2024/05/13 10:30:00', 'May 13, 2024 10:30']) {
+      expect([text, dateIn(text)]).toEqual([text, '2024-05-13T10:30:00']);
+    }
+    // These name their time zone.
+    for (const text of [
+      '2024/05/13 10:30 UTC', '5/13/2024 10:30 AM GMT', '2024/05/13 12:30:00 +0200', '2024/05/13 10:30:00Z',
+      'Mon, 13 May 2024 06:30:00 EDT', '13 May 2024 03:30 PDT',
+    ]) expect([text, dateIn(text)]).toEqual([text, '2024-05-13T10:30:00.000Z']);
   });
 
   it.each(['0001-26', '1975-00-00', '1975-05-00', '2024-02-30', '2023-02-29', '-0044-02-30', '-000044-02-30', '1850-11-31T10:00:00Z', '2024-05-32', '2024-05-01T10:00:60Z', '2024-05-01T25:00:00Z'])(

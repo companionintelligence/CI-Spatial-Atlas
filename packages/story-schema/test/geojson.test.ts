@@ -153,6 +153,13 @@ describe('geoJsonToItems — shapes other than a FeatureCollection', () => {
     expect(time({ date: '0000-00-00 00:00:00' })).toBeUndefined();
   });
 
+  it('takes the year of a feature that has no other date', () => {
+    const time = (properties: object) => geoJsonToItems({ type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2] }, properties })[0]!.time;
+    expect([{ year: 1923 }, { year: '1923' }].map(time)).toEqual([{ at: '1923' }, { at: '1923' }]);
+    expect(time({ year: 1923, date: '1923-03-19' })).toEqual({ at: '1923-03-19' });
+    expect([{ year: 23 }, { year: 19230 }, { year: '1923 or so' }, { year: null }].map(time)).toEqual(Array(4).fill(undefined));
+  });
+
   it('reads a date in milliseconds, and no other number', () => {
     const time = (value: number) => geoJsonToItems({ type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2] }, properties: { time: value } })[0]!.time;
     expect([1714557600000, -3786825600000].map(time)).toEqual([{ at: '2024-05-01T10:00:00.000Z' }, { at: '1850-01-01T00:00:00.000Z' }]);

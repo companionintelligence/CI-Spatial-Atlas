@@ -1,7 +1,7 @@
-import { xrVisit } from '../../story/resume.js';
+import { latestLocated, xrVisit } from '../../story/resume.js';
 import type { Story } from '@companion-atlas/story';
 import { activeMemoryAt, type AtlasMemory } from '../../model/atlasModel.js';
-import { storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
+import { byTime, storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../../story/travel.js';
 import { chosenMode, isScrapbook, legMetrics, travelLabel } from '../../story/travelDisplay.js';
 import { haversineMetres } from '../../location/logic.js';
@@ -16,14 +16,14 @@ export interface JourneyPlayback {
 
 export function locatedStops(memories: readonly AtlasMemory[]) {
   return memories.filter(m => m.lat != null && m.lon != null && Number.isFinite(m.timeMs))
-    .sort((a, b) => a.timeMs - b.timeMs);
+    .sort(byTime);
 }
 
 /** Personal history and scrapbooks share the web clock. Keep missing locations
  * in the travel input so two nonadjacent observations never become a leg. */
 export function playbackFor(story: Story, memories: AtlasMemory[], fromMemory: boolean): JourneyPlayback | null {
   if (!fromMemory && !isScrapbook(story)) return null;
-  const times = storyStops(locatedStops(memories).map(m => m.timeMs));
+  const times = storyStops(locatedStops(memories).filter(m => !m.offClock).map(m => m.timeMs));
   const tracked = story.items?.some(item => item.type === 'track' && item.path.length > 1);
   return { times, duration: storyPlaybackDuration(times.length), legs: tracked ? [] : travelLegs(memories) };
 }
@@ -37,7 +37,7 @@ export function openingMoment(
   const stops = locatedStops(memories);
   const ms = requested === null ? null : timeline.stopMs <= timeline.startMs
     ? timeline.startMs : clampToSpan(requested, timeline.startMs, timeline.stopMs);
-  const stop = ms === null ? stops.at(-1)
+  const stop = ms === null ? latestLocated(stops)
     : (ms === requested ? xrVisit(stops, ms, ordinal) : null) ?? activeMemoryAt(stops, ms);
   return { id: stop?.id ?? null, timeMs: ms ?? stop?.timeMs ?? null };
 }

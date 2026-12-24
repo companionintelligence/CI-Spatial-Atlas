@@ -40,6 +40,8 @@ const NEARLY_ISO =
  * digits is one in the `5/1/24` and `1-May-24` of spreadsheets.
  */
 const YEAR = /(?:^|\D)(?!00)\d{4}(?!\d|(?:-\d\d)?-00)|^\d\d?\/\d\d?\/\d\d\b|\b\d\d?[- ][A-Za-z]{3,9}[- ]\d\d\b/;
+/** The time says its zone: `10:00 PST`, `10:00:00 +0200`, `10:00 AM GMT+0530`. */
+const ZONED = /\d:\d\d(?::\d\d(?:\.\d+)?)? ?(?:[ap]m ?)?(?:(?:GMT|UTC?|Z|[ECMP][SD]T)(?![a-z])|[+-]\d\d)/i;
 /** The four digits of a time zone, `GMT+0530`, are no year. */
 const ZONE = /(?:GMT|UTC| |:\d\d(?:\.\d+)?)[+-]\d{4}/g;
 
@@ -70,9 +72,11 @@ export function dateIn(text: string | undefined): string | undefined {
   const year = at.getFullYear();
   // `12/31/9999` is one more way to write that there is no date.
   if (!(year > 0 && year < 9999)) return undefined;
-  if (text.includes(':')) return at.toISOString();
+  if (ZONED.test(text)) return at.toISOString();
   const digits = (value: number, length = 2): string => String(value).padStart(length, '0');
-  return `${digits(year, 4)}-${digits(at.getMonth() + 1)}-${digits(at.getDate())}`;
+  const day = `${digits(year, 4)}-${digits(at.getMonth() + 1)}-${digits(at.getDate())}`;
+  // Without a zone it stays without one. It is not the zone of whoever opens the file.
+  return text.includes(':') ? `${day}T${digits(at.getHours())}:${digits(at.getMinutes())}:${digits(at.getSeconds())}` : day;
 }
 
 /**

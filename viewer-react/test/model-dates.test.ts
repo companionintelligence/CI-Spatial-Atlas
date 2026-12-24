@@ -16,12 +16,12 @@ const mapOf = (items: Item[], more: object = {}) =>
 const pin = (id: string, time: Item['time'], [lat, lon]: number[] = CITIES.London): Item =>
   ({ id, title: id, type: 'marker', time, position: { lat: lat!, lon: lon! } });
 const cards = (story: Parameters<typeof deriveModel>[0]) =>
-  deriveModel(story).memories.map((m) => `${m.title}: ${m.whenDate} · ${m.whenTime}`);
+  deriveModel(story).memories.map((m) => `${m.title}: ${[m.whenDate, m.whenTime].filter(Boolean).join(' · ')}`);
 
 describe('a date without an hour', () => {
   it('is that day at every place, and says nothing about the hour', () => {
     const everywhere = (time: string) => cards(mapOf(Object.entries(CITIES).map(([name, at]) => pin(name, time, at)))).sort();
-    const as = (words: string) => Object.keys(CITIES).sort().map((name) => `${name}: ${words} · Time estimated`);
+    const as = (words: string) => Object.keys(CITIES).sort().map((name) => `${name}: ${words}`);
     expect(everywhere('2024-05-01')).toEqual(as('May 1, 2024'));
     expect(everywhere('2024-05')).toEqual(as('May 2024'));
     expect(everywhere('2024')).toEqual(as('2024'));
@@ -33,8 +33,8 @@ describe('a date without an hour', () => {
     const readout = (open: boolean) => model.memories.map((memory) => renderToStaticMarkup(createElement(TimeMachine, {
       model, activeMemory: open ? memory : null, currentMs: memory.timeMs, playing: false, sunLighting: false,
       onTogglePlay: none, onToggleSun: none, onScrub: none, onScrubEnd: none, onStep: none,
-    })).match(/class="time-stamp">(.*?)<\/span><\/span>/)![1]!.replace(/<[^>]*>/g, ' ').trim());
-    for (const open of [true, false]) expect(readout(open)).toEqual(['May 1, 2024  Time estimated', 'May 3, 2024  12:00 PM PDT']);
+    })).match(/class="time-stamp">(.*?)<\/span><svg/)![1]!.replace(/<[^>]*>/g, ' ').trim());
+    for (const open of [true, false]) expect(readout(open)).toEqual(['May 1, 2024', 'May 3, 2024  12:00 PM PDT']);
   });
 
   it('is still what it was after a trip through a KML file', () => {
@@ -75,7 +75,7 @@ describe('dates long ago', () => {
 
   it('have their year in the list and on the time bar', () => {
     const story = resolveImportedStory(localStoryBase(mapOf([])), true, [importText('ages.kml', ages)], true).baseStory!;
-    expect(cards(story)).toEqual(['Pompeii: Aug 24, 79 · Time estimated', 'Hastings: Oct 14, 1066 · Time estimated', 'Summer: Jul 4, 2024 · 12:00 PM']);
+    expect(cards(story)).toEqual(['Pompeii: Aug 24, 79', 'Hastings: Oct 14, 1066', 'Summer: Jul 4, 2024 · 12:00 PM']);
     const { memories, timeline: { startMs, stopMs, ticks } } = deriveModel(story);
     expect(rulerLabels(memories, startMs, stopMs, 600, undefined, 'Europe/Rome').map((mark) => mark.label)).toEqual(['79', '1066', '2024']);
     expect(ticks[0]!.label).toBe('Aug 79');
@@ -83,13 +83,13 @@ describe('dates long ago', () => {
 
   it('go back before the year 1', () => {
     expect(cards(mapOf([pin('Ides', '-0044-03-15'), pin('Now', '2024-05-01T10:00:00Z')]))).toEqual(
-      ['Ides: Mar 15, 45 BC · Time estimated', 'Now: May 1, 2024 · 11:00 AM']);
+      ['Ides: Mar 15, 45 BC', 'Now: May 1, 2024 · 11:00 AM']);
   });
 
   it('do not move the clock where a program wrote one for "no date"', () => {
     const { memories, timeline } = deriveModel(mapOf([pin('Harbor', '0001-01-01T00:00:00Z'), pin('Dinner', '2024-05-01T10:00:00Z')],
       { timeline: { start: '0001-01-01T00:00:00Z', stop: '2024-05-01T10:00:00Z' } }));
-    expect(memories.map((m) => m.title)).toEqual(['Dinner']);
+    expect(memories.map((m) => [m.title, m.whenDate])).toEqual([['Dinner', 'May 1, 2024'], ['Harbor', 'Date unknown']]);
     expect([timeline.startMs, timeline.stopMs]).toEqual([memories[0]!.timeMs, memories[0]!.timeMs]);
   });
 });
@@ -98,32 +98,36 @@ describe('a photo without a date', () => {
   const photo = (id: string, capturedAt?: string) =>
     ({ id, kind: 'image', uri: `https://example.test/${id}.jpg`, caption: id, capturedAt, location: { lat: 41.9, lon: 12.5 }, locationName: 'Rome' });
 
-  it('has its pin and its card, where the clock begins', () => {
+  it('has its pin and its card, after everything that has a date', () => {
     const { memories, timeline } = deriveModel(mapOf([], {
       media: [photo('dated', '2024-05-01T10:00:00Z'), photo('zero', '0001-01-01T00:00:00Z'), photo('none')],
     }));
-    expect(memories.map((m) => [m.id, m.timeMs === timeline.startMs, m.whenTime, m.media?.url])).toEqual([
-      ['zero', true, 'Time estimated', 'https://example.test/zero.jpg'],
-      ['none', true, 'Time estimated', 'https://example.test/none.jpg'],
-      ['dated', true, '12:00 PM', 'https://example.test/dated.jpg'],
+    expect(memories.map((m) => [m.id, m.whenDate, m.whenTime, m.media?.url])).toEqual([
+      ['dated', 'May 1, 2024', '12:00 PM', 'https://example.test/dated.jpg'],
+      ['zero', 'Date unknown', '', 'https://example.test/zero.jpg'],
+      ['none', 'Date unknown', '', 'https://example.test/none.jpg'],
     ]);
-    expect(activeMemoryAt(memories, timeline.startMs)?.id).toBe('dated');
+    expect(activeMemoryAt(memories, timeline.stopMs)?.id).toBe('dated');
   });
 
   it('is not where playback begins, and no first visit to its place', () => {
     const media = [photo('none'), { ...photo('May', '2024-05-01T10:00:00Z'), locationName: 'Paris' }, photo('June', '2024-06-01T10:00:00Z'), photo('July', '2024-07-01T10:00:00Z')];
-    const saved = { id: 'atlas-scene-1', title: 'Saved', time: '2024-05-01T10:00:00Z', camera: { location: { lat: 48.9, lon: 2.3 } }, mediaIds: ['May'] };
+    const saved = { id: 'atlas-scene-1', title: 'Saved', time: '2024-05-01T10:00:00Z', camera: { location: { lat: 41.9, lon: 12.5 } }, mediaIds: ['May'] };
     const { memories, timeline } = deriveModel(mapOf([], { media, scenes: [saved] }));
-    expect(memories.map((m) => m.id)).toEqual(['none', 'atlas-scene-1', 'June', 'July']);
+    expect(memories.map((m) => m.id)).toEqual(['atlas-scene-1', 'June', 'July', 'none']);
     expect(activeMemoryAt(memories, timeline.startMs)?.id).toBe('atlas-scene-1');
     const visits = (of: typeof memories) => placeSummaries(of).filter((place) => place.name === 'Rome')
       .map(({ visits, firstMs, lastMs }) => [visits, firstMs, lastMs]);
     expect(visits(memories)).toEqual([[3, Date.parse('2024-06-01T10:00:00Z'), Date.parse('2024-07-01T10:00:00Z')]]);
-    expect(visits(memories.slice(0, 1))).toEqual([[1, timeline.startMs, timeline.startMs]]);
+    expect(visits(memories.slice(-1))).toEqual([[1, Infinity, -Infinity]]);
   });
 
-  it('stays off the map after an upload, which is for a scene', () => {
-    const upload = { id: 'upload-a.jpg', type: 'photo', title: 'a.jpg', position: { lat: 41.9, lon: 12.5 }, media: { url: 'https://example.test/a.jpg' } } as Item;
-    expect(deriveModel(mapOf([upload])).memories).toEqual([]);
+  it('is a memory after an upload, unless it is on the map with the scene that shows it', () => {
+    const position = { lat: 41.9, lon: 12.5 };
+    const upload = { id: 'upload-a.jpg', type: 'photo', title: 'a.jpg', position, media: { url: 'https://example.test/a.jpg' } } as Item;
+    const listed = (...scenes: object[]) => deriveModel(mapOf([upload], { scenes })).memories.map((m) => [m.id, m.media?.url]);
+    expect(listed()).toEqual([['upload-a.jpg', 'https://example.test/a.jpg']]);
+    const scene = { id: 'atlas-scene-1', title: 'Saved', mediaIds: ['upload-a.jpg'], camera: { ...position, height: 900 } };
+    expect(listed(scene)).toEqual([['atlas-scene-1', 'https://example.test/a.jpg']]);
   });
 });

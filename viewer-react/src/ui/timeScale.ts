@@ -1,18 +1,18 @@
 import { dayOnlyName } from '@companion-atlas/story';
 import { civilTime, inCalendar } from '../model/civilTime.js';
-import { storyFraction, storyTimeAt } from '../model/storyClock.js';
+import { byTime, storyFraction, storyTimeAt } from '../model/storyClock.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const YEAR = 365 * DAY;
 
-export type Stop = Pick<AtlasMemory, 'timeMs' | 'id' | 'title' | 'place' | 'timeEstimated' | 'day'>;
+export type Stop = Pick<AtlasMemory, 'timeMs' | 'id' | 'title' | 'place' | 'timeEstimated' | 'undated' | 'day'>;
 
 /** Chronological, including simultaneous memories. Some imported stories have
  * a narrower explicit playback range than their complete list of memories. */
 export function timeStops<T extends Stop>(memories: readonly T[], start: number, stop: number): T[] {
-  return memories.filter(m => m.timeMs >= start && m.timeMs <= stop).sort((a, b) => a.timeMs - b.timeMs);
+  return memories.filter(m => m.timeMs >= start && m.timeMs <= stop).sort(byTime);
 }
 
 export function stepTime(key: string, ms: number, start: number, stop: number): number | null {
@@ -88,11 +88,13 @@ const seconds = utc({ hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
 /** Sparse stories get labels at actual stops. A dense archive gets a regular
  * scale. Anchor both ends and keep empty space around the endpoint labels. */
-export function rulerLabels(stops: readonly Stop[], start: number, stop: number, width: number, beats?: readonly number[], zone?: string) {
+export function rulerLabels(
+  stops: readonly Stop[], start: number, stop: number, width: number, beats?: readonly number[], zone?: string, recorded = false,
+) {
   const span = stop - start;
   if (span <= 0 || !Number.isFinite(span)) return [];
-  // Many map files know the days and no hours.
-  const daysOnly = span > 5 * DAY || (stops.length > 0 && stops.every(m => m.timeEstimated));
+  // Many map files know the days and no hours. A recorded track always has hours.
+  const daysOnly = span > 5 * DAY || (!recorded && stops.length > 0 && stops.every(m => m.timeEstimated));
   const format = span > 100 * YEAR ? yearOnly : span > 400 * DAY ? yearMonth
     : daysOnly ? monthDay : span < 5 * MINUTE ? seconds : hourMinute;
   // A day without an hour stands at one that is the same day in UTC.

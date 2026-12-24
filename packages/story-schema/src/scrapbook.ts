@@ -7,7 +7,7 @@
  * other surfaces can call these too.
  */
 import { STORY_SCHEMA_ID, type MediaItem, type Story, type TravelFromPrevious, type Visibility } from './schema.js';
-import { dayOnly, loadStory, yearName } from './normalize.js';
+import { dayOnly, dayOnlyName, loadStory, yearName, type DayOnly } from './normalize.js';
 
 export interface ScrapbookEntry {
   id: string;
@@ -20,6 +20,8 @@ export interface ScrapbookEntry {
   timeEstimated?: boolean;
   /** The date at its place, as far as it is known: "2019-06-17", or "2019-06" or "2019". Without it a time counts by the sun. */
   day?: string;
+  /** The story gives no date. `timeMs` only puts the entry somewhere on the clock, and is never written down. */
+  undated?: boolean;
   durationMinutes?: number;
   /** Explicit choice using the source entry id, before scene ids are assigned. */
   travelFromPrevious?: TravelFromPrevious;
@@ -45,38 +47,42 @@ const day = (d: Date): string => `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
 /** The local time by the sun, in the UTC fields of a date (≈1h per 15°). */
 const bySun = (ms: number, lon = 0): Date => new Date(ms + (lon / 15) * 3_600_000);
 
-/** The day of an entry at its place, as its card has it. */
-function dayOf(e: ScrapbookEntry): Date | undefined {
-  const known = dayOnly(e.day);
-  if (known) return known.unit === 'day' ? new Date(known.ms) : undefined;
-  return e.timeEstimated ? undefined : bySun(e.timeMs, e.lon);
-}
+/** The date of an entry at its place, as its card has it, and only as much of it as is known. */
+const dateOf = (e: ScrapbookEntry): Pick<DayOnly, 'ms' | 'unit'> | undefined =>
+  dayOnly(e.day) ?? (e.timeEstimated || e.undated ? undefined : { ms: bySun(e.timeMs, e.lon).getTime(), unit: 'day' });
+
+/** By time. What has no date comes last, since its `timeMs` says nothing. */
+const inOrder = (a: ScrapbookEntry, b: ScrapbookEntry): number =>
+  Number(!!a.undated) - Number(!!b.undated) || a.timeMs - b.timeMs;
+
+/** The time as the story keeps it: no more exact than it is known. */
+const writtenTime = (e: ScrapbookEntry): string | undefined =>
+  e.undated ? undefined : (e.timeEstimated && e.day) || new Date(e.timeMs).toISOString();
 
 /** "Reykjavík → San Francisco · Mar 14–20, 2026" (falls back gracefully). */
 export function journeyTitle(entries: ScrapbookEntry[]): string {
   if (entries.length === 0) return 'My journey';
   // Nobody knows whether a stop without a date was the first or the last one.
-  const dated = entries.filter((e) => !e.timeEstimated || e.day);
-  const sorted = [...(dated.length ? dated : entries)].sort((a, b) => a.timeMs - b.timeMs);
+  const dated = entries.filter(dateOf);
+  const sorted = [...(dated.length ? dated : entries)].sort(inOrder);
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
   const from = (first.place ?? first.title).split(',')[0]!.trim();
   const to = (last.place ?? last.title).split(',')[0]!.trim();
   const arc = from === to ? from : `${from} → ${to}`;
-  const start = dayOf(first);
-  const end = dayOf(last);
-  if (!start || !end) return arc;
+  const ends = [dateOf(first), dateOf(last)].filter((date) => !!date);
+  if (ends.length < 2) return arc;
   // Across the date line the later stop can have the earlier date.
-  const [a, b] = start <= end ? [start, end] : [end, start];
-  const year = yearName(b.getUTCFullYear());
-  if (a.getUTCFullYear() !== b.getUTCFullYear()) {
-    return `${arc} · ${day(a)}, ${yearName(a.getUTCFullYear())}–${day(b)}, ${year}`;
+  ends.sort((one, other) => one.ms - other.ms);
+  const [a, b] = ends.map(({ ms }) => new Date(ms)) as [Date, Date];
+  const names = [...new Set(ends.map(dayOnlyName))];
+  if (names.length < 2 || ends.some(({ unit }) => unit !== 'day') || a.getUTCFullYear() !== b.getUTCFullYear()) {
+    return `${arc} · ${names.join('–')}`;
   }
-  const range = day(a) === day(b)
-    ? `${day(a)}, ${year}`
-    : a.getUTCMonth() === b.getUTCMonth()
-      ? `${day(a)}–${b.getUTCDate()}, ${year}` // same month: "Mar 14–20"
-      : `${day(a)}–${day(b)}, ${year}`;
+  const year = yearName(b.getUTCFullYear());
+  const range = a.getUTCMonth() === b.getUTCMonth()
+    ? `${day(a)}–${b.getUTCDate()}, ${year}` // same month: "Mar 14–20"
+    : `${day(a)}–${day(b)}, ${year}`;
   return `${arc} · ${range}`;
 }
 
@@ -114,7 +120,7 @@ export function scrapbookId(sorted: readonly { id: string }[]): string {
 
 /** Build a valid, renderable `Story` from collected entries (chronological). */
 export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOptions = {}): Story {
-  const sorted = [...entries].sort((a, b) => a.timeMs - b.timeMs);
+  const sorted = [...entries].sort(inOrder);
   const visibility = opts.visibility ?? 'private';
   const id = opts.id ?? scrapbookId(sorted);
 
@@ -134,7 +140,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
       caption: e.title,
       description: e.narrative,
       locationName: e.place,
-      capturedAt: e.timeEstimated ? e.day : new Date(e.timeMs).toISOString(),
+      capturedAt: dateOf(e) && writtenTime(e),
       location: { lat: e.lat, lon: e.lon },
       people: e.people,
     });
@@ -146,8 +152,8 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
     title: e.title,
     place: e.place,
     narrative: e.narrative,
-    time: (e.timeEstimated && e.day) || new Date(e.timeMs).toISOString(),
-    timeEstimated: e.timeEstimated,
+    time: writtenTime(e),
+    timeEstimated: e.undated ? undefined : e.timeEstimated,
     durationMinutes: e.durationMinutes,
     // Selection or reordering can change the previous stop. Never attach a
     // correction to a different leg or include the id of an omitted memory.
@@ -159,8 +165,9 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
       : {}),
   }));
 
-  const timeline = sorted.length
-    ? { start: new Date(sorted[0]!.timeMs).toISOString(), stop: new Date(sorted[sorted.length - 1]!.timeMs).toISOString() }
+  const dated = sorted.filter((e) => !e.undated);
+  const timeline = dated.length
+    ? { start: new Date(dated[0]!.timeMs).toISOString(), stop: new Date(dated[dated.length - 1]!.timeMs).toISOString() }
     : undefined;
 
   return loadStory({
@@ -169,7 +176,8 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
     title: opts.title ?? journeyTitle(sorted),
     visibility,
     access: { visibility },
-    ...(timeline ? { timeline } : {}),
+    // Without any date, the clock would stand at the start of 1970.
+    ...(timeline ? { timeline } : { createdAt: new Date().toISOString() }),
     media,
     scenes,
     provenance: opts.curatedBy
@@ -184,12 +192,12 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
  * Deterministic and local — the hook where a Companion LLM curator plugs in.
  */
 export function curateJourney(entries: ScrapbookEntry[], opts: Omit<ScrapbookOptions, 'curatedBy'> = {}): Story {
-  const sorted = [...entries].sort((a, b) => a.timeMs - b.timeMs);
+  const sorted = [...entries].sort(inOrder);
   const narrated = sorted.map((e, i) => ({
     ...e,
     narrative:
       e.narrative ??
-      (e.timeEstimated
+      (e.timeEstimated || e.undated
         ? `Stop ${i + 1} of ${sorted.length}${e.place ? ` at ${e.place}` : ''}.`
         : `${todWord(e.timeMs, e.lon)}${e.place ? ` over ${e.place}` : ''} — stop ${i + 1} of ${sorted.length} on this journey.`),
   }));

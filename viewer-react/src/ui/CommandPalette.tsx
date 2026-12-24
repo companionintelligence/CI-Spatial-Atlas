@@ -1,5 +1,5 @@
 import { coordinatePlace, matchesMemory, matchesPlace, terms } from '../model/browse.js';
-import { placeLine, type FilePlace } from '../story/filePlaces.js';
+import { memoryLine, placeLine, type FilePlace } from '../story/filePlaces.js';
 import { mediaThumb } from '../model/atlasModel.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GlobeIcon, PinIcon, SearchIcon } from './icons.js';
@@ -99,7 +99,7 @@ export function paletteItems(
       kind: 'memory',
       id: `m:${m.id}`,
       label: m.title,
-      sub: `${m.place ?? 'Memory'} · ${m.whenDate}`,
+      sub: memoryLine(m, m.place ?? (m.whenDate ? 'Memory' : undefined)),
       memory: m,
     }));
   for (const p of places) {

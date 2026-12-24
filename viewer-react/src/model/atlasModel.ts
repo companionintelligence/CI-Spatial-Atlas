@@ -1,6 +1,7 @@
 import { civilTime, photoZone, wallClock } from './civilTime.js';
 import { mediaTitle } from './browse.js';
 import { solarShift } from './clockPicker.js';
+import { byTime } from './storyClock.js';
 /**
  * Derive the redesign shell's view-model from a loaded Story. The Story is the
  * same 4D unit CI-Server Memory produces (docs/REDESIGN.md); here we shape it
@@ -8,9 +9,9 @@ import { solarShift } from './clockPicker.js';
  */
 import {
   dayOnly, dayOnlyName, itemInstant, resolveInstant, sceneInstant, storyEntities, timelineBounds, sceneNarrative, sceneHighlightIds,
-  type Story, type TimeSpec, type TravelFromPrevious,
+  type GeoPoint, type Item, type Story, type TimeSpec, type TravelFromPrevious,
 } from '@companion-atlas/story';
-import { placeInView } from '../authoring/camera.js';
+import { looksAt, placeInView } from '../authoring/camera.js';
 import { OWN_MAP } from '../story/localStory.js';
 import { isInlinePhoto } from '../ui/safeUrl.js';
 
@@ -31,12 +32,16 @@ export interface AtlasMemory {
   timeMs: number;
   /** A synthetic position on the timeline cannot establish speed. */
   timeEstimated?: boolean;
+  /** The story gives no date. `timeMs` is only the end of the clock, and is never shown or written down. */
+  undated?: boolean;
+  /** Undated beside something that has a date, so that the clock passes it by. */
+  offClock?: boolean;
   /** The date at its place, as far as it is known: "2019-06-17", or "2019-06" or "2019" where its source says no more. */
   day?: string;
   /** Explicit user choice, only valid for the original pair of stops. */
   travelFromPrevious?: TravelFromPrevious;
-  whenDate: string; // "Jun 17, 2019"
-  whenTime: string; // "7:41 PM" — historical local time at the memory's place, or "Time estimated"
+  whenDate: string; // "Jun 17, 2019", "Date unknown", or nothing where the whole map has no date
+  whenTime: string; // "7:41 PM" — historical local time at the memory's place, "Time estimated", or nothing for a day alone
   tod: TimeOfDay;
   lat?: number;
   lon?: number;
@@ -60,14 +65,15 @@ export interface AtlasMemory {
   durationMinutes?: number;
 }
 
-/** Not even its day is known. One without any date stands where the clock begins. */
-const undated = (memory: AtlasMemory): boolean => !!memory.timeEstimated && !memory.day;
+/** Not even its day is known. */
+const unsure = (memory: AtlasMemory): boolean => !!memory.timeEstimated && !memory.day;
 
 /** A place the person returned to, aggregated from the loaded memories. */
 export interface AtlasPlaceSummary {
   id: string;
   name: string;
   visits: number;
+  /** Infinite when no visit has a date. */
   firstMs: number;
   lastMs: number;
   memories: AtlasMemory[];
@@ -78,8 +84,14 @@ export interface AtlasModel {
   stats: { memories: number; places: number; years: number };
   memories: AtlasMemory[];
   focused: AtlasMemory | null;
-  /** `timeZone` is set when everything on the map shares one: a walk or a weekend has one local time. */
-  timeline: { startMs: number; stopMs: number; ticks: { label: string; ms: number }[]; timeZone?: string };
+  /** The items that a scene stands for: they have its pin, and no line of their own in the lists. */
+  covered: ReadonlySet<string>;
+  /** `timeZone` is set when everything on the map shares one: a walk or a weekend has one local time.
+   *  `undated` is set when nothing has a date: then the clock shows the moment the map was made.
+   *  `recorded` is set when a track has hours, whether or not the places have any. */
+  timeline: {
+    startMs: number; stopMs: number; ticks: { label: string; ms: number }[]; timeZone?: string; undated?: boolean; recorded?: boolean;
+  };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -110,6 +122,15 @@ export function solarLocal(ms: number, lon?: number): { whenDate: string; whenTi
   return { whenDate, whenTime, tod: timeOfDay(new Date(wall).getUTCHours()) };
 }
 
+/** The time of day with its time zone, as far as anybody knows it. */
+export function whenClock(m: Pick<AtlasMemory, 'whenTime' | 'timeEstimated' | 'zoneLabel' | 'lon'>): string {
+  return !m.whenTime || m.timeEstimated ? m.whenTime : `${m.whenTime} ${m.zoneLabel ?? (m.lon == null ? 'UTC' : 'solar')}`;
+}
+
+/** The date, and then the time of day if there is one. */
+export const whenLine = (m: Parameters<typeof whenClock>[0] & Pick<AtlasMemory, 'whenDate'>): string =>
+  [m.whenDate, whenClock(m)].filter(Boolean).join(' · ');
+
 /** A source interval can supply dwell time even without a separate duration. */
 function stopDuration(minutes: number | undefined, time: TimeSpec | undefined, start: number, lon?: number): number | undefined {
   if (minutes != null) return Number.isFinite(minutes) && minutes >= 0 ? minutes : undefined;
@@ -119,6 +140,17 @@ function stopDuration(minutes: number | undefined, time: TimeSpec | undefined, s
 }
 
 const locKey = (lat: number, lon: number) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+
+/** One place, as far as a pin is concerned. */
+const SAME_PLACE_METRES = 100;
+
+/**
+ * What belongs in the list although nobody knows when it was: a photo, and a place with a name or a text. The bare
+ * points of a survey do not. What somebody drew here and what a Memory knows of have lists of their own.
+ */
+const listedWithoutDate = (item: Item): boolean => item.type === 'photo' || item.type === 'video' || (
+  item.type === 'marker' && !!(item.title?.trim() || item.description?.trim())
+  && ['import', 'upload', undefined].includes(item.source?.kind));
 const isMedia = (u?: string) => !!u && (/^https?:\/\//i.test(u) || /^\/stories\/[a-z0-9_-]+\.jpg$/i.test(u));
 
 const isPhoto = (url?: string) => isMedia(url) || isInlinePhoto(url);
@@ -182,6 +214,7 @@ export function deriveModel(story: Story): AtlasModel {
   type Visit = { media?: AtlasMedia; tags?: string[]; place?: string; people?: string[]; weather?: unknown };
   const byId = new Map<string, Visit>();
   const byLoc = new Map<string, Visit | null>();
+  const placed = new Map<string, { id: string; at: GeoPoint; ms: number }>();
   const source = new Map(story.media?.map(m => [m.id, m]));
   for (const e of entities) {
     const mi = source.get(e.id);
@@ -201,16 +234,31 @@ export function deriveModel(story: Story): AtlasModel {
     if (pos) {
       const key = locKey(pos.lat, pos.lon);
       byLoc.set(key, byLoc.has(key) ? null : visit);
+      placed.set(e.id, { id: e.id, at: pos, ms: itemInstant(e) });
     }
   }
 
+  const covered = new Set<string>();
+
   // Scenes are the narrative "memories" (sorted chronologically = journey order).
-  const scenes = [...story.scenes].sort((a, b) => sceneInstant(a) - sceneInstant(b));
-  let memories: AtlasMemory[] = scenes.map((sc, i) => {
+  const scenes = story.scenes.map((sc) => {
     const ms = sceneInstant(sc);
+    const ids = sceneHighlightIds(sc);
+    const held = ids.flatMap((id) => placed.get(id) ?? []);
+    const { camera } = sc;
+    const view = placeInView(camera);
+    // The pin of a saved view stands on the first thing that it shows, and not beside it.
+    const pin = camera && !camera.location && held.find(({ at }) => looksAt(camera, at))?.at || view;
+    // A scene without a date does not stand for something that has one.
+    const [only] = held;
+    if (only && ids.length === 1 && pin && (Number.isFinite(ms) || !Number.isFinite(only.ms))
+      && haversineMetres(pin.lat, pin.lon, only.at.lat, only.at.lon) < SAME_PLACE_METRES) covered.add(only.id);
+    return { sc, ms, view, pin };
+  }).sort((a, b) => a.ms - b.ms);
+  let memories: AtlasMemory[] = scenes.map(({ sc, ms, view, pin: loc }, i) => {
+    const undated = !Number.isFinite(ms) || undefined;
     const day = dayOnly(sc.time)?.text;
-    const loc = placeInView(sc.camera);
-    const t = Number.isFinite(ms) ? ms : startMs;
+    const t = undated ? stopMs : ms;
     // Early scrapbook exports gave media a predictable id but left the link
     // off the scene. Never borrow another visit's photo by location.
     const scrapbook = story.provenance?.source === 'companion-atlas' && sc.id.startsWith('sb-');
@@ -230,12 +278,15 @@ export function deriveModel(story: Story): AtlasModel {
       title: sc.title ?? `Memory ${i + 1}`,
       narrative: sceneNarrative(sc),
       timeMs: t,
-      timeEstimated: day || !Number.isFinite(ms) ? true : sc.timeEstimated ?? timedSource?.timeEstimated,
+      timeEstimated: day || undated ? true : sc.timeEstimated ?? timedSource?.timeEstimated,
+      undated,
       day,
       travelFromPrevious: sc.travelFromPrevious,
       ...solarLocal(t, loc?.lon),
       lat: loc?.lat,
       lon: loc?.lon,
+      // Of the view, because a time without a time zone is read there (see `exactTimes`).
+      timeZone: undated ? undefined : photoZone(view?.lat, view?.lon),
       place: sc.place ?? extra?.place,
       gradient: GRADIENTS[i % GRADIENTS.length]!,
       media: extra?.media,
@@ -254,26 +305,24 @@ export function deriveModel(story: Story): AtlasModel {
   // On someone's own map, a view they saved is one more memory and does not
   // stand for all the others: the places that no scene shows are listed too.
   // So does an exported file whose scenes are all such views.
-  if (story.id === OWN_MAP || scenes.every((sc) => sc.id.startsWith('atlas-scene-'))) {
-    // A scene without a place has no pin, and what it shows keeps its own.
-    const shown = new Set(scenes.filter((sc) => placeInView(sc.camera)).flatMap(sceneHighlightIds));
+  if (story.id === OWN_MAP || scenes.every(({ sc }) => sc.id.startsWith('atlas-scene-'))) {
     const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; day?: string; timeEstimated?: boolean; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number; sourceKind?: string; itemType?: string; weather?: unknown }[] = [];
     for (const e of entities) {
       const pos = 'position' in e ? e.position : undefined;
       const ms = itemInstant(e);
       const dated = Number.isFinite(ms);
       const media = source.get(e.id);
-      // A place without a date has a card without a picture. So a photo that has none stays a memory.
-      if (pos && (dated || (media && (e.type === 'photo' || e.type === 'video'))) && !shown.has(e.id)) {
+      if (pos && (dated || listedWithoutDate(e)) && !covered.has(e.id)) {
         const day = dayOnly(e.time)?.text;
         const extra = byId.get(e.id);
         const ex = e as { placeId?: string; placeName?: string; category?: string; durationMinutes?: number };
         located.push({
-          id: e.id, title: e.title, description: e.description,
+          // The marker of a sound carries the address of its file where others have their text.
+          id: e.id, title: e.title, description: media?.kind === 'audio' ? media.description : e.description,
           // The resolved Place name beats the per-event label, which is often
           // the event's own title echoed back.
           place: ex.placeName ?? extra?.place,
-          lat: pos.lat, lon: pos.lon, ms: dated ? ms : startMs, day, media: extra?.media, tags: extra?.tags ?? e.tags,
+          lat: pos.lat, lon: pos.lon, ms, day, media: extra?.media, tags: extra?.tags ?? e.tags,
           placeId: ex.placeId, category: ex.category, timeEstimated: day || !dated ? true : media?.timeEstimated,
           durationMinutes: stopDuration(ex.durationMinutes ?? media?.durationMinutes, e.time, ms, pos.lon),
           sourceKind: e.source?.kind, itemType: e.type,
@@ -286,10 +335,11 @@ export function deriveModel(story: Story): AtlasModel {
       id: x.id,
       title: x.title ?? `Memory ${scenes.length + i + 1}`,
       narrative: x.description,
-      timeMs: x.ms,
+      timeMs: Math.min(x.ms, stopMs),
       timeEstimated: x.timeEstimated,
+      undated: x.ms === Infinity || undefined,
       day: x.day,
-      ...solarLocal(x.ms, x.lon),
+      ...solarLocal(Math.min(x.ms, stopMs), x.lon),
       lat: x.lat,
       lon: x.lon,
       // Left undefined when the source gave no place, rather than falling back
@@ -311,8 +361,7 @@ export function deriveModel(story: Story): AtlasModel {
       weather: x.weather,
       durationMinutes: x.durationMinutes,
     }));
-    // Of those at one moment the last one is shown. Playback should not begin at a photo that nobody can place in time.
-    memories = [...found.filter(undated), ...memories, ...found.filter((m) => !undated(m))].sort((a, b) => a.timeMs - b.timeMs);
+    memories = [...memories, ...found].sort(byTime);
   }
 
   for (const m of memories) {
@@ -337,18 +386,24 @@ export function deriveModel(story: Story): AtlasModel {
   memories = memories.filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
   // Keep the solar day/night cue, but show the historical clock at the
   // location. Solar time is only a fallback without a known zone.
+  const dated = memories.some((m) => !m.undated) || Number.isFinite(resolveInstant(story.timeline?.start))
+    || entities.some((e) => e.type === 'track' || Number.isFinite(itemInstant(e)));
   for (const memory of memories) {
+    if (memory.undated) {
+      Object.assign(memory, { offClock: dated || undefined, whenDate: dated ? 'Date unknown' : '', whenTime: '' });
+      continue;
+    }
     if (!Number.isFinite(memory.timeMs)) continue;
-    const timeZone = photoZone(memory.lat, memory.lon);
+    const timeZone = memory.timeZone ?? photoZone(memory.lat, memory.lon);
     const local = timeZone ? civilTime(memory.timeMs, timeZone) : undefined;
     if (local) Object.assign(memory, { timeZone, zoneLabel: local.zoneLabel, whenDate: local.whenDate, whenTime: local.whenTime });
     const day = dayOnly(memory.day);
-    if (day) memory.whenDate = dayOnlyName(day);
-    if (memory.timeEstimated) memory.whenTime = 'Time estimated';
+    if (day) Object.assign(memory, { whenDate: dayOnlyName(day), whenTime: '' });
+    else if (memory.timeEstimated) memory.whenTime = 'Time estimated';
     else memory.day = (local ?? wallClock(memory.timeMs + solarShift(memory.lon))).stamp.split('T')[0];
   }
-  const zones = new Set(memories.filter((m) => m.lat != null && m.lon != null).map((m) => m.timeZone));
-  for (const item of storyEntities(story)) {
+  const zones = new Set(memories.filter((m) => !m.undated && m.lat != null && m.lon != null).map((m) => m.timeZone));
+  for (const item of entities) {
     if (item.type !== 'track') continue;
     for (const end of [item.path[0]!, item.path[item.path.length - 1]!]) zones.add(photoZone(end.lat, end.lon));
   }
@@ -395,7 +450,11 @@ export function deriveModel(story: Story): AtlasModel {
     stats: { memories: memories.length, places: places.size, years },
     memories,
     focused: memories[memories.length - 1] ?? memories[0] ?? null,
-    timeline: { startMs, stopMs, ticks, timeZone: zones.size === 1 ? [...zones][0] : undefined },
+    covered,
+    timeline: {
+      startMs, stopMs, ticks, timeZone: zones.size === 1 ? [...zones][0] : undefined, undated: !dated || undefined,
+      recorded: entities.some((e) => e.type === 'track') || undefined,
+    },
   };
 }
 
@@ -407,6 +466,7 @@ export function activeMemoryAt(memories: readonly AtlasMemory[], ms: number, rev
   let passed: AtlasMemory | null = null;
   const direction = reverse ? -1 : 1;
   for (const memory of memories) {
+    if (memory.offClock) continue;
     if (!first || (memory.timeMs - first.timeMs) * direction < 0) first = memory;
     // The outbound leg of a tied group leaves its last stop going forward
     // and its first stop going backward, matching the stable travel sort.
@@ -489,14 +549,14 @@ export function placeSummaries(memories: AtlasMemory[]): AtlasPlaceSummary[] {
     else byPlace.set(key, [m]);
   }
   return [...byPlace].map(([id, visits]): AtlasPlaceSummary => {
-    const dated = visits.filter((m) => !undated(m));
-    const times = (dated.length ? dated : visits).map((m) => m.timeMs);
+    const sure = visits.filter((m) => !unsure(m));
+    const times = (sure.length ? sure : visits.filter((m) => !m.undated)).map((m) => m.timeMs);
     return {
       id,
       name: visits[0]!.place ?? visits[0]!.title, // only reached when m.place exists (see key guard)
       visits: visits.length,
-      firstMs: times.reduce((a, b) => Math.min(a, b)),
-      lastMs: times.reduce((a, b) => Math.max(a, b)),
+      firstMs: times.reduce((a, b) => Math.min(a, b), Infinity),
+      lastMs: times.reduce((a, b) => Math.max(a, b), -Infinity),
       memories: visits,
     };
   }).sort((a, b) => b.visits - a.visits);
@@ -509,16 +569,17 @@ export function nearestMemory(memories: AtlasMemory[], ms: number): AtlasMemory 
   let bd = Infinity;
   for (const m of memories) {
     const dd = Math.abs(m.timeMs - ms);
-    if (dd < bd) { bd = dd; best = m; }
+    if (dd < bd && !m.offClock) { bd = dd; best = m; }
   }
   return best;
 }
 
 /** The `count` memories nearest in time to `ms`, returned in chronological order
- *  (drives the time-window scrapbook so scrubbing repopulates the frames). */
+ *  (drives the time-window scrapbook so scrubbing repopulates the frames). Those
+ *  without a date only fill the room that is left. */
 export function memoriesAround(memories: AtlasMemory[], ms: number, count: number): AtlasMemory[] {
   return [...memories]
-    .sort((a, b) => Math.abs(a.timeMs - ms) - Math.abs(b.timeMs - ms))
+    .sort((a, b) => Number(!!a.undated) - Number(!!b.undated) || Math.abs(a.timeMs - ms) - Math.abs(b.timeMs - ms))
     .slice(0, count)
-    .sort((a, b) => a.timeMs - b.timeMs);
+    .sort(byTime);
 }

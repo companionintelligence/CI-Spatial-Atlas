@@ -293,7 +293,7 @@ export function pinCard(memory: AtlasMemory, focused: boolean, caption?: string,
   const place = displayPlaceName(memory.place);
   return {
     title, photo, caption,
-    when: [whenDate, memory.timeEstimated ? 'Time estimated' : whenTime].filter(Boolean).join(' · '),
+    when: [whenDate, whenTime].filter(Boolean).join(' · '),
     place: place && place !== title ? place : undefined,
     credit: photo && photoLine(memory),
     accent: focused ? '#e8f2f4' : '#c5e8dc',

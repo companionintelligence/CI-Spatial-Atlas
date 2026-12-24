@@ -58,13 +58,16 @@ export function visitNote(
 
 // The full caption and credits stay in Details. Reserve the two lines on
 // the card for the user's text rather than repeating the date and title.
-export function captionExcerpt(caption: string, title: string, whenDate: string): string | undefined {
+// Without a date, the place tells a first line that Atlas wrote.
+export function captionExcerpt(caption: string, title: string, whenDate: string, place = ''): string | undefined {
   const lines = caption.split('\n').map(line => line.trim()).filter(Boolean);
+  const dated = (line?: string) => !!whenDate && !!line?.startsWith(whenDate);
   return lines.filter((line, i) => {
-    if (i === 0 && (line === title || (line.startsWith(title + ' · ') && lines[1]?.startsWith(whenDate)))) return false;
+    if (i === 0 && (line === title || (line.startsWith(title + ' · ') &&
+      (dated(lines[1]) || (!whenDate && place.startsWith(line.slice(title.length + 3))))))) return false;
     if (i === 0 && /^A (photo|photograph|video|recording) (taken in|from) /.test(line) &&
-        lines[1] && !lines[1].startsWith(whenDate) && lines[2]?.startsWith(whenDate)) return false;
-    if (line.startsWith(whenDate + ' · ') || line === whenDate || line === whenDate + ' (estimated)') return false;
+        lines[1] && !dated(lines[1]) && dated(lines[2])) return false;
+    if (line === whenDate || line === whenDate + ' (estimated)' || (dated(line) && line.startsWith(whenDate + ' · '))) return false;
     return !/^(?:Weather|Nearby|Wikipedia contributors) · /.test(line);
   }).join(' ') || undefined;
 }

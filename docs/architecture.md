@@ -315,7 +315,7 @@ without `/mcp`. It also limits sign-ins, changes and stored bytes per caller.
 | `DELETE` | `/api/media/o/:key` | Delete one — **auth**, the person who uploaded it |
 | `POST` | `/api/stories/:id/media` | Add media: `sources` are addresses, or `{ uri, kind?, caption?, capturedAt?, location? }` (+ optional `reconstruct` job) — **auth + owner** |
 | `POST` | `/api/stories/:id/scenes` | Append a scene — **auth + owner** |
-| `POST` | `/api/stories/:id/compose` | Auto-sequence located media into scenes and a timeline — **auth + owner**. Without located media the story stays as it is |
+| `POST` | `/api/stories/:id/compose` | Auto-sequence located media into scenes and a timeline — **auth + owner**. Scenes that were added in another way stay. Without located media the whole story stays as it is |
 | `POST` | `/api/stories/:id/publish` | Set visibility and save a copy to Companion Memory. The answer is the one of `atlas_publish_story` — **auth + owner**; does not transfer ownership |
 | `GET` | `/api/jobs/:id` | Poll an ingest/reconstruct/tile job — **auth**, scoped to its story's readers |
 | `POST` | `/mcp` | MCP over Streamable HTTP (stateless — one server+transport per request, built with that request's `AuthContext`, so tools are scoped to the caller). `GET` and `DELETE` answer 405, because there is no stream and no session |
@@ -323,7 +323,8 @@ without `/mcp`. It also limits sign-ins, changes and stored bytes per caller.
 A body that would make the story unreadable, such as a time in words, gets a 400 with
 `"error": "invalid_body"`. The checks are the viewer's own
 ([`server/src/request-bodies.ts`](../server/src/request-bodies.ts)), and stricter for times:
-browsers do not agree on what they read as a date.
+browsers do not agree on what they read as a date. The answer to a new story, scene or media lists
+the names in the body that mean nothing, as `"ignored": ["lat", "date"]`.
 
 ### 6.4 Suite connectors (`server/src/connectors.ts`)
 

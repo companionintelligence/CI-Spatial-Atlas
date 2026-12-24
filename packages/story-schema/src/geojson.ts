@@ -151,6 +151,9 @@ function tags(props: Props): string[] | undefined {
 const date = (v: unknown): string | undefined =>
   typeof v === 'number' && Math.abs(v) > 1e10 && Math.abs(v) < 1e13 ? new Date(v).toISOString() : dateIn(str(v));
 
+/** `"year": 1926`, a number or a text. */
+const year = (v: unknown): string | undefined => (/^\d{4}$/.test(String(v)) ? dateIn(String(v)) : undefined);
+
 /**
  * There is no time in RFC 7946 — the spec deliberately punted — so this reads
  * the conventions that grew in its absence: OGC Moving Features / the
@@ -163,7 +166,7 @@ function timeOf(props: Props, fallback: TimeSpec | undefined): TimeSpec | undefi
   const end = date(props.end) ?? date(props.stop) ?? date(props.endTime) ?? date(props.end_time);
   if (start) return end ? { start, end } : { start };
   // A table often has the day in `date` and the hour in `time`.
-  const at = date(props.time) ?? date(props.timestamp) ?? date(props.when) ?? date(props.date) ?? date(props.datetime);
+  const at = date(props.time) ?? date(props.timestamp) ?? date(props.when) ?? date(props.date) ?? date(props.datetime) ?? year(props.year);
   if (at) return { at };
   // An `end` with no `start` has no `TimeSpec` representation (the union needs
   // `at` or `start`), so it collapses to an instant. Lossy, and deliberately so.

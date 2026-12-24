@@ -13,6 +13,7 @@ import { memoryCredentialsAllowed } from '../embed/embedMode.js';
 import { companionHubFromEnv, discoverCompanionResources, type CompanionLlm, type CompanionResources } from '../discovery/companion.js';
 import { finishPortalSignIn } from '../auth/portalReturn.js';
 import { approvedHistoryMemory, hasHistoryGrant, historyGrantUnanswered, restoreHistoryGrant } from '../auth/historyGrant.js';
+import { exactTimes } from './exactTimes.js';
 import { dropExpiredHandoffs } from './localHandoff.js';
 import { confirmMemoryUrl, rememberedMemoryUrl, selectedBrowserMemory, type BrowserMemoryChoice } from './rememberedMemory.js';
 
@@ -285,9 +286,9 @@ export function useStory(): {
           const url = explicit ?? SAMPLE_STORY_URL;
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          s = loadStory(await res.json());
+          s = exactTimes(loadStory(await res.json()));
           // Without a single date in it, its clock would stand at the start of 1970.
-          if (timelineBounds(s).stop === new Date(0).toISOString()) s.createdAt = new Date().toISOString();
+          if (timelineBounds(s).stop.startsWith('1970-01-01T')) s.createdAt = new Date().toISOString();
           // No `?story=` and no memory source means we fell back to the bundled
           // demo. Flag it so the shell can label it rather than passing fixtures
           // off as the user's own memories.

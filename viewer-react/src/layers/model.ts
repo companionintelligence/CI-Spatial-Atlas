@@ -1,4 +1,4 @@
-import type { Layer } from '@companion-atlas/story';
+import { instantMs, type Layer } from '@companion-atlas/story';
 import { randomId } from '../model/randomId.js';
 
 /**
@@ -459,7 +459,7 @@ export const renameLayer = (layers: readonly AtlasLayer[], id: string, name: str
  */
 export function parseInstant(iso: string | undefined): number | null {
   if (!iso) return null;
-  const t = Date.parse(iso);
+  const t = instantMs(iso);
   return Number.isFinite(t) ? t : null;
 }
 

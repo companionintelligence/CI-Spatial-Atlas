@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type SVGProps } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type SVGProps } from 'react';
 import { TOOL_MODES, shapeWord, type AuthoringMode, type DraftSnapshot } from './draft.js';
 import { MARKER_ICONS, isUsableCustomIcon } from './icons.js';
 import {
@@ -231,6 +231,9 @@ export function AuthoringToolbar({
 }: AuthoringToolbarProps) {
   const ids = useId();
   const [customIcon, setCustomIcon] = useState('');
+  const noteField = useRef<HTMLInputElement>(null);
+  const wantsText = mode === 'note' && !!draft.warning;
+  useEffect(() => { if (wantsText) noteField.current?.focus(); }, [wantsText]);
 
   if (!open) return null;
 
@@ -255,6 +258,8 @@ export function AuthoringToolbar({
   // because its buttons mean different things: there is nothing to "Finish"
   // into the story, and "Cancel" abandons a reading rather than a shape.
   const drawing = mode !== 'idle' && !measuring;
+  /** They pressed the globe before they wrote anything. */
+  const noteWaits = mode === 'note' && draft.vertexCount > 0;
   // Wherever a number is printed, the control that chooses its units is
   // reachable — and nowhere else, because a Units row over the select tool, a
   // marker or a note governs nothing on screen.
@@ -473,14 +478,19 @@ export function AuthoringToolbar({
               <label htmlFor={`${ids}-note-first`}>Note text</label>
               <input
                 id={`${ids}-note-first`}
+                ref={noteField}
                 className="draw-input"
                 type="text"
                 enterKeyHint="done"
                 value={noteText}
                 placeholder="What happened here?"
                 onChange={(e) => onNoteText(e.target.value)}
-                // Puts a phone's keyboard away, which covers the globe the note goes on.
-                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                  // Puts a phone's keyboard away, which covers the globe the note goes on.
+                  e.currentTarget.blur();
+                  if (noteWaits && noteText.trim()) onFinish();
+                }}
               />
             </div>
           )}
@@ -491,7 +501,9 @@ export function AuthoringToolbar({
                       ? `${press} the globe to place the note.`
                       : `Type the note above, then ${press.toLowerCase()} the globe to place it.`)
                   : `${press} the globe to start${mode === 'polygon' ? ' the outline' : ''}.`)
-              : `${draft.vertexCount} point${draft.vertexCount === 1 ? '' : 's'}${draftMeasure(draft, units)}`}
+              : noteWaits
+                ? (noteText.trim() ? 'The note goes here:' : 'Type the note above. It goes here:')
+                : `${draft.vertexCount} point${draft.vertexCount === 1 ? '' : 's'}${draftMeasure(draft, units)}`}
           </p>
 
           {/* Where the pin actually is, next to the button that commits it —
@@ -524,7 +536,12 @@ export function AuthoringToolbar({
             </div>
           )}
 
-          {/* The press on the globe places a note, so there is nothing to finish or undo. */}
+          {/* The press on the globe places a note. Only one that had no text yet waits for it. */}
+          {noteWaits && <div className="draw-row draw-finish">
+            <button type="button" className="draw-action primary" onClick={onFinish} disabled={!noteText.trim()}>
+              Place note
+            </button>
+          </div>}
           {mode !== 'note' && <div className="draw-row draw-finish">
             <button
               type="button"

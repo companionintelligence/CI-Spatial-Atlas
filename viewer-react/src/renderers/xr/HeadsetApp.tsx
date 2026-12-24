@@ -55,7 +55,7 @@ function HeadsetStory({ again, onAttributions }: { again: () => void } & Credite
   if (view.status === 'empty') {
     return <StatusCard heading="No places yet" lines={view.memory
       ? ['Memory is connected, but none of its memories', 'have a place on the map.']
-      : ['VR shows places with a date, tracks, lines and areas.', 'This map has none of them.']}
+      : ['VR shows photos, named places, tracks, lines and areas.', 'This map has none of them.']}
       actions={[sampleTrip, tryAgain]} />;
   }
   if (!navigator.onLine) {

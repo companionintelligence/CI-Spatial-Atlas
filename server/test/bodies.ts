@@ -23,6 +23,17 @@ export const PUBLISH_TEXTS: Array<[text: string | undefined, status: number, ans
   ['public', 400, { error: 'invalid_body' }],
 ];
 
+/** Names that a route does not know, and what its answer says about them. */
+export const BODIES_WITH_MORE: Array<[route: string, body: object, ignored: string[] | undefined]> = [
+  ['', { title: 'Trip', items: [], visibility: 'public' }, ['items', 'visibility']],
+  ['', { title: 'Trip', description: 'Two days' }, undefined],
+  ['scenes', { title: 'Geyser', lat: 64, lon: -21, date: '2026-03-11' }, ['lat', 'lon', 'date']],
+  ['scenes', { title: 'Geyser', time: '2026-03-11', transition: null }, undefined],
+  ['media', { sources: ['https://example.test/a.jpg', { uri: 'https://example.test/b.jpg', id: 'mem:evt_1', lat: 64 }], place: 'Reykjavik' },
+    ['place', 'sources[1].lat']],
+  ['media', { sources: ['https://example.test/a.jpg'], defaultLocation: null }, undefined],
+];
+
 export const READABLE_BODIES: Array<[route: string, body: object]> = [
   ['media', { sources: ['https://example.test/a.jpg'], defaultLocation: { lat: 64, lon: -21 } }],
   ['media', {

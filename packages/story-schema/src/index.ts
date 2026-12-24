@@ -15,6 +15,7 @@ export * from './geojson.js';
 export * from './kml.js';
 export * from './gpx.js';
 export * from './kml-export.js';
+export { dateIn, pointAt } from './mapFile.js';
 export * from './validate.js';
 export * from './memory.js';
 export * from './places.js';

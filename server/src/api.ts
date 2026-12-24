@@ -49,7 +49,7 @@ import { objectStoreConfigFromEnv, uploadLimitsFromEnv, type ObjectStore, type U
 import { exchangeAuthorizationCode, type TokenExchangeEnv } from './oidc-exchange.js';
 import { ingest, reconstruct } from './pipeline.js';
 import { publishStory, type PublishDeps } from './publish.js';
-import { isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, parseText } from './request-bodies.js';
+import { ignoredIn, isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, parseText } from './request-bodies.js';
 import type { Scene } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
 import { listStoriesFor, storyFor } from './story-view.js';
@@ -192,7 +192,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
         author: req.auth.subject,
         access: { visibility: 'private', oidcSubject: req.auth.subject }
       });
-      return reply.code(201).send(story);
+      return reply.code(201).send({ ...story, ...ignoredIn('story', req.body) });
     }
   );
 
@@ -256,7 +256,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
         );
         job = j.id;
       }
-      return reply.code(201).send({ mediaIds: media.map((m) => m.id), reconstructJob: job });
+      return reply.code(201).send({ mediaIds: media.map((m) => m.id), reconstructJob: job, ...ignoredIn('media', body) });
     }
   );
 
@@ -277,7 +277,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
         transition: body.transition ?? { kind: 'fly', durationMs: 1800 }
       };
       const added = await store.addScene(req.params.id, scene);
-      return added ? reply.code(201).send(added) : reply.code(404).send({ error: 'not_found' });
+      return added ? reply.code(201).send({ ...added, ...ignoredIn('scene', body) }) : reply.code(404).send({ error: 'not_found' });
     }
   );
 
@@ -285,9 +285,8 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     '/api/stories/:id/compose',
     { preHandler: authenticated },
     async (req, reply) => {
-      const story = await writableStory(req.params.id, req, reply);
-      if (!story) return reply;
-      const updated = await store.updateStory(req.params.id, composed(story.media));
+      if (!await writableStory(req.params.id, req, reply)) return reply;
+      const updated = await store.updateStory(req.params.id, composed);
       return updated ?? reply.code(404).send({ error: 'not_found' });
     }
   );

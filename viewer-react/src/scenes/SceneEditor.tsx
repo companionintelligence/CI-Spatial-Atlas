@@ -59,6 +59,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type SVGProps } from 'react';
 import { dayOnly, resolveInstant, type Camera, type Scene, type Story } from '@companion-atlas/story';
+import { placeInView } from '../authoring/camera.js';
 import { civilTime, photoZone, typedInstant } from '../model/civilTime.js';
 import { clockStamp, solarShift } from '../model/clockPicker.js';
 import { SCENE_LAYOUTS, sceneLayout, sceneTimeMs, slideCamera, whenLabel, type SceneLayout } from '../ui/sceneDeck.js';
@@ -193,8 +194,21 @@ type Clock = number | string;
  * clock of the author's own device, nine o'clock at a market in Tokyo became
  * one in the night on the slide.
  */
-export function momentClock(at: { lat: number; lon: number } | null): Clock {
+export function momentClock(at: { lat: number; lon: number } | undefined): Clock {
   return photoZone(at?.lat, at?.lon) ?? solarShift(at?.lon);
+}
+
+const instantOf = (wall: number, clock: Clock): number =>
+  typeof clock === 'string' ? typedInstant(wall, clock) : wall - clock;
+
+/**
+ * The time with the same hour at the place of another view, because the author typed what the clocks said.
+ * Nothing when it stays as it is, like that of a day without an hour.
+ */
+export function keepClock(time: Scene['time'] | undefined, from: Clock, to: Clock): string | undefined {
+  const ms = typeof time !== 'string' || dayOnly(time) ? Infinity : resolveInstant(time);
+  if (from === to || !Number.isFinite(ms)) return undefined;
+  return new Date(instantOf(ms + (typeof from === 'string' ? civilTime(ms, from).offset : from), to)).toISOString();
 }
 
 /**
@@ -222,7 +236,7 @@ export function toDateTimeLocal(time: Scene['time'] | undefined, clock: Clock): 
 export function fromDateTimeLocal(value: string, clock: Clock): string | null {
   const wall = value.trim() ? Date.parse(value + 'Z') : NaN;
   if (Number.isNaN(wall)) return null;
-  return new Date(typeof clock === 'string' ? typedInstant(wall, clock) : wall - clock).toISOString();
+  return new Date(instantOf(wall, clock)).toISOString();
 }
 
 /** True when the scene's time is a span rather than an instant — which this
@@ -387,9 +401,9 @@ export function SceneEditor({
     if (patch) onPatch(patch);
   };
 
-  const place = slideCamera(scene.camera);
+  const place = placeInView(scene.camera);
   const clock = momentClock(place);
-  const instant = sceneTimeMs(scene.time, place?.lon);
+  const instant = sceneTimeMs(scene.time, slideCamera(scene.camera)?.lon);
   const moment = scene.timeEstimated ? '' : toDateTimeLocal(scene.time, clock);
   const zone = typeof clock === 'string' ? civilTime(instant ?? Date.now(), clock).zoneLabel : place ? 'solar' : 'UTC';
 
@@ -400,11 +414,15 @@ export function SceneEditor({
   // attachment. The preview follows the field's verdict, not just storage.
   const audioPreview = audioCheck.state === 'rejected' ? null : playableAudioUrl(scene.audioUrl);
 
+  const setView = (camera: Camera | null) => {
+    setCaptureError(null);
+    const time = keepClock(scene.time, clock, momentClock(placeInView(camera)));
+    onPatch(time ? { camera, time } : { camera });
+  };
   const capture = () => {
     const outcome = captureOutcome(onCaptureCamera());
-    if (!outcome.ok) { setCaptureError(outcome.message); return; }
-    setCaptureError(null);
-    onPatch({ camera: outcome.camera });
+    if (outcome.ok) setView(outcome.camera);
+    else setCaptureError(outcome.message);
   };
 
   return (
@@ -671,7 +689,7 @@ export function SceneEditor({
               <button
                 type="button"
                 className="sc-action ghost"
-                onClick={() => { setCaptureError(null); onPatch({ camera: null }); }}
+                onClick={() => setView(null)}
               >
                 Clear view
               </button>

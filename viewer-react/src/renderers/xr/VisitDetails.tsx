@@ -1,6 +1,6 @@
 import type { NearbyPlace } from '../../memory/nearbyPlaces.js';
 import { displayPlaceName } from '../../model/browse.js';
-import { mediaThumb, type AtlasMemory } from '../../model/atlasModel.js';
+import { mediaThumb, whenLine, type AtlasMemory } from '../../model/atlasModel.js';
 import type { SamplePlaceContext } from '../../story/samplePlaces.js';
 import { useWeather } from '../../story/useWeather.js';
 import { CaptionEditor } from '../../ui/CaptionEditor.js';
@@ -40,7 +40,7 @@ export function VisitDetails({ memory, offline, context, description, caption, n
       <button type="button" aria-label="Close details" onClick={onDismiss}>×</button>
     </header>
     <div className="xr-visit-body">
-      <div className="xr-visit-when">{memory.whenDate} · {memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' ' + (memory.zoneLabel ?? 'solar')}
+      <div className="xr-visit-when">{whenLine(memory)}
         {place && place !== memory.title && <div>{place}</div>}
       </div>
       {memory.narrative && memory.narrative !== memory.title && <p>{memory.narrative}</p>}

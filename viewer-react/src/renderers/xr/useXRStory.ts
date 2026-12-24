@@ -52,15 +52,15 @@ export function useXRStory(): XRStory {
   const opening = useMemo(() => {
     if (!model) return null;
     const time = restoredView(window.location.search).timeMs;
-    if (time === null && isSample && !localStory) {
-      // Start the vacation at its first postcard. A saved date still wins,
-      // and the legacy demo keeps its original globe overview.
-      return story?.id === 'world-postcards'
-        ? openingMoment(model.memories, model.timeline, model.timeline.startMs) : null;
+    if (time === null && source === 'story' && !localStory) {
+      // A story starts at its beginning, and the vacation at its first postcard. A saved
+      // date still wins, and the legacy demo keeps its original globe overview.
+      const [first] = locatedStops(model.memories);
+      return first && !(isSample && story?.id !== 'world-postcards') ? { id: first.id, timeMs: first.timeMs } : null;
     }
     return openingMoment(model.memories, model.timeline, time,
       new URLSearchParams(window.location.search).get('xrVisit'));
-  }, [model, isSample, localStory, story]);
+  }, [model, isSample, localStory, story, source]);
 
   if (loading || (loadedStory && localLoading)) return { status: 'loading' };
   if (error || localError || !model || !story) {

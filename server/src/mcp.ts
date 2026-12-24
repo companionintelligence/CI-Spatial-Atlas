@@ -327,18 +327,17 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Auto-compose story',
       description:
-        'Automatically sequence a story\'s geolocated media into time-ordered scenes with camera flights and a fitted timeline. This is the one-shot "turn my media into a scrapbook map" path. The new scenes replace the ones that the story has.',
+        'Automatically sequence a story\'s geolocated media into time-ordered scenes with camera flights and a fitted timeline. This is the one-shot "turn my media into a scrapbook map" path. Scenes that you or a person added stay as they are, and media in one of them do not get a second scene.',
       inputSchema: { storyId: z.string() }
     },
     async ({ storyId }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
 
-      const composition = composed(gate.story.media);
-      if (!composition.scenes) {
+      if (!gate.story.media.some((item) => item.location)) {
         return err('No media with a place to compose. Ingest memories from atlas_query_memory as it gives them, or say where each file belongs.');
       }
-      const updated = await store.updateStory(storyId, composition);
+      const updated = await store.updateStory(storyId, composed);
       if (!updated) return err(`No such story: ${storyId}`);
       return ok({ sceneCount: updated.scenes.length, timeline: updated.timeline, story: updated });
     }

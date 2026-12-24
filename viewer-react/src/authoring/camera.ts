@@ -1,4 +1,5 @@
 import type { Camera, GeoPoint } from '@companion-atlas/story';
+import { haversineMetres } from '../location/logic.js';
 import type { MeasureUnits } from './measure.js';
 
 /**
@@ -179,6 +180,15 @@ export function placeInView(camera: Camera | null | undefined): GeoPoint | undef
     Math.sin(heading) * Math.sin(along) * Math.cos(from), Math.cos(along) - Math.sin(from) * Math.sin(to),
   );
   return { lat: round(to * DEG, LONLAT_DP), lon: round(((lon + east * DEG + 540) % 360) - 180, LONLAT_DP) };
+}
+
+/** Whether a saved view has a place in sight: it is no farther from the middle of the picture than the camera is. */
+export function looksAt(camera: Camera, at: GeoPoint): boolean {
+  const middle = placeInView(camera);
+  if (!middle) return false;
+  const away = camera.range ?? (hasLonLat(camera)
+    ? Math.hypot(haversineMetres(camera, middle), camera.height ?? DEFAULT_HEIGHT_M) : 0);
+  return haversineMetres(middle, at) <= away;
 }
 
 const hasLonLat = (camera: Camera | null | undefined): camera is Camera & { lat: number; lon: number } =>

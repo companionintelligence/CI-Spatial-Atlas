@@ -47,6 +47,8 @@ export interface PresenterProps {
    *  scenes — which is every Companion Memory story. Without this the
    *  presenter is reachable only from a story someone wrote by hand. */
   memories?: readonly DeckMemory[];
+  /** What the reader wrote for a stop, by its id. */
+  captions?: ReadonlyMap<string, string>;
   story: Story;
   /**
    * The scenes the user is authoring, which take the deck over when there are
@@ -151,11 +153,12 @@ export function Presenter({
   reduceMotion = false,
   createAudio,
   memories,
+  captions,
   authoredScenes,
 }: PresenterProps) {
   const deck = useMemo(
-    () => (open ? buildDeck(story, { reduceMotion, memories, authored: authoredScenes }) : []),
-    [open, story, reduceMotion, memories, authoredScenes],
+    () => (open ? buildDeck(story, { reduceMotion, memories, captions, authored: authoredScenes }) : []),
+    [open, story, reduceMotion, memories, captions, authoredScenes],
   );
   const count = deck.length;
   /** Which scenes, in which order — the deck's identity for the reconciliation

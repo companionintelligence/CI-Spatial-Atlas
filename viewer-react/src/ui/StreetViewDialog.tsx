@@ -9,6 +9,7 @@ export interface StreetPlace {
   title: string;
   place?: string;
   whenDate?: string;
+  undated?: boolean;
 }
 
 export function ExternalArrow() {
@@ -85,7 +86,7 @@ export function StreetViewDialog({ memory, panorama, dismiss, resume }: {
       )}
       <footer>
         {embedded && <div className="street-coverage">
-          <span>{memory.whenDate ? `Memory · ${memory.whenDate} · Imagery date may differ` : 'Google Maps · Current coverage'}</span>
+          <span>{memory.whenDate && !memory.undated ? `Memory · ${memory.whenDate} · Imagery date may differ` : 'Google Maps · Current coverage'}</span>
           <button type="button" onClick={() => { setWide(value => !value); setAttempt(value => value + 1); }}>
             {wide ? 'Return to this spot' : 'Search within 1 km'}
           </button>

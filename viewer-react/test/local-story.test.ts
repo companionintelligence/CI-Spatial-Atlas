@@ -35,7 +35,7 @@ const album: Story = {
 const resolve = (files: ImportedFile[], isSample = true, base = sample) => resolveImportedStory(base, isSample, files);
 /** What the globe draws itself, because no pin stands for it. */
 const drawn = ({ importedItems, baseStory }: ReturnType<typeof resolve>) =>
-  importedOverlayIds(importedItems, baseStory, deriveModel(baseStory!).memories);
+  importedOverlayIds(importedItems, deriveModel(baseStory!));
 const ids = (things: readonly { id: string }[] | undefined) => things?.map(({ id }) => id);
 
 describe('local files over the bundled demo', () => {
@@ -68,7 +68,7 @@ describe('local files over the bundled demo', () => {
     expect(ids(connected.baseStory!.items)).toEqual(['demo-pin', 'buoy', 'print', 'stop-early']);
     expect(connected.importedItems.at(-1)).toMatchObject({ title: 'Arrival', description: 'Tying up', position: { lat: 9, lon: 11 } });
     // The photo is a memory of that story, which has no scenes. The Images checkbox shows it as a picture too.
-    expect(ids(deriveModel(connected.baseStory!).memories)).toEqual(['stop-early', 'print']);
+    expect(ids(deriveModel(connected.baseStory!).memories)).toEqual(['stop-early', 'print', 'demo-pin']);
     expect(drawn(connected)).toEqual(['buoy', 'print']);
     const told = { ...sample, scenes: [{ id: 'theirs', title: 'Theirs', camera: { location: { lat: 1, lon: 2 } } }] };
     const over = resolve([file], false, told);
@@ -198,10 +198,13 @@ describe('local files over the bundled demo', () => {
   });
 
   it('goes on listing a photo that a scene without a place shows', () => {
-    const slide = { id: 'slide', title: 'A quiet evening', mediaIds: ['print'] };
+    const slide = { id: 'slide', title: 'A quiet evening', time: '2018-08-01T12:00:00Z', mediaIds: ['print'] };
     const memories = (scene: object) => ids(deriveModel({ ...album, id: 'local-imports', scenes: [scene] } as Story).memories)!.sort();
     expect(memories(slide)).toEqual(['print', 'slide']);
-    expect(memories({ ...slide, camera: { lat: 9, lon: 10, height: 900 } })).toEqual(['slide']);
+    const camera = { lat: 9, lon: 10, height: 900 };
+    expect(memories({ ...slide, camera })).toEqual(['slide']);
+    // A view over it that has no date would take the photo's date away.
+    expect(memories({ ...slide, time: undefined, camera })).toEqual(['print', 'slide']);
   });
 
   it('uses the imported track as the story and clock, without demo items', () => {

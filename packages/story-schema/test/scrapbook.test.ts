@@ -62,7 +62,7 @@ describe('buildScrapbookStory', () => {
     const stop = (id: string, day?: string): ScrapbookEntry =>
       ({ id, title: id, timeMs: Date.parse('2024-05-01T18:00:00Z'), timeEstimated: true, day, lat: 37.8, lon: -122.4, media: { url: 'https://srv/a.jpg' } });
     expect(journeyTitle([stop('Bridge', '2024-05-01'), stop('Pier', '2024-05-03')])).toBe('Bridge → Pier · May 1–3, 2024');
-    expect(journeyTitle([stop('Bridge', '2024-05'), stop('Pier', '2024-06')])).toBe('Bridge → Pier');
+    expect(journeyTitle([stop('Bridge', '2024-05'), stop('Pier', '2024-06')])).toBe('Bridge → Pier · May 2024–Jun 2024');
     expect(journeyTitle([stop('Bridge'), stop('Pier')])).toBe('Bridge → Pier');
     expect(journeyTitle([stop('Old photo'), stop('Bridge', '2024-05-01'), stop('Pier', '2024-05-03')])).toBe('Bridge → Pier · May 1–3, 2024');
     const known = buildScrapbookStory([stop('Bridge', '2024-05-01')]);

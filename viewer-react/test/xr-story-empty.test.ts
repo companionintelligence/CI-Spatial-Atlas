@@ -5,20 +5,21 @@ import { STORY_SCHEMA_ID, type Story } from '@companion-atlas/story';
 import { useXRStory, type XRStory } from '../src/renderers/xr/useXRStory.js';
 import { mount } from './mount.js';
 
-const loaded = vi.hoisted(() => ({ source: 'story', handoff: null as unknown }));
+const loaded = vi.hoisted(() => ({ source: 'story', sample: true, handoff: null as unknown }));
 const story = (over: Partial<Story>): Story => ({ schema: STORY_SCHEMA_ID, id: 'local-imports', title: 'My map', scenes: [], ...over });
 const SAMPLE = story({ id: 'world-postcards', items: [{ id: 'pier', type: 'marker', time: '2026-05-01T10:00:00Z', position: { lat: 1, lon: 2 } }] });
 let base = SAMPLE;
 
 vi.mock('../src/story/useStory.js', () => ({
-  useStory: () => ({ story: base, error: null, loading: false, source: loaded.source, isSample: loaded.source === 'story', memory: null }),
+  useStory: () => ({ story: base, error: null, loading: false, source: loaded.source, isSample: loaded.source === 'story' && loaded.sample, memory: null }),
 }));
 vi.mock('../src/story/localHandoff.js', () => ({ readLocalHandoff: async () => loaded.handoff, localHandoffScope: () => null }));
 vi.mock('../src/story/usePlaces.js', () => ({ usePlaces: () => ({ places: [] }) }));
 
-async function view(from: { source?: string; story?: Story; handoff?: Story }) {
-  vi.stubGlobal('window', { location: { search: '' } });
+async function view(from: { source?: string; story?: Story; handoff?: Story; shared?: boolean; search?: string }) {
+  vi.stubGlobal('window', { location: { search: from.search ?? '' } });
   loaded.source = from.source ?? 'story';
+  loaded.sample = !from.shared;
   loaded.handoff = from.handoff ?? null;
   base = from.story ?? SAMPLE;
   let seen!: XRStory;
@@ -42,4 +43,23 @@ it('opens a map with a stop, or with only a line', async () => {
   expect((await view({ handoff: story({ items: [note, line] }) })).status).toBe('ready');
   const scene = { id: 's', title: 'From the pier', camera: { lat: 1, lon: 2, height: 900 } } as Story['scenes'][number];
   expect((await view({ handoff: story({ items: [note], scenes: [scene] }) })).status).toBe('ready');
+});
+
+it('opens somebody’s story at its beginning, and one’s own history at the newest memory', async () => {
+  const stop = (id: string, time?: string) => ({ id, type: 'marker', title: id, ...(time ? { time } : {}), position: { lat: 1, lon: 2 } }) as typeof note;
+  const trip = story({ id: 'trip', items: [stop('market', '2026-05-02T10:00:00Z'), stop('pier', '2026-05-01T10:00:00Z')] });
+  const opening = async (from: Parameters<typeof view>[0]) => {
+    const seen = await view(from);
+    return seen.status === 'ready' ? [seen.story.focusedId, seen.story.openingMs] : seen.status;
+  };
+  const [first, last] = [Date.parse('2026-05-01T10:00:00Z'), Date.parse('2026-05-02T10:00:00Z')];
+  expect(await opening({ shared: true, story: trip })).toEqual(['pier', first]);
+  expect(await opening({ source: 'memory', story: trip })).toEqual(['market', last]);
+  expect(await opening({ story: { ...trip, id: 'world-postcards' } })).toEqual(['pier', first]);
+  // The first sample begins with the whole globe.
+  expect(await opening({ story: { ...trip, id: 'pacific-journey' } })).toEqual([null, null]);
+  // A link to a moment, or what they took along into the headset, says where to begin.
+  expect(await opening({ shared: true, story: trip, search: `?t=${last}` })).toEqual(['market', last]);
+  expect(await opening({ shared: true, story: trip, handoff: trip })).toEqual(['market', last]);
+  expect((await opening({ shared: true, story: story({ id: 'trip', items: [stop('house'), stop('barn')] }) }))[0]).toBe('house');
 });

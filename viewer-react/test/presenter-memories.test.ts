@@ -86,7 +86,7 @@ describe('buildDeck with no authored scenes', () => {
     const { memories } = deriveModel(map);
     const deck = buildDeck(map, { memories });
     expect(deck.map((s) => s.when)).toEqual(memories.map((m) => ({ date: m.whenDate, time: m.whenTime })));
-    expect(deck[1]!.when).toEqual({ date: 'May 1, 2024', time: 'Time estimated' });
+    expect(deck[1]!.when).toEqual({ date: 'May 1, 2024', time: '' });
     expect(deck.map((s) => s.timeMs)).toEqual(memories.map((m) => m.timeMs));
   });
 
@@ -130,6 +130,26 @@ describe('how near the camera goes to a memory nobody framed', () => {
     expect(ranges([...hotel, at('museum', 3, 52.5206, 13.466)])).toEqual([24, 24, 24, 24]);
     expect(ranges(hotel)).toEqual([12, 12, 12]);
     expect(ranges([at('only', 0, 1, 2)])).toEqual([12]);
+  });
+});
+
+describe('the words somebody wrote for a stop', () => {
+  const words = (story: Story, opts: Parameters<typeof buildDeck>[1]) => buildDeck(story, opts).map((slide) => slide.summary);
+
+  it('take the place of its own text, on any map', () => {
+    const captions = new Map([['m-b', 'We ate far too much.'], ['sc-1', 'It rained all day.']]);
+    expect(words(memoryStory(), { memories: MEMORIES, captions })).toEqual(['', 'We ate far too much.', '']);
+    const story = authoredStory();
+    story.scenes[0]!.narrative = 'The market.';
+    expect(words(story, { captions })).toEqual(['The market.', 'It rained all day.']);
+    // The stop itself, its view and its picture stay.
+    expect(buildDeck(story, { captions }).map((slide) => slide.scene)).toEqual(story.scenes);
+    expect(buildDeck(story, { captions }).every((slide) => slide.framed)).toBe(true);
+  });
+
+  it('do not replace what they are writing in a scene', () => {
+    const authored = [{ id: 'sc-1', title: 'First', narrative: 'A better text.' }] as unknown as Story['scenes'];
+    expect(words(authoredStory(), { authored, captions: new Map([['sc-1', 'It rained all day.']]) })).toEqual(['A better text.']);
   });
 });
 

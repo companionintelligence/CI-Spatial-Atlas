@@ -10,7 +10,7 @@ import { coversPlace, type MapPack } from '../offline/maps.js';
 import { useLayoutEffect, useRef, useId, useState } from 'react';
 import { ExternalArrow, StreetViewDialog } from './StreetViewDialog.js';
 import { PinIcon, ClockIcon, CameraIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
-import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
+import { mediaFull, mediaThumb, mediaVideo, whenClock, whenLine, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
 import './MemoryInspector.css';
@@ -151,7 +151,7 @@ function VisitList({ title, items, selected, choose }: {
       return <button type="button" key={m.id} className="visit-row"
         aria-current={m.id === selected ? 'true' : undefined} onClick={() => choose(m)}>
         {photo ? <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <PinIcon/>}
-        <span><b>{m.title}</b><small>{m.whenDate} · {m.whenTime}</small></span>
+        <span><b>{m.title}</b><small>{[m.whenDate, m.whenTime].filter(Boolean).join(' · ')}</small></span>
         {m.id === selected && <span className="current-stop">Here</span>}
       </button>;
     })}
@@ -203,8 +203,9 @@ export function MemoryInspector(props: InspectorProps) {
   const city = site?.split(',')[0];
   /** A place in a map file often has only one name, which is the title already. */
   const where = site === memory.title ? undefined : site;
-  const time = memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' ' + (memory.zoneLabel ?? (memory.lon == null ? 'UTC' : 'solar'));
-  const dateLine = <span className="memory-time"><ClockIcon/>{memory.whenDate} · {time}</span>;
+  const time = whenClock(memory);
+  const when = whenLine(memory);
+  const dateLine = when && <span className="memory-time"><ClockIcon/>{when}</span>;
   const peekWeather = weather
     ? [weather.overrideClock ? 'Chosen' : weather.illustrative ? 'Sample' : null, Math.round(weather.tempC) + '°C', weather.code >= 0 ? weather.label : null]
       .filter(Boolean).join(' · ') : null;
@@ -244,7 +245,7 @@ export function MemoryInspector(props: InspectorProps) {
           <span className="atlas-insp-peek-title">{memory.title}</span>
           <span className="atlas-insp-peek-weather">{peekWeather || where || time}</span>
         </span>
-        <span className="atlas-insp-peek-date">{memory.whenDate}</span>
+        {memory.whenDate && <span className="atlas-insp-peek-date">{memory.whenDate}</span>}
         <span className="atlas-insp-peek-arrow" aria-hidden="true">⌃</span>
       </button>
       <div className="memory-tabs" role="group" aria-label="Memory views">
@@ -314,7 +315,8 @@ export function MemoryInspector(props: InspectorProps) {
             {panorama && <p>{memory.lat!.toFixed(5)}, {memory.lon!.toFixed(5)}</p>}
             {memory.durationMinutes != null && memory.durationMinutes > 0 && <p>Duration · {formatDuration(memory.durationMinutes)}</p>}
             {memory.category && <p>{memory.category}</p>}
-            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'} · {fmtDate(place.firstMs, memory.timeZone)} – {fmtDate(place.lastMs, memory.timeZone)}</p>}
+            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'}{Number.isFinite(place.firstMs) &&
+              ` · ${fmtDate(place.firstMs, memory.timeZone)} – ${fmtDate(place.lastMs, memory.timeZone)}`}</p>}
             {!!memory.tags?.length && <div className="atlas-tags">{memory.tags.map(t => <span className="atlas-tag" key={t}>{t}</span>)}</div>}
           </details>
         </div>

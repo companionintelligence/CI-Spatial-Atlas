@@ -11,7 +11,7 @@ import { loadStory } from '@companion-atlas/story';
 import app, { type Env } from '../src/worker.js';
 import { subjectPrefix } from '../src/object-store.js';
 import { D1Store } from '../src/store-d1.js';
-import { PUBLISH_TEXTS, READABLE_BODIES, UNREADABLE_BODIES } from './bodies.js';
+import { BODIES_WITH_MORE, PUBLISH_TEXTS, READABLE_BODIES, UNREADABLE_BODIES } from './bodies.js';
 import { DEPLOYED_VARS, fakeD1, fakeR2, NOT_FOUND_HANDLING, RATE_LIMITS, workerEnv } from './fake-worker-env.js';
 import { startIssuer, type Issuer } from './jwks-harness.js';
 
@@ -302,6 +302,13 @@ describe('a body that is not what the route takes is a 400', () => {
     expect(await res.json()).toEqual({ error: 'invalid_body' });
     expect(await store.getStory(story.id)).toEqual(story);
   });
+});
+
+it.each(BODIES_WITH_MORE)('POST /api/stories/%s with %j ignores %j, and says so', async (route, body, ignored) => {
+  const env = deployment();
+  const { id } = await new D1Store(env.DB).createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'user_alice' } });
+  const res = await call(env, route ? `/api/stories/${id}/${route}` : '/api/stories', post(body, alice));
+  expect([res.status, (await res.json()).ignored]).toEqual([201, ignored]);
 });
 
 it('what the routes take opens in the viewer', async () => {

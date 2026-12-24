@@ -55,7 +55,7 @@ export function detectFormat(fileName: string, head: string, headBytes?: Uint8Ar
     // A Companion Atlas story is also JSON, and importing one as GeoJSON would
     // silently produce zero items. The schema id is the discriminator, and it
     // appears early in the document.
-    if (/"schema"\s*:\s*"companion\.atlas\/story@1"/.test(head)) return 'story';
+    if (/"schema"\s*:\s*"companion\.atlas\/story@/.test(head)) return 'story';
     if (/"type"\s*:\s*"(Feature|FeatureCollection|Point|LineString|Polygon|Multi\w+|GeometryCollection)"/.test(head)) {
       return 'geojson';
     }

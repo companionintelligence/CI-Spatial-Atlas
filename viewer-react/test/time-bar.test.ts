@@ -77,10 +77,10 @@ it('has a place without an hour under its own day, whichever place is open', asy
   }));
   const part = (type: string, name: string) => all(page, type).find((node) => node.props.className === name || node.props['aria-label'] === name)!;
   part('div', 'time-ruler').props.onPointerMove({ clientX: 600, pointerId: 1, pointerType: 'mouse', currentTarget: { getBoundingClientRect: () => ({ left: 0, width: 600 }) } });
-  await vi.waitFor(() => expect(words(part('div', 'time-preview'))).toMatch(/^Market May 3, 2024 +· +Time estimated/));
+  await vi.waitFor(() => expect(words(part('div', 'time-preview'))).toMatch(/^Market May 3, 2024(?! +·)/));
   part('button', 'time-date').props.onClick();
   await vi.waitFor(() => expect(words(part('button', 'Last moment'))).toBe('May 3, 2024'));
   part('button', 'Next day with memories').props.onClick();
-  await vi.waitFor(() => expect(words(part('div', 'jump-list'))).toMatch(/^Forum Time estimated +· +May 2, 2024$/));
+  await vi.waitFor(() => expect(words(part('div', 'jump-list'))).toBe('Forum May 2, 2024'));
   unmount();
 });

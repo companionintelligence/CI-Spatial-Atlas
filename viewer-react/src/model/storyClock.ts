@@ -1,3 +1,7 @@
+/** In the order of time. What has no date stands at the end of the clock, and so it comes last, as in the story package. */
+export const byTime = (a: { timeMs: number; undated?: boolean }, b: { timeMs: number; undated?: boolean }): number =>
+  Number(!!a.undated) - Number(!!b.undated) || a.timeMs - b.timeMs;
+
 /** A scrapbook advances one interval per beat. The time inside each interval
  * stays in real milliseconds for lighting, weather, estimates and handoffs.
  * This keeps a short walk playable even beside a gap of several months. */

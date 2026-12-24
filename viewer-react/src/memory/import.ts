@@ -46,6 +46,7 @@ import {
   type Place,
   type Story,
 } from '@companion-atlas/story';
+import { exactTimes } from '../story/exactTimes.js';
 import { MAX_PAGE_SIZE, fetchPlaces, memoryGraphQL, memoryOrigin, type MemorySource } from './client.js';
 
 // ---------------------------------------------------------------------------
@@ -665,7 +666,7 @@ export async function importFromMemory(
         const meta = readMetadata(node.metadata);
         if (meta?.story) {
           try {
-            stories.push(loadStory(meta.story));
+            stories.push(exactTimes(loadStory(meta.story)));
           } catch (e) {
             // A story document written by a newer Atlas than this viewer. Say so
             // once; don't fail an import of 900 good memories over one row.

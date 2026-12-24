@@ -16,7 +16,7 @@
  * no DOM in this workspace, and static markup answers every question here
  * (which control exists, in what order, and what it currently says).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -25,6 +25,7 @@ import {
 } from '../src/authoring/Toolbar.js';
 import { createDraft, snapshot } from '../src/authoring/draft.js';
 import { DEFAULT_STYLE } from '../src/authoring/style.js';
+import { all, mount } from './mount.js';
 
 const noop = () => {};
 
@@ -140,6 +141,40 @@ describe('the Finish button', () => {
     const staged = (mode: 'marker' | 'note') => render({ mode, noteText: 'A note', draft: { ...snapshot(createDraft(mode)), vertexCount: 1, canFinish: true } });
     expect(staged('marker')).toContain('>Finish<');
     expect(staged('note')).not.toContain('>Finish<');
+  });
+});
+
+describe('a note whose place was chosen before its words', () => {
+  const waiting = { ...snapshot(createDraft('note')), vertexCount: 1, canFinish: true, point: { lat: 1, lon: 2 } };
+
+  it('says what is missing, and offers to place it there once it is written', () => {
+    const html = render({ mode: 'note', draft: { ...waiting, warning: 'A note needs some text.' } });
+    expect(html).toContain('Type the note above. It goes here:');
+    expect(html).toMatch(/disabled=""[^>]*>Place note</);
+    const written = render({ mode: 'note', draft: waiting, noteText: 'The old boathouse' });
+    expect(written).toContain('The note goes here:');
+    expect(written).toMatch(/draw-action primary">Place note</);
+    expect(render({ mode: 'note', noteText: 'The old boathouse' })).not.toContain('Place note');
+  });
+
+  it('is placed with Enter, and Enter alone places none', () => {
+    const enter = (props: Partial<AuthoringToolbarProps>, event = {}) => {
+      const onFinish = vi.fn();
+      const blur = vi.fn();
+      const { page, unmount } = mount(createElement(AuthoringToolbar, {
+        mode: 'note', onMode: noop, draft: waiting, onFinish, onCancel: noop, onUndoVertex: noop, style: DEFAULT_STYLE,
+        onStyle: noop, noteText: 'The old boathouse', onNoteText: noop, selection: null, onDelete: noop, onCaptureCamera: noop, ...props,
+      }));
+      const field = all(page, 'input').find((input) => input.props.placeholder === 'What happened here?')!;
+      field.props.onKeyDown({ key: 'Enter', nativeEvent: {}, currentTarget: { blur }, ...event });
+      unmount();
+      return [onFinish.mock.calls.length, blur.mock.calls.length];
+    };
+    expect(enter({})).toEqual([1, 1]);
+    expect(enter({ noteText: '  ' })).toEqual([0, 1]);
+    expect(enter({ draft: snapshot(createDraft('note')) })).toEqual([0, 1]);
+    // This Enter picks a word in the keyboard's list.
+    expect(enter({}, { nativeEvent: { isComposing: true } })).toEqual([0, 0]);
   });
 });
 

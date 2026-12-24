@@ -6,7 +6,7 @@ import { memoryConnectAvailable } from '../memory/available.js';
 import { coversPlace } from '../offline/maps.js';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useXRSessionModeSupported } from '@react-three/xr';
-import type { AtlasMemory } from '../model/atlasModel.js';
+import { whenLine, type AtlasMemory } from '../model/atlasModel.js';
 import { GlobeScene, type JourneyControls } from './xr/GlobeScene.js';
 import { StreetViewDialog } from '../ui/StreetViewDialog.js';
 import { InstallAtlas } from '../ui/InstallAtlas.js';
@@ -272,7 +272,7 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
             <button type="button" disabled={!controlsReady} aria-label="Previous memory" onClick={() => step(-1)}><PrevIcon /></button>
             <button type="button" disabled={!controlsReady} className="xr-destination" title={first.title} onClick={() => controls.current?.travel(first)}>
               <strong>{current ? displayPlaceName(current.place) || current.title : 'Visit first memory'}</strong>
-              <span>{current ? current.whenDate + ' · ' + (current.timeEstimated ? 'Time estimated' : current.whenTime + ' ' + (current.zoneLabel ?? 'solar')) : displayPlaceName(first.place) || first.title}</span>
+              <span>{current ? whenLine(current) : displayPlaceName(first.place) || first.title}</span>
             </button>
             <button type="button" disabled={!controlsReady} aria-label="Next memory" onClick={() => step(1)}><NextIcon /></button>
           </>}

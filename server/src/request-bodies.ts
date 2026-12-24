@@ -65,6 +65,30 @@ export interface PublishBody {
 
 const isObject = (body: unknown): body is Record<string, unknown> => typeof body === 'object' && body !== null;
 
+const KNOWN = {
+  story: ['title', 'description'],
+  media: ['sources', 'defaultLocation', 'reconstruct'],
+  // `id` is what `atlas_query_memory` calls a memory. The story gives it an id of its own.
+  source: ['id', 'uri', 'kind', 'thumbnailUri', 'caption', 'timeEstimated', 'location', 'sourceMemoryId', 'capturedAt'],
+  scene: ['title', 'narrative', 'time', 'camera', 'mediaIds', 'transition'],
+};
+
+/**
+ * The names in a body that its route does not know, for the answer. A scene with `lat` and `date` used to
+ * be added without a word, and then had neither a place nor a date.
+ */
+export function ignoredIn(route: 'story' | 'media' | 'scene', body: object): { ignored?: string[] } {
+  const unknown = (known: string[], part: object) => Object.keys(part).filter((name) => !known.includes(name));
+  const ignored = unknown(KNOWN[route], body);
+  if (route === 'media') {
+    for (const [i, source] of (body as AddMediaBody).sources.entries()) {
+      if (ignored.length >= 20) break;
+      if (typeof source === 'object') ignored.push(...unknown(KNOWN.source, source).map((name) => `sources[${i}].${name}`));
+    }
+  }
+  return ignored.length ? { ignored: ignored.slice(0, 20) } : {};
+}
+
 export function isCreateStoryBody(body: unknown): body is CreateStoryBody {
   return (
     isObject(body) &&
