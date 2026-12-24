@@ -7,7 +7,7 @@ git tag `vX.Y.Z` (`v0.1.0` and `v0.1.1` predate this policy) and sets the same
 version in every `package.json`, in `viewer-react/desktop` and in
 `viewer-react/mobile/ios/version.xcconfig`.
 
-## Unreleased
+## 0.3.4 — 2026-12-23
 
 ### Changed
 - The Atlas server accepts only post-quantum (ML-DSA-65) Companion tokens, and asks Portal for one at every sign-in. Someone already signed in signs in once more. For a Portal without an ML-DSA-65 key, set `PORTAL_ML_DSA_REQUIRED=off`.

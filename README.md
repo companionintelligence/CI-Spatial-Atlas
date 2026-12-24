@@ -29,7 +29,7 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 | | |
 |---|---|
 | **Try it** | [atlas.ci.computer](https://atlas.ci.computer), or a [desktop / Android pre-release](#desktop-and-android-pre-releases) |
-| **Version** | 0.3.3 pre-release (2026-12-21) — see [`CHANGELOG.md`](CHANGELOG.md) |
+| **Version** | 0.3.4 pre-release (2026-12-23) — see [`CHANGELOG.md`](CHANGELOG.md) |
 | **Stack** | TypeScript · React + **Resium/CesiumJS** (desktop + mobile) · React-Three-Fiber + `@react-three/xr` (WebXR) · Fastify / Hono + MCP SDK (server) · Tauri 2 (desktop) · Capacitor 8 (iOS + Android) · Docker Compose |
 | **License** | [PolyForm Noncommercial 1.0.0](LICENSE.md) — free for personal, research and nonprofit use; see [§ License](#license) |
 
