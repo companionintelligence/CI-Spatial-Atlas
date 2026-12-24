@@ -7,6 +7,7 @@ import { CaptionEditor } from '../../ui/CaptionEditor.js';
 import { DayWeather } from '../../ui/DayWeather.js';
 import { PlaceContext } from '../../ui/PlaceContext.js';
 import '../../ui/MemoryInspector.css';
+import { whenLine } from '../../model/atlasModel.js';
 
 /** The DOM is only available before entering the immersive session. Keep
  * external lookups and editing explicit, then draw the result in the scene. */
@@ -35,7 +36,7 @@ export function VisitDetails({ memory, offline, context, description, caption, n
       <button type="button" aria-label="Close details" onClick={onDismiss}>×</button>
     </header>
     <div className="xr-visit-body">
-      <div className="xr-visit-when">{memory.whenDate} · {memory.timeEstimated ? 'Time estimated' : memory.whenTime + ' ' + (memory.zoneLabel ?? 'solar')}
+      <div className="xr-visit-when">{whenLine(memory)}
         {place && place !== memory.title && <div>{place}</div>}
       </div>
       {memory.narrative && memory.narrative !== memory.title && <p>{memory.narrative}</p>}

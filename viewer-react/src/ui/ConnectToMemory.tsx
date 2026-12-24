@@ -41,11 +41,16 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
       // address or XR handoff would otherwise hide it after a reload.
       clearLocalHandoff();
       window.location.replace(historyConnectHref(window.location.href));
+      released();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
       setBusy(false);
     }
   };
+
+  // Leaving can be called off (the page asks when it holds imported files).
+  // If it is still here shortly after, give the dialog back.
+  const released = () => { window.setTimeout(() => { setBusy(false); onClose(); }, 1500); };
 
   const disconnect = async () => {
     setBusy(true);
@@ -57,12 +62,14 @@ export function ConnectToMemory({ connectedUrl, historyScope = false, onClose }:
       }
       clearLocalHandoff();
       window.location.reload();
+      released();
       return;
     }
     clearLocalHandoff();
     try {
       await forgetMemoryConnection();
       window.location.replace(historyConnectHref(window.location.href));
+      released();
     } catch {
       setError('Couldn’t remove the saved connection from your device. Try again.');
       setBusy(false);

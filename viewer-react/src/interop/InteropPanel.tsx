@@ -236,6 +236,9 @@ export function InteropPanel({
             <button className="io-link" onClick={onClearImported}>Remove all</button>
           </div>
           <p className="io-summary">{summarise(files)}</p>
+          {imported.length > 0 && (
+            <p className="io-note warn">Imports are not kept after you close or reload this page. Export story JSON below to keep them.</p>
+          )}
           <ul className="io-list">
             {files.map((f) => (
               <li key={f.fileName} className={f.error ? 'io-item bad' : 'io-item'}>

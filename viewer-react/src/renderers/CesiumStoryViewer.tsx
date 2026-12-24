@@ -1,5 +1,6 @@
 import { bindPinVisibility, pinVisible, memoryLabelLayout, MEMORY_LABEL_FONT } from './pinVisibility.js';
-import { addTravelLayer } from './journeyTravel.js';
+import { julianMs } from './julianMs.js';
+import { addTravelLayer, recordedSpans } from './journeyTravel.js';
 import type { TravelLeg } from '../story/travel.js';
 import { packImagery } from '../offline/imagery.js';
 import type { MapPack } from '../offline/maps.js';
@@ -7,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { Viewer, CzmlDataSource, Cesium3DTileset, type CesiumComponentRef } from 'resium';
 import { storyToCzml, timelineBounds, type Story, type Place } from '@companion-atlas/story';
+import { czmlOptions } from '../model/czmlClock.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { weatherScenePreset } from './historicalAtmosphere.js';
@@ -343,9 +345,12 @@ export function CesiumStoryViewer({
   onGlobeStatus, onBasemapUnavailable,
   layers = [], claimedUrls, timeMs = null, extraItemIds = EMPTY_IDS,
   sceneMode = '3d', reduceMotion = false, hideJourneyRoute = false, journeyLegs, showImages = false,
+  timeline,
 }: {
   story: Story;
   memories: AtlasMemory[];
+  /** The clock the stop list runs on, so the globe keeps the same one. */
+  timeline?: { startMs: number; stopMs: number };
   places?: Place[];
   focusedId: string | null;
   /** Keyless basemap id from BASEMAPS. */
@@ -435,11 +440,16 @@ export function CesiumStoryViewer({
   const basemapRef = useRef(basemap);
   basemapRef.current = basemap;
 
-  const { czml, tilesets } = useMemo(() => storyToCzml(story), [story]);
+  const clockOptions = useMemo(
+    () => czmlOptions(timeline?.startMs ?? NaN, timeline?.stopMs ?? NaN),
+    [timeline?.startMs, timeline?.stopMs],
+  );
+  const { czml, tilesets } = useMemo(() => storyToCzml(story, clockOptions), [story, clockOptions]);
   const gibsTimes = useMemo(() => {
-    const window = timelineBounds(story);
+    const window = clockOptions.clock ?? timelineBounds(story);
     return gibsTimesForWindow(new Date(window.start), new Date(window.stop));
-  }, [story]);
+  }, [story, clockOptions]);
+  const recorded = useMemo(() => recordedSpans(story), [story]);
   // `storyToCzml` turns a story's 3d-tiles and gaussian-splat layers into
   // tilesets, and the layer stack now also adopts those same layers (AtlasApp
   // merges `story.layers` into it, so they are toggleable and get an opacity
@@ -736,7 +746,7 @@ export function CesiumStoryViewer({
   // ---- memory layer: pins + journey arc + traveler (rebuilt on memory change) ----
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
-    const ds = buildMemoryLayer(memories, focusedIdRef.current, !hideJourneyRoute, journeyLegs);
+    const ds = buildMemoryLayer(memories, focusedIdRef.current, !hideJourneyRoute, journeyLegs, recorded);
     bindPinVisibility(ds, viewer.scene, true, memoryLabelLayout(ds, viewer.scene, () => focusedIdRef.current));
     memLayerRef.current = ds;
     // The layer is rebuilt from scratch, so the pin the highlight was last
@@ -751,7 +761,7 @@ export function CesiumStoryViewer({
       if (memLayerRef.current === ds) memLayerRef.current = null;
       void added.then((d) => { if (!viewer.isDestroyed()) viewer.dataSources.remove(d ?? ds, true); });
     };
-  }, [viewer, memories, hideJourneyRoute, journeyLegs]);
+  }, [viewer, memories, hideJourneyRoute, journeyLegs, recorded]);
 
   // ---- focus highlight: repaint two pins, rather than all of them every frame ----
   useEffect(() => {
@@ -1176,6 +1186,7 @@ export function buildMemoryLayer(
   focusedId: string | null,
   showRoute: boolean,
   journeyLegs?: TravelLeg[],
+  recorded: readonly { startMs: number; stopMs: number }[] = [],
 ): Cesium.CustomDataSource {
   const ds = new Cesium.CustomDataSource('atlas-memories');
   const dark = Cesium.Color.fromCssColorString('#141721');
@@ -1238,15 +1249,24 @@ export function buildMemoryLayer(
     if (showRoute) addTravelLayer(ds, journeyLegs);
     return ds;
   }
-  const route = [...located].sort((a, b) => a.timeMs - b.timeMs);
-  if (showRoute && route.length > 1) {
-    ds.entities.add({
-      id: 'atlas-route',
+  const route = located.filter((m) => !m.undated).sort((a, b) => a.timeMs - b.timeMs);
+  // A recorded track already shows the way between stops made while recording
+  // it, so the straight line is left out there and kept everywhere else.
+  const tracked = (from: number, to: number) => recorded.some((w) => from >= w.startMs && to <= w.stopMs);
+  const runs: Located[][] = [];
+  route.forEach((m, i) => {
+    if (i === 0 || tracked(route[i - 1]!.timeMs, m.timeMs)) runs.push([m]);
+    else runs[runs.length - 1]!.push(m);
+  });
+  const drawn = runs.filter((run) => run.length > 1);
+  if (showRoute && drawn.length) {
+    drawn.forEach((run, i) => ds.entities.add({
+      id: i ? 'atlas-route-' + i : 'atlas-route',
       polyline: {
         // At orbital scale the ground-polyline shader breaks short dashes
         // across terrain tile boundaries. Lift the geodesic clear of the
         // ellipsoid's chord sag and use one continuous line strip.
-        positions: route.map((m) => Cesium.Cartesian3.fromDegrees(m.lon, m.lat, 30)),
+        positions: run.map((m) => Cesium.Cartesian3.fromDegrees(m.lon, m.lat, 30)),
         granularity: Cesium.Math.toRadians(0.25),
         width: 2.6,
         material: new Cesium.PolylineDashMaterialProperty({
@@ -1257,13 +1277,13 @@ export function buildMemoryLayer(
         }),
         clampToGround: false,
       },
-    });
+    }));
     const travel = routeSampler(route);
     ds.entities.add({
       id: 'atlas-traveler',
       position: new Cesium.CallbackPositionProperty((time, result) => {
-        const ms = time ? Cesium.JulianDate.toDate(time).getTime() : route[0]!.timeMs;
-        return travel(ms, result);
+        const ms = time ? julianMs(time) : route[0]!.timeMs;
+        return tracked(ms, ms) ? undefined : travel(ms, result);
       }, false),
       point: { pixelSize: 7, color: PIN_AMBER, outlineColor: dark, outlineWidth: 1.5, disableDepthTestDistance: onTop },
     });

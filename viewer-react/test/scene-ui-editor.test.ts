@@ -31,7 +31,7 @@ import {
   type SceneEditorProps,
 } from '../src/scenes/SceneEditor.js';
 import { MEMORY_SCENE_PITCH_DEG, MEMORY_SCENE_RANGE_M, sceneFromMemory } from '../src/scenes/model.js';
-import { SCENE_LAYOUTS, sceneLayout } from '../src/ui/sceneDeck.js';
+import { SCENE_LAYOUTS, sceneLayout, whenLabel } from '../src/ui/sceneDeck.js';
 
 const noop = () => {};
 
@@ -103,26 +103,40 @@ describe('capturing a view', () => {
 });
 
 describe('the moment field', () => {
-  // Fixed to a non-UTC zone: formatting by slicing `toISOString()` passes in
-  // UTC and shifts every author elsewhere by their offset — on read *and* on
-  // the write back, so the time drifts a little further with every edit.
+  // The editor has to show what the slide shows: the clock at the scene's place,
+  // or UTC without one. The author's own zone is set to something else so that
+  // any use of it here shows up.
   beforeEach(() => { process.env.TZ = 'Australia/Sydney'; });
   afterEach(() => { delete process.env.TZ; });
 
-  it('shows an instant in the author\'s own local time', () => {
-    const local = toDateTimeLocal('2024-05-01T00:30:00Z');
-    expect(local).toBe('2024-05-01T10:30'); // AEST, UTC+10
-    expect(local).not.toContain('Z');
+  const naples = { lat: 40.8518, lon: 14.2681 };
+  const newYork = { lat: 40.6995, lon: -74.0396 };
+
+  it('shows the time at the scene’s place, the same as its slide', () => {
+    const iso = '1923-03-02T08:00:00.000Z';
+    expect(toDateTimeLocal(iso, naples)).toBe('1923-03-02T09:00');
+    expect(whenLabel(Date.parse(iso), naples.lon, naples.lat).time).toBe('9:00 AM');
+    expect(fromDateTimeLocal('1923-03-02T09:00', naples)).toBe(iso);
   });
 
-  it('round-trips without drifting', () => {
-    const iso = '2024-05-01T00:30:00.000Z';
-    expect(fromDateTimeLocal(toDateTimeLocal(iso))).toBe(iso);
+  it('uses UTC for a scene with no place, as its slide does', () => {
+    expect(toDateTimeLocal('2024-05-01T00:30:00Z')).toBe('2024-05-01T00:30');
+    expect(fromDateTimeLocal('2024-05-01T00:30')).toBe('2024-05-01T00:30:00.000Z');
+  });
+
+  it('reads a date with no time as noon on that day at the place', () => {
+    expect(toDateTimeLocal('1923-03-19', newYork)).toBe('1923-03-19T12:00');
+  });
+
+  it('keeps a time that a clock change skips or repeats', () => {
+    // 02:30 did not happen in New York that morning; 01:30 in November happened twice.
+    expect(toDateTimeLocal(fromDateTimeLocal('2026-03-08T02:30', newYork)!, newYork)).toBe('2026-03-08T03:30');
+    expect(fromDateTimeLocal('2026-11-01T01:30', newYork)).toBe('2026-11-01T05:30:00.000Z');
   });
 
   it('reads a span at the moment the clock will actually fly to', () => {
-    expect(toDateTimeLocal({ start: '2024-05-01T00:30:00Z', stop: '2024-05-02T00:00:00Z' })).toBe('2024-05-01T10:30');
-    expect(toDateTimeLocal({ at: '2024-05-01T00:30:00Z' })).toBe('2024-05-01T10:30');
+    expect(toDateTimeLocal({ start: '2024-05-01T00:30:00Z', stop: '2024-05-02T00:00:00Z' })).toBe('2024-05-01T00:30');
+    expect(toDateTimeLocal({ at: '2024-05-01T00:30:00Z' })).toBe('2024-05-01T00:30');
   });
 
   it('treats an emptied or half-typed value as "clear it"', () => {
@@ -130,10 +144,10 @@ describe('the moment field', () => {
     // outcome: an untimed scene is legitimate, a garbage string is not — it
     // fails `Iso8601` at export.
     expect(fromDateTimeLocal('')).toBeNull();
-    expect(fromDateTimeLocal('   ')).toBeNull();
-    expect(fromDateTimeLocal('2024-13-45T99:99')).toBeNull();
+    expect(fromDateTimeLocal('   ', naples)).toBeNull();
+    expect(fromDateTimeLocal('2024-13-45T99:99', naples)).toBeNull();
     expect(toDateTimeLocal(undefined)).toBe('');
-    expect(toDateTimeLocal('not a date')).toBe('');
+    expect(toDateTimeLocal('not a date', naples)).toBe('');
   });
 
   it('warns before collapsing a span into an instant', () => {

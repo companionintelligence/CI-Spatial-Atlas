@@ -13,6 +13,7 @@
  * So it all lives here, pure, and `WristMenu.tsx` is only the panel that draws
  * it. See `test/xr-memory-index.test.ts`.
  */
+import { undatedLast } from '../../story/resume.js';
 import { Vector3 } from 'three';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import {
@@ -135,7 +136,7 @@ export function selectMemories(memories: readonly AtlasMemory[], query: MemoryQu
   }
   // No origin yet (nothing has been rendered) falls back to recency rather than
   // to an arbitrary order — the list must never come back empty-looking.
-  return matched.sort((a, b) => b.timeMs - a.timeMs || a.id.localeCompare(b.id));
+  return matched.sort((a, b) => undatedLast(a, b) || b.timeMs - a.timeMs || a.id.localeCompare(b.id));
 }
 
 // ---------------------------------------------------------------------------

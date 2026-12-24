@@ -65,7 +65,7 @@ export function captionExcerpt(caption: string, title: string, whenDate: string)
     if (i === 0 && (line === title || (line.startsWith(title + ' · ') && lines[1]?.startsWith(whenDate)))) return false;
     if (i === 0 && /^A (photo|photograph|video|recording) (taken in|from) /.test(line) &&
         lines[1] && !lines[1].startsWith(whenDate) && lines[2]?.startsWith(whenDate)) return false;
-    if (line.startsWith(whenDate + ' · ') || line === whenDate + ' (estimated)') return false;
+    if (line.startsWith(whenDate + ' · ') || line === whenDate || line === whenDate + ' (estimated)') return false;
     return !/^(?:Weather|Nearby|Wikipedia contributors) · /.test(line);
   }).join(' ') || undefined;
 }

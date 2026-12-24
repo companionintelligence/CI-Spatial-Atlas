@@ -1,10 +1,23 @@
-import { normalizeCamera, sceneHighlightIds, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
+import { normalizeCamera, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
+
+/** The id of the story a file import builds, and so of its own export. */
+export const LOCAL_STORY_ID = 'local-imports';
+
+/** A place an import or upload put in the story, with words of its own, that
+ * belongs in the list even without a date. Bare points stay on the map only, and
+ * drawn annotations and Memory results keep their own rules. */
+export function listsWithoutDate(item: Pick<Item, 'type' | 'time' | 'title' | 'description' | 'source'> & { position?: unknown }): boolean {
+  const kind = item.source?.kind;
+  return !item.time && !!item.position && !!(item.title || item.description) &&
+    (item.type === 'marker' || item.type === 'photo' || item.type === 'video') &&
+    (!kind || kind === 'import' || kind === 'upload');
+}
 
 /** A file import starts a local story without the bundled demo's date range. */
 export function localStoryBase(sample: Story, now: Date = new Date()): Story {
   return {
     schema: sample.schema,
-    id: 'local-imports',
+    id: LOCAL_STORY_ID,
     title: 'My local atlas',
     createdAt: now.toISOString(),
     items: [],
@@ -14,15 +27,10 @@ export function localStoryBase(sample: Story, now: Date = new Date()): Story {
 }
 
 /** Keep unrepresented features on the globe without drawing an extra CZML
- * billboard under each interactive memory pin. Scene-less stories get pins
- * from their timed, located items in deriveModel. */
-export function importedOverlayIds(items: readonly Item[], standalone: Story | null): string[] {
-  if (!standalone) return items.map((item) => item.id);
-  const pinned = new Set(standalone.scenes.filter((scene) => scene.camera?.location).flatMap(sceneHighlightIds));
-  return items.filter((item) => standalone.scenes.length
-    ? !pinned.has(item.id)
-    : !item.time || !('position' in item && item.position),
-  ).map((item) => item.id);
+ * billboard under each interactive memory pin. `pinned` is the model's account of
+ * the items a pin already stands on, or null when the files are only an overlay. */
+export function importedOverlayIds(items: readonly Item[], pinned: ReadonlySet<string> | null): string[] {
+  return items.filter((item) => !pinned?.has(item.id)).map((item) => item.id);
 }
 
 /** Coordinates that can be framed, including GPX tracks and drawn shapes. */

@@ -198,6 +198,25 @@ describe('the clock has to contain the scenes now in it', () => {
     expect(merged.timeline?.stop).toBe('2024-06-01T00:00:00.000Z');
   });
 
+  it.each(['America/Los_Angeles', 'UTC'])('reads a range written without offsets as the map does, for a reader in %s', (zone) => {
+    const before = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      const camera = { location: { lat: 35.68, lon: 139.69 } };
+      const doc = story({
+        timeline: { start: '2026-07-01T09:00:00', stop: '2026-07-01T18:00:00' },
+        scenes: [scene('arrive', { time: '2026-07-01T10:00:00', camera })],
+      });
+      // 20:00 in Tokyo: after the range closes there, though not in UTC.
+      const merged = withAuthoredScenes(doc, [scene('leave', { time: '2026-07-01T11:00:00Z', camera })])!;
+      expect(merged.timeline).toEqual({ start: '2026-07-01T09:00:00', stop: '2026-07-01T11:00:00.000Z' });
+      const model = deriveModel(merged);
+      expect(model.memories.map((m) => m.timeMs >= model.timeline.startMs && m.timeMs <= model.timeline.stopMs)).toEqual([true, true]);
+    } finally {
+      if (before == null) delete process.env.TZ; else process.env.TZ = before;
+    }
+  });
+
   it('only ever widens', () => {
     const merged = withAuthoredScenes(timed, [scene('inside', { time: '2020-06-01T00:00:00Z' })])!;
     expect(merged.timeline).toBe(timed.timeline);

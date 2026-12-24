@@ -35,7 +35,8 @@ export function bindPinVisibility(
     });
     cached = source.entities.values.length;
   };
-  const route = source.entities.getById('atlas-route');
+  const routes = source.entities.values.filter((e) => String(e.id).startsWith('atlas-route'));
+  const route = routes[0];
   const traveler = source.entities.getById('atlas-traveler');
   source.update = (time) => {
     const moved = mode !== scene.mode || !Cesium.Cartesian3.equals(eye, scene.camera.positionWC);
@@ -58,7 +59,7 @@ export function bindPinVisibility(
         if (pin.show !== visible) pin.show = visible;
       }
       // The legacy route is raised by 30 m. Avoid floating across a rooftop.
-      if (route) route.show = mode !== Cesium.SceneMode.SCENE3D || scene.camera.positionCartographic.height >= 3000;
+      for (const line of routes) line.show = mode !== Cesium.SceneMode.SCENE3D || scene.camera.positionCartographic.height >= 3000;
     }
     if (traveler) {
       const position = traveler.position?.getValue(time, scratch);

@@ -43,6 +43,13 @@ export function resolveInstant(time: unknown): number {
   return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
 }
 
+/** A bare date covers its whole day, so the clock has to reach the end of it;
+ * ending at its midnight would hide that day's stop anywhere west of Greenwich. */
+function endOfDay(time: unknown): number {
+  const at = typeof time === 'string' ? time : (time as { at?: string })?.at;
+  return at && /^\d{4}-\d{2}-\d{2}$/.test(at) ? Date.parse(at) + 86_400_000 - 1 : NaN;
+}
+
 /** Resolve a story's clock bounds. Uses `timeline` when present (accepting
  *  `stop` or legacy `end`); otherwise derives the window from scene + entity
  *  times so legacy Atlas stories that omit `timeline` still get a clock. */
@@ -53,12 +60,20 @@ export function timelineBounds(story: StoryT): { start: string; stop: string } {
   const times: number[] = [];
   for (const e of storyEntities(story)) {
     if (e.type === 'track') for (const s of e.path) times.push(Date.parse(s.time));
-    else if (e.time) times.push(resolveInstant(e.time));
+    else if (e.time) times.push(resolveInstant(e.time), endOfDay(e.time));
   }
-  for (const sc of story.scenes) if (sc.time) times.push(resolveInstant(sc.time));
-  const finite = times.filter((t) => Number.isFinite(t));
-  if (finite.length) {
-    return { start: new Date(Math.min(...finite)).toISOString(), stop: new Date(Math.max(...finite)).toISOString() };
+  for (const sc of story.scenes) if (sc.time) times.push(resolveInstant(sc.time), endOfDay(sc.time));
+  // A loop, not Math.min(...): a recorded track can hold more samples than a
+  // call can take as arguments.
+  let first = Infinity;
+  let last = -Infinity;
+  for (const t of times) {
+    if (!Number.isFinite(t)) continue;
+    if (t < first) first = t;
+    if (t > last) last = t;
+  }
+  if (first <= last) {
+    return { start: new Date(first).toISOString(), stop: new Date(last).toISOString() };
   }
   const fallback = story.createdAt ?? story.updatedAt ?? new Date(0).toISOString();
   return { start: fallback, stop: fallback };

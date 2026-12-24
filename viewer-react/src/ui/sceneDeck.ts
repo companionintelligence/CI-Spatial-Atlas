@@ -1,4 +1,4 @@
-import { civilTime, photoZone } from '../model/civilTime.js';
+import { civilTime, photoZone, storyInstant } from '../model/civilTime.js';
 /**
  * The presentation deck: everything about stepping through `story.scenes[]`
  * that is not React.
@@ -23,7 +23,7 @@ import {
 } from '@companion-atlas/story';
 import { parseMarkdown, plainText, type MdBlock } from './markdown.js';
 import { loadablePhoto, safeMediaUrl } from './safeUrl.js';
-import { solarLocal } from '../model/atlasModel.js';
+import { dateLabel, solarLocal } from '../model/atlasModel.js';
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -247,6 +247,9 @@ export interface DeckMemory {
   title: string;
   narrative?: string;
   timeMs: number;
+  /** A bare date, or none at all: the slide must not print the clock's time. */
+  dateText?: string;
+  undated?: boolean;
   lat?: number;
   lon?: number;
   place?: string;
@@ -275,7 +278,7 @@ function scenesFromMemories(memories: readonly DeckMemory[]): Scene[] {
       id: m.id,
       title: m.title,
       narrative: m.narrative,
-      time: new Date(m.timeMs).toISOString(),
+      ...(m.undated ? {} : { time: m.dateText ?? new Date(m.timeMs).toISOString() }),
       // card-left keeps the globe visible beside the text. A projected memory
       // has a place worth looking at; fullscreen would hide it.
       layout: 'card-left' as const,
@@ -367,8 +370,11 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
   const { scenes } = deckScenes(story, opts);
   return scenes.map((scene, index) => {
     const body = parseMarkdown(sceneNarrative(scene));
-    const timeMs = sceneTimeMs(scene.time as TimeLike);
     const camera = slideCamera(scene.camera);
+    const time = scene.time as TimeLike;
+    const written = typeof time === 'string' ? time : (time?.at ?? time?.start);
+    const { ms, precision } = storyInstant(written, camera?.lat, camera?.lon);
+    const timeMs = Number.isFinite(ms) ? ms : null;
     return {
       scene,
       id: scene.id,
@@ -380,7 +386,7 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
       backgroundUrl: sceneBackground(story, scene),
       tintClass: `pr-tint-${index % TINTS}`,
       timeMs,
-      when: timeMs == null ? null : whenLabel(timeMs, camera?.lon, camera?.lat),
+      when: timeMs == null ? null : precision ? { date: dateLabel(written!), time: '' } : whenLabel(timeMs, camera?.lon, camera?.lat),
       camera,
       transition: sceneTransition(scene, opts.reduceMotion),
       audioUrl: safeMediaUrl(scene.audioUrl) ?? undefined,

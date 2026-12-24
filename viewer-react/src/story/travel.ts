@@ -34,7 +34,7 @@ function estimateMode(km: number, hours: number, kmh: number): TravelLeg['mode']
 /** Work only between consecutive observations. A dated stop with no
  * coordinates interrupts the chain. Undated records have no place in it. */
 export function travelLegs(memories: readonly AtlasMemory[]): TravelLeg[] {
-  const ordered = memories.filter(m => Number.isFinite(m.timeMs)).sort((a, b) => a.timeMs - b.timeMs);
+  const ordered = memories.filter(m => Number.isFinite(m.timeMs) && !m.undated).sort((a, b) => a.timeMs - b.timeMs);
   const legs: TravelLeg[] = [];
   for (let i = 1; i < ordered.length; i++) {
     const from = ordered[i - 1]!;
@@ -47,7 +47,8 @@ export function travelLegs(memories: readonly AtlasMemory[]): TravelLeg[] {
     const startMs = from.timeMs + dwellMs;
     const endMs = to.timeMs;
     const hours = (endMs - startMs) / HOUR;
-    if (from.timeEstimated || to.timeEstimated || dwellMs < 0 || !Number.isFinite(hours) || hours <= 0) {
+    // A date alone says nothing about the hour, so nothing about pace.
+    if (from.dateText || to.dateText || from.timeEstimated || to.timeEstimated || dwellMs < 0 || !Number.isFinite(hours) || hours <= 0) {
       // Keep the original interval so the UI can explain conflicting times.
       legs.push({ from, to, startMs: from.timeMs, endMs, distanceKm, minimumKmh: null, mode: 'invalid' });
       continue;

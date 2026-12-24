@@ -96,8 +96,7 @@ export function SceneLayout({ slide, position, className, children }: {
             {when && timeMs != null && (
               <p className="pr-eyebrow">
                 <time dateTime={new Date(timeMs).toISOString()}>{when.date}</time>
-                <span className="pr-dot" aria-hidden="true">·</span>
-                {when.time}
+                {when.time && <><span className="pr-dot" aria-hidden="true">·</span>{when.time}</>}
               </p>
             )}
             <h2 className="pr-title">{slide.title}</h2>

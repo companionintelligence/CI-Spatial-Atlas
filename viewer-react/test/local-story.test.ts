@@ -32,6 +32,8 @@ const album: Story = {
   ],
 };
 
+const pinned = (story: Story | null) => story && deriveModel(story).pinnedItemIds;
+
 function resolve(files: ImportedFile[], isSample = true) {
   return resolveImportedStory(sample, isSample, {
     files, items: files.flatMap((f) => f.items), layers: files.flatMap((f) => f.layers ?? []),
@@ -53,7 +55,7 @@ describe('local files over the bundled demo', () => {
         media: { url: 'https://example.test/lake.jpg' } },
     ]);
     expect(storyEntities(baseStory!).map((item) => item.id)).toEqual(['buoy', 'print']);
-    expect(importedOverlayIds(file.items, standaloneStory)).toEqual(['buoy']);
+    expect(importedOverlayIds(file.items, pinned(standaloneStory))).toEqual(['buoy']);
     expect(resolve([])).toMatchObject({ usingLocalStory: false, hasLocalFiles: false, standaloneStory: null });
     expect(resolve([]).baseStory).toBe(sample);
   });
@@ -76,7 +78,7 @@ describe('local files over the bundled demo', () => {
     const file = importText('pictures.json', JSON.stringify({ ...album, scenes: [] }));
     const { baseStory, standaloneStory } = resolve([file]);
     expect(deriveModel(baseStory!).memories).toMatchObject([{ id: 'print', place: 'Glass Lake' }]);
-    expect(importedOverlayIds(file.items, standaloneStory)).toEqual(['buoy']);
+    expect(importedOverlayIds(file.items, pinned(standaloneStory))).toEqual(['buoy']);
   });
 
   it('allows scenes alone to replace the sample and frame their cameras', async () => {

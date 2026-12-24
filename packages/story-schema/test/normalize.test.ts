@@ -63,3 +63,16 @@ describe('loadStory — backward compatibility', () => {
     expect(b.stop).toBe('2026-03-14T09:10:00.000Z');
   });
 });
+
+describe('timelineBounds with bare dates', () => {
+  it('reaches the end of the last day, without spilling into the next', () => {
+    const bounds = timelineBounds(loadStory({
+      schema: 'companion.atlas/story@1', id: 'dates', title: 'Dates', scenes: [],
+      items: [
+        { id: 'a', type: 'marker', position: { lat: 40.85, lon: 14.27 }, time: { at: '1923-03-02' } },
+        { id: 'b', type: 'marker', position: { lat: 40.7, lon: -74.04 }, time: { at: '1923-03-19' } },
+      ],
+    }));
+    expect(bounds).toEqual({ start: '1923-03-02T00:00:00.000Z', stop: '1923-03-19T23:59:59.999Z' });
+  });
+});

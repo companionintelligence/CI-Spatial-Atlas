@@ -132,7 +132,7 @@ export function DayWeather({ memory, weather, offline = false }: {
   offline?: boolean;
 }) {
   const reading = weather ?? weatherAt(memory);
-  const canRequest = !offline && !reading?.day && !reading?.illustrative && !memory.timeEstimated &&
+  const canRequest = !offline && !reading?.day && !reading?.illustrative && !memory.timeEstimated && !memory.dateText &&
     memory.lat != null && memory.lon != null && Math.abs(memory.lat) <= 90 && Math.abs(memory.lon) <= 180 &&
     Number.isFinite(memory.timeMs) && memory.timeMs <= Date.now();
   if (!reading && !canRequest) return null;

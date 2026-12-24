@@ -24,7 +24,7 @@
  * to follow, not a second pattern to invent.
  */
 import type { Scene, Story, Timeline } from '@companion-atlas/story';
-import { sceneTimeMs } from '../ui/sceneDeck.js';
+import { deriveModel } from '../model/atlasModel.js';
 import { exportableScenes } from './model.js';
 
 /** How the deck relates to the document it is being merged into. */
@@ -99,7 +99,7 @@ export function withAuthoredScenes(
     : mergeAlongside(existing, usable);
 
   if (sameScenes(existing, merged)) return story;
-  return { ...story, scenes: merged, ...withRoomFor(story.timeline, merged) };
+  return { ...story, scenes: merged, ...withRoomFor(story, merged) };
 }
 
 /** The deck is this document's: its order is the document's order, and an id it
@@ -165,15 +165,19 @@ function sameScenes(a: readonly Scene[], b: readonly Scene[]): boolean {
  * Only ever widens, and only writes the close key the document already used
  * (`stop`, or the legacy `end`) so a re-saved document's diff stays honest.
  */
-function withRoomFor(timeline: Timeline | undefined, scenes: readonly Scene[]): { timeline?: Timeline } {
+function withRoomFor(story: Story, scenes: readonly Scene[]): { timeline?: Timeline } {
+  const { timeline } = story;
   if (!timeline) return {};
-  const times = scenes.map((s) => sceneTimeMs(s.time)).filter((t): t is number => t != null);
+  // Read the scenes and the range the way the map will, so that a range left
+  // alone here still holds them when the document is opened. Only the clock is
+  // read: this merge is never what gets rendered.
+  const model = deriveModel({ ...story, scenes: [...scenes] });
+  const ids = new Set(scenes.map((s) => s.id));
+  const times = model.memories.filter((m) => ids.has(m.id) && !m.undated).map((m) => m.timeMs);
   if (times.length === 0) return {};
 
-  const startMs = Date.parse(timeline.start);
+  const { startMs, stopMs } = model.timeline;
   const closeKey = timeline.stop != null ? 'stop' : 'end';
-  const closeIso = timeline.stop ?? timeline.end;
-  const stopMs = closeIso ? Date.parse(closeIso) : NaN;
 
   const min = Math.min(...times);
   const max = Math.max(...times);

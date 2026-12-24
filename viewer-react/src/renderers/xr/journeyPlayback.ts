@@ -37,7 +37,7 @@ export function openingMoment(
   const stops = locatedStops(memories);
   const ms = requested === null ? null : timeline.stopMs <= timeline.startMs
     ? timeline.startMs : clampToSpan(requested, timeline.startMs, timeline.stopMs);
-  const stop = ms === null ? stops.at(-1)
+  const stop = ms === null ? [...stops].reverse().find((m) => !m.undated) ?? stops.at(-1)
     : (ms === requested ? xrVisit(stops, ms, ordinal) : null) ?? activeMemoryAt(stops, ms);
   return { id: stop?.id ?? null, timeMs: ms ?? stop?.timeMs ?? null };
 }

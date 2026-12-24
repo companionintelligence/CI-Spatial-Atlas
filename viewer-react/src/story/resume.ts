@@ -13,9 +13,15 @@ export interface ResumePoint {
 export const canLocate = (m: AtlasMemory) => m.lat != null && m.lon != null &&
   Number.isFinite(m.timeMs) && Math.abs(m.lat) <= 90 && Math.abs(m.lon) <= 180;
 
+/** Orders a stop with no date after the dated ones, whichever way those run. */
+export const undatedLast = (a: AtlasMemory, b: AtlasMemory) => Number(!!a.undated) - Number(!!b.undated);
+
+/** The newest dated stop; one with no date only when nothing is dated. */
 export function latestLocated(memories: AtlasMemory[]) {
-  return memories.reduce<AtlasMemory | null>((best, m) =>
-    canLocate(m) && (!best || best.timeMs <= m.timeMs) ? m : best, null);
+  const located = memories.filter(canLocate);
+  const dated = located.filter((m) => !m.undated);
+  return (dated.length ? dated : located).reduce<AtlasMemory | null>((best, m) =>
+    !best || best.timeMs <= m.timeMs ? m : best, null);
 }
 
 // Use a non-identifying lookup key instead of storing a server address or a

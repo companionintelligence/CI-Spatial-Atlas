@@ -3,6 +3,7 @@ import type { AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import type { NearbyPlace } from '../memory/nearbyPlaces.js';
 import { localInference } from './ollamaCaption.js';
+import { whenLine } from '../model/atlasModel.js';
 
 export interface Caption { id: string; text: string }
 export const maxCaptionLength = 600;
@@ -54,8 +55,7 @@ export function captionSeed(memory: AtlasMemory, weather?: MemoryWeather | null,
     parts.push(brief ? town : site);
   }
   const subject = parts.join(' · ');
-  const when = memory.timeEstimated ? memory.whenDate + ' (estimated)' :
-    memory.whenDate + ' · ' + memory.whenTime + ' ' + (memory.zoneLabel ?? (memory.lon == null ? 'UTC' : 'solar'));
+  const when = memory.timeEstimated && !memory.undated ? memory.whenDate + ' (estimated)' : whenLine(memory);
   const conditions = !weather || weather.illustrative ? '' :
     ' · ' + (weather.overrideClock ? 'weather at ' + weather.overrideClock + ' · ' : '') +
     (weather.attribution ? 'approx. ' : '') + Math.round(weather.tempC) + '°C' +

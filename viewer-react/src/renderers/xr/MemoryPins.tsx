@@ -294,7 +294,7 @@ function PinLabel({ world, point, focused, caption }: {
     const { title, whenDate, whenTime } = memory;
     const place = displayPlaceName(memory.place);
     const made: LabelCard[] = [];
-    const when = [whenDate, memory.timeEstimated ? 'Time estimated' : whenTime].filter(Boolean).join(' · ');
+    const when = [whenDate, memory.undated ? '' : memory.timeEstimated ? 'Time estimated' : whenTime].filter(Boolean).join(' · ');
     // Manrope may not have reached the font set yet; drawing before it has
     // bakes the platform fallback into the texture for good.
     void labelFontReady().then(() => {

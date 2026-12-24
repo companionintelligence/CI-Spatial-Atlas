@@ -58,7 +58,8 @@
  * Presentational and fully controlled otherwise, like `authoring/Toolbar.tsx`.
  */
 import { useId, useMemo, useState, type SVGProps } from 'react';
-import type { Camera, Scene, Story } from '@companion-atlas/story';
+import { normalizeCamera, type Camera, type Scene, type Story } from '@companion-atlas/story';
+import { instantAtPlace, storyInstant, wallAtPlace } from '../model/civilTime.js';
 import { SCENE_LAYOUTS, sceneLayout, type SceneLayout } from '../ui/sceneDeck.js';
 import { hasUsableLocation, type SceneProblem, type ScenePatch } from './index.js';
 import { MediaUploadSection } from '../interop/MediaUploadSection.js';
@@ -192,18 +193,20 @@ export function narrativeText(scene: Pick<Scene, 'narrative' | 'caption'> | null
  * at its `at`/`start`, the same field `sceneTimeMs` steps the clock from, so
  * the control shows the moment the presenter will actually fly to.
  *
- * Formatted from the local-time getters rather than by slicing `toISOString()`,
- * because that string is UTC — slicing it shows a Sydney author a time eleven
- * hours off and, worse, saves that shifted value back on the next edit.
+ * The value is the clock at the scene's place (UTC without one), which is what
+ * its slide prints. Using the author's own zone showed them one time in the
+ * field and their reader another.
  */
-export function toDateTimeLocal(time: Scene['time'] | undefined): string {
+export function toDateTimeLocal(time: Scene['time'] | undefined, place?: { lat: number; lon: number }): string {
   const iso = typeof time === 'string' ? time : (time?.at ?? time?.start);
-  if (!iso) return '';
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return '';
-  const d = new Date(ms);
-  const p = (n: number, w = 2) => String(n).padStart(w, '0');
-  return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  const { ms, precision } = storyInstant(iso, place?.lat, place?.lon);
+  // A date alone has no hour; the field needs one, and midday keeps its day.
+  if (precision) {
+    const [year, month = '01', day = '01'] = iso!.split('-');
+    return `${year}-${month}-${day}T12:00`;
+  }
+  const wall = wallAtPlace(ms, place?.lat, place?.lon);
+  return Number.isFinite(wall) ? new Date(wall).toISOString().slice(0, 16) : '';
 }
 
 /**
@@ -214,10 +217,19 @@ export function toDateTimeLocal(time: Scene['time'] | undefined): string {
  * an untimed scene is legitimate (`buildDeck` renders it with no eyebrow),
  * whereas storing a garbage string would fail `Iso8601` at export.
  */
-export function fromDateTimeLocal(value: string): string | null {
-  const ms = Date.parse(value);
-  if (!value.trim() || Number.isNaN(ms)) return null;
-  return new Date(ms).toISOString();
+export function fromDateTimeLocal(value: string, place?: { lat: number; lon: number }): string | null {
+  const ms = instantAtPlace(value.trim() ? Date.parse(value + 'Z') : NaN, place?.lat, place?.lon);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/** A typed time is the clock at the scene's place. When its view changes, keep
+ * that reading. Dates and spans do not depend on a zone and stay as they are. */
+export function keepClock(
+  time: Scene['time'] | undefined, from?: { lat: number; lon: number }, to?: { lat: number; lon: number },
+): Scene['time'] | undefined {
+  if (typeof time !== 'string' || storyInstant(time).local) return time;
+  const ms = instantAtPlace(wallAtPlace(Date.parse(time), from?.lat, from?.lon), to?.lat, to?.lon);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : time;
 }
 
 /** True when the scene's time is a span rather than an instant — which this
@@ -355,6 +367,7 @@ export function SceneEditor({
   const audioProblem = problemFor('audioUrl');
   const layout = sceneLayout(scene);
   const pose = describeScenePose(scene.camera);
+  const place = normalizeCamera(scene.camera)?.location;
   const title = draft.id === scene.id ? draft.title : (scene.title ?? '');
   const narrative = draft.id === scene.id ? draft.narrative : narrativeText(scene);
 
@@ -378,11 +391,16 @@ export function SceneEditor({
   // attachment. The preview follows the field's verdict, not just storage.
   const audioPreview = audioCheck.state === 'rejected' ? null : playableAudioUrl(scene.audioUrl);
 
+  const setView = (camera: Camera | null) => {
+    const time = keepClock(scene.time, place, normalizeCamera(camera)?.location);
+    onPatch({ camera, ...(time !== scene.time ? { time: time as string } : {}) });
+  };
+
   const capture = () => {
     const outcome = captureOutcome(onCaptureCamera());
     if (!outcome.ok) { setCaptureError(outcome.message); return; }
     setCaptureError(null);
-    onPatch({ camera: outcome.camera });
+    setView(outcome.camera);
   };
 
   return (
@@ -649,7 +667,7 @@ export function SceneEditor({
               <button
                 type="button"
                 className="sc-action ghost"
-                onClick={() => { setCaptureError(null); onPatch({ camera: null }); }}
+                onClick={() => { setCaptureError(null); setView(null); }}
               >
                 Clear view
               </button>
@@ -670,13 +688,16 @@ export function SceneEditor({
           id={`${ids}-time`}
           className="sc-input"
           type="datetime-local"
-          value={toDateTimeLocal(scene.time)}
-          onChange={(e) => onPatch({ time: fromDateTimeLocal(e.target.value) })}
+          value={toDateTimeLocal(scene.time, place)}
+          onChange={(e) => onPatch({ time: fromDateTimeLocal(e.target.value, place) })}
         />
         {isTimeSpan(scene.time) ? (
           <p className="sc-note">This scene covers a span. Setting a moment here replaces it with that instant.</p>
         ) : (
-          <p className="sc-note">Optional. A scene with a moment carries the time machine with it.</p>
+          <p className="sc-note">
+            Optional. {place ? 'Local time at this scene’s view' : 'UTC until this scene has a view'}, as its slide shows it.
+            A scene with a moment carries the time machine with it.
+          </p>
         )}
         {timeProblem ? (
           <p className="sc-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{timeProblem.message}</span></p>
