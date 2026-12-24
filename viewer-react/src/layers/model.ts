@@ -235,6 +235,12 @@ export interface AtlasLayer {
    * are re-read from the story every time it opens, which is where they live.
    */
   fromStoryId?: string;
+  /**
+   * Set when the user typed or picked this layer themselves. Only such a layer
+   * is given the camera, so that a KML link in it can follow the view; one that
+   * arrived in a file or a story is just drawn. Never read from a story.
+   */
+  addedByUser?: true;
 }
 
 /** True when the layer belongs to the open story rather than to the user. See
@@ -334,7 +340,10 @@ export function normaliseOrder(layers: readonly AtlasLayer[]): AtlasLayer[] {
  */
 export function appendLayer(layers: readonly AtlasLayer[], layer: AtlasLayer): AtlasLayer[] {
   const existing = layers.find((l) => l.url === layer.url && l.format === layer.format);
-  if (existing) return raiseToTop(setLayerVisible(layers, existing.id, true), existing.id);
+  if (existing) {
+    const marked = layer.addedByUser ? layers.map((l) => (l === existing ? { ...l, addedByUser: true as const } : l)) : layers;
+    return raiseToTop(setLayerVisible(marked, existing.id, true), existing.id);
+  }
   const top = layers.reduce((m, l) => Math.max(m, l.order), -1);
   return normaliseOrder([...layers, { ...layer, order: top + 1 }]);
 }

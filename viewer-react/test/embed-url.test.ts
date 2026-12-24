@@ -196,6 +196,11 @@ describe('the embed link', () => {
     expect((link as { message: string }).message).toContain('?story=');
   });
 
+  it('takes no credentials along when it leaves the embed', () => {
+    expect(appLink('https://atlas.example/?embed=1&story=/s.json&apiKey=k&token=t'))
+      .toBe('https://atlas.example/?story=%2Fs.json');
+  });
+
   it('takes an embed URL back to the full application', () => {
     expect(appLink('https://atlas.example/?embed=1&story=/s.json'))
       .toBe('https://atlas.example/?story=%2Fs.json');

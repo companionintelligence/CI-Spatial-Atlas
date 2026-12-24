@@ -18,7 +18,6 @@ import { AERIAL_TONE, DEFAULT_BASEMAP, gibsTimesForWindow, OPEN_SEA, resolveBase
 import { layFloor, type Floor } from './offlineFloor.js';
 import { cutFloorWhenDrawn, selectBasemapLayers, type MountedBasemapLayers } from './basemapSelection.js';
 import { satelliteTiles, type SatelliteSource } from './openMaps.js';
-import { keepCreditsPlain } from './plainCredits.js';
 import { createTerrain, watchTerrainFailure } from './terrain.js';
 import { watchImageryHealth } from './imageryHealth.js';
 import { fitAllCamera, watchBars } from './fitAllCamera.js';
@@ -36,8 +35,6 @@ import { createLayerScene, type LayerScene } from '../layers/cesium.js';
 import type { AtlasLayer } from '../layers/model.js';
 import { itemOfPacket, keepForGlobe, redrawChanged, type CzmlLike } from './globeCzml.js';
 import { AppStopped } from '../ui/AppStopped.js';
-
-keepCreditsPlain();
 
 const PLACEHOLDER_TOKEN = 'your_cesium_ion_token_here';
 type Located = AtlasMemory & { lat: number; lon: number };

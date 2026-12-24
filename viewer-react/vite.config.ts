@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cesiumOnDemand, controllerModels, hoverForPointers, licenceNotices, withoutHeadsetEmulator } from './scripts/build-plugins.js';
 import { assertPwa } from './scripts/check-pwa.mjs';
+import { contentSecurityPolicy } from './scripts/content-security-policy.mjs';
 
 // Resolve Cesium wherever it lives — under npm-workspace hoisting it lands in the
 // repo-root node_modules, not viewer-react/node_modules, and vite-plugin-cesium's
@@ -121,6 +122,7 @@ export default defineConfig(({ command, mode }) => {
       withoutHeadsetEmulator(),
       controllerModels(),
       licenceNotices(),
+      contentSecurityPolicy(),
       pwaCheck(),
     ],
     server: {

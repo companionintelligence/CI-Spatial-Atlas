@@ -3,7 +3,8 @@ import { toCartesians, toGeoPoint } from '../authoring/pick.js';
 import { guardRootTileStalls, watchTerrainFailure } from '../renderers/terrain.js';
 import { safeHref } from '../ui/safeUrl.js';
 import { catalogCredit } from './catalog.js';
-import { dayAt, isAvailableAt, parseInstant, sortLayers, type AtlasLayer, type LayerOptions } from './model.js';
+import { dayAt, isAvailableAt, isStoryLayer, parseInstant, sortLayers, type AtlasLayer, type LayerOptions } from './model.js';
+import { installSafeCredits } from './safeCredits.js';
 
 /**
  * The layer stack → the Cesium scene.
@@ -122,6 +123,9 @@ function urlParam(url: string, name: string): string | undefined {
   } catch { /* a template URL that will not parse has no query to read */ }
   return undefined;
 }
+
+// Before any credit is drawn.
+installSafeCredits();
 
 const MARKUP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const asText = (text: string) => text.replace(/[&<>"']/g, (character) => MARKUP[character]!);
@@ -549,11 +553,13 @@ export function createLayerScene(viewer: Cesium.Viewer, onFailed?: (ids: Readonl
 async function loadDataSource(layer: AtlasLayer, viewer: Cesium.Viewer): Promise<Cesium.DataSource> {
   switch (layer.format) {
     case 'kml':
-      // KML's screen overlays and `LookAt` need the camera and canvas to
-      // resolve against; without them Cesium throws rather than degrading.
+      // The camera and canvas let a linked file follow the view, which tells the
+      // file's server where the user is looking. Only a layer the user added
+      // themselves gets them.
       return Cesium.KmlDataSource.load(layer.url, {
-        camera: viewer.scene.camera,
-        canvas: viewer.scene.canvas,
+        ...(layer.addedByUser && !isStoryLayer(layer)
+          ? { camera: viewer.scene.camera, canvas: viewer.scene.canvas }
+          : {}),
         clampToGround: layer.options?.clampToGround !== false,
       });
     case 'czml':

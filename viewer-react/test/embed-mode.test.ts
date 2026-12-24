@@ -165,6 +165,13 @@ describe('credentials', () => {
     expect(url.searchParams.get('view')).toBe('1,2');
   });
 
+  it('strips a Memory server’s API key', () => {
+    const url = new URL('https://atlas.example/?memory=https://m&apiKey=synthetic-key&view=1,2');
+    stripForSharing(url);
+    expect(url.search).not.toContain('synthetic-key');
+    expect(carriesCredentials('?apiKey=synthetic-key')).toBe(true);
+  });
+
   it('strips a failed sign-in’s error parameters too', () => {
     const url = new URL('https://atlas.example/?error=access_denied&error_description=nope&error_uri=x&story=/s.json');
     stripForSharing(url);

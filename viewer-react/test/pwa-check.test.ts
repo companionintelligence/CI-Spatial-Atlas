@@ -247,10 +247,10 @@ describe('checkAssetLinks', () => {
 
 describe('checkAppFiles', () => {
   let tmp: string | undefined;
-  /** A copy of what it reads: both manifests, their icons and assetlinks.json. */
+  /** A copy of what it reads: both manifests, their pictures and assetlinks.json. */
   const copy = () => {
     tmp = mkdtempSync(join(tmpdir(), 'atlas-app-files-'));
-    for (const path of ['manifest.webmanifest', 'headset', 'icons', '.well-known']) {
+    for (const path of ['manifest.webmanifest', 'headset', 'icons', 'screenshots', '.well-known']) {
       cpSync(join(PUBLIC, path), join(tmp, path), { recursive: true });
     }
     return tmp;

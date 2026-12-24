@@ -122,6 +122,14 @@ describe('adopting a story\'s layers', () => {
   });
 });
 
+describe('a story with an empty id', () => {
+  it('still marks its layers as the story\'s, so they are not kept', () => {
+    const stack = adoptStoryLayers([userLayer()], SHARED.layers, { storyId: '' });
+    expect(stack.filter(isUserLayer)).toHaveLength(1);
+    expect(stack.filter(isStoryLayer).length).toBeGreaterThan(0);
+  });
+});
+
 describe('only the user\'s layers are the user\'s to keep', () => {
   it('does not write a visited story\'s layers into the account bucket', () => {
     // The bug: one visit to a shared story grafted its sources onto the stack

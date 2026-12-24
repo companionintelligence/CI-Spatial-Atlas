@@ -369,3 +369,47 @@ describe('theme colours and the imagery tag', () => {
     expect(isAtlasManagedImagery(theirs)).toBe(false);
   });
 });
+
+describe('who a KML layer lets follow the view', () => {
+  it('is only a layer the user added themselves', () => {
+    const load = vi.spyOn(Cesium.KmlDataSource, 'load').mockReturnValue(new Promise(() => {}));
+    const viewer = {
+      scene: { requestRender: vi.fn(), camera: {}, canvas: {} },
+      imageryLayers: new Cesium.ImageryLayerCollection(),
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      creditDisplay: { addStaticCredit: vi.fn() },
+      isDestroyed: () => false,
+    } as unknown as Cesium.Viewer;
+    const kml = (id: string, over: Partial<AtlasLayer>) =>
+      layer({ id, format: 'kml', url: `https://example.test/${id}.kml`, ...over });
+    createLayerScene(viewer).sync([
+      kml('added', { addedByUser: true }),
+      kml('from-a-file', {}),
+      kml('from-a-story', { fromStoryId: '' }),
+      kml('both', { addedByUser: true, fromStoryId: 's' }),
+    ]);
+    const options = new Map(load.mock.calls.map(([url, o]) => [url, o as object]));
+    const at = (id: string) => options.get(`https://example.test/${id}.kml`);
+    expect(at('added')).toHaveProperty('camera');
+    expect(at('added')).toHaveProperty('canvas');
+    for (const id of ['from-a-file', 'from-a-story', 'both']) {
+      expect(at(id)).not.toHaveProperty('camera');
+      expect(at(id)).not.toHaveProperty('canvas');
+    }
+    load.mockRestore();
+  });
+});
+
+describe('credits', () => {
+  it('are rebuilt for every Credit once this module is loaded', () => {
+    const element = Object.getOwnPropertyDescriptor(Cesium.Credit.prototype, 'element');
+    expect(element?.configurable).toBe(true);
+    expect(String(element?.get)).toContain('rebuildCredit');
+  });
+});
+
+describe('a layer picked from the catalog', () => {
+  it('counts as added by the user', () => {
+    for (const entry of LAYER_CATALOG) expect(layerFromCatalog(entry).addedByUser).toBe(true);
+  });
+});

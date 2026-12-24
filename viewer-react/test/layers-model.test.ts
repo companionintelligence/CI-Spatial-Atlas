@@ -330,3 +330,14 @@ describe('story round trip', () => {
     expect(fromStoryLayers(toStoryLayers(stack).map((l) => LayerSchema.parse(l)))).toEqual(stack);
   });
 });
+
+describe('layers the user added themselves', () => {
+  it('are marked when the user adds a source the stack already holds', () => {
+    const held = appendLayer([], layer('from-a-file'));
+    const again = appendLayer(held, { ...layer('from-a-file'), addedByUser: true });
+    expect(again).toHaveLength(1);
+    expect(again[0]!.addedByUser).toBe(true);
+    // Adding it without the mark, as a story does, leaves it as it was.
+    expect(appendLayer(held, layer('from-a-file'))[0]!.addedByUser).toBeUndefined();
+  });
+});
