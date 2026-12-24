@@ -15,17 +15,29 @@ const MADE_HERE = /^scene_auto_/;
 /** Where the viewer puts it in time. Without a date that is the end. */
 const instantOf = (item: LocatedMedia) => resolveInstant(item.capturedAt, item.location.lon);
 
+const viewOf = ({ lat, lon }: LocatedMedia['location']) => ({ location: { lat, lon }, pitch: -40, range: 2600 });
+
+/** A scene that names media but no camera looks at the first of them that has a place. */
+export function framed(scene: Scene, media: MediaItem[]): Scene {
+  if (scene.camera) return scene;
+  for (const id of sceneHighlightIds(scene)) {
+    const location = media.find((item) => item.id === id)?.location;
+    if (location) return { ...scene, camera: viewOf(location) };
+  }
+  return scene;
+}
+
 /**
  * A scene with a camera flight for each photo and video that has a place and is in no other scene, in
  * the order of their dates. They replace the ones that were made here before, or come at the end the first
- * time. Scenes that somebody wrote stay as they are. So does the clock: a story without one plays from its
+ * time. Scenes that somebody wrote stay, and get the view of their media if they have none. So does the clock: a story without one plays from its
  * first date to its last in under a minute. Without any media that have a place there is nothing to change.
  */
 export function composed(story: Pick<Story, 'scenes' | 'media'>): Partial<Pick<Story, 'scenes'>> {
   const located = story.media.filter((item): item is LocatedMedia => !!item.location);
   if (located.length === 0) return {};
 
-  const written = story.scenes.filter((scene) => !MADE_HERE.test(scene.id));
+  const written = story.scenes.flatMap((scene) => (MADE_HERE.test(scene.id) ? [] : framed(scene, story.media)));
   const shown = new Set(written.flatMap(sceneHighlightIds));
   const ordered = located.filter((item) => !shown.has(item.id)).sort((a, b) => instantOf(a) - instantOf(b));
   const made = ordered.map((item, i): Scene => ({
@@ -33,7 +45,7 @@ export function composed(story: Pick<Story, 'scenes' | 'media'>): Partial<Pick<S
     title: item.caption || `Stop ${i + 1}`,
     time: item.capturedAt,
     timeEstimated: item.timeEstimated,
-    camera: { location: { lat: item.location.lat, lon: item.location.lon }, pitch: -40, range: 2600 },
+    camera: viewOf(item.location),
     mediaIds: [item.id],
     transition: { kind: 'fly', durationMs: 1800 },
   }));

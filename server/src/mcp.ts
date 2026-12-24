@@ -37,7 +37,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { z } from 'zod';
 
 import { canRead, canWrite, isAuthenticated, type AuthContext } from './auth.js';
-import { composed } from './compose.js';
+import { composed, framed } from './compose.js';
 import { ingest, reconstruct } from './pipeline.js';
 import { publishStory, type PublishDeps } from './publish.js';
 import { MAX_DESCRIPTION, MAX_TITLE, MediaSource } from './request-bodies.js';
@@ -245,7 +245,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         mediaIds,
         transition: { kind: 'fly', durationMs: 1800 }
       };
-      const added = await store.addScene(storyId, scene);
+      const added = await store.addScene(storyId, framed(scene, gate.story.media));
       return added ? ok({ sceneId: added.id, scene: added }) : err(`No such story: ${storyId}`);
     }
   );

@@ -44,7 +44,7 @@ import {
   verifyBearer,
   type AuthContext,
 } from './auth.js';
-import { composed } from './compose.js';
+import { composed, framed } from './compose.js';
 import { CiMemoryConnector, HermesConnector, OpenClawConnector } from './connectors.js';
 import {
   corsOriginCheck,
@@ -528,7 +528,7 @@ app.post('/api/stories/:id/scenes', requireAuth, async (c) => {
     mediaIds: body.mediaIds,
     transition: body.transition ?? { kind: 'fly', durationMs: 1800 },
   };
-  const added = await store.addScene(story.id, scene);
+  const added = await store.addScene(story.id, framed(scene, story.media));
   return added ? c.json({ ...added, ...ignoredIn('scene', body) }, 201) : c.json({ error: 'not_found' }, 404);
 });
 

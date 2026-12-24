@@ -86,7 +86,7 @@ may read and change every story in the file, and what they create belongs to
 | `atlas_query_memory` | Find photos and videos with a place in Companion Memory, the newest first | `text?`, `bbox?` (`[west, south, east, north]`), `timeRange?` (`{ start, stop }`), `limit?` (100 unless you say otherwise, at most 500) |
 | `atlas_ingest_media` | Add photos, image sets and videos to a story; optionally queue a 3D reconstruction | `storyId`, `sources[]`, `reconstruct?`, `defaultLocation?` |
 | `atlas_get_job` | The state of a reconstruction job. Nothing works on them yet, so it stays `queued` | `jobId` |
-| `atlas_add_scene` | Append a narrative scene (scrapbook page / keyframe) | `storyId`, `title`, `narrative?`, `time?`, `camera?`, `mediaIds?` |
+| `atlas_add_scene` | Append a narrative scene (scrapbook page / keyframe). Without a `camera` it looks at the first of its media that has a place | `storyId`, `title`, `narrative?`, `time?`, `camera?`, `mediaIds?` |
 | `atlas_set_timeline` | Set the playback clock | `storyId`, `start`, `stop`, `multiplier?`, `loop?` |
 | `atlas_add_layer` | Attach a 3D‑tiles / splat / terrain / imagery / geojson layer | `storyId`, `kind`, `name?`, `uri?`, `format?`, `attribution?`, `availability?`, `opacity?`, `visible?`, `order?` |
 | `atlas_auto_compose` | Put the media that have a place in order of time, as scenes with camera flights. Scenes that were added in another way stay, and media in one of them do not get a second scene. The clock of `atlas_set_timeline` stays too, and a story without one plays from its first date to its last | `storyId` |

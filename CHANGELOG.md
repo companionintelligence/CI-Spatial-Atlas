@@ -210,6 +210,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - `atlas_query_memory` uses the words it is given and finds up to 500 memories instead of 100. A search until a day, month or year includes all of it.
 - The server refuses a time, a place or a visibility that would make a story unreadable. One scene with a time in words closed the whole story to everybody.
 - Composing a story again, over the API or through an assistant, keeps the scenes that you wrote. It deleted them. Only the scenes that it made itself are made again.
+- A scene that an assistant adds with a photo, and without a camera, has its pin where the photo was taken. It was nowhere on the map.
 - The answer of the API names the fields that it does not know (`ignored`). A scene sent with `lat` and `date` lost its place and its date without a word.
 - When a server takes no photos or videos, Atlas says just that. It showed the instructions meant for the person who sets up the server.
 - WebM videos, and videos with a signed address, are added to a story as videos.

@@ -42,7 +42,7 @@ import {
   CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, CORS_METHODS,
   corsOriginCheck, corsPolicyFromEnv, type CorsPolicy,
 } from './cors.js';
-import { composed } from './compose.js';
+import { composed, framed } from './compose.js';
 import { eraseAccount, eraseStory } from './erase.js';
 import { registerMediaRoutes } from './media.js';
 import { objectStoreConfigFromEnv, uploadLimitsFromEnv, type ObjectStore, type UploadLimits } from './object-store.js';
@@ -264,7 +264,8 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     '/api/stories/:id/scenes',
     { preHandler: authenticated },
     async (req, reply) => {
-      if (!(await writableStory(req.params.id, req, reply))) return reply;
+      const story = await writableStory(req.params.id, req, reply);
+      if (!story) return reply;
       const { body } = req;
       if (!isAddSceneBody(body)) return reply.code(400).send({ error: 'invalid_body' });
       const scene: Scene = {
@@ -276,7 +277,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
         mediaIds: body.mediaIds,
         transition: body.transition ?? { kind: 'fly', durationMs: 1800 }
       };
-      const added = await store.addScene(req.params.id, scene);
+      const added = await store.addScene(req.params.id, framed(scene, story.media));
       return added ? reply.code(201).send({ ...added, ...ignoredIn('scene', body) }) : reply.code(404).send({ error: 'not_found' });
     }
   );

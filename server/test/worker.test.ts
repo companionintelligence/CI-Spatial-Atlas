@@ -344,6 +344,15 @@ it('composing keeps the scenes that somebody wrote when no photo has a place', a
   expect(await res.json()).toMatchObject({ scenes: [{ title: 'Arrival' }] });
 });
 
+it('a scene that names a photo but no camera looks at the place of the photo', async () => {
+  const env = deployment();
+  const store = new D1Store(env.DB);
+  const { id } = await store.createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'user_alice' } });
+  await store.addMedia(id, [{ id: 'p1', kind: 'image', uri: 'https://example.test/a.jpg', location: { lat: 64, lon: -21 } }]);
+  const res = await call(env, `/api/stories/${id}/scenes`, post({ title: 'Geyser', mediaIds: ['p1'] }, alice));
+  expect(await res.json()).toMatchObject({ camera: { location: { lat: 64, lon: -21 } } });
+});
+
 describe('a new story', () => {
   it.each([
     [201, { title: 'Trip', description: 'Two weeks' }],
