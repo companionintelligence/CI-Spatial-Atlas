@@ -27,7 +27,7 @@
     "alias": "atlas-quest"
   },
   "appVersion": "1.0.0",
-  "appVersionCode": 9,
+  "appVersionCode": 10,
   "fallbackType": "customtabs",
   "features": {},
   "additionalTrustedOrigins": [],

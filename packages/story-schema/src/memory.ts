@@ -482,7 +482,7 @@ export function createEventInputFromStory(story: Story, opts: { shareUrl?: strin
 
 const NOT_CONFIRMED = 'Companion Memory did not confirm the save.';
 
-/** The description that Atlas gave the event the last time. Up to 0.3.3 it did not note it. */
+/** The description that Atlas gave the event the last time. Up to 0.3.4 it did not note it. */
 function lastWords(noted: Record<string, unknown>): string {
   const { words, story, item, mediaItem } = noted as Record<string, { description?: string } | undefined> & { words?: string };
   return words ?? (story ?? item)?.description ?? mediaItem?.description ?? '';

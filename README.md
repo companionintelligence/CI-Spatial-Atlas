@@ -71,9 +71,9 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
   when there are more. An interruption keeps the pending approval usable until it
   expires. A manually entered server is a separate connection and never
   receives the Companion history grant. The separate sign-in of a viewer built for
-  one Memory opens no history yet. It asks the Portal for a post-quantum token when
-  that Memory lists ML-DSA-65 on `/api/health`, and for an Ed25519 one after a
-  refusal ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
+  one Memory opens no history yet. It asks Portal for a post-quantum (ML-DSA-65)
+  token, and the Atlas server accepts no other kind
+  ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 - **Spatial scrapbook.** Collect memories into a draft, let the Companion curate
   it, and save it to Memory. Saving it again updates it there.
 - **Timeline playback.** Scrub or play the journey in time order with day/night
@@ -172,7 +172,7 @@ Diagrams of the system, the viewer module map and the processing server are in
 
 ### Prerequisites
 
-- **Node.js 22.13 or newer** (CI and the container images use Node 22).
+- **Node.js 26** (CI and the container images use Node 26).
 - **A GitHub token with `read:packages`** on `companionintelligence`.
   `@companionintelligence/tokens` and `@companionintelligence/config` come from
   GitHub Packages, so `npm install` fails with a 401 without one:
@@ -323,7 +323,7 @@ a sample journey, labelled as one, and the files you import.
 | Windows 10 and 11 (x64), Windows 11 on ARM | `.exe` installer; `.msi` for administrators | If unsigned: in SmartScreen, click More info, then Run anyway. |
 | macOS 13.3 or later | universal `.dmg` (Apple silicon and Intel) | If not notarized: open the app once and close the message, then go to System Settings > Privacy & Security and click Open Anyway. |
 | Linux, x86_64 and ARM64 | `.deb` (Ubuntu 22.04, Debian 12 and later) or `.rpm` (Fedora, openSUSE) | Installs WebKitGTK 4.1 as a dependency. |
-| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. The ones up to 0.3.3 have throwaway keys, so uninstall them first. That deletes what you made in them. |
+| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. The ones up to 0.3.4 have throwaway keys, so uninstall them first. That deletes what you made in them. |
 
 Windows and macOS files are signed only when the release is run with signing;
 unsigned ones end in `_unsigned`, and each release's notes say what is signed.
@@ -337,7 +337,7 @@ address of a Memory server you run, over HTTPS; it is experimental. These are
 pre-releases, not store builds. Details:
 [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md).
 
-**If you used 0.3.3 or earlier on a computer,** the new app replaces it and
+**If you used 0.3.4 or earlier on a computer,** the new app replaces it and
 starts empty, because it has a new identity. On Windows and Linux, open
 **Import & export** in the old version and choose **Export story JSON** before
 you install the new one. Then open that file in the new app. On a Mac the old
@@ -490,6 +490,26 @@ gh workflow run native-release.yml --ref main -f tag=vX.Y.Z
 # Until there is an Android upload key, add -f android_signing=skip.
 gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publish=true
 ```
+
+Start the images in the same minute, without waiting for the installers:
+
+```sh
+commit=$(gh api repos/companionintelligence/ci-spatial-atlas/commits/main --jq .sha)
+gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publish=true
+gh workflow run publish-image.yml --ref main -f tag=vX.Y.Z -f commit="$commit" -f publish=true
+```
+
+The installer run creates the tag when it finishes, on the commit `main` had when it started.
+The image run builds `commit`, pushes the images as `:sha-<short>`, and adds `:vX.Y.Z` and
+`:latest` only once that tag is on the same commit. It waits up to 30 minutes after the builds:
+
+- If the installers took longer, use **Re-run failed jobs** on the image run once the tag
+  exists. Nothing is built again.
+- If the installer run failed, cancel the image run. `:latest` has not moved.
+- If `main` moved between the two commands, the tag is on another commit and the image run
+  refuses. Start it again with only `tag`.
+
+To build the images of a tag that already exists, leave `commit` out.
 
 Each release is a `vX.Y.Z` tag, and the tag must match the version in every
 `package.json`, `viewer-react/desktop`,

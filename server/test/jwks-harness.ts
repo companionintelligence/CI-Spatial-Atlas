@@ -2,7 +2,7 @@
  * A real OIDC issuer, in-process.
  *
  * Spins up a `node:http` server on an ephemeral port serving a JWKS containing
- * one EdDSA public key, and signs tokens with the matching private key — so
+ * one ML-DSA-65 public key, and signs tokens with the matching private key — so
  * tests exercise `verifyBearer()` end to end (remote JWKS fetch, `kid`
  * selection, signature, issuer, audience, expiry) instead of hand-building an
  * `AuthContext`.
@@ -17,7 +17,7 @@
 import { createServer, type Server } from 'node:http';
 import { AddressInfo } from 'node:net';
 
-import { SignJWT, exportJWK, generateKeyPair, type KeyLike } from 'jose';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 
 export const AUDIENCE = 'companion-atlas';
 const KID = 'test-key-1';
@@ -27,7 +27,8 @@ export interface TokenOptions {
   scope?: string;
   aud?: string;
   iss?: string;
-  exp?: string | number;
+  /** Seconds since the epoch. */
+  exp?: number;
   email?: string;
   /** Sign with a key the published JWKS does not contain. */
   wrongKey?: boolean;
@@ -48,9 +49,9 @@ export interface Issuer {
  * with the returned `close()`.
  */
 export async function startIssuer(): Promise<Issuer> {
-  const { publicKey, privateKey } = await generateKeyPair('EdDSA', { extractable: true });
-  const other = await generateKeyPair('EdDSA', { extractable: true });
-  const jwk = { ...(await exportJWK(publicKey)), kid: KID, alg: 'EdDSA', use: 'sig' };
+  const { publicKey, secretKey } = ml_dsa65.keygen();
+  const other = ml_dsa65.keygen();
+  const jwk = { kty: 'AKP', alg: 'ML-DSA-65', kid: KID, use: 'sig', pub: Buffer.from(publicKey).toString('base64url') };
 
   const server: Server = createServer((req, res) => {
     if (!req.url?.endsWith('/jwks')) {
@@ -76,20 +77,23 @@ export async function startIssuer(): Promise<Issuer> {
   process.env.COMPANION_OIDC_AUDIENCE = AUDIENCE;
 
   const token = async (opts: TokenOptions = {}): Promise<string> => {
-    const key: KeyLike = opts.wrongKey ? other.privateKey : privateKey;
-    const jwt = new SignJWT({
+    const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const iat = Math.floor(Date.now() / 1000);
+    const claims = {
       ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
       ...(opts.email !== undefined ? { email: opts.email } : {}),
-    })
-      .setProtectedHeader({ alg: 'EdDSA', kid: KID })
-      .setIssuer(opts.iss ?? issuer)
-      .setAudience(opts.aud ?? AUDIENCE)
-      .setIssuedAt()
-      .setExpirationTime(opts.exp ?? '5m');
-    // `sub` is omitted entirely when explicitly passed as an empty string, so a
-    // test can mint the subject-less token verifyToken must reject.
-    if (opts.sub !== '') jwt.setSubject(opts.sub ?? 'user_alice');
-    return jwt.sign(key);
+      iss: opts.iss ?? issuer,
+      aud: opts.aud ?? AUDIENCE,
+      iat,
+      exp: opts.exp ?? iat + 300,
+      // `sub` is omitted entirely when explicitly passed as an empty string, so a
+      // test can mint the subject-less token verifyToken must reject.
+      ...(opts.sub !== '' ? { sub: opts.sub ?? 'user_alice' } : {}),
+    };
+    // Signed as the Portal signs: pure ML-DSA-65 over `header.payload`, empty context (RFC 9964).
+    const input = `${b64({ alg: 'ML-DSA-65', kid: KID })}.${b64(claims)}`;
+    const signature = ml_dsa65.sign(Buffer.from(input, 'ascii'), (opts.wrongKey ? other : { secretKey }).secretKey);
+    return `${input}.${Buffer.from(signature).toString('base64url')}`;
   };
 
   return {

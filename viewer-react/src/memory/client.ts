@@ -4,7 +4,6 @@ import {
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
 import { deviceToken } from '../auth/deviceKey.js';
-import { noteRefusedToken } from '../auth/tokenAlg.js';
 
 function endpointOf(url: string): { endpoint: string; origin: string } {
   const trimmed = url.replace(/\/+$/, '');
@@ -114,11 +113,6 @@ export async function memoryGraphQL<T>(
     answer = await post(own);
   }
   const { res, text, json } = answer;
-
-  // A refused ML-DSA-65 sign-in token: something in front of this Memory (an older Hub's
-  // gateway) does not accept it. The next sign-in asks for Ed25519 (ADR 004, decision 6).
-  // The person-approved history grant is addressed to the appliance and is not ours to change.
-  if (res.status === 401 && !src.historyScope && !own) noteRefusedToken(memoryOrigin(src), src.token);
 
   // An error page can repeat the request that caused it.
   const clean = (message: string) => [src.token, src.apiKey, own]

@@ -3,7 +3,7 @@
 # This repository had no `.github/workflows` directory at all, so nothing ever
 # proved the viewer or the image could be built. The Dockerfile was in fact
 # broken (it ran `npm run textures:build`, which shells out to ImageMagick,
-# absent from node:22-alpine), which is why
+# absent from the Node Alpine image), which is why
 # ghcr.io/companionintelligence/companion-atlas-viewer — the image
 # CI-Hub pulls — was never published.
 #
@@ -62,7 +62,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26'
 
       # The scripts the release workflows run; they need nothing installed.
       - name: Test the release helpers
@@ -131,7 +131,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26'
 
       - name: Install
         run: npm install --no-audit --no-fund --workspace @companion-atlas/story --include-workspace-root
@@ -159,7 +159,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26'
 
       - name: Install
         run: npm install --no-audit --no-fund --workspace @companion-atlas/viewer-react --workspace @companion-atlas/story --include-workspace-root
@@ -184,7 +184,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26'
 
       # server/src/ci-memory-client.ts imports from @companion-atlas/story
       # (not declared in server/package.json — it currently resolves only via

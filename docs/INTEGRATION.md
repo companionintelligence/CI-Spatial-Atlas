@@ -61,11 +61,11 @@ The Portal (better-auth `oidcProvider`, issuer `<portal>/api/auth`) knows Atlas 
 | `companion-atlas-history` | The approval behind **Connect with Companion**: a code the person approves in the Portal, where they pick one Memory | Read the history of that Memory |
 
 - **Atlas server** ✅ [`server/src/auth.ts`](../server/src/auth.ts) checks a `companion-atlas` token
-  against the Portal's published keys, its issuer and its audience. Ed25519 tokens are checked with
-  `jose` and ML-DSA-65 ones (Companion Hub ADR 004) with `@noble/post-quantum`
-  ([`server/src/portal-ml-dsa.ts`](../server/src/portal-ml-dsa.ts)). The viewer asks for an ML-DSA-65
-  token only when the Memory's `/api/health` lists it
-  ([`viewer-react/src/auth/tokenAlg.ts`](../viewer-react/src/auth/tokenAlg.ts)).
+  against the Portal's published keys, its issuer and its audience. It takes only ML-DSA-65 tokens
+  (Companion Hub ADR 004), checks them with `@noble/post-quantum`
+  ([`server/src/portal-ml-dsa.ts`](../server/src/portal-ml-dsa.ts)), and asks the Portal for one at every
+  sign-in ([`server/src/oidc-exchange.ts`](../server/src/oidc-exchange.ts)). `PORTAL_ML_DSA_REQUIRED=off`
+  accepts Ed25519 tokens too, for a Portal with no ML-DSA-65 key.
 - **Connect with Companion** 🟡 [`viewer-react/src/auth/historyGrant.ts`](../viewer-react/src/auth/historyGrant.ts)
   asks the Portal for a code, sends the person to approve it, and uses the token only at the Memory
   that the Portal names. A browser keeps it for the tab, and the phone apps keep it in secure storage.

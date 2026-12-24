@@ -18,8 +18,6 @@ import {
   createDeviceKey, deviceToken, forgetDeviceKey, restoreDeviceKey, revokeDeviceKey, saveDeviceKey,
 } from '../auth/deviceKey.js';
 import { forgetSaved, readSaved, save } from '../auth/savedSecrets.js';
-import { memoryOrigin } from './client.js';
-import { noteRefusedToken } from '../auth/tokenAlg.js';
 
 const SESSION_KEY = 'atlas.memory.auth';
 const KEYCHAIN_URL = 'atlas.memory.url';
@@ -267,8 +265,6 @@ export async function deleteMemoryAccount(
   }
 
   if (res.status === 401) {
-    // An ML-DSA-65 token refused here makes the next sign-in ask for Ed25519 (ADR 004, decision 6).
-    noteRefusedToken(memoryOrigin({ url: memoryUrl }), accessToken);
     if (storedMemoryToken(memoryUrl) === accessToken) await forgetMemoryConnection().catch(() => undefined);
     throw new Error('Your sign-in has expired. Sign in again, then delete the account.');
   }

@@ -101,7 +101,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26'
 
       # `npm ci`, not `npm install`: deploy exactly what package-lock.json pins, and
       # fail if the lockfile has drifted from package.json instead of re-resolving.

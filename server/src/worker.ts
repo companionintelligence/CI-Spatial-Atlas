@@ -93,6 +93,7 @@ export interface Env {
   COMPANION_OIDC_ISSUER?: string;
   COMPANION_OIDC_JWKS_URI?: string;
   COMPANION_OIDC_AUDIENCE?: string;
+  PORTAL_ML_DSA_REQUIRED?: string;
   ATLAS_DEV_SUBJECT?: string;
   ATLAS_ALLOW_DEV_AUTH?: string;
 

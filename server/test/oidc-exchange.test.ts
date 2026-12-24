@@ -107,22 +107,15 @@ describe('exchangeAuthorizationCode — what the Atlas server will redeem', () =
     expect(form.has('client_secret')).toBe(false);
   });
 
-  it('asks the Portal for no algorithm when the viewer asks for none, so the token stays Ed25519', async () => {
-    const portal = portalAnswers({ access_token: 'a', token_type: 'Bearer' });
+  it('asks the Portal for ML-DSA-65 at every sign-in, whether or not the viewer names it', async () => {
+    for (const input of [GOOD, { ...GOOD, ci_token_alg: 'ML-DSA-65' }]) {
+      const portal = portalAnswers({ access_token: 'a', token_type: 'Bearer' });
 
-    await exchangeAuthorizationCode(GOOD, ENV, portal);
+      await exchangeAuthorizationCode(input, ENV, portal);
 
-    const [, init] = portal.mock.calls[0] as unknown as [string, RequestInit];
-    expect(new URLSearchParams(String(init.body)).has('ci_token_alg')).toBe(false);
-  });
-
-  it('forwards ci_token_alg=ML-DSA-65 when the viewer asks for it, because this server verifies ML-DSA-65', async () => {
-    const portal = portalAnswers({ access_token: 'a', token_type: 'Bearer' });
-
-    await exchangeAuthorizationCode({ ...GOOD, ci_token_alg: 'ML-DSA-65' }, ENV, portal);
-
-    const [, init] = portal.mock.calls[0] as unknown as [string, RequestInit];
-    expect(new URLSearchParams(String(init.body)).get('ci_token_alg')).toBe('ML-DSA-65');
+      const [, init] = portal.mock.calls[0] as unknown as [string, RequestInit];
+      expect(new URLSearchParams(String(init.body)).getAll('ci_token_alg')).toEqual(['ML-DSA-65']);
+    }
   });
 
   it('refuses any other ci_token_alg before the code is spent, as the Portal would', async () => {

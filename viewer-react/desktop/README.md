@@ -77,7 +77,7 @@ the web bundle and the app:
 
 The identifier is `com.companionintelligence.atlas` on every channel, the same as
 in the phone apps. The web view keeps what people make under that name, so
-another one would open an empty app. That happened once: up to 0.3.3 it was
+another one would open an empty app. That happened once: up to 0.3.4 it was
 `computer.ci.atlas`. The installers go by the product name, which has not changed,
 so the new app replaces such a version and starts empty. On Windows and Linux,
 people who made a map there export it as story JSON before they install the new

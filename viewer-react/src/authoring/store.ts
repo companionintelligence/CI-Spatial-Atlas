@@ -53,7 +53,7 @@ export interface AuthoringSelection {
 export const newItemId = (type: Item['type'], existing: Iterable<string>, prefix = 'draw'): string =>
   randomId(`${prefix}-${type}-`, existing);
 
-/** Whether `newItemId` made it, so that nothing else has it. Up to 0.3.3 the ids of drawings were counted,
+/** Whether `newItemId` made it, so that nothing else has it. Up to 0.3.4 the ids of drawings were counted,
  *  and everybody's first note is `draw-note-1`. */
 export const isUniqueId = (id: string): boolean => /^draw-[a-z]+-[0-9a-f]{8,}$/.test(id);
 

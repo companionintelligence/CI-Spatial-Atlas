@@ -108,6 +108,6 @@ describe('quest/twa-manifest.json', () => {
 
   it('carries the version of the viewer', () => {
     expect(twa.appVersion).toBe(json('../package.json').version);
-    expect(twa.appVersionCode).toBeGreaterThanOrEqual(9);
+    expect(twa.appVersionCode).toBeGreaterThanOrEqual(10);
   });
 });

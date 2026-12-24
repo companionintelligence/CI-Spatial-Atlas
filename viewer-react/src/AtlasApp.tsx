@@ -482,7 +482,7 @@ export function AtlasApp() {
   const sb = useScrapbook(
     baseStory && source === 'memory' ? localHandoffScope(baseStory, source, memory)
       : usingLocalStory ? OWN_MAP : sharedStory ? ownWork : baseStory?.id ?? null,
-    // Where version 0.3.3 and earlier kept it.
+    // Where version 0.3.4 and earlier kept it.
     usingLocalStory ? imported.files.find((file) => file.story)?.story?.id
       : sharedStory && baseStory?.id !== OWN_MAP ? baseStory?.id : undefined);
 

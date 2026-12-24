@@ -204,6 +204,12 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Signing, uploading, publishing and deploying run only from `main`, never with a throwaway Android key, and `:latest` moves only for the newest release. An image is published only under the version it contains. Every action is pinned to a commit.
 - Every app and the website carry the licenses of the software in them, and name the sources of the photographs, the globe picture and the weather data. The Quest app opens the website, which lists the software of that package too.
 
+## 0.3.4 — 2026-12-23
+
+### Changed
+- The Atlas server accepts only post-quantum (ML-DSA-65) Companion tokens, and asks Portal for one at every sign-in. Someone already signed in signs in once more. For a Portal without an ML-DSA-65 key, set `PORTAL_ML_DSA_REQUIRED=off`.
+- Sign-in no longer asks the Memory which kind of token it takes, or falls back to the older kind. Companion Memory requires ML-DSA-65 from Atlas since 2026.12.22.
+
 ## 0.3.3 — 2026-12-21
 
 ### Changed

@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: '22'
+  NODE_VERSION: '26'
   # `third-party-notices.mjs` then fails on any licence it cannot account for.
   ATLAS_NOTICES_STRICT: '1'
 

@@ -12,8 +12,6 @@
  */
 import { beginLogin, completeLogin, portalConfigFromEnv, type TokenSet } from './portal.js';
 import { storeMemoryToken } from '../memory/auth.js';
-import { memoryOrigin } from '../memory/client.js';
-import { tokenAlgFor } from './tokenAlg.js';
 
 /** Where the token belongs when the browser comes back from the Portal. */
 const RETURN_KEY = 'atlas.oidc.memory';
@@ -87,10 +85,7 @@ async function completeReturn(env: Record<string, string | undefined>, href: str
 
   let tokens: TokenSet | null = null;
   try {
-    // Ask for an ML-DSA-65 token only when this Memory says it accepts one (ADR 004, decision 6).
-    if (cfg && memoryUrl && portalSignInAvailable(env, memoryUrl)) {
-      tokens = await completeLogin(cfg, href, { tokenAlg: () => tokenAlgFor(memoryOrigin({ url: memoryUrl })) });
-    }
+    if (cfg && memoryUrl && portalSignInAvailable(env, memoryUrl)) tokens = await completeLogin(cfg, href);
   } finally {
     stripOAuthParams(href);
   }

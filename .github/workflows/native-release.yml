@@ -8,6 +8,7 @@ name: Native Release
 #   gh workflow run native-release.yml --ref main -f tag=v1.0.0
 #   gh workflow run native-release.yml --ref main -f tag=v1.0.0 -f sign=true -f publish=true -f android_signing=skip
 #   gh workflow run native-release.yml --ref main -f tag=v1.0.0 -f sign=true -f mac_app_store=true -f mac_app_store_upload=true
+# The container images need not wait for this run: README, "CI and releases".
 #
 # Five switches, all off by default:
 #   sign      signs the Windows app and installers with Azure Artifact Signing, signs and
@@ -129,7 +130,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: '22'
+  NODE_VERSION: '26'
   # The same as in viewer-react/desktop/src-tauri/rust-toolchain.toml.
   RUST_VERSION: '1.99.1'
 
@@ -1675,7 +1676,7 @@ jobs:
             echo
             echo "## Installing"
             echo
-            echo "### If you used 0.3.3 or earlier"
+            echo "### If you used 0.3.4 or earlier"
             echo
             echo "This version replaces the old app and does not bring along a map you made in it."
             echo

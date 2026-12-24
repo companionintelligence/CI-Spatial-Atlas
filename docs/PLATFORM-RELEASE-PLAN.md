@@ -34,8 +34,8 @@ These are the defaults the work follows. Each can still be changed by the owner.
    street looks soft. Setting `VITE_ARCGIS_API_KEY` brings Esri's close-up pictures back.
 2. **One identity.** `com.companionintelligence.atlas` on phones and on desktop, so the Mac app can join
    the App Store record. The Quest package is `com.companionintelligence.atlas.quest`.
-3. **Version 1.0.0, build 9 or later, everywhere.** The App Store record is already 1.0. Build 8 went
-   out in a test APK, and a number is never used twice.
+3. **Version 1.0.0, build 10 or later, everywhere.** The App Store record is already 1.0. Builds 8 and 9
+   went out with 0.3.3 and 0.3.4, and a number is never used twice.
 4. **Connect to Companion Memory** is part of the phone apps and the web. The copy on a Hub cannot open
    that Hub's Memory yet, because neither the Portal nor the Memory answers its address. The desktop app
    hides it until Companion Memory accepts the desktop app's address. `VITE_ATLAS_CONNECT=off` makes a
