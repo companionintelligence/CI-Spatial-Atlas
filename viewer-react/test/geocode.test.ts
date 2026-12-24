@@ -173,6 +173,10 @@ describe('Photon (the default)', () => {
     const url = new URL(calls[0]!);
     expect(url.searchParams.get('lat')).toBe('52.5');
     expect(url.searchParams.get('lon')).toBe('13.4');
+    // More than that, and "New York" lists cafés in Paris for somebody who looks at Paris.
+    expect(url.searchParams.get('location_bias_scale')).toBe('0.6');
+    await geocode('museum');
+    expect(new URL(calls[1]!).searchParams.has('location_bias_scale')).toBe(false);
   });
 
   it('gives no more of the view than the bias needs', async () => {
@@ -472,6 +476,32 @@ describe('a box worth flying to', () => {
     expect(
       isFramableBounds({ west: 13.0, south: 52.5, east: 13.0 + MIN_FRAME_SPAN_DEG * 4, north: 52.5001 }),
     ).toBe(true);
+  });
+
+  it('looks at the place itself where the middle of its box is somewhere else', async () => {
+    const { placeView } = await load();
+    const view = (lat: number, lon: number, west: number, south: number, east: number, north: number, kind = 'country') =>
+      placeView({ id: 'x', label: 'x', name: 'x', lat, lon, kind, bounds: { west, south, east, north }, source: 'photon' });
+    // The boxes as Photon has them. Around the whole Earth:
+    expect(view(39.8, -100.4, -180, -14.8, 180, 71.6)).toBe(60 * 133_000); // United States
+    expect(view(-18.1, 179, -180, -21.9, 180, -12.3)).toBeCloseTo(9.6 * 133_000); // Fiji
+    expect(view(-16.85, -179.97, -180, -17, 180, -16.7, 'island')).toBeCloseTo(0.3 * 133_000); // Taveuni
+    // Far out to sea, for the islands:
+    expect(view(61.2, 8.8, -9.7, -54.7, 34.7, 81)).toBe(60 * 133_000); // Norway
+    expect(view(35.7, 139.8, 135.9, 20.2, 154.2, 35.9, 'state')).toBeCloseTo(15.7 * 133_000); // Tokyo
+    // And boxes that are right:
+    expect(view(36, 138.3, 122.7, 20.2, 154.2, 45.7)).toMatchObject({ west: 122.7 }); // Japan
+    expect(view(37.8, -122.4, -123.2, 37.6, -122.3, 37.9, 'city')).toMatchObject({ west: -123.2 }); // San Francisco
+  });
+
+  it('looks at a place without a box from a height that shows it', async () => {
+    const { placeView } = await load();
+    const height = (kind?: string) => placeView({ id: 'x', label: 'x', name: 'x', lat: 11.5, lon: 17.8, kind, source: 'photon' });
+    expect(['continent', 'ocean', 'sea', 'city', 'house', undefined].map(height)).toEqual([9e6, 9e6, 3e6, 28_000, undefined, undefined]);
+    // The box of a house counts only on a map that has the detail.
+    const house = { id: 'x', label: 'x', name: 'x', lat: 52.5, lon: 13.4, kind: 'house', source: 'photon' as const, bounds: { west: 13.38, south: 52.49, east: 13.41, north: 52.51 } };
+    expect(placeView(house)).toEqual(house.bounds);
+    expect(placeView(house, 0.05)).toBeUndefined();
   });
 
   it('rejects a missing, degenerate, inverted or malformed box', async () => {

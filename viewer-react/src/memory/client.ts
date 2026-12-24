@@ -46,6 +46,8 @@ const refused = ({ res, json }: Answer<unknown>): boolean =>
 
 /** Companion Memory did not take a request because of its size. */
 export class TooLargeForMemory extends Error {}
+const TOO_LARGE = 'This is more than Companion Memory takes at once. Download it as a file instead.';
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 /**
  * POST one GraphQL operation to Companion Memory. The single transport for
@@ -65,6 +67,9 @@ export async function memoryGraphQL<T>(
     throw new Error('This Companion approval permits located history only.');
   }
   const { endpoint } = endpointOf(src.url);
+  const body = JSON.stringify({ query, variables });
+  // The gateway in front of a Memory refuses more, and a page may not read that answer.
+  if (new Blob([body]).size > MAX_BODY_BYTES) throw new TooLargeForMemory(TOO_LARGE);
 
   const post = async (own: string | null): Promise<Answer<T>> => {
     const apiKey = src.apiKey ?? own;
@@ -80,7 +85,7 @@ export async function memoryGraphQL<T>(
         // Keep cookies available for deployments that accept them. CI-Server's
         // guarded GraphQL path still needs the bearer/API key the viewer supplies.
         credentials: src.historyScope || own ? 'omit' : 'include',
-        body: JSON.stringify({ query, variables }),
+        body,
         signal: opts.signal,
       });
     } catch (e) {
@@ -118,8 +123,8 @@ export async function memoryGraphQL<T>(
   const clean = (message: string) => [src.token, src.apiKey, own]
     .reduce((kept: string, sent) => (sent ? kept.split(sent).join('<token>') : kept), message);
 
-  // The body parser refuses it before GraphQL sees it, and so may a proxy in front of it.
-  if (res.status === 413) throw new TooLargeForMemory('This is more than Companion Memory takes at once. Download it as a file instead.');
+  // A proxy in front of it may take less.
+  if (res.status === 413) throw new TooLargeForMemory(TOO_LARGE);
   if (json?.errors?.length) throw new Error(clean(json.errors[0]?.message ?? 'Companion Memory GraphQL error'));
   if (!res.ok) {
     const hint = res.status === 401 || res.status === 403 ? 'Sign in to Companion Memory and reconnect Atlas.'

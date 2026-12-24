@@ -148,6 +148,19 @@ describe('Companion Memory client', () => {
     await expect(failed).rejects.toThrow(/more than Companion Memory takes at once/);
   });
 
+  it('does not send what no Memory takes, because the answer of the gateway cannot be read', async () => {
+    mode = 'save';
+    const story = (photo: string) => ({ schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [],
+      media: [{ id: 'a', kind: 'image', uri: `data:image/png;base64,${photo}`, location: { lat: 1, lon: 2 } }] }) as unknown as Story;
+    lastPath = '';
+    await expect(saveStoryToMemory(src, story('A'.repeat(10 * 1024 * 1024)))).rejects.toBeInstanceOf(TooLargeForMemory);
+    expect(lastPath).toBe('');
+    // What counts is bytes. Here each letter has three.
+    await expect(saveStoryToMemory(src, story('あ'.repeat(3.5 * 1024 * 1024)))).rejects.toBeInstanceOf(TooLargeForMemory);
+    expect(lastPath).toBe('');
+    expect(await saveStoryToMemory(src, story('A'.repeat(10 * 1024 * 1024)), { withoutPhotos: story('AAAA') })).toMatchObject({ withoutPhotos: true });
+  });
+
   it('explains CORS/network failure instead of a bare TypeError', async () => {
     await expect(fetchMemoryStory({ url: 'http://localhost:4999' })).rejects.toThrow(/CORS|Couldn't reach/i);
   });

@@ -64,6 +64,9 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Every layout of a scene fits every screen. On phones the cards of "Card below" and "Split" lay under the clock, and on all devices a box cut off the words of a full-screen scene.
 - The name of a journey has the dates of its cards. An evening in California counted as the next day.
 - You type the "Moment" of a scene in the local time of its place, and the field says which time that is. It used the clock of your device. The hour stays when you frame the view somewhere else.
+- When the sound of a scene has ended, its button plays it again. It went on offering a pause.
+- Two windows with the same scene both show what you wrote last. The next letter in the other window brought the old text back.
+- A caption that you have not saved is still there when you open the memory again.
 
 #### The map
 - Seen at a slant, the land no longer falls into lighter and darker squares.
@@ -78,6 +81,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - NASA's daily pictures, in "Earth today" and in the daily layer, show the day at the memory's own place. One stop in ten of the sample journey had the day before or after.
 - A layer from the catalog that you added with an earlier version gets today's dates, sharpness and credit.
 - A layer that does not load says so, with what to check.
+- The address and credit that you typed for a layer are still there after a look at the catalog.
 - The map's credits are easier to read over light ground, and a place search no longer lists a city twice. It also finds postcodes and house numbers, and says when it could not ask.
 - The switches for notes, pins, outlines and areas also work for what a file brought. Layers that you hid stay hidden while a journey plays, and a 3D layer from a file can be removed.
 - A pin, line or area drawn from far away was saved more than a kilometer below the ground.
@@ -95,7 +99,8 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A recorded walk, ride or flight shows its whole way as soon as its file is open, and in full color the part already traveled. It opened as a single dot. No straight dashed line runs beside it between stops that it passed.
 - Walks, routes and places whose file gives elevations lie on the map. In the mountains they hung high above it. Flights keep their height.
 - What you drew no longer appears twice when you open an export of your own map, play a journey or open a story that holds it.
-- A file that you open while a journey plays ends the journey and shows on the map. It seemed to do nothing.
+- A file that you open while a journey plays ends the journey and shows on the map, and so does an import from Companion Memory. Both seemed to do nothing.
+- An export made while a journey plays keeps the photos that are stored inside it.
 - Notes from two maps no longer replace each other when you bring one map into another, and two open windows of Atlas keep each other's notes, scenes and layers.
 - Two files no longer hide each other when their names are dates or in a script such as Japanese or Cyrillic, when they have the same name, or when their places carry the same ids.
 - A map that you exported with a saved view opens with all its places, not only that view. A view that you saved also has a place on the map and in VR.
@@ -115,6 +120,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - KML files keep more of their look: the colors of projects from Google Earth on the web, a shared style beside a small one of the place, areas without a fill, and lines beside a hidden outline.
 - Saved places from Google Takeout have their names, and those without a location are no longer pins in the sea off Africa.
 - Areas in GeoJSON files with elevations lie on the ground, and a height that means "no data", such as -32768, counts as none.
+- `1200` beside a date in a GeoJSON file is an hour. It was the year 1200.
 - A story with an area from a GeoJSON file that gives its opacity in percent opens again after an export.
 - An exported KML file keeps a day a day, without an hour that nobody wrote. A time span without an end stays open, and an area without colors of its own keeps its white outline.
 
@@ -128,16 +134,18 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A map with thousands of dated places no longer freezes Atlas when you open it.
 - 01.05.2024 is May 1. It was January 5, and 13.05.2024 was lost. Dates that ArcGIS and lists of earthquakes write as numbers are read. "Pier 39" is no date any more, and neither is a day that does not exist, such as 2023-02-29, with which a story could fail to open in Safari.
 - Something from a file that is dated to a single day shows on the map on that day, and the last day, month or year of a span counts.
+- The date picker has a day without an hour on that day, and reaches it. With a memory from the other side of the world open, it could offer the day before and then refuse to go there.
 
 #### Companion Memory
 - Photos and videos from a private Memory stopped opening after five minutes. Atlas now asks the Memory for a new link, in VR too. Photos imported from a Memory open again too.
 - **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again.
-- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory. When they are too large to send, Atlas saves the journey without them and says so.
+- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory. When they are too large to send, Atlas saves the journey without them and says so. An export that is too large altogether says that too. It blamed the connection.
 - Pins and notes without a date have none in Companion Memory either. "Export to Memory" gave them the day of your oldest memory, or January 1, 1970, and after an import they were missing from the map.
 - A note reaches Companion Memory with its words. Journeys made only of scenes no longer replace each other there, and a saved journey no longer lies on the map as a pin without a name.
 - Atlas offered sign-ins that could not work. "Sign in with Companion" is gone from atlas.ci.computer, because it never opened a Memory. "Connect with Companion" shows only where Companion answers, which a copy of Atlas on a Hub is not yet, and it says why a Memory did not let Atlas in.
 - "Import from Memory" goes by the days on the cards. From and To counted days in UTC, so the last dinner of a trip to California was missing.
 - A place with only a day goes to Companion Memory as that day, and one on the date line stays there. It was saved near Greenwich.
+- A time without a time zone reaches Companion Memory as the hour at its place. Each Memory read it in a time zone of its own.
 
 #### Phones and tablets
 - On a phone held sideways, a guided journey keeps clear of the camera. "Use offline map" no longer hides behind an open memory.
@@ -166,8 +174,9 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - "Nearby memory alerts" can be turned on in the Windows app.
 - Links and embeds copied in an app opened nothing on another device.
 - Place search failed in every language but English, German and French.
+- Place search goes to the United States, New Zealand, Fiji, Norway and Tokyo themselves. It ended on the other side of the globe or out at sea. A continent or an ocean shows as a whole, and a far city is found while a memory is open.
 - In the search box, the Enter key that accepts a word in Japanese or Chinese no longer opens the first result. The box stays quick on a map with thousands of memories.
-- With the keyboard or a screen reader, you stay where you were when a panel closes, a lookup ends or something is removed. The focus went back to the top of the page. Escape closes one thing at a time, and now also the scrapbook, People, Scenes and Import & export. The Tab key reaches "Play journey" right after the menu, no longer behind the whole map.
+- With the keyboard or a screen reader, you stay where you were when a panel closes, a lookup ends or something is removed. The focus went back to the top of the page. Escape closes one thing at a time, and now also the scrapbook, People, Scenes and Import & export. A line or area that you are drawing keeps its points until nothing else is open, and Enter presses the button that you are on. The Tab key reaches "Play journey" right after the menu, no longer behind the whole map.
 - An address that does not exist answers 404 instead of the viewer.
 - When Atlas cannot start, it blames the connection only when there is none.
 - The size fields of Share > Embed take what you type. They jumped to 320 at the first digit. The Share panel stays on the screen with the largest text.
@@ -193,6 +202,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - `atlas_query_memory` uses the words it is given and finds up to 500 memories instead of 100. A search until a day, month or year includes all of it.
 - The server refuses a time, a place or a visibility that would make a story unreadable. One scene with a time in words closed the whole story to everybody.
 - Composing a story again, over the API or through an assistant, keeps the scenes that you wrote. It deleted them. Only the scenes that it made itself are made again.
+- The answer of the API names the fields that it does not know (`ignored`). A scene sent with `lat` and `date` lost its place and its date without a word.
 - When a server takes no photos or videos, Atlas says just that. It showed the instructions meant for the person who sets up the server.
 - WebM videos, and videos with a signed address, are added to a story as videos.
 - `docker compose up viewer` passes the `NODE_AUTH_TOKEN` of your shell on to the build, which failed without it. `VITE_MEMORY_TOKEN` and `VITE_MEMORY_API_KEY` are gone from Compose, because a build with either one always stopped. The development stack starts from a fresh clone.

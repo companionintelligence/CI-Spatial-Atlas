@@ -15,13 +15,26 @@ interface CaptionProps {
   onSave: (text: string) => void;
 }
 
+/** What somebody typed for a memory and has not saved, until the page closes. One Escape too many closes the card. */
+const unsaved = new Map<string, string>();
+
 export function CaptionEditor(props: CaptionProps) {
   // A late model response must not replace a newly selected visit's caption.
   return <VisitEditor key={props.memory.id} {...props}/>;
 }
 
 function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
-  const [draft, setDraft] = useState<string | null>(null);
+  // Two maps can give the same id to different memories.
+  const key = `${memory.id} ${memory.title}`;
+  const [draft, setDraft] = useState<string | null>(() => unsaved.get(key) ?? null);
+  // The field asks for the keyboard when somebody opens it, and not when the card opens with it.
+  const kept = useRef(draft !== null);
+  /** The text that the field began with. */
+  const first = useRef<string | null>(null);
+  useEffect(() => {
+    if (draft === null || draft === first.current) unsaved.delete(key);
+    else unsaved.set(key, draft);
+  }, [draft, key]);
   const [model, setModel] = useState<'browser' | 'ollama'>();
   const [working, setWorking] = useState<'photo' | 'text'>();
   const busy = !!working;
@@ -96,18 +109,19 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
     setBefore(undefined);
     setModel(undefined);
     setDraft(null);
+    kept.current = false;
     moveOn();
   };
   const brief = editing && captionSeed(memory, weather, nearby, true);
   return <section className="visit-caption" aria-label="Scrapbook caption">
     {draft === null ? <>
       {saved && <><h3>Scrapbook caption</h3><p>{saved}</p></>}
-      <button type="button" className="info-text-action" ref={next} onClick={() => setDraft(saved ?? captionSeed(memory, weather, nearby))}>
+      <button type="button" className="info-text-action" ref={next} onClick={() => setDraft(first.current = saved ?? captionSeed(memory, weather, nearby))}>
         {saved ? 'Edit caption' : 'Draft a scrapbook caption'}
       </button>
     </> : <>
       <label>Scrapbook caption
-        <textarea ref={input} autoFocus value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
+        <textarea ref={input} autoFocus={!kept.current} value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
           onChange={event => { setDraft(event.target.value); setMessage(''); }} />
       </label>
       {brief && brief !== draft && !before && <button type="button" className="info-text-action" ref={next} disabled={busy} onClick={() => {

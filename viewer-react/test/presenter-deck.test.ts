@@ -428,6 +428,8 @@ function fakeAudio(outcome: 'resolve' | { reject: string } = 'resolve') {
     currentTime: 0,
     plays: 0,
     pauses: 0,
+    ended: undefined as (() => void) | undefined,
+    addEventListener(_type: 'ended', listener: () => void) { el.ended = listener; },
     play() {
       el.plays++;
       if (outcome === 'resolve') return Promise.resolve();
@@ -462,6 +464,23 @@ describe('createSceneAudio', () => {
     await settle();
     expect(audio.state()).toEqual({ url: 'https://cdn.example/pacific/reykjavik.m4a', status: 'playing' });
     expect(changes).toEqual(['idle', 'playing']);
+  });
+
+  it('is ready to play again when the recording is over', async () => {
+    const [first, second] = [fakeAudio(), fakeAudio()];
+    const audio = createSceneAudio({ create: (url) => (url.includes('reykjavik') ? first : second) });
+    audio.enter('https://cdn.example/pacific/reykjavik.m4a');
+    await settle();
+    first.ended!();
+    expect(audio.state().status).toBe('idle');
+    audio.resume();
+    await settle();
+    expect([audio.state().status, first.plays]).toEqual(['playing', 2]);
+    // The next slide speaks for itself, and the end of the last one says nothing about it.
+    audio.enter('https://cdn.example/pacific/accra.m4a');
+    await settle();
+    first.ended!();
+    expect([audio.state().status, second.plays]).toEqual(['playing', 1]);
   });
 
   it('records a refusal as "blocked" and stops trying on its own', async () => {

@@ -58,7 +58,6 @@
  */
 import {
   createEventInputFromStory,
-  dayOnly,
   PLACE_EVENT,
   resolveInstant,
   storyEntities,
@@ -69,7 +68,7 @@ import {
   type Story,
 } from '@companion-atlas/story';
 import { isUniqueId } from '../authoring/store.js';
-import { memoryGraphQL, writeEvent, type MemorySource } from './client.js';
+import { memoryGraphQL, TooLargeForMemory, writeEvent, type MemorySource } from './client.js';
 import { isSchemaGap } from './import.js';
 
 // ---------------------------------------------------------------------------
@@ -181,10 +180,23 @@ function timeOf(item: Item): string | undefined {
   return undefined;
 }
 
-/** A date as Memory has it: an instant. For a day without an hour, midnight in UTC is the day before in the Americas. */
+/** A date as Memory has it: the instant that the map shows. Memory would read a day, or a time without an offset, as UTC. */
 function momentOf(time: string | undefined, lon: number): string | undefined {
   const ms = resolveInstant(time, lon);
-  return dayOnly(time) ? new Date(ms).toISOString() : Number.isFinite(ms) ? time : undefined;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+}
+
+/** A picture that is stored in the story itself, as a journey has them from opened files. */
+const isStored = (media?: MediaItem): boolean => !!media?.uri.startsWith('data:');
+
+function withoutStoredPictures(story: Story): Story {
+  const stored = new Set(story.media?.filter(isStored).map((media) => media.id));
+  if (!stored.size) return story;
+  return {
+    ...story,
+    media: story.media?.filter((media) => !stored.has(media.id)),
+    scenes: story.scenes.map((scene) => ({ ...scene, mediaIds: scene.mediaIds?.filter((id) => !stored.has(id)) })),
+  };
 }
 
 /** When something without a date of its own was drawn, if that is known. */
@@ -255,7 +267,8 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
           // `createEvent`, so this is the only thing that makes an exported
           // photo come back as a photo rather than an anonymous pin.
           item,
-          mediaItem: source,
+          // `item` has the picture. A second copy would soon make the event too large.
+          mediaItem: isStored(source) ? { ...source, uri: undefined, thumbnailUri: undefined } : source,
           placeId: item.placeId,
           placeName: item.placeName,
           people: source?.people?.length ? source.people : undefined,
@@ -460,7 +473,13 @@ export async function exportStoryToMemory(
   }
   report('story', 0, 1, false);
   try {
-    const { id } = await writeEvent(src, plan.story, { signal: opts.signal });
+    const write = (event: CreateEventInput) => writeEvent(src, event, { signal: opts.signal });
+    const { id } = await write(plan.story).catch((e: unknown) => {
+      const lighter = withoutStoredPictures(story);
+      if (!(e instanceof TooLargeForMemory) || lighter === story) throw e;
+      lossy.unshift('The photos inside this story are too large to send with it, so it was saved without them.');
+      return write(planExport(lighter, opts).story);
+    });
     report('story', 1, 1, true);
     return { ok: true, storyEventId: id, mediaEventIds, placeIds, skipped: plan.skipped, failed, lossy, warnings };
   } catch (e) {

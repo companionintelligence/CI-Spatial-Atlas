@@ -77,7 +77,7 @@ import type { ImportedFile } from './interop/importFile.js';
 import { idsOf, withOwnIds } from './interop/ownIds.js';
 import { resolveImportedStory, useImported } from './interop/useImported.js';
 import { applyMemoryPlaces, type MemoryImport } from './memory/import.js';
-import { isFramableBounds, type GeoPlace } from './memory/geocode.js';
+import { placeView, type GeoPlace } from './memory/geocode.js';
 import { useFileDrop } from './interop/useFileDrop.js';
 import { onFileLaunched } from './interop/launchedFiles.js';
 import { rememberShortcuts, shortcutsEnabled } from './ui/shortcuts.js';
@@ -721,23 +721,14 @@ export function AtlasApp() {
 
   const flyToGeoPlace = useCallback((gp: GeoPlace) => {
     if (!viewer || viewer.isDestroyed()) return;
-    const b = gp.bounds;
     const terrain = viewer.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(gp.lon, gp.lat)) ?? 0;
-    // `isFramableBounds` rather than a truthiness check: a box being *present*
-    // says nothing about it being worth flying to. Nominatim attaches a
-    // boundingbox to every row including house numbers, so a street address
-    // arrives with a ~10m rectangle and framing it puts the camera inside the
-    // roof — the exact case this fallback exists for. The predicate lives with
-    // the parsers that produce the boxes, and covers degenerate and
-    // antimeridian-crossing ones too. On a map without much detail, a small box is a point as well.
+    // On a map without much detail, a small box is a point as well.
     const clear = clearDistance(viewer);
-    const framed = b && isFramableBounds(b)
-      && Math.max(b.north - b.south, b.east - b.west) * 111_000 > clear;
+    const view = placeView(gp, clear / 111_000);
     void viewer.camera.flyTo({
-      destination: framed
-        ? Cesium.Rectangle.fromDegrees(b.west, b.south, b.east, b.north)
-        : Cesium.Cartesian3.fromDegrees(gp.lon, gp.lat, /^(city|town|administrative|region|state|country)$/.test(gp.kind ?? '')
-          ? 28_000 : Math.max(2_400, clear) + Math.max(0, terrain)),
+      destination: typeof view === 'object'
+        ? Cesium.Rectangle.fromDegrees(view.west, view.south, view.east, view.north)
+        : Cesium.Cartesian3.fromDegrees(gp.lon, gp.lat, view ?? Math.max(2_400, clear) + Math.max(0, terrain)),
       duration: reduceMotion ? 0 : 1.6,
     });
   }, [viewer, reduceMotion]);
@@ -1154,6 +1145,7 @@ export function AtlasApp() {
       introDone.current = false;
       journeyMapRef.current = new Map(saved.scenes.map(sc => [sc.id, sc.id.replace(/^sb-/, '')]));
       setJourney(withoutDrawn(saved, drawn.current));
+      layerControl.mergeStoryLayers(saved.layers, saved.id);
     }).catch(() => { if (live) setHandoffError('Could not reopen the local scrapbook.'); });
     return () => { live = false; };
   }, [loadedStory, source, opened.timeMs, memory]);
@@ -1408,9 +1400,6 @@ export function AtlasApp() {
     return applyTravelEdits([...memories, ...journeySceneMemories].sort(byTime), sb.draft.travel);
   }, [sbEntries, journeySceneMemories, sb.draft.travel]);
   const draftLegs = useMemo(() => travelLegs(journeySources), [journeySources]);
-  /** The clock plays the journey, and passes by the stops that have no date. */
-  const playsWithoutSome = useMemo(() => journeySources.some((m) => m.undated)
-    && storyStops(journeySources.flatMap((m) => m.undated ? [] : m.timeMs)).length > 1, [journeySources]);
 
   // The document actually on screen — not just `loadedStory`, which is only the
   // `?story=` and bundled-demo path. On a Companion Memory session the story on
@@ -1711,13 +1700,15 @@ export function AtlasApp() {
   }, []);
 
   const onMemoryImported = useCallback((r: MemoryImport) => {
+    // Behind a journey, nothing of it would be seen.
+    if (journey) exitJourney();
     setMemImport(r);
     // The intro flight ("frame the first memory, set the clock to its moment")
     // is one-shot per session. A freshly imported archive is a new set of
     // memories and deserves it again, or the camera stays parked over the old
     // story's coordinates with nothing under it.
     introDone.current = false;
-  }, []);
+  }, [journey, exitJourney]);
   const exitPresent = useCallback(() => setPresenting(false), []);
 
   /** Back from a journey to a whole map, which is framed and has no opening flight. */
@@ -1814,6 +1805,7 @@ export function AtlasApp() {
       [paletteOpen, closePalette],
       [lightbox !== null, closeLightbox],
       [shareOpen, closeShare],
+      onPage('.pr-contents'),
       [presenting, exitPresent],
       onPage('.atlas-more[open]'),
       onPage('.time-jump, .memory-detail.mobile-expanded'),
@@ -1991,7 +1983,8 @@ export function AtlasApp() {
   const exportStory = useMemo(() => {
     // In a journey a scene of theirs is a stop with an id of its own.
     const stops = new Set(journey?.scenes.map((scene) => scene.id));
-    return withAuthoredScenes(drawnStory, sceneControl.scenes.filter((scene) => !stops.has('sb-' + scene.id)),
+    const shown = journey && drawnStory ? withLocalScrapbookPhotos(drawnStory, journeyMedia.current) : drawnStory;
+    return withAuthoredScenes(shown, sceneControl.scenes.filter((scene) => !stops.has('sb-' + scene.id)),
       { adoptedFrom: sceneControl.adoptedFrom });
   }, [drawnStory, journey, sceneControl.scenes, sceneControl.adoptedFrom]);
   /** The addresses that the layer panel answers for. The layers of a file were given to it when the file was opened. */
@@ -2403,7 +2396,6 @@ export function AtlasApp() {
         entries={sbEntries}
         travel={draftLegs}
         onTravelMode={sb.setTravel}
-        playsWithoutSome={playsWithoutSome}
         title={sb.draft.title}
         canSave={!!memory && !memory.historyScope}
         canConnect={canConnect}
@@ -2414,7 +2406,7 @@ export function AtlasApp() {
         undo={sb.undo && {
           ...sb.undo,
           run: () => {
-            if (sb.undo?.all) setJourneySceneIds(cleared.current);
+            if (sb.undo?.all) setJourneySceneIds((now) => new Set([...cleared.current, ...now]));
             sb.undo?.run();
           },
         }}

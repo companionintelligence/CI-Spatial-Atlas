@@ -149,6 +149,42 @@ afterEach(() => {
   controller.destroy();
 });
 
+describe('a key while a shape is being drawn', () => {
+  /** What `document.querySelector` finds: an open panel, or nothing. */
+  let panel: object | null;
+  const press = (key: string, target: unknown = null) => {
+    let kept = false;
+    fire(windowStub, 'keydown', { key, target, preventDefault() { kept = true; } });
+    return kept;
+  };
+  class Element { constructor(readonly button: boolean) {} closest() { return this.button ? this : null; } }
+  beforeEach(() => {
+    panel = null;
+    Object.assign(g.document as object, { querySelector: () => panel });
+    g.Element = Element;
+    controller.setMode('line');
+    click(0, 0);
+    click(1, 0);
+  });
+  afterEach(() => { delete g.Element; });
+
+  it('closes an open panel with Escape before it drops the points', () => {
+    panel = {};
+    expect(press('Escape')).toBe(false);
+    expect(controller.getDraft().vertexCount).toBe(2);
+    panel = null;
+    expect(press('Escape')).toBe(true);
+    expect(controller.getDraft().vertexCount).toBe(0);
+  });
+
+  it('leaves Enter to the button that has the focus', () => {
+    expect(press('Enter', new Element(true))).toBe(false);
+    expect(controller.getItems()).toHaveLength(0);
+    expect(press('Enter', new Element(false))).toBe(true);
+    expect(controller.getItems()).toHaveLength(1);
+  });
+});
+
 describe('measure mode defaults to free draw', () => {
   it('starts in free mode', () => {
     expect(controller.getMeasureMode()).toBe('free');

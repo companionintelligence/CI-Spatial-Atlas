@@ -1,5 +1,5 @@
 import { OfflineMaps, type OfflineProps } from '../offline/OfflineMaps.js';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type SVGProps } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction, type SVGProps } from 'react';
 import { BASEMAPS, DEFAULT_BASEMAP } from '../renderers/basemaps.js';
 import type { SatelliteSource } from '../renderers/openMaps.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
@@ -56,6 +56,8 @@ export function MapLayers({
 }) {
   const popRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<PanelTab>('basemap');
+  // Here, because the form goes away with its tab.
+  const [typed, setTyped] = useState(NO_LAYER_YET);
 
   const [manage, setManage] = useState(false);
   const close = useCallback(() => { onClose(); popRef.current?.querySelector('button')?.focus(); }, [onClose]);
@@ -143,7 +145,7 @@ export function MapLayers({
           {layers && tab === 'layers' && (
             <div role="tabpanel" aria-label="Layers">
               {offline?.active && <p>Layers are paused while viewing a saved area. Choose an online basemap to show them.</p>}
-              <LayerStackPanel control={layers} failed={failedLayers} />
+              <LayerStackPanel control={layers} failed={failedLayers} typed={typed} onTyped={setTyped} />
             </div>
           )}
 
@@ -268,7 +270,7 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
 
 // ---- the stack -------------------------------------------------------------
 
-function LayerStackPanel({ control, failed }: { control: LayerControl; failed?: ReadonlySet<string> }) {
+function LayerStackPanel({ control, failed, typed, onTyped }: { control: LayerControl; failed?: ReadonlySet<string> } & LayerFormProps) {
   const [query, setQuery] = useState('');
   const shown = useMemo(
     () => control.stack.filter((l) => matchesQuery(l, query)),
@@ -277,7 +279,7 @@ function LayerStackPanel({ control, failed }: { control: LayerControl; failed?: 
 
   return (
     <>
-      <AddLayerForm control={control} />
+      <AddLayerForm control={control} typed={typed} onTyped={onTyped} />
 
       {control.count > 0 && (
         <>
@@ -417,10 +419,15 @@ function LayerRow({ layer, control, failed, atTop, atBottom }: {
 
 // ---- add by URL ------------------------------------------------------------
 
-function AddLayerForm({ control }: { control: LayerControl }) {
-  const [url, setUrl] = useState('');
-  const [credit, setCredit] = useState('');
-  const [format, setFormat] = useState<LayerFormat | 'auto'>('auto');
+const NO_LAYER_YET = { url: '', credit: '', format: 'auto' as LayerFormat | 'auto' };
+interface LayerFormProps {
+  /** What the form holds. */
+  typed: typeof NO_LAYER_YET;
+  onTyped: Dispatch<SetStateAction<typeof NO_LAYER_YET>>;
+}
+
+function AddLayerForm({ control, typed, onTyped }: { control: LayerControl } & LayerFormProps) {
+  const { url, credit, format } = typed;
   const [error, setError] = useState<{ problem: string; suggestion: string } | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
 
@@ -432,11 +439,9 @@ function AddLayerForm({ control }: { control: LayerControl }) {
     if (!result.ok) { setError({ problem: result.problem, suggestion: result.suggestion }); return; }
     // Clear the field on success only: a rejected URL is usually one edit away
     // from a good one, and retyping it is the last thing the user wants to do.
-    setUrl('');
-    setCredit('');
-    setFormat('auto');
+    onTyped(NO_LAYER_YET);
     setWarnings(result.warnings);
-  }, [control, url, credit, format]);
+  }, [control, url, credit, format, onTyped]);
 
   return (
     <form className="laym-form" onSubmit={submit}>
@@ -446,20 +451,20 @@ function AddLayerForm({ control }: { control: LayerControl }) {
         value={url}
         placeholder="https://…/{z}/{x}/{y}.png, tileset.json, .geojson…"
         aria-label="Layer URL"
-        onChange={(e) => setUrl(e.target.value)}
+        onChange={(e) => { const url = e.target.value; onTyped((now) => ({ ...now, url })); }}
       />
       <input
         type="text"
         value={credit}
         placeholder="Credit, if its owner asks for one"
         aria-label="Credit"
-        onChange={(e) => setCredit(e.target.value)}
+        onChange={(e) => { const credit = e.target.value; onTyped((now) => ({ ...now, credit })); }}
       />
       <div className="laym-form-row">
         <select
           value={format}
           aria-label="Layer kind"
-          onChange={(e) => setFormat(e.target.value as LayerFormat | 'auto')}
+          onChange={(e) => { const format = e.target.value as LayerFormat | 'auto'; onTyped((now) => ({ ...now, format })); }}
         >
           <option value="auto">Detect the kind from the URL</option>
           {LAYER_FORMATS.map((f) => (

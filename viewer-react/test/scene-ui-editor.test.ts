@@ -165,6 +165,31 @@ describe('the moment field', () => {
     expect(field({ time: '2024-05-01T03:00:00Z', timeEstimated: true })).toContain('Dated May 1, 2024.');
   });
 
+  it('takes over what another window wrote, and leaves the typing alone', async () => {
+    let write!: (patch: Partial<Scene>) => void;
+    let kept: Scene = { id: 'a', title: 'One', narrative: 'About One.' };
+    const Host = () => {
+      const [scene, setScene] = useState(kept);
+      kept = scene;
+      write = (patch) => setScene((now) => patchScene(now, patch));
+      return createElement(SceneEditor, { scene, index: 0, count: 1, onRemove: noop, onCaptureCamera: () => null, onPatch: write });
+    };
+    const { page, unmount } = mount(createElement(Host));
+    const text = () => all(page, 'textarea')[0]!.props;
+    const type = async (value: string, stored: string) => {
+      text().onChange({ target: { value } });
+      await vi.waitFor(() => expect([text().value, kept.narrative]).toEqual([value, stored]));
+    };
+    // What is stored has no spaces at its ends. The field keeps them, or no second word could be typed.
+    await type('About One. ', 'About One.');
+    await type('\n\nAbout One.\n', 'About One.');
+    write({ title: 'One, the harbor', narrative: 'The boats leave at five.' });
+    await vi.waitFor(() => expect(text().value).toBe('The boats leave at five.'));
+    await type('The boats leave at five.!', 'The boats leave at five.!');
+    expect(kept.title).toBe('One, the harbor');
+    unmount();
+  });
+
   it('waits for a whole date while somebody types one', async () => {
     let kept: Scene = { id: 'a', camera: market, time: '2023-05-04T01:00:00.000Z' };
     const Host = () => {

@@ -1,11 +1,13 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { CaptionEditor } from '../src/ui/CaptionEditor.js';
 import { MemoryInspector } from '../src/ui/MemoryInspector.js';
 import { nearbyPages, nearbyUrl } from '../src/memory/nearbyPlaces.js';
 import { captionSeed, maxCaptionLength, polishCaption, readCaptions } from '../src/scrapbook/captions.js';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import type { MemoryWeather } from '../src/memory/weather.js';
+import { all, mount, words } from './mount.js';
 
 const visit: AtlasMemory = {
   id: 'sb-postcard-025', title: 'Brooklyn Bridge on foot', timeMs: Date.UTC(2026, 2, 5, 14, 5),
@@ -13,6 +15,52 @@ const visit: AtlasMemory = {
   whenDate: 'Mar 5, 2026', whenTime: '9:09 AM', tod: 'day', narrative: 'I heard footsteps.',
 };
 const weather: MemoryWeather = { tempC: 5.6, code: 61, label: 'Rain', source: 'meteostat' };
+
+describe('a caption that is not saved yet', () => {
+  it('is still there when the card opens again, until it is saved or given up', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    const onSave = vi.fn();
+    const bridge = { ...visit, id: 'bridge' };
+    const card = (memory = bridge) => {
+      const { page, unmount } = mount(createElement(CaptionEditor, { memory, onSave }));
+      const press = (name: string) => all(page, 'button').find((button) => words(button) === name)!.props.onClick();
+      const field = () => all(page, 'textarea')[0]?.props;
+      return { press, field, unmount, type: async (value: string) => {
+        press('Draft a scrapbook caption');
+        await vi.waitFor(() => expect(field()).toBeDefined());
+        expect(field()!.autoFocus).toBe(true);
+        field()!.onChange({ target: { value } });
+        await vi.waitFor(() => expect(field()!.value).toBe(value));
+        unmount();
+      } };
+    };
+    await card().type('The river was loud.');
+    expect(card({ ...bridge, title: 'Another bridge' }).field()).toBeUndefined();
+    for (const [button, saved] of [['Save caption', 'The river was loud.'], ['Cancel', undefined]] as const) {
+      if (!saved) await card().type('The river was loud.');
+      const again = card();
+      expect(again.field()).toMatchObject({ value: 'The river was loud.', autoFocus: false });
+      again.press(button);
+      expect(onSave.mock.lastCall?.[0]).toBe(saved);
+      await vi.waitFor(() => expect(again.field()).toBeUndefined());
+      again.unmount();
+      expect(card().field()).toBeUndefined();
+      onSave.mockReset();
+    }
+    vi.unstubAllGlobals();
+  });
+
+  it('is nothing to keep when nobody typed', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    const { page, unmount } = mount(createElement(CaptionEditor, { memory: { ...visit, id: 'untouched' }, onSave() {} }));
+    all(page, 'button')[0]!.props.onClick();
+    await vi.waitFor(() => expect(all(page, 'textarea')).toHaveLength(1));
+    unmount();
+    const again = mount(createElement(CaptionEditor, { memory: { ...visit, id: 'untouched' }, onSave() {} }));
+    expect(all(again.page, 'textarea')).toHaveLength(0);
+    vi.unstubAllGlobals();
+  });
+});
 
 describe('place details and discovery', () => {
   const render = (sample: boolean) => renderToStaticMarkup(createElement(MemoryInspector, {

@@ -938,6 +938,11 @@ export function createAuthoringController(
   // Keyboard
   // -------------------------------------------------------------------------
 
+  /** What the app opens over the map. Each of them hears Escape itself. */
+  const OPEN_PANELS = 'dialog[open], [role="dialog"], .atlas-more[open], .atlas-share, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-journal';
+  /** What Enter presses. */
+  const PRESSABLE = 'button, a[href], summary, select, [role="button"]';
+
   const onKeyDown = (event: KeyboardEvent): void => {
     // `inert()` is the "only while the authoring surface is armed" gate: a
     // disarmed controller must not eat the app's Ctrl+Z, and `typingInFormField`
@@ -958,6 +963,8 @@ export function createAuthoringController(
     }
 
     if (event.key === 'Escape') {
+      // What is open closes first. The points of a shape do not come back.
+      if (document.querySelector(OPEN_PANELS)) return;
       if (isDrawingMode(draft.mode) && draft.vertices.length > 0) {
         draft = cancelDraft(draft);
         lastVertexWindow = null;
@@ -979,7 +986,7 @@ export function createAuthoringController(
     }
 
     if (event.key === 'Enter') {
-      if (!isDrawingMode(draft.mode)) return;
+      if (!isDrawingMode(draft.mode) || (event.target instanceof Element && event.target.closest(PRESSABLE))) return;
       event.preventDefault();
       commit();
       return;

@@ -8,8 +8,10 @@ class HTMLElement {
   hidden = false;
   constructor(readonly name: string, readonly field = false) {}
   matches() { return this.field; }
-  focus() {
+  scrolled?: boolean;
+  focus(options?: { preventScroll?: boolean }) {
     if (!this.isConnected || this.hidden) return;
+    this.scrolled = !options?.preventScroll;
     page.activeElement = this;
     page.tell('focusin', { target: this });
   }
@@ -56,6 +58,40 @@ it('goes back to the button that opened the panel', () => {
   leave(title, cross);
   nextFrame();
   expect(page.activeElement.name).toBe('open');
+});
+
+it('leaves the space bar and the arrows to the map after a click that closed something', () => {
+  const [open, cross] = [new HTMLElement('open'), new HTMLElement('cross')];
+  for (const element of [open, cross]) element.focus();
+  page.tell('pointerdown', { pointerType: 'mouse' });
+  leave(cross);
+  nextFrame();
+  expect(page.activeElement).toBe(page.body);
+  // The arrow opens the card of the next place, and with it the page changes.
+  page.tell('keydown');
+  changed();
+  nextFrame();
+  expect(page.activeElement).toBe(page.body);
+  // A key on a control is the keyboard again.
+  open.focus();
+  const row = new HTMLElement('row');
+  row.focus();
+  page.tell('keydown');
+  leave(row);
+  nextFrame();
+  expect(page.activeElement.name).toBe('open');
+});
+
+it('does not scroll away from the finger that removed a row', () => {
+  const [tab, more] = [new HTMLElement('tab'), new HTMLElement('show more')];
+  for (const type of ['touch', 'keys']) {
+    [tab.isConnected, more.isConnected] = [true, true];
+    for (const element of [tab, more]) element.focus();
+    if (type === 'touch') page.tell('pointerdown', { pointerType: 'touch' }); else page.tell('keydown');
+    leave(more);
+    nextFrame();
+    expect([page.activeElement.name, tab.scrolled]).toEqual(['tab', type === 'keys']);
+  }
 });
 
 it('goes back step by step when one thing is closed after the other', () => {

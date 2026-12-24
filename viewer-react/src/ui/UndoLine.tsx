@@ -11,7 +11,7 @@ export function UndoLine({ text, label, onUndo }: {
   const button = useRef<HTMLButtonElement>(null);
   // The button that was pressed has gone with the row it belonged to, and the focus with it. When the
   // panel is opened again later, the focus is somewhere else and stays there.
-  useEffect(() => { if (document.activeElement === document.body) button.current?.focus(); }, []);
+  useEffect(() => { if (document.activeElement === document.body) button.current?.focus({ preventScroll: true }); }, []);
   return (
     <p className="undo-line">
       <span>{text}</span>

@@ -148,6 +148,11 @@ describe('geoJsonToItems — shapes other than a FeatureCollection', () => {
   it('reads the first property that is a date', () => {
     const time = (properties: object) => geoJsonToItems({ type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2] }, properties })[0]!.time;
     expect(time({ time: '10:30', date: '2024-05-01' })).toEqual({ at: '2024-05-01' });
+    // The hour as digits, as the tracks of storms have it.
+    for (const hour of ['1200', '1200Z', '1800 UTC']) expect(time({ time: hour, date: '2005-08-28' }), hour).toEqual({ at: '2005-08-28' });
+    expect(time({ start_time: '0900', end_time: '1730', date: '2024-05-01' })).toEqual({ at: '2024-05-01' });
+    expect(time({ time: '1912' })).toEqual({ at: '1912' });
+    expect(time({ start: '1912', end: '1915', date: '2024-05-01' })).toEqual({ start: '1912', end: '1915' });
     expect(time({ start: '0001-01-01T00:00:00Z', end: '1945' })).toEqual({ at: '1945' });
     expect(time({ start: 'Pier 39', end: 'Stop 7' })).toBeUndefined();
     expect(time({ date: '0000-00-00 00:00:00' })).toBeUndefined();

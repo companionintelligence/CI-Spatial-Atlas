@@ -27,10 +27,11 @@ export function daysWithMemories(stops: AtlasMemory[], shift: Reference) {
   const days = new Map<string, AtlasMemory[]>();
   for (const stop of stops) {
     if (!Number.isFinite(stop.timeMs)) continue;
-    const label = clockStamp(stop.timeMs, shift).split('T')[0]!;
+    // Of a day without an hour, the clock of a place far away can show the day before or after.
+    const label = stop.timeEstimated && /^\d{4}-\d\d-\d\d$/.test(stop.day ?? '') ? stop.day! : clockStamp(stop.timeMs, shift).split('T')[0]!;
     const group = days.get(label);
     if (group) group.push(stop);
     else days.set(label, [stop]);
   }
-  return days;
+  return new Map([...days].sort(([a], [b]) => Date.parse(a) - Date.parse(b)));
 }

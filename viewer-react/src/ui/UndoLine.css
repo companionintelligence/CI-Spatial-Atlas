@@ -1,4 +1,6 @@
+/* In sight at either end of a long list, below the header of its panel. */
 .undo-line {
+  position: sticky; top: 50px; bottom: 0; z-index: 1; background: var(--background);
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none;
   margin: 0; padding: 4px 4px 4px 12px; border: 1px solid var(--atlas-line-2); border-radius: 9px;
   font-size: 12.5px; line-height: 1.4; color: var(--atlas-fg);

@@ -85,9 +85,8 @@ export interface GeoPlace {
    * whenever it exists therefore ends up inside the roof on exactly the search
    * the distinction was invented for.
    *
-   * So the box is data and the decision is a separate question: ask
-   * `isFramableBounds` before framing, and fall back to the point at a fixed
-   * altitude when it says no.
+   * So the box is data and the decision is a separate question: `placeView`
+   * says whether to frame it or to look at the point.
    */
   bounds?: GeoBounds;
   /** OSM-ish class: "city", "restaurant", "administrative". For an icon or a filter. */
@@ -132,6 +131,26 @@ export function isFramableBounds(b: GeoBounds | undefined): boolean {
   const height = b.north - b.south;
   if (!(width > 0) || !(height > 0)) return false;
   return width >= MIN_FRAME_SPAN_DEG || height >= MIN_FRAME_SPAN_DEG;
+}
+
+/**
+ * How to look at a place: at its box, or from a height in meters above it. Undefined is from close by, as for an address.
+ * A box needs a side of more than `smallest` degrees.
+ */
+export function placeView({ bounds: b, kind = '', lat, lon }: GeoPlace, smallest = 0): GeoBounds | number | undefined {
+  if (b && isFramableBounds(b)) {
+    const [wide, tall] = [b.east - b.west, b.north - b.south];
+    // The box of the United States goes all the way around the Earth, and those of Norway and Tokyo go far out to
+    // sea, for their islands. The middle of such a box is somewhere else.
+    const aside = wide > 180
+      || (tall > 5 && (Math.abs(lon - (b.west + b.east) / 2) > wide / 4 || Math.abs(lat - (b.south + b.north) / 2) > tall / 4));
+    if (aside) return Math.max(Math.min(tall, 60) * 133_000, 28_000);
+    if (Math.max(wide, tall) > smallest) return b;
+  }
+  // Photon has no box for these.
+  if (/^(continent|ocean)$/.test(kind)) return 9_000_000;
+  if (kind === 'sea') return 3_000_000;
+  return /^(city|town|administrative|region|state|country)$/.test(kind) ? 28_000 : undefined;
 }
 
 export interface GeocodeOptions {
@@ -318,6 +337,9 @@ function buildUrl(
     if (near) {
       p.set('lat', String(near.lat));
       p.set('lon', String(near.lon));
+      // How much being well known counts beside being near. With Photon's own 0.2, somebody who looks at Paris
+      // finds six cafés named New York, and not the city.
+      p.set('location_bias_scale', '0.6');
     }
   }
   return url.toString();

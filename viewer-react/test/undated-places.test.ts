@@ -131,12 +131,12 @@ describe('the card and the lists', () => {
     expect(undatedLine({ itemType: undefined, narrative: undefined })).toBe('Memory');
   });
 
-  it('warn about the stops that the clock passes by, and only then', () => {
-    const drawer = (playsWithoutSome: boolean) => renderToStaticMarkup(createElement(ScrapbookDrawer, {
-      open: true, entries: trip().model.memories, saveState: { s: 'idle' }, travel: [], playsWithoutSome,
+  it('are stops of a scrapbook like the others', () => {
+    const drawer = renderToStaticMarkup(createElement(ScrapbookDrawer, {
+      open: true, entries: trip().model.memories, saveState: { s: 'idle' }, travel: [],
     } as never));
-    expect(drawer(true)).toContain('Stops without a date are left out when the journey plays.');
-    expect(drawer(false)).not.toContain('left out');
+    expect(drawer.replace(/<[^>]*>/g, ' ')).toMatch(/Bakery\s+Date unknown/);
+    expect(drawer).not.toContain('left out');
   });
 });
 

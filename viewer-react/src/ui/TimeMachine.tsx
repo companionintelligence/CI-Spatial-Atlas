@@ -46,12 +46,15 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
   const [value, setValue] = useState(() => clockStamp(ms, offset));
   const date = value.split('T')[0] ?? '';
   const time = value.split('T')[1] ?? '';
-  const destination = clockTarget(value, shift, start, stop);
   const days = useMemo(() => daysWithMemories(stops, shift), [stops, shift]);
   const dates = Array.from(days.keys());
   const previous = dates.filter(day => day < date).at(-1);
   const next = dates.find(day => day > date);
   const group = days.get(date) ?? [];
+  // On the clock of the open place, the last day of the journey can begin after the journey has ended.
+  const destination = clockTarget(value, shift, start, stop) ?? group.find((m) => m.timeEstimated)?.timeMs ?? null;
+  const from = clockStamp(start, shift).slice(0, 10);
+  const until = clockStamp(stop, shift).slice(0, 10);
   const closest = nearestStop(group, destination ?? ms);
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -63,7 +66,7 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
   }, [date, closest]);
   const chooseDay = (day?: string) => {
     const entry = day && days.get(day)?.[0];
-    if (entry) setValue(clockStamp(entry.timeMs, shift));
+    if (entry) setValue(day + 'T' + clockStamp(entry.timeMs, shift).split('T')[1]);
     else setValue((day || '') + 'T' + (time || '12:00'));
   };
   const zone = typeof shift === 'string' ? civilTime(destination ?? ms, shift).zoneLabel : shift ? 'solar' : 'UTC';
@@ -89,7 +92,7 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
         <label htmlFor={id + '-day'}>Date</label>
         <label htmlFor={id + '-time'}>Time · {zone}</label>
         <input type="date" id={id + '-day'} value={date} required
-          min={clockStamp(start, shift).slice(0, 10)} max={clockStamp(stop, shift).slice(0, 10)}
+          min={(dates[0] ?? from) < from ? dates[0] : from} max={(dates.at(-1) ?? until) > until ? dates.at(-1) : until}
           onChange={event => chooseDay(event.target.value)} />
         <input type="time" required id={id + '-time'} value={time}
           onChange={event => setValue(date + 'T' + event.target.value)} />

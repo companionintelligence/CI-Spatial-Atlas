@@ -340,12 +340,17 @@ export function SceneEditor({
   // comparing the id during render rather than in an effect, so switching
   // scenes never paints one frame of the previous scene's text into the new
   // scene's boxes (which, with a keystroke landing in between, would write it).
+  // Another window can change the same scene. Its text comes in as well, or the
+  // next letter typed here would put the old text back. What is stored is trimmed.
   const [draft, setDraft] = useState({ id: '', title: '', narrative: '', audio: '' });
   const [captureError, setCaptureError] = useState<string | null>(null);
   // What the moment field holds while somebody types in it.
   const [typedMoment, setTypedMoment] = useState<string | null>(null);
 
-  if (scene && draft.id !== scene.id) {
+  const stale = scene && (draft.title.trim() !== (scene.title ?? '').trim() || draft.narrative.trim() !== narrativeText(scene).trim());
+  if (scene && draft.id === scene.id && stale) {
+    setDraft({ ...draft, title: scene.title ?? '', narrative: narrativeText(scene) });
+  } else if (scene && draft.id !== scene.id) {
     setDraft({
       id: scene.id,
       title: scene.title ?? '',

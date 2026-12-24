@@ -162,11 +162,12 @@ const year = (v: unknown): string | undefined => (/^\d{4}$/.test(String(v)) ? da
  * feature with a junk date should still land on the globe.
  */
 function timeOf(props: Props, fallback: TimeSpec | undefined): TimeSpec | undefined {
-  const start = date(props.start) ?? date(props.begin) ?? date(props.startTime) ?? date(props.start_time);
-  const end = date(props.end) ?? date(props.stop) ?? date(props.endTime) ?? date(props.end_time);
+  // A table often has the day in `date` and the hour in `time`. There, `1430` or `1430Z` is no year.
+  const time = (v: unknown) => (props.date != null && /^\d{4} ?(?:Z|UTC|GMT)?$/i.test(str(v) ?? '') ? undefined : date(v));
+  const start = date(props.start) ?? date(props.begin) ?? time(props.startTime) ?? time(props.start_time);
+  const end = date(props.end) ?? date(props.stop) ?? time(props.endTime) ?? time(props.end_time);
   if (start) return end ? { start, end } : { start };
-  // A table often has the day in `date` and the hour in `time`.
-  const at = date(props.time) ?? date(props.timestamp) ?? date(props.when) ?? date(props.date) ?? date(props.datetime) ?? year(props.year);
+  const at = time(props.time) ?? date(props.timestamp) ?? date(props.when) ?? date(props.date) ?? date(props.datetime) ?? year(props.year);
   if (at) return { at };
   // An `end` with no `start` has no `TimeSpec` representation (the union needs
   // `at` or `start`), so it collapses to an instant. Lossy, and deliberately so.

@@ -64,6 +64,20 @@ it('sends the credit along with a new layer', async () => {
   expect(field(page, 'Credit').props.value).toBe('');
 });
 
+it('keeps what is typed for a layer while somebody looks at the catalog', async () => {
+  const { page, settle, show } = open([]);
+  await show();
+  field(page, 'Layer URL').props.onChange({ target: { value: walks.url } });
+  await settle();
+  field(page, 'Credit').props.onChange({ target: { value: '© City of Vienna' } });
+  await settle();
+  all(page, 'button').find((button) => words(button) === 'Catalog')!.props.onClick();
+  await settle();
+  expect(field(page, 'Layer URL')).toBeUndefined();
+  await show();
+  expect(['Layer URL', 'Credit'].map((label) => field(page, label).props.value)).toEqual([walks.url, '© City of Vienna']);
+});
+
 it('makes no link of an address that would run a script', async () => {
   const { page, show } = open([{ ...walks, attribution: { text: 'Survey', url: 'javascript:alert(1)' } }]);
   await show();

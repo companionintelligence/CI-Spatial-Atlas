@@ -12,8 +12,14 @@ export function keepKeyboardPlace(): () => void {
   let been: HTMLElement[] = [];
   // Whoever clicks goes on with the mouse, and would find the space bar pressing a button instead of playing.
   let mouse = false;
-  const pointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; };
-  const key = () => { mouse = false; };
+  // Whoever taps looks at the spot under the finger, and must not be taken away from it.
+  let touch = false;
+  const pointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; touch = event.pointerType === 'touch'; };
+  const key = () => {
+    touch = false;
+    // A shortcut pressed on the page itself still goes with the mouse.
+    if (document.activeElement !== document.body) mouse = false;
+  };
   const focus = ({ target }: FocusEvent) => {
     if (target instanceof HTMLElement) been = [...been.filter((el) => el !== target && el.isConnected), target].slice(-30);
   };
@@ -24,7 +30,7 @@ export function keepKeyboardPlace(): () => void {
     for (const el of [...been].reverse()) {
       // A field would open the keyboard of a phone.
       if (!el.isConnected || el.matches(FIELD)) continue;
-      el.focus();
+      el.focus({ preventScroll: touch });
       if (document.activeElement === el) return;
     }
     been = [];

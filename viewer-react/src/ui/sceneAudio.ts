@@ -41,6 +41,7 @@ export interface AudioElementLike {
   currentTime: number;
   play(): Promise<void> | void;
   pause(): void;
+  addEventListener?(type: 'ended', listener: () => void): void;
 }
 
 export interface SceneAudioController {
@@ -171,6 +172,8 @@ export function createSceneAudio(opts: SceneAudioOptions = {}): SceneAudioContro
         set({ url: next, status: 'error' });
         return;
       }
+      const now = el;
+      now.addEventListener?.('ended', () => { if (el === now) set({ status: 'idle' }); });
       set({ url: next, status: armed ? 'idle' : 'paused' });
       if (armed) attempt();
     },

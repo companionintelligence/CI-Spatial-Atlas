@@ -9,10 +9,11 @@
  * survive and the parts that provably don't.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STORY_SCHEMA_ID, buildScrapbookStory, loadStory, timelineBounds, type Item, type Story } from '@companion-atlas/story';
+import { STORY_SCHEMA_ID, buildScrapbookStory, loadStory, resolveInstant, timelineBounds, type Item, type Story } from '@companion-atlas/story';
 import { fetchMemoryStory, saveStoryToMemory } from '../src/memory/client.js';
 import { exportStoryToMemory, planExport, placesFromStory } from '../src/memory/export.js';
 import { importFromMemory, resetMemoryCapabilities } from '../src/memory/import.js';
+import { withLocalScrapbookPhotos } from '../src/model/atlasModel.js';
 import { startFakeMemory, type FakeMemoryServer } from './memory-server.js';
 
 let mem: FakeMemoryServer;
@@ -132,6 +133,18 @@ describe('export: the plan (pure, no network)', () => {
     expect(long).toEqual({ title: `${'🍜'.repeat(79)}…`, description: '🍜'.repeat(200) });
   });
 
+  it('sends the instant that the map shows, never a time that Memory would read in its own time zone', () => {
+    const pin = (time: Item['time']): Item => ({ id: 'a', type: 'marker', title: 'A', time, position: { lat: 37.8, lon: -122.4 } });
+    const sent = (time: Item['time']) => {
+      const [event] = planExport({ ...sampleStory(), media: [], scenes: [], items: [pin(time)] }).media;
+      return [event!.startTime, event!.endTime];
+    };
+    const instant = new Date(resolveInstant('2026-03-11T06:30:00')).toISOString();
+    expect(sent('2026-03-11T06:30:00')).toEqual([instant, undefined]);
+    expect(sent({ start: '2026-03-11T06:30:00', end: '2026-03-11T06:30:00' })).toEqual([instant, instant]);
+    expect(sent('2026-03-11T06:30-07:00')).toEqual(['2026-03-11T13:30:00.000Z', undefined]);
+  });
+
   it('sends a day without an hour as that day at its place, and no date where nobody knows one', () => {
     const pin = (id: string, time: Item['time'], lon = -122.4): Item => ({ id, type: 'marker', title: id, time, position: { lat: 37.8, lon } });
     const { media } = planExport({ ...sampleStory(), media: [], scenes: [], items: [
@@ -141,8 +154,8 @@ describe('export: the plan (pure, no network)', () => {
     ] });
     expect(media.map((event) => [event.title, event.startTime, event.endTime]).slice(0, 5)).toEqual([
       ['bridge', '2024-05-01T18:00:00.000Z', undefined], ['tower', '2024-05-01T04:00:00.000Z', undefined],
-      ['noon', '2024-05-01T12:00:00Z', undefined], ['one day', '2024-05-01T18:00:00.000Z', '2024-05-01T18:00:00.000Z'],
-      ['open end', '2024-05-01T10:00:00Z', undefined],
+      ['noon', '2024-05-01T12:00:00.000Z', undefined], ['one day', '2024-05-01T18:00:00.000Z', '2024-05-01T18:00:00.000Z'],
+      ['open end', '2024-05-01T10:00:00.000Z', undefined],
     ]);
     // Atlas itself reads the day from the item, and has no hour for it either.
     expect((media[0]!.metadata as { item: Item }).item.time).toBe('2024-05-01');
@@ -334,6 +347,24 @@ describe('story → memory → story', () => {
       'companion-memory:blue-door', 'companion-memory:draw-note-1', 'drawing:draw-note-3f9a2c01',
       'scrapbook-2-abc:blue-door', 'scrapbook-2-abc:draw-note-1',
     ]);
+  });
+
+  it('saves a journey with the photos that are stored in it, and beside them when all are too large at once', async () => {
+    const stops = ['a', 'b'].map((id, i) => ({ id, title: id, lat: 37 + i, lon: -122, timeMs: Date.UTC(2024, 4, 1 + i) }));
+    const save = async (photo: string) => {
+      mem = await startFakeMemory();
+      const url = `data:image/jpeg;base64,/9j/${photo}`;
+      const journey = withLocalScrapbookPhotos(buildScrapbookStory(stops), new Map([['sb-a', { url }], ['sb-b', { url }]]));
+      const { ok, failed, lossy } = await exportStoryToMemory({ url: mem.url }, journey);
+      const { story, stories } = await importFromMemory({ url: mem.url });
+      const places = story.items!.map((item) => item.type === 'photo' && item.media.url === url);
+      return { ok, failed, first: lossy[0], places, stops: stories[0]!.scenes.map((scene) => scene.mediaIds), media: stories[0]!.media!.length };
+    };
+    expect(await save('AAAA')).toMatchObject({ ok: true, failed: [], places: [true, true], stops: [['sb-media-a'], ['sb-media-b']], media: 2 });
+    // Each fits, but not both in the story. And none would fit twice in its own event.
+    const large = await save('A'.repeat(6 * 1024 * 1024));
+    expect(large).toMatchObject({ ok: true, failed: [], places: [true, true], stops: [[], []], media: 0 });
+    expect(large.first).toBe('The photos inside this story are too large to send with it, so it was saved without them.');
   });
 
   it('does not copy the photos of a journey, which are memories already', () => {

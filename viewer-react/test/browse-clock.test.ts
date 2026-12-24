@@ -48,6 +48,15 @@ describe('calendar navigation', () => {
   });
 });
 
+describe('the day picker on a map with days and hours', () => {
+  it('has a day without an hour on that day, whatever the clock of the open place says', () => {
+    const at = (time: string, day?: string): AtlasMemory => ({ ...memory, timeMs: Date.parse(time), day, timeEstimated: !!day });
+    const [airport, asakusa, kyoto, spring] = [at('2024-05-04T17:00:00Z'), at('2024-05-05T04:00:00Z', '2024-05-05'), at('2024-05-07T04:00:00Z', '2024-05-07'), at('2024-05-20T04:00:00Z', '2024-05')];
+    const days = daysWithMemories([kyoto, airport, asakusa, spring], 'America/Los_Angeles');
+    expect([...days]).toEqual([['2024-05-04', [airport]], ['2024-05-05', [asakusa]], ['2024-05-07', [kyoto]], ['2024-05-19', [spring]]]);
+  });
+});
+
 describe('the day picker in the years of long ago and far ahead', () => {
   const pompeii = Date.parse('0079-08-24T12:00:00Z');
   const today = Date.parse('2024-05-01T12:00:00Z');
