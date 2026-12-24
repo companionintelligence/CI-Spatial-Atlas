@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import { guardRootTileStalls, watchTerrainFailure } from '../renderers/terrain.js';
-import { isAvailableAt, sortLayers, type AtlasLayer, type LayerOptions } from './model.js';
+import { isAvailableAt, isStoryLayer, sortLayers, type AtlasLayer, type LayerOptions } from './model.js';
+import { installSafeCredits } from './safeCredits.js';
 
 /**
  * The layer stack → the Cesium scene.
@@ -118,6 +119,9 @@ function urlParam(url: string, name: string): string | undefined {
   } catch { /* a template URL that will not parse has no query to read */ }
   return undefined;
 }
+
+// Before any credit is drawn.
+installSafeCredits();
 
 const creditFor = (layer: AtlasLayer): Cesium.Credit | undefined =>
   layer.attribution?.text ? new Cesium.Credit(layer.attribution.text, layer.attribution.onScreen === true) : undefined;
@@ -501,11 +505,13 @@ export function createLayerScene(viewer: Cesium.Viewer): LayerScene {
 async function loadDataSource(layer: AtlasLayer, viewer: Cesium.Viewer): Promise<Cesium.DataSource> {
   switch (layer.format) {
     case 'kml':
-      // KML's screen overlays and `LookAt` need the camera and canvas to
-      // resolve against; without them Cesium throws rather than degrading.
+      // The camera and canvas let a linked file follow the view, which tells the
+      // file's server where the user is looking. Only a layer the user added
+      // themselves gets them.
       return Cesium.KmlDataSource.load(layer.url, {
-        camera: viewer.scene.camera,
-        canvas: viewer.scene.canvas,
+        ...(layer.addedByUser && !isStoryLayer(layer)
+          ? { camera: viewer.scene.camera, canvas: viewer.scene.canvas }
+          : {}),
         clampToGround: layer.options?.clampToGround !== false,
       });
     case 'czml':

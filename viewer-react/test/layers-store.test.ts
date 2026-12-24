@@ -178,3 +178,13 @@ describe('storage that is not there', () => {
     expect(() => writeLayers('acct-1', [layer('a')], angry)).not.toThrow();
   });
 });
+
+describe('the mark of a layer the user added', () => {
+  const stored = { id: 'k', name: 'K', format: 'kml', url: 'https://example.test/k.kml' };
+
+  it('comes back from the user\'s own storage', () => {
+    expect(coerceLayer({ ...stored, addedByUser: true }, 0)?.addedByUser).toBe(true);
+    expect(coerceLayer(stored, 0)).not.toHaveProperty('addedByUser');
+    expect(coerceLayer({ ...stored, addedByUser: 'yes' }, 0)).not.toHaveProperty('addedByUser');
+  });
+});

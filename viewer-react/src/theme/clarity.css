@@ -122,7 +122,12 @@
   align-items: center;
   min-height: 26px;
   line-height: 12px;
+  /* However many credits or however long, they scroll rather than cover the map. */
+  max-height: 5.5rem;
+  overflow: auto;
 }
+/* Logos keep their shape. Zero specificity, so a rule for one logo still wins. */
+:where(.cesium-credit-wrapper img) { max-height: 28px; max-width: 160px; }
 .atlas-globe .cesium-credit-logoContainer img {
   max-height: clamp(16px, 5vw, 21px);
   width: auto;
