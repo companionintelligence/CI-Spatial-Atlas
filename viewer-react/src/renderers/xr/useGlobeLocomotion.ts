@@ -608,6 +608,7 @@ export function useFlatGlobeControls(world: WorldHandle, enabled = true): void {
     const onMove = (e: PointerEvent) => {
       const touch = touches.get(e.pointerId);
       if (!touch) return;
+      cancelFlight(world);
       if (touches.size === 2) {
         const [a, b] = [...touches.values()];
         const distance = a.distanceTo(b);

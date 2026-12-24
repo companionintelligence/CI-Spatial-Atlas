@@ -16,10 +16,13 @@ import type { Story } from '@companion-atlas/story';
 import { civilTime } from '../../model/civilTime.js';
 import { activeMemoryAt, nearestMemory, solarLocal, type AtlasMemory } from '../../model/atlasModel.js';
 import { advanceStoryTime } from '../../model/storyClock.js';
-import { centroid, journeyButtons, journeyFrame, locatedStops, playbackLabel, stepStop, type JourneyPlayback } from './journeyPlayback.js';
+import {
+  aimForLeg, centroid, journeyButtons, journeyFrame, legIndex, locatedStops, playbackLabel, stepStop, type JourneyPlayback,
+} from './journeyPlayback.js';
 import { useWeather } from '../../story/useWeather.js';
 import { cue } from '../../story/sound.js';
 import { weatherScenePreset } from '../historicalAtmosphere.js';
+import { aboveHorizon } from '../horizon.js';
 import { ActionCard } from './ActionCard.js';
 import { ComfortField } from './ComfortField.js';
 import { ComfortPanel } from './ComfortPanel.js';
@@ -42,7 +45,7 @@ import { pathCentre, pathViewRadius, storyPaths } from './pathData.js';
 import { isPhotorealSource, isSavedSource, nextAutoTileSource, type TileSource, type PhotorealSource } from './tilePolicy.js';
 import { WristMenu } from './WristMenu.js';
 import { createWorldMotion, loadComfort, saveComfort, type ComfortSettings } from './comfort.js';
-import { framingForMemory, renderedRadius, type MenuAction } from './memoryIndex.js';
+import { framingForMemory, renderedRadius, viewAnchor, type MenuAction } from './memoryIndex.js';
 import { frameForPage, HOME } from './pageView.js';
 import { createRayInput, hearsInput, useRayInput } from './rayInput.js';
 import { CITY_RADIUS, CITY_TILT } from './journeyFlight.js';
@@ -58,6 +61,8 @@ import {
   createWorldTransform,
   DEFAULT_LIMITS,
   frameGlobe,
+  geodeticToEarth,
+  playerToEarth,
 } from './worldTransform.js';
 
 /** Scratch for the travel framing; `travel` runs on a click, not per frame, but
@@ -66,6 +71,8 @@ const _forward = new Vector3();
 const _arrivalForward = new Vector3();
 const _arrivalCentre = new Vector3();
 const _arrivalQuaternion = new Quaternion();
+const _eye = new Vector3();
+const _stop = new Vector3();
 
 /**
  * The saved comfort settings. `?hand=left` in the address sets the hand that
@@ -221,6 +228,11 @@ export function GlobeScene({
     : memories.length ? centroid(memories) : routeCentre ?? centroid([]), [offline, source, memories, routeCentre]);
   const stops = useMemo(() => locatedStops(memories), [memories]);
   const canPlay = !!journey && journey.times.length > 1;
+  // One stop for each moment of the journey.
+  const route = useMemo(() => {
+    const at = new Map(stops.map((stop) => [stop.timeMs, stop]));
+    return (journey?.times ?? []).map((ms) => at.get(ms)!);
+  }, [journey, stops]);
   const routeShortcut = !!routeCentre && !(journey && stops.length > 1);
   const playing = useRef(false);
   const fitOnPlay = useRef(true);
@@ -472,8 +484,8 @@ export function GlobeScene({
     takeTime(ms, true);
   }, [pause, takeTime, world]);
 
-  // A journey plays on a stable, framed map. Only the dot and light move;
-  // do not carry the wearer's head along the route or fight a manual zoom.
+  // A journey plays on a stable, framed map, and only the dot and light move.
+  // One around the Earth has no side that shows all of it: see `turnAlong`.
   const togglePlayback = useCallback(() => {
     if (!journey || !canPlay || activeStreet) return;
     if (playing.current) {
@@ -490,14 +502,28 @@ export function GlobeScene({
     cue('play');
     if (restart || fitOnPlay.current) {
       fitOnPlay.current = false;
-      const frame = journeyFrame(stops);
+      const leg = legIndex(times, liveMs.current);
       const target = framingForMemory(createWorldTransform(), {
-        ...frame, head: world.head,
+        ...journeyFrame(stops, route[leg], route[leg + 1]), head: world.head,
         forward: _arrivalForward.set(0, 0, -1).applyQuaternion(viewOrientation.current),
       });
       flyTo(world, target, 0.7);
     }
-  }, [journey, canPlay, activeStreet, pause, takeTime, onPlaying, timeFiltered, stops, world]);
+  }, [journey, canPlay, activeStreet, pause, takeTime, onPlaying, timeFiltered, stops, route, world]);
+
+  /** Before the way ahead is out of sight, the globe turns to it once. It stays as it is for somebody who holds it, came
+   * closer or looks at another side. */
+  const legSeen = useRef(-1);
+  const turnAlong = useCallback((leg: number) => {
+    const radius = renderedRadius(world.transform);
+    if (leg === legSeen.current || world.flight || world.hands || radius > 2) return;
+    legSeen.current = leg;
+    const from = route[leg]!;
+    geodeticToEarth(from.lat!, from.lon!, 0, _stop);
+    if (!aboveHorizon(playerToEarth(world.transform, world.head, _eye), _stop)) return;
+    const aim = aimForLeg(viewAnchor(world.transform, world.head), from, route[leg + 1]!);
+    if (aim) flyTo(world, frameGlobe(createWorldTransform(), { ...aim, centre: world.transform.position, facing: world.head, radius }), 1.6);
+  }, [route, world]);
 
   const step = useCallback((direction: number) => {
     const stop = stepStop(stops, focusedId, direction, timeFiltered && !span.undated ? liveMs.current : null);
@@ -535,7 +561,7 @@ export function GlobeScene({
     if (ended) {
       pause();
       cue('arrive');
-    }
+    } else turnAlong(legIndex(times, ms));
   }, -102);
 
   // The HTML preview mounts before the R3F tree. Only enable actions

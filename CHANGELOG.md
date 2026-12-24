@@ -143,7 +143,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 #### Companion Memory
 - Photos and videos from a private Memory stopped opening after five minutes. Atlas now asks the Memory for a new link, in VR too. Photos imported from a Memory open again too.
 - **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again.
-- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory. When they are too large to send, Atlas saves the journey without them and says so. An export that is too large altogether says that too. It blamed the connection.
+- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory. When they are too large to send, Atlas saves the journey or map without them and says so. An export that is too large altogether says that too. It blamed the connection.
 - Pins and notes without a date have none in Companion Memory either. "Export to Memory" gave them the day of your oldest memory, or January 1, 1970, and after an import they were missing from the map.
 - A note reaches Companion Memory with its words. Journeys made only of scenes no longer replace each other there, and a saved journey no longer lies on the map as a pin without a name.
 - Atlas offered sign-ins that could not work. "Sign in with Companion" is gone from atlas.ci.computer, because it never opened a Memory. "Connect with Companion" shows only where Companion answers, which a copy of Atlas on a Hub is not yet, and it says why a Memory did not let Atlas in.
@@ -187,6 +187,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - An empty check box in Map > Display no longer looks filled, and the photo viewer keeps the line breaks of a caption.
 
 #### VR
+- The globe turns in time when a journey is about to leave the side you see. The sample trip began behind it, and flights across an ocean went out of sight. Turn the globe by hand, and it stays where you put it.
 - A short trigger press in VR counted twice, so switches flipped back. A pinch on the list also turned the globe, and a list that had faded out still took presses.
 - The headset's own recenter button brings the globe and its cards back. A journey, a flight and its sound wait while the headset's menu is open.
 - In VR, the card of a sample photo names its photographer and license. The headset page links to the photo credits, the map credits and the open source licenses.

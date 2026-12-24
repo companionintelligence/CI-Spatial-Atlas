@@ -1,7 +1,7 @@
 import { latestLocated, xrVisit } from '../../story/resume.js';
 import type { Story } from '@companion-atlas/story';
 import { activeMemoryAt, type AtlasMemory } from '../../model/atlasModel.js';
-import { byTime, storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
+import { byTime, storyFraction, storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../../story/travel.js';
 import { chosenMode, isScrapbook, legMetrics, travelLabel } from '../../story/travelDisplay.js';
 import { haversineMetres } from '../../location/logic.js';
@@ -63,7 +63,9 @@ export function stepStop(stops: AtlasMemory[], id: string | null, direction: num
   return stops[(start + direction + stops.length) % stops.length];
 }
 
-export function centroid(memories: AtlasMemory[]): { lat: number; lon: number } {
+type Place = Pick<AtlasMemory, 'lat' | 'lon'>;
+
+export function centroid(memories: readonly Place[]): { lat: number; lon: number } {
   // Average on the sphere, not in degrees: memories either side of the date
   // line average to the middle of the Atlantic if you average longitudes.
   let x = 0;
@@ -86,16 +88,37 @@ export function centroid(memories: AtlasMemory[]): { lat: number; lon: number } 
   };
 }
 
+const DEGREE_M = EARTH_RADIUS_M * Math.PI / 180;
+/** How far from the middle of the globe a place still shows well. At arm's length its edge is at about 74 degrees. */
+const IN_VIEW_M = 55 * DEGREE_M;
+
+const between = (a: Place, b: Place) => haversineMetres({ lat: a.lat!, lon: a.lon! }, { lat: b.lat!, lon: b.lon! });
+
+/** The middle of the way from one stop to the next, or the one ahead when no side of the Earth shows both. */
+const middleOf = (from: Place, to: Place) => centroid(between(from, to) < 130 * DEGREE_M ? [from, to] : [to]);
+
 /** Fit the actual observations, including both ends of a hidden link, without
- * making up a path between them. Average unit vectors across the date line. */
-export function journeyFrame(stops: AtlasMemory[]) {
+ * making up a path between them. Average unit vectors across the date line.
+ * A trip around the Earth does not fit: then `from` and `to` are in the middle. */
+export function journeyFrame(stops: AtlasMemory[], from: Place = stops[0]!, to: Place = from) {
   const centre = centroid(stops);
   let extent = 0;
   for (const stop of stops) {
     extent = Math.max(extent, haversineMetres(centre, { lat: stop.lat!, lon: stop.lon! }));
   }
   const radius = Math.max(0.45, EARTH_RADIUS_M * 0.34 / Math.max(900, extent));
-  return { ...centre, radius };
+  return { ...(extent > IN_VIEW_M ? middleOf(from, to) : centre), radius };
+}
+
+/** Which of `times` comes before what plays at `ms`. The last one has nothing after it. */
+export function legIndex(times: readonly number[], ms: number): number {
+  const last = times.length - 1;
+  return Math.max(0, Math.min(last - 1, Math.floor(storyFraction(times, ms) * last + 1e-9)));
+}
+
+/** What the globe has to face for the way from one stop to the next, or null when both show well from above `view`. */
+export function aimForLeg(view: Place, from: Place, to: Place) {
+  return [from, to].every((end) => between(view, end) < IN_VIEW_M) ? null : middleOf(from, to);
 }
 
 interface Input {

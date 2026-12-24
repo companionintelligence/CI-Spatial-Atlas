@@ -189,11 +189,21 @@ function momentOf(time: string | undefined, lon: number): string | undefined {
 /** A picture that is stored in the story itself, as a journey has them from opened files. */
 const isStored = (media?: MediaItem): boolean => !!media?.uri.startsWith('data:');
 
-function withoutStoredPictures(story: Story): Story {
+/** `saved` has the id of the event in Memory that each place got, which has the picture. */
+function withoutStoredPictures(story: Story, saved: ReadonlyMap<string, string>): Story {
   const stored = new Set(story.media?.filter(isStored).map((media) => media.id));
-  if (!stored.size) return story;
+  let bare = 0;
+  const items = story.items?.map((item): Item => {
+    if ((item.type !== 'photo' && item.type !== 'video') || !item.media.url.startsWith('data:')) return item;
+    bare++;
+    const { id, title, description, time, position, placeId, placeName, source } = item;
+    const memoryId = saved.get(id);
+    return { id, title, description, time, position, placeId, placeName, type: 'marker', source: memoryId ? { kind: 'ci-memory', memoryId } : source };
+  });
+  if (!stored.size && !bare) return story;
   return {
     ...story,
+    items,
     media: story.media?.filter((media) => !stored.has(media.id)),
     scenes: story.scenes.map((scene) => ({ ...scene, mediaIds: scene.mediaIds?.filter((id) => !stored.has(id)) })),
   };
@@ -398,6 +408,7 @@ export async function exportStoryToMemory(
   const warnings: string[] = [];
   const failed: { id: string; reason: string }[] = [];
   const mediaEventIds: string[] = [];
+  const saved = new Map<string, string>();
   const placeIds: string[] = [];
   const report = (phase: MemoryExportProgress['phase'], written: number, total: number, done: boolean) => {
     try { opts.onProgress?.({ phase, written, total, done }); } catch { /* the caller's problem */ }
@@ -448,7 +459,9 @@ export async function exportStoryToMemory(
     for (const [i, input] of mediaToWrite.entries()) {
       if (opts.signal?.aborted) break;
       try {
-        mediaEventIds.push((await writeEvent(src, input, { signal: opts.signal })).id);
+        const { id } = await writeEvent(src, input, { signal: opts.signal });
+        mediaEventIds.push(id);
+        saved.set((input.metadata!.item as Item).id, id);
       } catch (e) {
         if (opts.signal?.aborted) break;
         // One bad row must not lose the story. The whole document goes out with
@@ -475,7 +488,7 @@ export async function exportStoryToMemory(
   try {
     const write = (event: CreateEventInput) => writeEvent(src, event, { signal: opts.signal });
     const { id } = await write(plan.story).catch((e: unknown) => {
-      const lighter = withoutStoredPictures(story);
+      const lighter = withoutStoredPictures(story, saved);
       if (!(e instanceof TooLargeForMemory) || lighter === story) throw e;
       lossy.unshift('The photos inside this story are too large to send with it, so it was saved without them.');
       return write(planExport(lighter, opts).story);

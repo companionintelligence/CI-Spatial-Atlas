@@ -367,6 +367,20 @@ describe('story → memory → story', () => {
     expect(large.first).toBe('The photos inside this story are too large to send with it, so it was saved without them.');
   });
 
+  it('does so for a map whose places hold their pictures, and saves those places only once', async () => {
+    mem = await startFakeMemory();
+    const url = `data:image/jpeg;base64,/9j/${'A'.repeat(6 * 1024 * 1024)}`;
+    const photo = (title: string, lat: number) => ({ id: title, title, type: 'photo', time: '2024-05-01T10:00:00Z', position: { lat, lon: 2 }, media: { url } });
+    const album = loadStory({ schema: STORY_SCHEMA_ID, id: 'album', title: 'Album', scenes: [], items: [photo('Pier', 1), photo('Mill', 2)] });
+    const { ok, failed, lossy } = await exportStoryToMemory({ url: mem.url }, album);
+    expect({ ok, failed, first: lossy[0] }).toEqual({ ok: true, failed: [], first: 'The photos inside this story are too large to send with it, so it was saved without them.' });
+    const { story, stories } = await importFromMemory({ url: mem.url });
+    expect(story.items!.map((item) => item.type === 'photo' && item.media.url === url)).toEqual([true, true]);
+    expect(stories[0]!.items!.map(({ type, title }) => [type, title])).toEqual([['marker', 'Pier'], ['marker', 'Mill']]);
+    // Saved again, they would replace the ones with a picture.
+    expect(planExport(stories[0]!).media).toEqual([]);
+  });
+
   it('does not copy the photos of a journey, which are memories already', () => {
     const photo = (id: string) => ({ id, title: 'Pier', timeMs: 0, lat: 1, lon: 2, media: { url: 'https://memory.test/static/1.jpg' } });
     const journey = buildScrapbookStory([photo('mem:e1'), photo('from-a-file')]);
