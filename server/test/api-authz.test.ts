@@ -11,12 +11,15 @@
  *   3. an authenticated caller cannot touch somebody else's story.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { loadStory } from '@companion-atlas/story';
 import type { FastifyInstance } from 'fastify';
 
 import { buildApi } from '../src/api.js';
 import { createConnectors } from '../src/connectors.js';
 import { newObjectKey } from '../src/object-store.js';
+import { isAddMediaBody, isAddSceneBody } from '../src/request-bodies.js';
 import { InMemoryStore } from '../src/store.js';
+import { PUBLISH_TEXTS, READABLE_BODIES, UNREADABLE_BODIES } from './bodies.js';
 import { fakeObjectStore, type FakeObjectStore } from './fake-object-store.js';
 import { startIssuer, type Issuer } from './jwks-harness.js';
 
@@ -329,6 +332,7 @@ describe('a body that is not what the route takes is a 400', () => {
     ['media', {}],
     ['media', { sources: 'https://example.test/a.jpg' }],
     ['media', { sources: [1] }],
+    ...UNREADABLE_BODIES,
     ['scenes', {}],
     ['scenes', { title: ' ' }],
   ])('POST /api/stories/:id/%s with %j', async (route, payload) => {
@@ -336,6 +340,55 @@ describe('a body that is not what the route takes is a 400', () => {
     const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/${route}`, payload, headers: alice });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({ error: 'invalid_body' });
+    expect(await store.getStory(story.id)).toEqual(story);
+  });
+});
+
+it.each([
+  ['sources', isAddMediaBody],
+  ['mediaIds', isAddSceneBody],
+])('a list of %s is read as far as the first wrong one, because each costs memory', (name, accepts) => {
+  const list = Object.defineProperty([1, 2], 1, { get: () => { throw new Error('read on'); } });
+  expect(accepts({ title: 'Geyser', [name]: list })).toBe(false);
+});
+
+it('what the routes take opens in the viewer', async () => {
+  const story = await seed('user_alice');
+  for (const [route, payload] of READABLE_BODIES) {
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/${route}`, payload, headers: alice });
+    expect(res.statusCode, `${route} ${JSON.stringify(payload)}`).toBeLessThan(300);
+  }
+  const shared = loadStory((await app.inject({ method: 'GET', url: `/api/public/stories/${story.id}` })).json());
+  expect(shared.media).toMatchObject([
+    { uri: 'https://example.test/a.jpg', location: { lat: 64, lon: -21 } },
+    { uri: 'https://example.test/b.jpg', location: { lat: 65, lon: -18 }, capturedAt: '2026-03-11T09:00:00Z', caption: 'Geyser' },
+    { uri: 'https://example.test/c.jpg' },
+  ]);
+  expect(shared.scenes).toHaveLength(5);
+});
+
+describe('composing', () => {
+  it('makes a scene of each photo with a place, and a clock to play them', async () => {
+    const story = await seed('user_alice');
+    const sources = [
+      { uri: 'https://example.test/b.jpg', capturedAt: '2026-03-12', location: { lat: 65, lon: -18 } },
+      { uri: 'https://example.test/a.jpg', capturedAt: '2026-03-11', location: { lat: 64, lon: -21 }, caption: 'Geyser' },
+      'https://example.test/nowhere.jpg',
+    ];
+    await app.inject({ method: 'POST', url: `/api/stories/${story.id}/media`, payload: { sources }, headers: alice });
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/compose`, headers: alice });
+    expect(res.json()).toMatchObject({
+      scenes: [{ title: 'Geyser', time: '2026-03-11' }, { title: 'Stop 2', time: '2026-03-12' }],
+      timeline: { start: '2026-03-11', stop: '2026-03-12' },
+    });
+  });
+
+  it('keeps the scenes that somebody wrote when no photo has a place', async () => {
+    const story = await seed('user_alice');
+    await app.inject({ method: 'POST', url: `/api/stories/${story.id}/scenes`, payload: { title: 'Arrival' }, headers: alice });
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/compose`, headers: alice });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ scenes: [{ title: 'Arrival' }] });
   });
 });
 
@@ -371,6 +424,14 @@ describe('publish', () => {
     expect(res.statusCode).toBe(200);
     const after = await store.getStory(story.id);
     expect(after?.access).toMatchObject({ visibility: 'public', oidcSubject: 'user_alice' });
+  });
+
+  it.each(PUBLISH_TEXTS)('with the text %j answers %i', async (payload, status, answer) => {
+    const story = await seed('user_alice');
+    const headers = payload === undefined ? alice : { ...alice, 'content-type': 'text/plain;charset=UTF-8' };
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/publish`, payload, headers });
+    expect(res.statusCode).toBe(status);
+    expect(res.json()).toMatchObject(answer);
   });
 
   it('an ownerless story adopts the publisher as its owner', async () => {

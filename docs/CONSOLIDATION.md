@@ -133,13 +133,9 @@ Both builds' backends are typed scaffolds with the same holes. Fix them here:
       define DDL for the **full** canonical `Story` (incl. `items[]`, `layers[]`,
       `view`, `scenes[]` — not just top-level columns), add migrations, and back
       `JobStore` with Redis/BullMQ.
-- [ ] **Security (blocker):** `server/src/auth.ts` currently **decodes JWTs without
-      verifying the signature** (its own header says "DO NOT ship as-is").
-      Implement real Companion OIDC verification (issuer/audience/signature) via
-      `openid-client` before any non-dev deployment.
-- [ ] **Memory connector:** implement `CiMemoryConnector.query()`/`saveStory()`
-      (today no-ops) using `mediaItemsFromMemory` — promoting PR #8 from
-      frontend-only to the real server path. Also seed → `atlas_query_memory`.
+- [x] **Security:** `server/src/auth.ts` verifies Companion OIDC tokens (issuer, audience, signature).
+- [x] **Memory connector:** `CiMemoryConnector.query()` and `saveStoryMemory()` do real work, for
+      `atlas_query_memory` and for publishing.
 - [ ] Wire the viewer to the API (today it only `fetch`es a published `Story` JSON).
 
 ---

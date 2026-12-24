@@ -66,6 +66,14 @@ describe('queryLocatedMedia', () => {
     await expect(queryLocatedMedia(cfg)).rejects.toThrow(/boom/);
   });
 
+  it('says that Memory did not answer when it cannot be reached, or is something else', async () => {
+    const unreachable = vi.fn(async () => { throw new TypeError('fetch failed'); });
+    const page = vi.fn(async () => new Response('<!doctype html>'));
+    for (const fetchImpl of [unreachable, page]) {
+      await expect(queryLocatedMedia({ endpoint, fetchImpl })).rejects.toThrow('Companion Memory did not answer.');
+    }
+  });
+
   it('throws on a non-2xx response', async () => {
     const cfg: CiMemoryClientConfig = { endpoint, fetchImpl: mockFetch({}, false, 401) };
     await expect(queryLocatedMedia(cfg)).rejects.toThrow(/HTTP 401/);

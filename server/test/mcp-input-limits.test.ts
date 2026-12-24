@@ -1,7 +1,7 @@
 /**
  * MCP request size limits.
  *
- * zod 3 records one issue per failing array element and keeps parsing, so the
+ * zod records one issue per failing array element and keeps parsing, so the
  * size of a request has to be bounded before zod sees it (GHSA-mrhx-c7xc-m3w5,
  * GHSA-46jr-4wx8-v453). Two counts do that:
  *
@@ -78,8 +78,14 @@ describe('MCP tool input size limit', () => {
     expect(text).toContain(`more than the maximum of ${MCP_MAX_TOOL_INPUT_ELEMENTS} elements`);
   });
 
-  it('lets a call within the limit reach the tool', async () => {
-    const sources = Array.from({ length: 500 }, (_, i) => `https://example.test/${i}.jpg`);
+  it.each([
+    ['addresses', (i: number) => `https://example.test/${i}.jpg`],
+    ['memories', (i: number) => ({
+      id: `mem:${i}`, uri: `https://example.test/${i}.jpg`, thumbnailUri: `https://example.test/${i}.webp`, kind: 'image', caption: 'Geyser',
+      capturedAt: '2026-03-11T09:00:00Z', timeEstimated: true, location: { lat: 64, lon: -21 }, sourceMemoryId: String(i),
+    })],
+  ])('lets as many %s as a search gives reach the tool', async (_what, source) => {
+    const sources = Array.from({ length: 500 }, (_, i) => source(i));
     const { isError, text } = await call('atlas_ingest_media', { storyId: 'story_missing', sources });
     // Validation passed and the handler ran: the refusal is the tool's own.
     expect(isError).toBe(true);

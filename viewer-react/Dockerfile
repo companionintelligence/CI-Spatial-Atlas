@@ -39,8 +39,6 @@ RUN npm run build -w packages/story-schema
 # so a single built image can point at different Companion Memory servers per load.
 ARG VITE_CESIUM_ION_TOKEN=""
 ARG VITE_MEMORY_URL=""
-ARG VITE_MEMORY_TOKEN=""
-ARG VITE_MEMORY_API_KEY=""
 # Self-hosted quantized-mesh terrain: the only terrain route that needs no
 # account, and the reason renderers/terrain.ts exists. These have to be ARGs,
 # not runtime ENVs — Vite inlines VITE_* at build time, so an env var on the
@@ -57,13 +55,13 @@ ARG VITE_TERRAIN_CREDIT=""
 ARG VITE_ATLAS_API=""
 ENV VITE_CESIUM_ION_TOKEN=$VITE_CESIUM_ION_TOKEN \
     VITE_MEMORY_URL=$VITE_MEMORY_URL \
-    VITE_MEMORY_TOKEN=$VITE_MEMORY_TOKEN \
-    VITE_MEMORY_API_KEY=$VITE_MEMORY_API_KEY \
     VITE_TERRAIN_URL=$VITE_TERRAIN_URL \
     VITE_TERRAIN_CREDIT=$VITE_TERRAIN_CREDIT \
     VITE_ATLAS_API=$VITE_ATLAS_API
+# Everybody can read the bundle, so it gets no key to a Memory. Both are empty here
+# because COPY also brings viewer-react/.env, which may have one for `npm run dev`.
 # _headers is for Cloudflare. nginx would serve it as a file, and has docker/viewer-headers.conf.
-RUN VITE_ATLAS_OFFLINE_MAPS=1 npm run build -w viewer-react \
+RUN VITE_ATLAS_OFFLINE_MAPS=1 VITE_MEMORY_TOKEN= VITE_MEMORY_API_KEY= npm run build -w viewer-react \
     && rm -f viewer-react/dist/_headers
 
 FROM ${ATLAS_REGISTRY}/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runtime

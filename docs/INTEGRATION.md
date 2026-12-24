@@ -23,21 +23,31 @@ the environment says it is not a deployment. `docker-compose.dev.yml` sets `ATLA
 and the `dev` tasks set `NODE_ENV=development`, so the commands above just work. If you start the API
 another way and it says "Refusing to start", set `ATLAS_ALLOW_DEV_AUTH=1`.
 
+The viewer reads its own settings, the `VITE_*` ones, from `viewer-react/.env` and not from `.env.dev`.
+After a change to `packages/story-schema`, start the stack again with `--build`: the API runs on the copy
+in its image.
+
 Uploads also need `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `.env.dev`, a login for the object store that
-you choose. Without them the `storage` service stops and the rest still runs.
+you choose, and `VITE_ATLAS_API=http://localhost:8787/api` in `viewer-react/.env`. Without the login the
+`storage` service stops and the rest still runs.
 
 **Mode B: with a real Portal and Memory** 🟡
 
 ```sh
-# .env.dev
-COMPANION_OIDC_ISSUER=https://hub.ci.localhost/api/auth   # a local Portal
-CI_MEMORY_URL=http://localhost:3030/graphql               # a local Memory
-CI_MEMORY_API_KEY=                                        # a Memory key, for requests without a sign-in
+# .env.dev: your Portal and your Memory
+COMPANION_OIDC_ISSUER=https://portal.example.com/api/auth
+CI_MEMORY_URL=http://192.168.1.20:8642
 ```
 
+The API runs in a container, where `localhost` is the container itself. A Memory on this computer has the
+address that other devices in your network use for it.
+
 A signed-in person's request reaches the Memory with their own token and nothing else. A Memory takes a
-`companion-atlas` token only for captures (§2), so the API cannot read or save for that person yet. The
-key is for requests without a sign-in, such as those of the MCP server on stdio.
+`companion-atlas` token only for captures (§2), so the API cannot read or save for that person yet. To try
+your Memory with the API, leave the issuer empty and add `CI_MEMORY_API_KEY`, a key of that Memory with
+access to **All areas**. Every request then uses it.
+With an issuer the API takes uploads and changes only with a sign-in. The viewer sends it none, so its
+uploads work only without an issuer.
 Signing in works only when `VITE_OIDC_REDIRECT_URI` is the viewer's own address,
 `http://localhost:4174/`, which the dev stack gives the API as `ATLAS_VIEWER_BASE_URL`.
 
@@ -71,7 +81,8 @@ The Portal (better-auth `oidcProvider`, issuer `<portal>/api/auth`) knows Atlas 
 
 ## 3. Companion Memory ✅
 
-Memory answers GraphQL at `/graphql` (port 3030 directly, `/api/graphql` behind its proxy).
+Memory answers GraphQL at `/graphql` (port 3030 directly, `/api/graphql` behind its proxy). An installed
+Memory has only the proxy, on port 8642, and only the proxy serves the pictures.
 
 - **Reading.** `search(input: { includeTypes: ["event"], hasLocation: true, sortBy: "time", sortOrder: "desc" })`
   returns events with a place. Atlas pages through them 100 at a time and puts them back in time order.
@@ -84,7 +95,12 @@ Memory answers GraphQL at `/graphql` (port 3030 directly, `/api/graphql` behind 
   with it: `createEvent` answers with them. It also answers with the description, which Atlas replaces only
   if nobody has changed it since the last save. If `updateEvent` answers null, the person deleted the event in
   Memory: `restoreEvent` brings it back, and `updateEvent` is sent again. Everything is saved as `private`.
-  Memory needs a date for every event, so an `atlas-place` has the day on which it was drawn or saved.
+  Memory needs a date for every event, so an `atlas-place` has the day on which it was drawn or saved. A day
+  without an hour is sent as 18:00, 11:00 or 04:00 UTC of that day, by longitude, and the item in the metadata
+  keeps the day.
+- **The server.** `atlas_query_memory` searches in the same way, for words too. Publishing a story saves a
+  copy with its link, and the answer says whether that worked (`savedToMemory`, `memoryError`). The story is
+  published in either case ([`mcp-api.md`](mcp-api.md#output)).
 - **Credentials.** `Authorization: Bearer <token>`, or `x-api-key` for a Memory key.
 - **Code.** Queries and mapping are in `@companion-atlas/story` (`memory.ts`), shared by the viewer and
   the server. The server's transport is [`server/src/ci-memory-client.ts`](../server/src/ci-memory-client.ts).

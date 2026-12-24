@@ -20,8 +20,8 @@ const cesiumBuildPath = path.join(cesiumDir, 'Build', 'Cesium');
 // Resium/Cesium + React. `vite-plugin-cesium` copies Cesium's static assets and
 // sets CESIUM_BASE_URL; `@vitejs/plugin-react` enables JSX/Fast Refresh.
 // Dev-only proxy to Companion Memory (CI-Server). Point it at a running server
-// with VITE_DEV_MEMORY_PROXY (e.g. http://localhost:8642/api), then load Atlas
-// with `?memory=/memory` so requests go to this origin and Vite forwards them.
+// with VITE_DEV_MEMORY_PROXY (e.g. http://localhost:8642), then load Atlas with
+// `?memory=/memory/api` so requests go to this origin and Vite forwards them.
 //
 // Why a proxy rather than calling CI-Server directly: CI-Server's
 // CORS_ALLOWED_ORIGINS defaults to empty, so a cross-origin browser call from

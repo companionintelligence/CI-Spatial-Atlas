@@ -7,7 +7,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules()
 
 const page = {
   title: 'The waterside gardens', pageid: 183,
-  extract: 'The waterside gardens span six islands.',
+  description: 'Park on six islands',
   coordinates: [{ lat: 25.0161, lon: 0.0011 }],
 };
 
@@ -57,11 +57,34 @@ describe('a photo visit from Memory', () => {
     expect((await import('../src/memory/nearbyPlaces.js')).cachedNearbyPlaces(lat, lon)).toBeNull();
   });
 
+  it('finds the articles nearest to the real place in a busy city with one question', async () => {
+    // In the order of their distance from the rounded place, which is all that Wikipedia is told.
+    const articles = Array.from({ length: 200 }, (_, i) => ({
+      title: `Article ${i}`, pageid: i + 1, description: `Number ${i}`, coordinates: [{ lat: 51.5 + i / 20_000, lon: -0.12 }],
+    }));
+    const fetch = vi.fn(async (url: string) => {
+      const asked = new URL(url).searchParams;
+      // Only ten of them come with their place unless the question says otherwise.
+      const placed = Number(asked.get('colimit') ?? 10);
+      const pages = articles.slice(0, Number(asked.get('ggslimit')))
+        .map((article, i) => (i < placed ? article : { ...article, coordinates: undefined }));
+      return Response.json({ query: { pages } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const { findNearbyPlaces } = await import('../src/memory/nearbyPlaces.js');
+
+    const found = await findNearbyPlaces(51.50492, -0.12, new AbortController().signal);
+    expect(found.map(({ title, distanceM }) => [title, distanceM])).toEqual([['Article 98', 2], ['Article 99', 3], ['Article 97', 8]]);
+    // Wikipedia refuses somebody who asks ten times within a few seconds.
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(new URL(fetch.mock.calls[0][0]).searchParams.get('ggscoord')).toBe('51.50|-0.12');
+  });
+
   it('keeps the visible scene ahead of repeated boilerplate in the headset', () => {
     const caption = 'A photo taken in Seaside.\nWaves break on the beach.\nJan 1, 2020 · 1:00 PM solar\nWeather · Meteostat';
     expect(captionExcerpt(caption, 'Photo · Seaside', 'Jan 1, 2020')).toBe('Waves break on the beach.');
     const note = visitNote(undefined, undefined, [{
-      title: page.title, distanceM: 1800, excerpt: page.extract, url: 'https://en.wikipedia.org/?curid=183',
+      title: page.title, distanceM: 1800, excerpt: page.description, url: 'https://en.wikipedia.org/?curid=183',
     }]);
     expect(note?.heading).toBe('Nearby · 1.8 km');
     expect(note?.lines.join(' ')).toContain(page.title);

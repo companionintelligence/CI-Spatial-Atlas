@@ -44,7 +44,7 @@ import {
   verifyBearer,
   type AuthContext,
 } from './auth.js';
-import { sceneInstantFromTime } from './compose.js';
+import { composed } from './compose.js';
 import { CiMemoryConnector, HermesConnector, OpenClawConnector } from './connectors.js';
 import {
   corsOriginCheck,
@@ -67,8 +67,11 @@ import {
 import { r2Delete, r2Get, r2List, r2Put } from './object-store-r2.js';
 import { exchangeAuthorizationCode } from './oidc-exchange.js';
 import { ingest, reconstruct, type ReconstructBackend } from './pipeline.js';
-import { isAddMediaBody, isAddSceneBody, isCreateStoryBody, MAX_JSON_BYTES } from './request-bodies.js';
-import type { MediaItem, Scene, Story } from './schema.js';
+import { publishStory } from './publish.js';
+import {
+  isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, MAX_JSON_BYTES, parseText,
+} from './request-bodies.js';
+import type { Scene, Story } from './schema.js';
 import { D1Store } from './store-d1.js';
 import { listStoriesFor, storyFor } from './story-view.js';
 import { VERSION } from './version.js';
@@ -533,55 +536,26 @@ app.post('/api/stories/:id/compose', requireAuth, async (c) => {
   const { story, refusal } = await writableStory(c, store, c.req.param('id')!);
   if (!story) return refusal;
 
-  const located = story.media.filter(
-    (m): m is MediaItem & { location: NonNullable<MediaItem['location']> } => !!m.location,
-  );
-  const ordered = [...located].sort((a, b) => sceneInstantFromTime(a.capturedAt) - sceneInstantFromTime(b.capturedAt));
-  const scenes: Scene[] = ordered.map((m, i) => ({
-    id: `scene_auto_${i}`,
-    title: m.caption ?? `Stop ${i + 1}`,
-    time: m.capturedAt,
-    camera: { location: { lat: m.location.lat, lon: m.location.lon }, pitch: -40, range: 2600 },
-    mediaIds: [m.id],
-    transition: { kind: 'fly', durationMs: 1800 },
-  }));
-  const updated = await store.updateStory(story.id, { scenes });
+  const updated = await store.updateStory(story.id, composed(story.media));
   return updated ? c.json(updated) : c.json({ error: 'not_found' }, 404);
 });
 
 app.post('/api/stories/:id/publish', requireAuth, async (c) => {
   const store = new D1Store(c.env.DB);
-  const { story: existing, refusal } = await writableStory(c, store, c.req.param('id')!);
-  if (!existing) return refusal;
+  const { story, refusal } = await writableStory(c, store, c.req.param('id')!);
+  if (!story) return refusal;
 
-  const body = await c
-    .req.json<{ visibility?: 'private' | 'unlisted' | 'public'; notify?: string } | null>()
-    .catch(() => null);
-  const auth = c.get('auth');
-  // Keep the original owner — see the matching route in api.ts for why a
-  // `*`-scoped caller must not take ownership by publishing someone else's story.
-  const story = await store.updateStory(existing.id, {
-    access: {
-      visibility: body?.visibility ?? 'unlisted',
-      oidcSubject: existing.access?.oidcSubject ?? auth.subject,
-    },
-  });
-  if (!story) return c.json({ error: 'not_found' }, 404);
+  const body = parseText(await c.req.text());
+  if (!isPublishBody(body)) return c.json({ error: 'invalid_body' }, 400);
 
-  const apiBaseUrl = c.env.ATLAS_API_BASE_URL ?? new URL('/api', c.req.url).toString();
-  const viewerBaseUrl = c.env.ATLAS_VIEWER_BASE_URL ?? new URL(c.req.url).origin;
-  const storyJsonUrl = `${apiBaseUrl}/public/stories/${story.id}`;
-  const viewerUrl = `${viewerBaseUrl}/?story=${encodeURIComponent(storyJsonUrl)}`;
-
-  const connectors = connectorsFromEnv(c.env);
-  // Matches api.ts exactly: `saveStory` (not `saveStoryMemory`) is what the
-  // Fastify route calls too, and is a documented no-op there — see
-  // connectors.ts. Not this port's place to change that behavior.
-  await connectors.memory.saveStory(story.id, viewerUrl, auth.token);
-  await connectors.openclaw.notifyStoryReady(story.id, viewerUrl);
-  if (body?.notify) await connectors.hermes.deliver(viewerUrl, body.notify);
-
-  return c.json({ viewerUrl, storyJsonUrl });
+  const deps = {
+    store,
+    connectors: connectorsFromEnv(c.env),
+    viewerBaseUrl: c.env.ATLAS_VIEWER_BASE_URL ?? new URL(c.req.url).origin,
+    apiBaseUrl: c.env.ATLAS_API_BASE_URL ?? new URL('/api', c.req.url).toString(),
+  };
+  const published = await publishStory(deps, story, body, c.get('auth'));
+  return published ? c.json(published) : c.json({ error: 'not_found' }, 404);
 });
 
 // Jobs carry a story's reconstruction state, so they are scoped to that

@@ -9,7 +9,20 @@
 
 import { z } from 'zod';
 
-export const Iso8601 = z.string().describe('ISO-8601 timestamp, e.g. 2026-03-14T09:00:00Z');
+const ISO_TIME = /^([+-]\d{6}|\d{4})(?:-(\d\d)(?:-(\d\d)(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d(?::?\d\d)?)?)?)?)?$/;
+
+/** Whether every browser reads this time, and all of them the same. `Date.parse` here also takes "Day 3",
+ *  June 31 and "2026-3-14". Safari refuses them, the last one before version 26, and with one of them the whole story. */
+function isTime(time: string): boolean {
+  const [matched, year, month, day] = ISO_TIME.exec(time) ?? [];
+  if (matched === undefined || Number.isNaN(Date.parse(time))) return false;
+  return !day || new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDate() === Number(day);
+}
+
+export const Iso8601 = z
+  .string()
+  .refine(isTime, { message: 'must be an ISO-8601 time, e.g. 2026-03-14T09:00:00Z' })
+  .describe('ISO-8601 timestamp, e.g. 2026-03-14T09:00:00Z');
 
 export const GeoPoint = z.object({
   lat: z.number().min(-90).max(90),
@@ -43,6 +56,7 @@ export const MediaItem = z.object({
   thumbnailUri: z.string().optional(),
   caption: z.string().optional(),
   capturedAt: Iso8601.optional(),
+  timeEstimated: z.boolean().optional().describe('capturedAt is no real date of it'),
   location: GeoPoint.optional(),
   heading: z.number().optional(),
   exif: z.record(z.string(), z.unknown()).optional(),
@@ -108,6 +122,7 @@ export const Scene = z.object({
   title: z.string(),
   narrative: z.string().optional(),
   time: z.union([Iso8601, TimeInterval]).optional(),
+  timeEstimated: z.boolean().optional(),
   camera: CameraPose.optional(),
   mediaIds: z.array(z.string()).optional(),
   layerIds: z.array(z.string()).optional(),

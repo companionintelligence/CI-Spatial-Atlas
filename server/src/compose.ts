@@ -3,11 +3,40 @@
  * narrative. Used by the `atlas_auto_compose` MCP tool and the REST endpoint.
  */
 
-/** Parse an optional ISO time to a sortable instant (missing → end of list). */
-export function sceneInstantFromTime(time?: string): number {
-  if (!time) return Number.POSITIVE_INFINITY;
-  const ms = Date.parse(time);
-  return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+import { resolveInstant } from '@companion-atlas/story';
+
+import type { MediaItem, Scene, Story } from './schema.js';
+
+type LocatedMedia = MediaItem & { location: NonNullable<MediaItem['location']> };
+
+/** Where the viewer puts it in time. Without a date that is the end. */
+const instantOf = (item: LocatedMedia) => resolveInstant(item.capturedAt, item.location.lon);
+
+/**
+ * A scene with a camera flight for each photo and video that has a place, in the order of their dates,
+ * and the clock that plays them. Without any there is nothing to change, so scenes that somebody wrote
+ * by hand stay.
+ */
+export function composed(media: MediaItem[]): Partial<Pick<Story, 'scenes' | 'timeline'>> {
+  const ordered = media
+    .filter((item): item is LocatedMedia => !!item.location)
+    .sort((a, b) => instantOf(a) - instantOf(b));
+  if (ordered.length === 0) return {};
+
+  const scenes = ordered.map((item, i): Scene => ({
+    id: `scene_auto_${i}`,
+    title: item.caption || `Stop ${i + 1}`,
+    time: item.capturedAt,
+    timeEstimated: item.timeEstimated,
+    camera: { location: { lat: item.location.lat, lon: item.location.lon }, pitch: -40, range: 2600 },
+    mediaIds: [item.id],
+    transition: { kind: 'fly', durationMs: 1800 },
+  }));
+
+  const times = ordered.filter((item) => Number.isFinite(instantOf(item))).map((item) => item.capturedAt!);
+  // One date is no span to play, so the story then keeps the clock it has.
+  if (times.length < 2) return { scenes };
+  return { scenes, timeline: { start: times[0], stop: times[times.length - 1], multiplier: 600, loop: true } };
 }
 
 /** Haversine distance in metres — used to pace camera flight durations. */

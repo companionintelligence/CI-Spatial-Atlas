@@ -42,15 +42,15 @@ import {
   CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, CORS_METHODS,
   corsOriginCheck, corsPolicyFromEnv, type CorsPolicy,
 } from './cors.js';
-import { sceneInstantFromTime } from './compose.js';
-import type { SuiteConnectors } from './connectors.js';
+import { composed } from './compose.js';
 import { eraseAccount, eraseStory } from './erase.js';
 import { registerMediaRoutes } from './media.js';
 import { objectStoreConfigFromEnv, uploadLimitsFromEnv, type ObjectStore, type UploadLimits } from './object-store.js';
 import { exchangeAuthorizationCode, type TokenExchangeEnv } from './oidc-exchange.js';
 import { ingest, reconstruct } from './pipeline.js';
-import { isAddMediaBody, isAddSceneBody, isCreateStoryBody } from './request-bodies.js';
-import type { MediaItem, Scene } from './schema.js';
+import { publishStory, type PublishDeps } from './publish.js';
+import { isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, parseText } from './request-bodies.js';
+import type { Scene } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
 import { listStoriesFor, storyFor } from './story-view.js';
 import { VERSION } from './version.js';
@@ -61,11 +61,8 @@ declare module 'fastify' {
   }
 }
 
-export interface ApiDeps {
+export interface ApiDeps extends PublishDeps {
   store: StoryStore & JobStore;
-  connectors: SuiteConnectors;
-  viewerBaseUrl: string;
-  apiBaseUrl: string;
   /**
    * Where uploaded media is stored, or null when this deployment has none.
    *
@@ -101,7 +98,7 @@ async function authenticated(req: FastifyRequest, reply: FastifyReply): Promise<
 }
 
 export function buildApi(deps: ApiDeps): FastifyInstance {
-  const { store, connectors, viewerBaseUrl, apiBaseUrl, objectStore = null } = deps;
+  const { store, apiBaseUrl, objectStore = null } = deps;
   const app = Fastify({ logger: deps.logger ?? true });
 
   // Registered before anything else so a preflight is answered even for a route
@@ -290,43 +287,20 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     async (req, reply) => {
       const story = await writableStory(req.params.id, req, reply);
       if (!story) return reply;
-      const located = story.media.filter((m): m is MediaItem & { location: NonNullable<MediaItem['location']> } => !!m.location);
-      const ordered = [...located].sort((a, b) => sceneInstantFromTime(a.capturedAt) - sceneInstantFromTime(b.capturedAt));
-      const scenes: Scene[] = ordered.map((m, i) => ({
-        id: `scene_auto_${i}`,
-        title: m.caption ?? `Stop ${i + 1}`,
-        time: m.capturedAt,
-        camera: { location: { lat: m.location.lat, lon: m.location.lon }, pitch: -40, range: 2600 },
-        mediaIds: [m.id],
-        transition: { kind: 'fly', durationMs: 1800 }
-      }));
-      const updated = await store.updateStory(req.params.id, { scenes });
+      const updated = await store.updateStory(req.params.id, composed(story.media));
       return updated ?? reply.code(404).send({ error: 'not_found' });
     }
   );
 
-  app.post<{ Params: { id: string }; Body?: { visibility?: 'private' | 'unlisted' | 'public'; notify?: string } | null }>(
+  app.post<{ Params: { id: string }; Body: unknown }>(
     '/api/stories/:id/publish',
     { preHandler: authenticated },
     async (req, reply) => {
-      const existing = await writableStory(req.params.id, req, reply);
-      if (!existing) return reply;
-      // Keep the original owner. Writing `req.auth.subject` unconditionally let
-      // a `*`-scoped caller take ownership of somebody else's story by
-      // publishing it; only an ownerless story adopts the publisher.
-      const story = await store.updateStory(req.params.id, {
-        access: {
-          visibility: req.body?.visibility ?? 'unlisted',
-          oidcSubject: existing.access?.oidcSubject ?? req.auth.subject
-        }
-      });
-      if (!story) return reply.code(404).send({ error: 'not_found' });
-      const storyJsonUrl = `${apiBaseUrl}/public/stories/${story.id}`;
-      const viewerUrl = `${viewerBaseUrl}/?story=${encodeURIComponent(storyJsonUrl)}`;
-      await connectors.memory.saveStory(story.id, viewerUrl, req.auth.token);
-      await connectors.openclaw.notifyStoryReady(story.id, viewerUrl);
-      if (req.body?.notify) await connectors.hermes.deliver(viewerUrl, req.body.notify);
-      return { viewerUrl, storyJsonUrl };
+      const story = await writableStory(req.params.id, req, reply);
+      if (!story) return reply;
+      const body = typeof req.body === 'string' ? parseText(req.body) : req.body;
+      if (!isPublishBody(body)) return reply.code(400).send({ error: 'invalid_body' });
+      return (await publishStory(deps, story, body, req.auth)) ?? reply.code(404).send({ error: 'not_found' });
     }
   );
 

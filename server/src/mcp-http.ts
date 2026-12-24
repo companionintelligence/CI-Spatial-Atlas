@@ -10,12 +10,12 @@
  * handler or tool runs: first the transport's message schema, then the
  * method's own request schema. Some of those schemas hold arrays and records
  * with no length limit, such as `initialize`'s `clientInfo.icons` and
- * `capabilities.experimental`. This server is on zod 3.25, which records an
- * issue for every failing element and keeps going (GHSA-mrhx-c7xc-m3w5), and
- * the SDK answers a failed parse with every issue in the error message. One
- * 1 MiB `initialize` cost about 10 seconds of CPU, over 2 GB of memory and a
- * 128 MB response, with no token needed. The SDK's own `maxToolInputElements`
- * (see mcp.ts) covers only `tools/call` arguments.
+ * `capabilities.experimental`. zod records an issue for every failing element
+ * and keeps going (GHSA-mrhx-c7xc-m3w5), and the SDK answers a failed parse
+ * with every issue in the error message. One 1 MiB `initialize` cost about 10
+ * seconds of CPU, over 2 GB of memory and a 128 MB response, with no token
+ * needed. The SDK's own `maxToolInputElements` (see mcp.ts) covers only
+ * `tools/call` arguments.
  *
  * So the parsed body is measured here, before the auth preHandler and before
  * the SDK sees it, and a body with more than MCP_MAX_BODY_ELEMENTS array
@@ -37,7 +37,8 @@ export const MCP_MAX_BODY_BYTES = 1024 * 1024;
  *
  * The tool-argument limit plus room for the JSON-RPC envelope around them, so
  * a call within `MCP_MAX_TOOL_INPUT_ELEMENTS` still reaches the SDK, whose
- * message names the tool. Real requests carry a few hundred at most.
+ * message names the tool. The largest real request, 500 memories to ingest,
+ * carries about 6000.
  */
 export const MCP_MAX_BODY_ELEMENTS = MCP_MAX_TOOL_INPUT_ELEMENTS + 100;
 
@@ -83,8 +84,20 @@ async function refuseOversizedBody(req: FastifyRequest, reply: FastifyReply): Pr
   });
 }
 
-/** Mounts `POST /mcp` on `app`. */
+/** Mounts `/mcp` on `app`. */
 export function registerMcpRoute(app: FastifyInstance, deps: Omit<AtlasDeps, 'auth'>): void {
+  // A client asks with GET for a stream to listen on, and with DELETE for the end of its session. There is
+  // neither here. 405 is how a server says so, and a client logs any other answer as an error.
+  app.route({
+    method: ['GET', 'DELETE'],
+    url: '/mcp',
+    handler: (_req, reply) =>
+      reply.code(405).header('allow', 'POST').send({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Method not allowed.' },
+        id: null,
+      }),
+  });
   app.post(
     '/mcp',
     // preValidation runs once the body is parsed, before the auth preHandler

@@ -10,13 +10,14 @@
  * tested directly in the sibling `embed-*` suites, which is where the failure
  * modes actually live.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Camera } from '@companion-atlas/story';
 import { SharePanel, type SharePanelProps } from '../src/embed/SharePanel.js';
 import { EmbedBar, type EmbedBarProps } from '../src/embed/EmbedBar.js';
 import { hiddenInEmbed } from '../src/embed/embedMode.js';
+import { all, mount } from './mount.js';
 
 const CAMERA: Camera = { lat: 64.1466, lon: -21.9426, height: 90_000, heading: 200, pitch: -35 };
 const noop = () => {};
@@ -121,6 +122,50 @@ describe('the share panel', () => {
 
   it('marks the selected frame size as pressed', () => {
     expect(share()).toContain('aria-pressed="true"');
+  });
+});
+
+describe('the frame size fields', () => {
+  const panel = () => {
+    vi.stubGlobal('addEventListener', noop);
+    vi.stubGlobal('removeEventListener', noop);
+    const { page } = mount(createElement(SharePanel, { open: true, onClose: noop, href: 'https://atlas.example/?story=%2Fs.json' }));
+    const field = (side: string) => all(page, 'input').find((input) => input.props['aria-label'] === `Embed ${side} in pixels`)!;
+    return {
+      type: (side: string, value: string) => field(side).props.onChange({ target: { value } }),
+      leave: (side: string) => field(side).props.onBlur(),
+      size: (side: string) => String(field(side).props.value),
+      code: () => /width="\d+" height="\d+"/.exec(all(page, 'textarea')[0]!.props.value)?.[0],
+    };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([['width', '800'], ['height', '600']])('take a %s digit by digit', async (side, wanted) => {
+    const { type, leave, size, code } = panel();
+    for (let digits = 0; digits <= wanted.length; digits += 1) {
+      const typed = wanted.slice(0, digits);
+      type(side, typed);
+      await vi.waitFor(() => expect(size(side)).toBe(typed));
+    }
+    leave(side);
+    await vi.waitFor(() => expect(code()).toContain(`${side}="${wanted}"`));
+    expect(size(side)).toBe(wanted);
+  });
+
+  it('keep the zeros of an 800 while another digit takes the place of the 8', async () => {
+    const { type, size } = panel();
+    type('width', '00');
+    await vi.waitFor(() => expect(size('width')).toBe('00'));
+  });
+
+  it.each([['8', 320], ['99999', 4096], ['', 960]])('correct "%s" when they are left, and in the code at once', async (typed, width) => {
+    const { type, leave, size, code } = panel();
+    type('width', '700');
+    await vi.waitFor(() => expect(code()).toBe('width="700" height="540"'));
+    type('width', typed);
+    await vi.waitFor(() => expect(code()).toBe(`width="${width}" height="540"`));
+    leave('width');
+    await vi.waitFor(() => expect(size('width')).toBe(String(width)));
   });
 });
 

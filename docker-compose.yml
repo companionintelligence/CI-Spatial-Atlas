@@ -4,13 +4,15 @@
 #              Companion Memory + Places integration — built from
 #              viewer-react/Dockerfile
 #   atlas-api  3D processing API + MCP server (REST + /mcp)
-#   worker     GPU reconstruction worker (photogrammetry / gaussian splat)
+#   worker     tools for GPU reconstruction (photogrammetry / gaussian splat)
 #   storage    S3-compatible object store for media + generated 3D Tiles
 #   atlas-api  stores story and job documents in a SQLite file on atlas-data
 #   redis      job queue (ingest → reconstruct → tile)
 #
 # Bring up the app tier (viewer + api + stores):
 #   docker compose up viewer atlas-api storage redis
+# Building the viewer needs NODE_AUTH_TOKEN in the shell, a GitHub token with
+# read:packages (see "Prerequisites" in README.md).
 # Two services take a setting from the shell or from .env, and stop with a
 # message when they do not get it:
 #   atlas-api  COMPANION_OIDC_ISSUER, which signs people in (see .env.default)
@@ -20,7 +22,7 @@
 # The viewer can also run alone, talking directly to an external CI-Server with
 # no atlas-api dependency — set VITE_MEMORY_URL:
 #   docker compose up viewer
-# Add reconstruction (needs an NVIDIA GPU):
+# The tools for reconstruction, which work on no job yet (needs an NVIDIA GPU):
 #   docker compose --profile gpu up worker
 
 services:
@@ -28,11 +30,10 @@ services:
     build:
       context: .
       dockerfile: viewer-react/Dockerfile
+      secrets: [NODE_AUTH_TOKEN]
       args:
         VITE_CESIUM_ION_TOKEN: ${VITE_CESIUM_ION_TOKEN:-}
         VITE_MEMORY_URL: ${VITE_MEMORY_URL:-}
-        VITE_MEMORY_TOKEN: ${VITE_MEMORY_TOKEN:-}
-        VITE_MEMORY_API_KEY: ${VITE_MEMORY_API_KEY:-}
         # Terrain heights without an account. Cesium reads exactly one terrain
         # wire format (quantized-mesh-1.0) and nobody publishes a free global
         # service in it, so the keyless route is necessarily "point at a
@@ -141,6 +142,10 @@ services:
 
   redis:
     image: redis:7-alpine
+
+secrets:
+  NODE_AUTH_TOKEN:
+    environment: NODE_AUTH_TOKEN
 
 volumes:
   storage-data:

@@ -5,10 +5,10 @@ server that build, store, and publish 4D scrapbook stories, plus the
 orchestration for the image/video → 3D reconstruction pipeline and the
 Companion Intelligence suite connectors.
 
-> Scaffold status: the container stores stories and jobs in a durable SQLite file; local development uses an in-memory store unless `ATLAS_DB_PATH` is set. Auth verifies Companion OIDC tokens once `COMPANION_OIDC_ISSUER` is set, and reconstruction
-> shells out to tools that live in the GPU worker image. See
+> Scaffold status: the container stores stories and jobs in a durable SQLite file; local development uses an in-memory store unless `ATLAS_DB_PATH` is set. Auth verifies Companion OIDC tokens once `COMPANION_OIDC_ISSUER` is set. Reconstruction
+> only stores jobs so far, and nothing works on them. See
 > [`../REIMAGINE.md`](../REIMAGINE.md) for the roadmap. Heavy native tools
-> (COLMAP, OpenDroneMap, Nerfstudio, ffmpeg) are **not** npm deps — they run in
+> (COLMAP, OpenDroneMap, Nerfstudio, ffmpeg) are **not** npm deps — they are in
 > `../docker/Dockerfile.worker`.
 
 ## Run locally
@@ -70,9 +70,11 @@ make unfinished reconstruction jobs run.
 | `src/object-store.ts` | Upload limits and object keys; `object-store-s3.ts` and `object-store-r2.ts` keep the files |
 | `src/mcp.ts` | **MCP API** — the tool surface (see `../docs/mcp-api.md`) |
 | `src/api.ts` | REST API + the public `GET /api/public/stories/:id` viewer endpoint |
+| `src/request-bodies.ts` | What the story routes and tools accept, so that the viewer can open what they store |
 | `src/compose.ts` | Auto‑composition (time ordering, flight pacing) |
+| `src/publish.ts` | Publishing: who may open a story, its links, and the copy in Companion Memory |
 | `src/pipeline.ts` | ingest → reconstruct → tile orchestration |
-| `src/connectors.ts` | CI‑Server memory, OpenClaw, Hermes connectors |
+| `src/connectors.ts` | CI‑Server memory, and OpenClaw and Hermes, to which nothing is sent yet |
 | `src/auth.ts` | Companion OIDC bearer verification |
 | `src/index.ts` | Entry: Fastify + Streamable‑HTTP MCP at `/mcp` |
 | `src/mcp-stdio.ts` | Entry: stdio MCP transport |
@@ -94,6 +96,8 @@ make unfinished reconstruction jobs run.
 
 ## Configuration
 
+The server reads its settings from the environment and no `.env` file. Set them in the
+shell, or for Docker Compose in the `.env` of the repository's root.
 See [`../.env.default`](../.env.default) for `CI_MEMORY_URL`, optional
 `CI_MEMORY_TOKEN` / `CI_MEMORY_API_KEY`, `OPENCLAW_URL`,
 `HERMES_URL`, `COMPANION_OIDC_*`, and `S3_*`. The token and the key serve only requests

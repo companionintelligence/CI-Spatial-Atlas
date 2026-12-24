@@ -114,17 +114,17 @@ Allow access to the local network if the browser asks. Atlas looks for models on
 
 ```sh
 cd viewer-react
-VITE_DEV_MEMORY_PROXY=http://127.0.0.1:3030 npm run dev
+VITE_DEV_MEMORY_PROXY=http://127.0.0.1:8642 npm run dev
 ```
 
-Open `http://127.0.0.1:4174/?memory=/memory` and sign in on the load screen. The proxy makes the Memory part of the same site, so it needs no `CORS_ALLOWED_ORIGINS`. For a Memory behind a proxy of its own, give its HTTPS address with `/api` at the end.
+Open `http://127.0.0.1:4174/?memory=/memory/api` and sign in on the load screen. The proxy makes the Memory part of the same site, so it needs no `CORS_ALLOWED_ORIGINS`. For a Memory somewhere else, give the address at which you open it instead.
 
 ## Not done yet
 
 - No run of the approval, the device key or an account deletion against a live Memory has been recorded.
 - The live Hub answers `/.well-known/companion-resources` with a web page, so nothing is found through it.
 - The desktop app connects to no Memory. A Memory has to accept its addresses first.
-- The Atlas API gets no Portal token. The upload code takes one from its caller, and the app passes none.
+- The Atlas API gets no Portal token. The upload code takes one from its caller, and the app passes none. So an API that asks for a sign-in refuses the viewer's uploads.
 
 ## Tests
 

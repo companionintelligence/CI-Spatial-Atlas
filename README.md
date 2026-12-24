@@ -206,8 +206,10 @@ deno task dev
 
 ### Configuration
 
-Put these in `.env` to go further. [`.env.default`](.env.default) lists every
-variable, including terrain, geocoder, OIDC and alternative imagery providers.
+Put these in `viewer-react/.env` to go further, for `npm run dev` and `npm run build`.
+Docker Compose reads the settings that `docker-compose.yml` names from `.env` in the
+root of the repository. [`.env.default`](.env.default) has more of them, for terrain,
+geocoder, OIDC and alternative imagery providers.
 
 | Variable | Gets you |
 |---|---|
@@ -274,7 +276,9 @@ npm run dev
 
 Links to stories open in the viewer, which `npm run dev` in the repository root
 starts. Without `ATLAS_DB_PATH` the stories an agent makes last only while it
-runs, and their links do not open.
+runs, and their links do not open. To make stories from Companion Memory, the
+agent needs its address and a key as well
+([`docs/mcp-api.md`](docs/mcp-api.md#transports)).
 
 Under Deno, run `deno install` from the repo root first (`server/src` depends on
 the `packages/story-schema` workspace package), then `cd server && deno task dev`.
@@ -284,12 +288,18 @@ See [`server/README.md`](server/README.md) and [`docs/mcp-api.md`](docs/mcp-api.
 
 ```sh
 docker compose up viewer atlas-api storage redis
-# add reconstruction (requires an NVIDIA GPU):
+# the tools for 3D reconstruction, which work on no job yet (requires an NVIDIA GPU):
 docker compose --profile gpu up worker
 ```
 
-Put these in `.env` first. The API needs `COMPANION_OIDC_ISSUER`. Uploads need
-`S3_ACCESS_KEY` and `S3_SECRET_KEY`, a login for the object store that you choose.
+Building the viewer needs `NODE_AUTH_TOKEN` in your shell, as in
+[Prerequisites](#prerequisites). Put the other settings in `.env` in the root of the
+repository first. The API needs `COMPANION_OIDC_ISSUER`. Uploads need `S3_ACCESS_KEY`
+and `S3_SECRET_KEY`, a login for the object store that you choose.
+
+The API takes uploads only with a sign-in, which the viewer cannot send yet, so
+**Add a photo or video** in the viewer stays off here. It works with the
+[development stack](docs/INTEGRATION.md#1-local-development).
 
 Stories and jobs persist on the `atlas-data` volume.
 
@@ -297,7 +307,7 @@ Stories and jobs persist on the `atlas-data` volume.
 |---|---|---|
 | Viewer only | `viewer` (or `npm run dev`) | A WebGL browser |
 | Processing + MCP | `atlas-api`, `storage`, `redis` | An agent pointed at the MCP endpoint |
-| Reconstruction | Everything above plus `worker` | An NVIDIA GPU with container GPU access |
+| Reconstruction (not built yet) | Everything above plus `worker` | An NVIDIA GPU with container GPU access |
 
 ## Apps
 

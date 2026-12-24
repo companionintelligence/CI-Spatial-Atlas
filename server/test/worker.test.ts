@@ -6,10 +6,12 @@
  * bindings, D1 and R2, the limits, the headers, and the not-found answer.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadStory } from '@companion-atlas/story';
 
 import app, { type Env } from '../src/worker.js';
 import { subjectPrefix } from '../src/object-store.js';
 import { D1Store } from '../src/store-d1.js';
+import { PUBLISH_TEXTS, READABLE_BODIES, UNREADABLE_BODIES } from './bodies.js';
 import { DEPLOYED_VARS, fakeD1, fakeR2, NOT_FOUND_HANDLING, RATE_LIMITS, workerEnv } from './fake-worker-env.js';
 import { startIssuer, type Issuer } from './jwks-harness.js';
 
@@ -285,17 +287,54 @@ describe('a body that is not what the route takes is a 400', () => {
     ['media', {}],
     ['media', { sources: 'https://example.test/a.jpg' }],
     ['media', { sources: [1] }],
+    ...UNREADABLE_BODIES,
     ['scenes', 'not json'],
     ['scenes', 'null'],
     ['scenes', { title: ' ' }],
     ['scenes', { title: 1 }],
+    ['publish', 'not json'],
   ])('POST /api/stories/:id/%s with %j', async (route, body) => {
     const env = deployment();
-    const { id } = await new D1Store(env.DB).createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'user_alice' } });
-    const res = await call(env, `/api/stories/${id}/${route}`, post(body, alice));
+    const store = new D1Store(env.DB);
+    const story = await store.createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'user_alice' } });
+    const res = await call(env, `/api/stories/${story.id}/${route}`, post(body, alice));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'invalid_body' });
+    expect(await store.getStory(story.id)).toEqual(story);
   });
+});
+
+it('what the routes take opens in the viewer', async () => {
+  const env = deployment();
+  const { id } = await new D1Store(env.DB).createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'user_alice' } });
+  for (const [route, body] of READABLE_BODIES) {
+    expect((await call(env, `/api/stories/${id}/${route}`, post(body, alice))).status, route).toBeLessThan(300);
+  }
+  const shared = loadStory(await (await call(env, `/api/public/stories/${id}`)).json());
+  expect(shared.media).toMatchObject([
+    { location: { lat: 64, lon: -21 } },
+    { location: { lat: 65, lon: -18 }, capturedAt: '2026-03-11T09:00:00Z', caption: 'Geyser' },
+    {},
+  ]);
+  expect(shared.scenes).toHaveLength(5);
+});
+
+it.each(PUBLISH_TEXTS)('publishing with the text %j answers %i', async (body, status, answer) => {
+  const env = deployment();
+  const { id } = await new D1Store(env.DB).createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'user_alice' } });
+  const res = await call(env, `/api/stories/${id}/publish`, { method: 'POST', headers: alice, body });
+  expect(res.status).toBe(status);
+  expect(await res.json()).toMatchObject(answer);
+  expect((await call(env, `/api/public/stories/${id}`)).status).toBe(status === 200 ? 200 : 403);
+});
+
+it('composing keeps the scenes that somebody wrote when no photo has a place', async () => {
+  const env = deployment();
+  const { id } = await new D1Store(env.DB).createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'user_alice' } });
+  await call(env, `/api/stories/${id}/scenes`, post({ title: 'Arrival' }, alice));
+  const res = await call(env, `/api/stories/${id}/compose`, post({}, alice));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ scenes: [{ title: 'Arrival' }] });
 });
 
 describe('a new story', () => {

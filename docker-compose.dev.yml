@@ -35,9 +35,11 @@ services:
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://storage:9000
       S3_BUCKET: atlas
+    # packages/ is not here: the server reads the story package from its dist/,
+    # which the image has and a fresh clone does not. After a change to that
+    # package, start again with --build.
     volumes:
       - ./server:/app/server
-      - ./packages:/app/packages
     ports:
       - '127.0.0.1:8787:8787'
     depends_on: [postgres, redis, storage]

@@ -3,7 +3,7 @@ import type { Camera } from '@companion-atlas/story';
 import { hiddenInEmbed } from './embedMode.js';
 import {
   DEFAULT_EMBED_HEIGHT, DEFAULT_EMBED_WIDTH, MAX_EMBED_DIMENSION,
-  MIN_EMBED_HEIGHT, MIN_EMBED_WIDTH, embedLink, iframeSnippet, shareLink,
+  MIN_EMBED_HEIGHT, MIN_EMBED_WIDTH, clampDimension, embedLink, iframeSnippet, shareLink,
 } from './embedUrl.js';
 import { copyWithFallback, type ClipboardLike, type CopyStatus } from './clipboard.js';
 import { systemShare, type ShareableLink } from '../native/atlasShell.js';
@@ -61,8 +61,6 @@ export interface SharePanelProps {
   platform?: string;
 }
 
-const clamp = (n: number, min: number) => Math.max(min, Math.min(MAX_EMBED_DIMENSION, Math.round(n)));
-
 /**
  * Share this view — as a link, or as an `<iframe>` to paste into a page.
  *
@@ -83,8 +81,9 @@ export function SharePanel({
   open, onClose, href, camera, timeMs, privateSource, storyTitle, unsavedScenes = 0,
   clipboard, sendLink = systemShare(), platform,
 }: SharePanelProps) {
-  const [width, setWidth] = useState(DEFAULT_EMBED_WIDTH);
-  const [height, setHeight] = useState(DEFAULT_EMBED_HEIGHT);
+  // As typed until the field is left: corrected at every key, the 8 of an 800 would be a 320 already.
+  const [width, setWidth] = useState<number | string>(DEFAULT_EMBED_WIDTH);
+  const [height, setHeight] = useState<number | string>(DEFAULT_EMBED_HEIGHT);
   const [status, setStatus] = useState<Pick<CopyStatus, 'text' | 'ok'> | null>(null);
   const linkRef = useRef<HTMLInputElement>(null);
   const embedRef = useRef<HTMLTextAreaElement>(null);
@@ -99,7 +98,7 @@ export function SharePanel({
     [href, camera, timeMs, privateSource],
   );
   const snippet = useMemo(
-    () => (embed.ok ? iframeSnippet(embed.url, { width, height, title: storyTitle }) : ''),
+    () => (embed.ok ? iframeSnippet(embed.url, { width: Number(width), height: Number(height), title: storyTitle }) : ''),
     [embed, width, height, storyTitle],
   );
 
@@ -208,7 +207,7 @@ export function SharePanel({
           <>
             <div className="share-sizes" role="group" aria-label="Frame size">
               {PRESETS.map((p) => {
-                const active = p.width === width && p.height === height;
+                const active = p.width === Number(width) && p.height === Number(height);
                 return (
                   <button
                     key={p.label}
@@ -230,7 +229,8 @@ export function SharePanel({
                   max={MAX_EMBED_DIMENSION}
                   value={width}
                   aria-label="Embed width in pixels"
-                  onChange={(e) => setWidth(clamp(Number(e.target.value) || DEFAULT_EMBED_WIDTH, MIN_EMBED_WIDTH))}
+                  onChange={(e) => setWidth(e.target.value)}
+                  onBlur={() => setWidth(clampDimension(Number(width), DEFAULT_EMBED_WIDTH, MIN_EMBED_WIDTH))}
                 />
               </label>
               <label className="share-dim">
@@ -242,7 +242,8 @@ export function SharePanel({
                   max={MAX_EMBED_DIMENSION}
                   value={height}
                   aria-label="Embed height in pixels"
-                  onChange={(e) => setHeight(clamp(Number(e.target.value) || DEFAULT_EMBED_HEIGHT, MIN_EMBED_HEIGHT))}
+                  onChange={(e) => setHeight(e.target.value)}
+                  onBlur={() => setHeight(clampDimension(Number(height), DEFAULT_EMBED_HEIGHT, MIN_EMBED_HEIGHT))}
                 />
               </label>
             </div>

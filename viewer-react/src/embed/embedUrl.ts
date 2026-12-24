@@ -302,9 +302,10 @@ export function escapeAttribute(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-const clampDimension = (n: number | undefined, fallback: number, min: number): number => {
-  if (!Number.isFinite(n as number)) return fallback;
-  return Math.max(min, Math.min(MAX_EMBED_DIMENSION, Math.round(n as number)));
+/** A frame size that works. An empty field, which counts as 0, gives the `fallback`. */
+export const clampDimension = (n: number | undefined, fallback: number, min: number): number => {
+  if (!n || !Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(MAX_EMBED_DIMENSION, Math.round(n)));
 };
 
 export interface SnippetOptions {

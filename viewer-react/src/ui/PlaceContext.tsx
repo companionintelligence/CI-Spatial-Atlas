@@ -31,7 +31,7 @@ function NearbyLookup({ lat, lon }: { lat: number; lon: number }) {
         {(expanded ? entries : entries.slice(0, 1)).map(item => <article key={item.url}>
           <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
           <span> · {item.distanceM < 50 ? 'within 50 m' : item.distanceM >= 1000 ? 'about ' + (item.distanceM / 1000).toFixed(1) + ' km' : 'about ' + Math.round(item.distanceM / 10) * 10 + ' m'}</span>
-          <p>{item.excerpt}</p>
+          {item.excerpt && <p>{item.excerpt}</p>}
         </article>)}
         {entries.length > 1 && <button type="button" className="info-text-action" aria-expanded={expanded}
           onClick={() => setExpanded(open => !open)}>
