@@ -66,9 +66,9 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 - **Companion Memory.** Choose **Connect memories** and approve history access
   in Companion. An interruption keeps the pending approval usable until it
   expires. A manually entered server is a separate connection and never
-  receives the Companion history grant. When a Memory advertises ML-DSA-65 on
-  `/api/health`, sign-in asks Portal for a post-quantum token and falls back to
-  Ed25519 if the Memory refuses it ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
+  receives the Companion history grant. Sign-in asks Portal for a post-quantum
+  (ML-DSA-65) token, and the Atlas server accepts no other kind
+  ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 - **Spatial scrapbook.** Collect memories into a draft, let the Companion curate
   it, and save it back to Memory as a shareable story.
 - **Timeline playback.** Scrub or play the journey in time order with day/night

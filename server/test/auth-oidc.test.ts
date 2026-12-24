@@ -6,6 +6,8 @@ const cfg: OidcConfig = {
   issuer: 'https://hub.ci.localhost/api/auth',
   jwksUri: 'https://hub.ci.localhost/api/auth/jwks',
   audience: ['companion-atlas'],
+  // These cover the EdDSA path, which only PORTAL_ML_DSA_REQUIRED=off leaves open.
+  requireMlDsa: false,
 };
 
 async function sign(
@@ -64,6 +66,12 @@ describe('oidcConfigFromEnv', () => {
     expect(oidcConfigFromEnv({ COMPANION_OIDC_ISSUER: 'https://hub.ci.localhost' })?.jwksUri).toBe(
       'https://hub.ci.localhost/api/auth/jwks',
     );
+  });
+  it('requires ML-DSA-65 unless PORTAL_ML_DSA_REQUIRED is off', () => {
+    const required = (value?: string) =>
+      oidcConfigFromEnv({ COMPANION_OIDC_ISSUER: 'x', PORTAL_ML_DSA_REQUIRED: value })?.requireMlDsa;
+    for (const value of [undefined, '', 'on', 'false', '0']) expect(required(value), String(value)).toBe(true);
+    for (const value of ['off', ' OFF ']) expect(required(value), value).toBe(false);
   });
   it('returns null when no issuer is set (auth disabled for dev)', () => {
     expect(oidcConfigFromEnv({})).toBeNull();
