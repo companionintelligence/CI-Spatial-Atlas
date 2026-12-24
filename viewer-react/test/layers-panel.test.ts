@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AtlasLayer, LayerControl } from '../src/layers/index.js';
 import { MapLayers } from '../src/ui/MapLayers.js';
-import { all, mount, words, type Node } from './mount.js';
+import { all, mount, settle, words, type Node } from './mount.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,9 +23,8 @@ function open(layers: AtlasLayer[], failed: string[] = [], clock: Partial<LayerC
     layers: { layers, stack: layers, count: layers.length, outsideWindow: [], timeMs: null, ...clock, busy: false, addByUrl } as unknown as LayerControl,
     failedLayers: new Set(failed),
   }));
-  const settle = () => new Promise((resolve) => { setTimeout(resolve); });
   const tab = all(page, 'button').find((button) => button.props.role === 'tab' && words(button).startsWith('Layers'))!;
-  return { page, addByUrl, settle, show: async () => { tab.props.onClick(); await settle(); } };
+  return { page, addByUrl, show: async () => { tab.props.onClick(); await settle(); } };
 }
 const field = (page: Node, label: string) => all(page, 'input').find((input) => input.props['aria-label'] === label)!;
 
@@ -53,7 +52,7 @@ it('has the same day for a daily layer as the map', async () => {
 });
 
 it('sends the credit along with a new layer', async () => {
-  const { page, addByUrl, settle, show } = open([]);
+  const { page, addByUrl, show } = open([]);
   await show();
   field(page, 'Layer URL').props.onChange({ target: { value: walks.url } });
   field(page, 'Credit').props.onChange({ target: { value: '© City of Vienna' } });
@@ -65,7 +64,7 @@ it('sends the credit along with a new layer', async () => {
 });
 
 it('keeps what is typed for a layer while somebody looks at the catalog', async () => {
-  const { page, settle, show } = open([]);
+  const { page, show } = open([]);
   await show();
   field(page, 'Layer URL').props.onChange({ target: { value: walks.url } });
   await settle();

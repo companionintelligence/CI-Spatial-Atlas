@@ -46,7 +46,7 @@ import {
   type Place,
   type Story,
 } from '@companion-atlas/story';
-import { exactTimes } from '../story/exactTimes.js';
+import { exactItems, exactTimes } from '../story/exactTimes.js';
 import { MAX_PAGE_SIZE, fetchPlaces, memoryGraphQL, memoryOrigin, type MemorySource } from './client.js';
 
 // ---------------------------------------------------------------------------
@@ -715,7 +715,7 @@ export async function importFromMemory(
 
   const items = [...(base.items ?? [])];
   const seen = new Set(items.map((i) => i.id));
-  for (const item of authored) if (!seen.has(item.id)) { items.push(item); seen.add(item.id); }
+  for (const item of exactItems(authored)) if (!seen.has(item.id)) { items.push(item); seen.add(item.id); }
 
   const media = enrichMedia(base.media ?? [], byMemoryId);
   // Re-validate rather than trusting our own edits: this is the document every

@@ -3,7 +3,7 @@ import { createElement, useLayoutEffect, useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activeMemoryAt, deriveModel } from '../src/model/atlasModel.js';
 import { TimeMachine } from '../src/ui/TimeMachine.js';
-import { all, mount, words, type Node } from './mount.js';
+import { all, mount, settle, words, type Node } from './mount.js';
 
 type Row = [title: string, time: string, lat: number, lon: number];
 const none = () => {};
@@ -29,7 +29,6 @@ async function panel(rows: Row[]) {
       onInspect: (memory) => { to = memory.timeMs; },
     }));
   }));
-  const settle = () => new Promise((resolve) => { setTimeout(resolve, 20); });
   const part = (type: string, name: string) =>
     all(page, type).find(({ props }) => [props.className, props['aria-label'], props.type].includes(name))!;
   part('button', 'time-date').props.onClick();

@@ -164,7 +164,8 @@ export function resolvedDimensions(
 /** Everything that decides what gets fetched. Change it and the provider is
  *  rebuilt; leave it and only show/alpha/order are touched. */
 function fingerprint(layer: AtlasLayer, atMs: number | null | undefined, lon?: number): string {
-  return JSON.stringify([layer.format, layer.url, layer.options ?? null, resolvedDimensions(layer, atMs, lon) ?? null]);
+  const follows = layer.format === 'kml' && layer.addedByUser;
+  return JSON.stringify([layer.format, layer.url, layer.options ?? null, resolvedDimensions(layer, atMs, lon) ?? null, follows]);
 }
 
 /** The smaller the pictures, the more of them Cesium prepares. A story that names a tiny size must

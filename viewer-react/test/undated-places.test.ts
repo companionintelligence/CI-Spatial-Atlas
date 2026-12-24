@@ -32,6 +32,9 @@ const cafes = () => open(kml(placemark('Harbor cafe', 2.1, '<description>Ask for
 const trip = () => open(kml(placemark('Bakery', 2.3),
   placemark('Museum', 2.1, '<TimeStamp><when>2024-05-02</when></TimeStamp>'), placemark('Station', 2.2, '<TimeStamp><when>2024-05-01T08:00:00Z</when></TimeStamp>')));
 
+const walk = importText('walk.gpx', `<gpx><trk><trkseg>${['08', '09', '10'].map((hour, i) =>
+  `<trkpt lat="48.8${i}" lon="2.3"><time>2024-05-02T${hour}:00:00Z</time></trkpt>`).join('')}</trkseg></trk></gpx>`);
+
 const bar = (model: AtlasModel, more: { active?: AtlasMemory; ms?: number; place?: { name: string; lat: number; lon: number } } = {}) => createElement(TimeMachine, {
   model, activeMemory: more.active ?? null, currentMs: more.ms ?? model.timeline.stopMs, playing: false, sunLighting: true,
   searchedPlace: more.place, onTogglePlay: none, onToggleSun: none, onScrub: none, onScrubEnd: none, onStep: none,
@@ -93,10 +96,28 @@ describe('places without a date beside others that have one', () => {
     expect([next(museum), next(bakery)]).toEqual([false, true]);
   });
 
+  it('come after the end of the clock, the first one first', () => {
+    const { model: { memories, timeline: { startMs, stopMs } } } = open(kml(placemark('Bakery', 2.3), placemark('Mill', 2.4),
+      placemark('Station', 2.2, '<TimeStamp><when>2024-05-01T08:00:00Z</when></TimeStamp>')), walk);
+    expect(stopMs).toBeGreaterThan(startMs);
+    // The walk goes on after the station, and nothing is open.
+    expect(memories.map((m) => m.title)).toEqual(['Station', 'Bakery', 'Mill']);
+    expect(adjacentMemory(memories, stopMs, null, 1)?.title).toBe('Bakery');
+    expect(adjacentMemory(memories, startMs, null, 1)?.title).toBe('Bakery');
+    expect(adjacentMemory(memories, stopMs, null, -1)?.title).toBe('Station');
+  });
+
+  it('are reached at either end of a clock that only a walk has', () => {
+    const { model } = open(kml(placemark('Bakery', 2.3), placemark('Mill', 2.4)), walk);
+    const { startMs, stopMs } = model.timeline;
+    const off = (ms: number) => ['Previous', 'Next'].map((name) =>
+      new RegExp(`<button[^>]*aria-label="${name}[^>]*disabled=""`).test(renderToStaticMarkup(bar(model, { ms }))));
+    expect([off(startMs)[1], off(stopMs)[1]]).toEqual([false, false]);
+    expect([startMs, stopMs].map((ms) => adjacentMemory(model.memories, ms, null, 1)?.title)).toEqual(['Bakery', 'Bakery']);
+  });
+
   it('keep the hours on the ruler when a track is all that has some', () => {
-    const track = importText('walk.gpx', `<gpx><trk><trkseg>${['08', '09', '10'].map((hour, i) =>
-      `<trkpt lat="48.8${i}" lon="2.3"><time>2024-05-02T${hour}:00:00Z</time></trkpt>`).join('')}</trkseg></trk></gpx>`);
-    const { model } = open(kml(placemark('Museum', 2.1, '<TimeStamp><when>2024-05-02</when></TimeStamp>')), track);
+    const { model } = open(kml(placemark('Museum', 2.1, '<TimeStamp><when>2024-05-02</when></TimeStamp>')), walk);
     const { startMs, stopMs, recorded } = model.timeline;
     expect(recorded).toBe(true);
     const labels = rulerLabels(model.memories, startMs, stopMs, 600, undefined, 'Europe/Paris', recorded).map((mark) => mark.label);

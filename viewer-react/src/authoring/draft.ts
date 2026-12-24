@@ -41,9 +41,14 @@ export const shapeWord = (type?: string): string => (type && SHAPE_WORD[type]) |
  *  click away (see `NoteCard`, docked the same way a place or a memory is). */
 export const NOTE_LABEL_MAX_CHARS = 20;
 
+/** Chinese, Japanese and Korean letters, which are as wide as two of the others. */
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
+
 export function cropNoteLabel(text: string, most = NOTE_LABEL_MAX_CHARS): string {
   const letters = [...text]; // An emoji takes two places in a text, and must not be cut in half.
-  return letters.length > most ? `${letters.slice(0, most).join('').trimEnd()}…` : text;
+  let width = 0;
+  const end = letters.findIndex((letter) => (width += WIDE.test(letter) ? 2 : 1) > most);
+  return end < 0 ? text : `${letters.slice(0, end).join('').trimEnd()}…`;
 }
 
 /**

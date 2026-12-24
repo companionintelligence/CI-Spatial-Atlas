@@ -86,8 +86,8 @@ export function adjacentMemory(memories: AtlasMemory[], ms: number, id: string |
   const ordered = memories.filter(canLocate).sort(byTime);
   const index = ordered.findIndex(m => m.id === id && (m.undated || m.timeMs === ms));
   if (index >= 0) return ordered[index + dir] ?? ordered[index];
-  // Where nothing has a date, there is no "now" to go on from.
-  return dir === 1 ? ordered.find(m => m.timeMs > ms) ?? ordered.at(ordered[0]?.undated ? 0 : -1)
+  // What has no date comes after everything that has one.
+  return dir === 1 ? ordered.find(m => m.timeMs > ms || m.undated) ?? ordered.at(-1)
     : ordered.reverse().find(m => m.timeMs < ms) ?? ordered.at(-1);
 }
 

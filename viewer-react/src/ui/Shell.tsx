@@ -38,7 +38,8 @@ export function Rail({
    *  (coming soon)" button was removed below. */
   canPresent: boolean;
   importedCount: number;
-  onDraw: () => void;
+  /** Without the map there is nothing to draw on. */
+  onDraw?: () => void;
   /** Armed state, so the rail shows a tool is live — a drawing mode that looks
    *  identical to browsing is how people lose a click. */
   drawing: boolean;
@@ -88,10 +89,8 @@ export function Rail({
     ...(onPeople ? [{ label: 'People', Icon: PeopleIcon, onClick: onPeople, active: peopleOpen }] : []),
     ...(canPresent ? [{ label: 'Play guided journey', Icon: SlidesIcon, onClick: onPresent }] : []),
     ...(interopEnabled ? [{ label: 'Import & export', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
-    ...(authoring ? [
-      { label: drawing ? 'Stop drawing' : 'Draw on the globe', Icon: PencilIcon, onClick: onDraw, active: drawing },
-      { label: 'Scenes', Icon: CameraIcon, onClick: onScenes, active: scenesOpen, badge: sceneCount },
-    ] : []),
+    ...(authoring && onDraw ? [{ label: drawing ? 'Stop drawing' : 'Draw on the globe', Icon: PencilIcon, onClick: onDraw, active: drawing }] : []),
+    ...(authoring ? [{ label: 'Scenes', Icon: CameraIcon, onClick: onScenes, active: scenesOpen, badge: sceneCount }] : []),
     ...(myMap ? [myMap.open
       ? { label: 'View the sample journey', Icon: PlaneIcon, onClick: () => myMap.show(false) }
       : { label: 'My own map', Icon: PinIcon, onClick: () => myMap.show(true) }] : []),

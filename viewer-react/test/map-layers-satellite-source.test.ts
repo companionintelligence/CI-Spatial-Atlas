@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { byMouse } from '../src/ui/keyboardPlace.js';
 import { MapLayers } from '../src/ui/MapLayers.js';
 import type { SatelliteSource } from '../src/renderers/openMaps.js';
-import { all, mount } from './mount.js';
+import { all, mount, settle } from './mount.js';
 
 vi.mock('../src/ui/keyboardPlace.js', { spy: true });
 
@@ -101,7 +101,7 @@ describe('the keyboard in the menu', () => {
     page.children[0]!.querySelector = (name) => button(name.slice(1)) ?? button(`lay-row ${name.slice(1)}`);
     for (const [pressed, there] of [['lay-row offline-entry', 'offline-back'], ['offline-back', 'lay-row offline-entry']] as const) {
       button(pressed).props.onClick();
-      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      await settle();
       const focus = vi.spyOn(button(there), 'focus');
       for (const then of frames.splice(0)) then();
       expect(focus).toHaveBeenCalledOnce();

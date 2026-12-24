@@ -50,6 +50,12 @@ describe('a date without an hour', () => {
     expect(deriveModel(mapOf(walk)).memories.map((m) => m.title)).toEqual(['Station', 'Museum', 'Dinner']);
   });
 
+  it('is still its own where the clock of the story ends before it', () => {
+    const timeline = { start: '2024-05-01T00:00:00Z', stop: '2024-05-03T00:00:00Z' };
+    expect(cards(mapOf([pin('Dinner', '2024-05-03T18:00:00Z'), pin('Train home', '2024-05-04T07:30:00Z'), pin('Reunion', '2024-06')], { timeline })))
+      .toEqual(['Dinner: May 3, 2024 · 7:00 PM', 'Train home: May 4, 2024 · 8:30 AM', 'Reunion: Jun 2024']);
+  });
+
   it('is found by the day on its card, and so is a time', () => {
     const [day, evening] = deriveModel(mapOf([
       pin('Bridge', '2024-05-01', CITIES['San Francisco']), pin('Dinner', '2024-05-18T03:00:00Z', CITIES['San Francisco']),

@@ -5,7 +5,7 @@ import type { Story } from '@companion-atlas/story';
 import { afterEach, expect, it, vi } from 'vitest';
 import { deriveModel } from '../src/model/atlasModel.js';
 import { TimeMachine } from '../src/ui/TimeMachine.js';
-import { all, mount, words, type Node } from './mount.js';
+import { all, mount, settle, words, type Node } from './mount.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,7 +39,7 @@ function bar({ width, text, height }: { width: number; text: number; height: num
   }));
   for (const changed of watchers) changed();
   const labels = () => all(page, 'span').filter((span) => span.props.className === 'time-tick').map(words);
-  return { labels, style, unmount, settle: () => new Promise((resolve) => { setTimeout(resolve, 20); }) };
+  return { labels, style, unmount };
 }
 
 it('tells the page how tall it is, for as long as it is there', () => {
@@ -52,10 +52,10 @@ it('tells the page how tall it is, for as long as it is there', () => {
 
 it('leaves out a label that large words would push into the next', async () => {
   const usual = bar({ width: 300, text: 11.5, height: 96 });
-  await usual.settle();
+  await settle();
   expect(usual.labels()).toEqual(['8:00 AM UTC', '8:35 AM', '9:10 AM']);
   const large = bar({ width: 300, text: 23, height: 141 });
-  await large.settle();
+  await settle();
   expect(large.labels()).toEqual(['8:00 AM', '9:10 AM']);
 });
 

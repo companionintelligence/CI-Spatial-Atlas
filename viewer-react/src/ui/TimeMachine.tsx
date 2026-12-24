@@ -232,7 +232,7 @@ export function TimeMachine({
   const last = stops.at(-1);
   const selected = activeMemory && (activeMemory.undated || activeMemory.timeMs === ms) && canLocate(activeMemory) ? activeMemory : null;
   const prev = first && (selected ? first.id !== selected.id : first.timeMs < ms);
-  const next = last && (selected ? last.id !== selected.id : last.timeMs > ms || noDates);
+  const next = last && (selected ? last.id !== selected.id : last.timeMs > ms || last.undated);
   const closePicker = () => {
     setJumpOpen(false);
     if (!byMouse()) opener.current?.focus({ preventScroll: true });

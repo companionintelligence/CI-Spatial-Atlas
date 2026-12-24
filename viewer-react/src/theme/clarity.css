@@ -892,7 +892,7 @@
   /* Keys that a touch screen doesn't have. */
   .atlas-app kbd { display: none; }
 }
-/* These links lie right below each other. A low window has no room for more. */
-@media (pointer: coarse) and (min-height: 640px), (hover: none) and (min-height: 640px) {
-  .route-intro .browse-moments { min-height: 36px; }
+/* These links lie right below each other. A phone held sideways has no room for more. */
+@media (pointer: coarse), (hover: none) {
+  @container atlas (height >= 18.5lh) { .route-intro .browse-moments { min-height: 36px; } }
 }

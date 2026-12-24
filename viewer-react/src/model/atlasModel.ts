@@ -335,11 +335,11 @@ export function deriveModel(story: Story): AtlasModel {
       id: x.id,
       title: x.title ?? `Memory ${scenes.length + i + 1}`,
       narrative: x.description,
-      timeMs: Math.min(x.ms, stopMs),
+      timeMs: x.ms === Infinity ? stopMs : x.ms,
       timeEstimated: x.timeEstimated,
       undated: x.ms === Infinity || undefined,
       day: x.day,
-      ...solarLocal(Math.min(x.ms, stopMs), x.lon),
+      ...solarLocal(x.ms === Infinity ? stopMs : x.ms, x.lon),
       lat: x.lat,
       lon: x.lon,
       // Left undefined when the source gave no place, rather than falling back

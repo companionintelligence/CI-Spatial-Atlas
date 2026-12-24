@@ -160,7 +160,11 @@ describe('a key while a shape is being drawn', () => {
   class Element { constructor(readonly button: boolean) {} closest() { return this.button ? this : null; } }
   beforeEach(() => {
     panel = null;
-    Object.assign(g.document as object, { querySelector: () => panel });
+    // Cesium keeps its hidden box of credits in the page: a dialog that is always there.
+    const credits = '[role="dialog"]:not(.cesium-credit-lightbox)';
+    Object.assign(g.document as object, {
+      querySelector: (selector: string) => (selector.replace(credits, '').includes('[role="dialog"]') ? {} : panel),
+    });
     g.Element = Element;
     controller.setMode('line');
     click(0, 0);

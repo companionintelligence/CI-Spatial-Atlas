@@ -141,6 +141,8 @@ describe('the time range of a story', () => {
       .toEqual({ start: '2024-02-01T11:00:00.000Z', stop: '2024-02-29T18:00:00.000Z' });
     const midnight = { start: '2024-05-01T00:00:00Z', stop: '2024-05-10T00:00:00Z' };
     expect(timelineBounds(story(midnight, '2024-05-10', '2024-05-11'))).toEqual({ ...midnight, stop: '2024-05-10T18:00:00.000Z' });
+    // An exact end is one, also at midnight.
+    expect(timelineBounds(story(midnight, '2024-05-10T19:30:00Z'))).toEqual(midnight);
   });
 
   it('has its own hours when it names them without a time zone', () => {
@@ -148,6 +150,13 @@ describe('the time range of a story', () => {
     const hours = { start: '2024-05-01T09:00:00', stop: '2024-05-01 18:00' };
     expect(timelineBounds(story(hours, '2024-05-01T12:00:00Z')))
       .toEqual({ start: '2024-05-01T09:00:00.000Z', stop: '2024-05-01T18:00:00.000Z' });
+  });
+
+  it('comes from what is on the map where the story ends before it begins', () => {
+    const times = ['2026-07-01T01:00:00Z', '2026-07-01T05:00:00Z', '2026-06-30T23:00:00Z'];
+    expect(timelineBounds(story({ start: '2026-07-01T01:00:00Z', stop: '2026-06-30T23:00:00Z', multiplier: 600 }, ...times)))
+      .toEqual({ start: '2026-06-30T23:00:00.000Z', stop: '2026-07-01T05:00:00.000Z' });
+    expect(timelineBounds(story({ start: '2026-07', stop: '2026-06' }))).toEqual({ start: '2026-01-01T00:00:00Z', stop: '2026-01-01T00:00:00Z' });
   });
 
   it('comes from what is on the map where the story has no real date', () => {

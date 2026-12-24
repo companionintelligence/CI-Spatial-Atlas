@@ -171,10 +171,11 @@ export function timelineBounds(story: StoryT): { start: string; stop: string } {
     return new Date(near.reduce((a, b) => pick(a, b))).toISOString();
   };
   const exact = (text: string): string => (WALL_TIME.test(text) ? new Date(instantMs(text)).toISOString() : text);
-  return {
-    start: isInstant(start) ? exact(start) : bound(start, Math.min),
-    stop: !isInstant(stop) ? bound(stop, Math.max) : lastDay > end ? new Date(lastDay).toISOString() : exact(stop),
-  };
+  const from = isInstant(start) ? exact(start) : bound(start, Math.min);
+  const to = !isInstant(stop) ? bound(stop, Math.max) : lastDay > end ? new Date(lastDay).toISOString() : exact(stop);
+  // Atlas itself composed clocks that end before they begin, from times with and without a time zone.
+  if (story.timeline && instantMs(to) < instantMs(from)) return timelineBounds({ ...story, timeline: undefined });
+  return { start: from, stop: to };
 }
 
 /** Collapse either camera form into one carrying `location`. */

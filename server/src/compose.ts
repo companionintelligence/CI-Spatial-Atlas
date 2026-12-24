@@ -3,7 +3,7 @@
  * narrative. Used by the `atlas_auto_compose` MCP tool and the REST endpoint.
  */
 
-import { normalizeCamera, resolveInstant, sceneHighlightIds } from '@companion-atlas/story';
+import { normalizeCamera, resolveInstant, sceneHighlightIds, wallTime } from '@companion-atlas/story';
 
 import type { MediaItem, Scene, Story } from './schema.js';
 
@@ -18,7 +18,7 @@ const instantOf = (item: LocatedMedia) => resolveInstant(item.capturedAt, item.l
 /** When a scene begins and when it ends, in the words of the story. */
 function edgesOf({ time, camera }: Scene): { text: string; ms: number }[] {
   const lon = normalizeCamera(camera)?.location?.lon;
-  return (typeof time === 'string' ? [time] : [time?.start, time?.stop]).flatMap((text) => {
+  return (typeof time === 'string' ? [time] : Object.values(time ?? {})).flatMap((text) => {
     const ms = resolveInstant(text, lon);
     return text && Number.isFinite(ms) ? [{ text, ms }] : [];
   });
@@ -53,6 +53,8 @@ export function composed(story: Pick<Story, 'scenes' | 'media'>): Partial<Pick<S
   const edges = scenes.flatMap(edgesOf).sort((a, b) => a.ms - b.ms);
   // One date is no span to play, so the story then keeps the clock it has.
   if (edges.length < 2) return { scenes };
+  // A time without a time zone is read at its place, which only the viewer can do. It finds the clock itself then.
+  if (edges.some(({ text }) => wallTime(text) !== undefined)) return { scenes, timeline: undefined };
   return { scenes, timeline: { start: edges[0]!.text, stop: edges.at(-1)!.text, multiplier: 600, loop: true } };
 }
 

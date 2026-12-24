@@ -48,6 +48,25 @@ describe('composed', () => {
     expect(compose([photo('a', { capturedAt: '2026-03-11' })], [undated])).not.toHaveProperty('timeline');
   });
 
+  it('reads every way to write the time of a scene', () => {
+    const photos = [photo('a', { capturedAt: '2026-01-05T09:00:00Z' }), photo('b', { capturedAt: '2026-01-06T09:00:00Z' })];
+    const clock = (time: Scene['time']) => compose(photos, [{ id: 'mine', title: 'Mine', time }]).timeline;
+    expect(clock({ at: '2026-01-01T09:00:00Z' })).toMatchObject({ start: '2026-01-01T09:00:00Z', stop: '2026-01-06T09:00:00Z' });
+    expect(clock({ start: '2026-01-05T08:00:00Z', end: '2026-01-09T09:00:00Z' }))
+      .toMatchObject({ start: '2026-01-05T08:00:00Z', stop: '2026-01-09T09:00:00Z' });
+  });
+
+  it('leaves the clock to the viewer when a time has no time zone', () => {
+    const tokyo = { location: { lat: 35.68, lon: 139.77 } };
+    const photos = [photo('a', { ...tokyo, capturedAt: '2026-07-01T01:00:00Z' }), photo('b', { ...tokyo, capturedAt: '2026-07-01T05:00:00Z' })];
+    // Eight in the morning in Tokyo is before both, and eight in the evening in UTC after them.
+    const breakfast: Scene = { id: 'mine', title: 'Breakfast', time: '2026-07-01T08:00:00', camera: tokyo };
+    const story = { media: photos, scenes: [breakfast], timeline: { start: '2026-07-01T01:00:00Z', stop: '2026-07-01T05:00:00Z' } };
+    const after = JSON.parse(JSON.stringify({ ...story, ...composed(story) }));
+    expect(after).not.toHaveProperty('timeline');
+    expect(after.scenes).toHaveLength(3);
+  });
+
   it('gives no second scene to a photo that is in a written one', () => {
     const scenes = compose([photo('a'), photo('b'), photo('c'), photo('d')], [
       { id: 'one', title: 'One', mediaIds: ['a'] },

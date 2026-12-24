@@ -427,6 +427,25 @@ describe('who a KML layer lets follow the view', () => {
     }
     load.mockRestore();
   });
+
+  it('is one from an older Atlas as soon as they add it again', () => {
+    const load = vi.spyOn(Cesium.KmlDataSource, 'load').mockReturnValue(new Promise(() => {}));
+    const viewer = {
+      scene: { requestRender: vi.fn(), camera: {}, canvas: {} },
+      imageryLayers: new Cesium.ImageryLayerCollection(),
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      creditDisplay: { addStaticCredit: vi.fn() },
+      isDestroyed: () => false,
+    } as unknown as Cesium.Viewer;
+    const scene = createLayerScene(viewer);
+    const kept = layer({ id: 'buses', format: 'kml', url: 'https://example.test/buses.kml' });
+    scene.sync([kept]);
+    scene.sync([{ ...kept, opacity: 0.5 }]);
+    scene.sync([{ ...kept, addedByUser: true }]);
+    scene.sync([{ ...kept, addedByUser: true }]);
+    expect(load.mock.calls.map(([, options]) => 'camera' in (options as object))).toEqual([false, true]);
+    load.mockRestore();
+  });
 });
 
 describe('credits', () => {

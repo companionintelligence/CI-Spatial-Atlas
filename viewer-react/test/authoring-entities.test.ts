@@ -174,6 +174,14 @@ describe('markers and notes', () => {
     expect(cropNoteLabel(`${'x'.repeat(NOTE_LABEL_MAX_CHARS - 1)}🏖🏖`)).toBe(`${'x'.repeat(NOTE_LABEL_MAX_CHARS - 1)}🏖…`);
   });
 
+  it('counts letters that are twice as wide for two', () => {
+    expect(cropNoteLabel('浅草寺の朝の静けさ。')).toBe('浅草寺の朝の静けさ。');
+    expect(cropNoteLabel('浅草寺の朝の静けさと鐘の音')).toBe('浅草寺の朝の静けさと…');
+    expect(cropNoteLabel('Asakusa 浅草寺の朝の静けさ')).toBe('Asakusa 浅草寺の朝の…');
+    expect(cropNoteLabel('경복궁에서 보낸 가을날 오후')).toBe('경복궁에서 보낸 가을…');
+    expect(cropNoteLabel('Αθήνα, Парк, القاهرة')).toBe('Αθήνα, Парк, القاهرة');
+  });
+
   it('leaves the story’s own entity types to the CZML layer', () => {
     // Drawing a photo here too would put every located memory on the globe
     // twice — the exact duplication `CesiumStoryViewer` filters CZML to avoid.

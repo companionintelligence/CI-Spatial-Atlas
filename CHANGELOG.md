@@ -92,7 +92,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Numbers that cannot be right no longer stop the map: a height of 1e15 meters, a view from absurdly far away, a picture overlay whose north lies below its south, or a story with its places in meters instead of degrees.
 - When the map cannot run, as in a browser without WebGL, you can carry on without it. The lists, the search, the scrapbook and the slides still work, and a layer that stops the map can be turned off there. A layer that is off is not loaded.
 - Names in Arabic, Hebrew, Persian and Urdu run from right to left on the globe, and the letters of Arabic, Hindi, Khmer and Burmese join as they should. They stood backwards or came apart.
-- The name of the memory that you chose is cut after 40 characters on the globe. A longer one ran off both sides of a phone. The card has all of it.
+- The name of the memory that you chose is cut after 40 characters on the globe, or after 20 in Chinese, Japanese and Korean, whose characters are twice as wide. A longer one ran off both sides of a phone. The card has all of it.
 - Opening a second file no longer makes the lines and areas of the first one disappear.
 - Areas from files and shared stories have their outline, in its color and width, and around their holes too. It was missing or as thin as a hair.
 - The dot of a long flight stays on its line. It cut through the Earth.
@@ -224,7 +224,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - An Atlas server that has a Memory key of its own (`CI_MEMORY_API_KEY`) no longer uses it for the requests of people who signed in. Without a sign-in service set, the server answers only the computer it runs on, unless `HOST` says otherwise.
 - After "Show my location", Atlas does not remember a map view near you.
 - The pages run only the scripts that come with Atlas. The website sends security headers on every page, and asks Cloudflare not to add its measurement script.
-- A map layer that comes with a story or a file is not told where you look. Only one that you add yourself can follow the view.
+- A KML layer that comes with a story or a file is not told where you look. Only one that you add yourself can follow the view.
 - Cesium 1.148.1 (DOMPurify 3.5.1) and Vite 7.3.8.
 
 ### Releases

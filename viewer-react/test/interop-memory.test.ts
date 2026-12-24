@@ -207,6 +207,19 @@ describe('importFilteredMemory', () => {
     expect(stats).toMatchObject({ media: 2, markers: 3, stories: 1 });
   });
 
+  it('reads a place without a time zone, as Atlas saved it until 0.3.4, at that place', async () => {
+    const position = { lat: 48.8566, lon: 2.3522 };
+    const dinner: Item = { id: 'dinner', type: 'marker', title: 'Dinner', position, time: '2024-05-01T20:00:00' };
+    mem = await startFakeMemory({
+      events: [markerEvent(1, {
+        sourceSystem: 'companion-atlas', eventType: 'atlas-media', sourceId: 'local:dinner', startTime: '2024-05-01T20:00:00.000Z',
+        locationCoordinates: { type: 'Point', coordinates: [position.lon, position.lat] }, metadata: { atlas: 'media', item: dinner },
+      })],
+    });
+    const outcome = await importFilteredMemory({ url: mem.url }, draft());
+    expect(outcome.ok && outcome.result.story.items).toMatchObject([{ id: 'dinner', time: '2024-05-01T18:00:00.000Z' }]);
+  });
+
   it('reports every phase as it goes, with counts', async () => {
     mem = await startFakeMemory({
       events: [photoEvent(1), markerEvent(2)],

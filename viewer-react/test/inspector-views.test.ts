@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryInspector } from '../src/ui/MemoryInspector.js';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
-import { all, mount, words } from './mount.js';
+import { all, mount, settle, words } from './mount.js';
 
 const visit: AtlasMemory = {
   id: 'visit', title: 'A walk in the park', timeMs: 0, gradient: '',
@@ -73,7 +73,7 @@ describe('the keyboard in a card that changes', () => {
   afterEach(() => vi.unstubAllGlobals());
   /** Lets React draw, then runs what waits for the next frame. */
   const frames: (() => void)[] = [];
-  const next = async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); for (const then of frames.splice(0)) then(); };
+  const next = async () => { await settle(); for (const then of frames.splice(0)) then(); };
 
   function open() {
     vi.stubGlobal('requestAnimationFrame', (then: () => void) => frames.push(then));
@@ -121,7 +121,7 @@ describe('the keyboard in a card that changes', () => {
       ['Cancel', 'Draft a scrapbook caption'],
     ] as const) {
       button(pressed).props.onClick();
-      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      await settle();
       const there = button(inItsPlace);
       there.focus = vi.fn();
       await next();

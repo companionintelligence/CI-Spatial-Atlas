@@ -74,6 +74,11 @@ export function mount(element: ReactElement): { page: Node; unmount: () => void 
   return { page, unmount: () => show(null) };
 }
 
+/** Waits until React has drawn a change. On a busy computer one timer can come before it. */
+export async function settle(): Promise<void> {
+  for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setTimeout(() => setImmediate(resolve)); });
+}
+
 /** Runs a hook alone. As on the development server, where React runs every effect of a new page twice. */
 export function use<T>(hook: () => T): { current: () => T; unmount: () => void } {
   let latest: T;
