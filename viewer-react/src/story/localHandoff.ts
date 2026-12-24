@@ -8,6 +8,7 @@
  */
 import { loadStory, type Story } from '@companion-atlas/story';
 import { historyDraftScope } from '../auth/historyGrant.js';
+import type { ImportedFile } from '../interop/importFile.js';
 import { resumeKey } from './resume.js';
 import type { MemorySource } from '../memory/client.js';
 import type { StorySource } from './useStory.js';
@@ -18,12 +19,14 @@ const MARKER_KEY = 'companion-atlas:local-handoff:v1';
 const MAX_BYTES = 64 * 1024 * 1024;
 const LIFETIME_MS = 8 * 60 * 60 * 1000;
 
-interface Marker {
-  id: string; scope: string; expiresAt: number;
+interface Marker { id: string; scope: string; expiresAt: number }
+interface StoredStory extends Marker {
+  story: Story;
   /** It is a journey as somebody saved it, so it keeps its own words. */
   saved?: boolean;
+  /** Files that were opened over a story and that nothing else keeps. The headset has them within the story, the way back as they are. */
+  files?: ImportedFile[];
 }
-interface StoredStory extends Marker { story: Story }
 
 export function localHandoffScope(baseStory: Story, source: StorySource, memory?: MemorySource | null): string {
   if (source === 'memory' && memory) {
@@ -98,12 +101,10 @@ function getRecord(id: string): Promise<StoredStory | null> {
   }));
 }
 
-/** Whether the story that this tab handed over was a saved journey. */
-export const handedOverSaved = (): boolean => marker()?.saved === true;
-
 /** Called only when the user chooses View in VR, before navigating. */
 export async function writeLocalHandoff(
-  baseStory: Story, source: StorySource, story: Story, memory?: MemorySource | null, saved = false,
+  baseStory: Story, source: StorySource, story: Story, memory?: MemorySource | null,
+  more: Pick<StoredStory, 'saved' | 'files'> = {},
 ): Promise<void> {
   const encoded = JSON.stringify(story);
   if (new Blob([encoded]).size > MAX_BYTES) {
@@ -115,14 +116,15 @@ export async function writeLocalHandoff(
     id: prior?.id ?? crypto.randomUUID(),
     scope,
     expiresAt: Date.now() + LIFETIME_MS,
-    ...(saved ? { saved } : {}),
   };
-  await changeRecords((store) => { store.put({ ...next, story } satisfies StoredStory); });
+  // Memory brings the saved ones again, and nothing could be read from those with an error.
+  const files = more.files?.filter((file) => !file.saved && !file.error);
+  await changeRecords((store) => { store.put({ ...next, ...more, files, story } satisfies StoredStory); });
   sessionStorage.setItem(MARKER_KEY, JSON.stringify(next));
 }
 
 /** Returns null when this tab has no handoff for the loaded base story. */
-export async function readLocalHandoff(baseStory: Story, source: StorySource, memory?: MemorySource | null): Promise<Story | null> {
+export async function readLocalHandoff(baseStory: Story, source: StorySource, memory?: MemorySource | null): Promise<StoredStory | null> {
   const pending = marker();
   if (!pending || pending.scope !== localHandoffScope(baseStory, source, memory)) return null;
   if (pending.expiresAt <= Date.now()) {
@@ -133,7 +135,7 @@ export async function readLocalHandoff(baseStory: Story, source: StorySource, me
   if (!record || record.scope !== pending.scope || record.expiresAt !== pending.expiresAt) {
     throw new Error('The local VR handoff could not be read. Open the flat Atlas and choose View in VR again.');
   }
-  return loadStory(record.story);
+  return { ...record, story: loadStory(record.story) };
 }
 
 /** End this tab's handoff and delete its copy. Settles whatever happens, so callers need not wait. */

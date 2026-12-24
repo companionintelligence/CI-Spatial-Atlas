@@ -17,11 +17,18 @@ const instantOf = (item: LocatedMedia) => resolveInstant(item.capturedAt, item.l
 
 const viewOf = ({ lat, lon }: LocatedMedia['location']) => ({ location: { lat, lon }, pitch: -40, range: 2600 });
 
-/** A scene that names media but no camera looks at the first of them that has a place. */
-export function framed(scene: Scene, media: MediaItem[]): Scene {
+type Places = Map<string, MediaItem['location']>;
+const placesOf = (media: MediaItem[]): Places => new Map(media.map((item) => [item.id, item.location]));
+
+/**
+ * A scene that names media but no camera looks at the first of them that has a place. A story can hold tens
+ * of thousands of media and a scene as many names, so it takes the media in once and does not search them.
+ */
+export function framed(scene: Scene, media: MediaItem[], places?: Places): Scene {
   if (scene.camera) return scene;
+  places ??= placesOf(media);
   for (const id of sceneHighlightIds(scene)) {
-    const location = media.find((item) => item.id === id)?.location;
+    const location = places.get(id);
     if (location) return { ...scene, camera: viewOf(location) };
   }
   return scene;
@@ -38,7 +45,8 @@ export function composed(story: Pick<Story, 'scenes' | 'media'>): Partial<Pick<S
   const located = story.media.filter((item): item is LocatedMedia => !!item.location);
   if (located.length === 0) return {};
 
-  const written = story.scenes.flatMap((scene) => (MADE_HERE.test(scene.id) ? [] : framed(scene, story.media)));
+  const places = placesOf(story.media);
+  const written = story.scenes.flatMap((scene) => (MADE_HERE.test(scene.id) ? [] : framed(scene, story.media, places)));
   const shown = new Set(written.flatMap(sceneHighlightIds));
   const ordered = located.filter((item) => !shown.has(item.id)).sort((a, b) => instantOf(a) - instantOf(b));
   const made = ordered.map((item, i): Scene => ({

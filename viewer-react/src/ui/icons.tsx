@@ -142,3 +142,5 @@ export const TrashIcon = (p: P) => (
 export const UploadIcon = (p: P) => (
   <svg {...S(p)}><path d="M12 16V5" /><path d="m8 9 4-4 4 4" /><path d="M5 20h14" /></svg>
 );
+export const ArrowIcon = (p: P) => <svg {...S({ ...p, strokeWidth: 2 })}><path d="M4 12h16M13 5l7 7-7 7" /></svg>;
+export const EnlargeIcon = (p: P) => <svg {...S({ ...p, strokeWidth: 2 })}><path d="M14 4h6v6M20 4 4 20M10 20H4v-6" /></svg>;

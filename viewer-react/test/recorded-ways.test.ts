@@ -54,6 +54,11 @@ describe('the way that a recording shows', () => {
     // Something else that was recorded at the same time does not go on with it.
     const dog = track('dog', [[10, -122.5, 37.75], [40, -122.52, 37.75]]);
     expect(recordedWays(story(before, dog))(start, stop('pond', 40, -122.52, 37.75))).toBe(false);
+    // Nor does a friend's walk between the two parts end this one.
+    const friend = track('friend', [[40, -122.4, 37.8], [60, -122.41, 37.8]]);
+    const both = recordedWays(story(before, friend, after));
+    expect([both(start, home), both(start, lunch), both(lunch, home)]).toEqual([true, true, true]);
+    expect(both(start, stop('friend', 60, -122.41, 37.8))).toBe(false);
   });
 
   it('is known between stops without a date that it came by', () => {

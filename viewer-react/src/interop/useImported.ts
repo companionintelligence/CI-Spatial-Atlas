@@ -33,6 +33,8 @@ export interface ImportedState {
   files: ImportedFile[];
   add: (files: ImportedFile[]) => void;
   removeFile: (file: ImportedFile) => void;
+  /** These files went to their Companion Memory, so closing Atlas loses nothing. */
+  markSaved: (files: readonly ImportedFile[]) => void;
   /** False until the files kept on this device are back. */
   ready: boolean;
 }
@@ -90,13 +92,18 @@ export function useImported(kept = false): ImportedState {
     if (kept) void dropFile(file);
   }, [kept]);
 
+  const markSaved = useCallback((saved: readonly ImportedFile[]) => {
+    const keys = new Set(saved.map((f) => f.key));
+    setFiles((prev) => prev.map((f) => keys.has(f.key) ? { ...f, saved: true } : f));
+  }, []);
+
   const items = useMemo(() => files.flatMap((f) => f.items), [files]);
   const layers = useMemo(() => files.flatMap((f) => f.layers ?? []), [files]);
 
   const ready = !kept || restored;
 
-  return useMemo(() => ({ items, layers, files, add, removeFile, ready }),
-    [items, layers, files, add, removeFile, ready]);
+  return useMemo(() => ({ items, layers, files, add, removeFile, markSaved, ready }),
+    [items, layers, files, add, removeFile, markSaved, ready]);
 }
 
 /** What one file brings to a map. The items of a story include its media. */
@@ -128,8 +135,9 @@ export function resolveImportedStory(
   mine = false,
 ) {
   const read = files.filter((file) => !file.error);
-  const hasLocalFiles = read.some(({ items, layers, story }) =>
+  const local = read.filter(({ items, layers, story }) =>
     items.length || layers?.length || story?.scenes.length || story?.media?.length);
+  const hasLocalFiles = local.length > 0;
   const usingLocalStory = sample && (hasLocalFiles || mine);
 
   const taken = base && !usingLocalStory ? idsOf([...base.items ?? [], ...base.media ?? []], base.scenes) : idsOf();
@@ -147,6 +155,7 @@ export function resolveImportedStory(
     /** How many of the files are stories. */
     stories: parts.filter((part) => part.story).length,
     hasLocalFiles,
+    unsavedFiles: local.some((file) => !file.saved),
     usingLocalStory,
   };
 }

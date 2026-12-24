@@ -133,6 +133,8 @@
 .time-rate select:disabled { opacity: 0; }
 .time-rate:has(:disabled) { opacity: .46; }
 .time-rate svg { width: 14px; color: var(--deck-muted); }
+.time-rate .time-way { color: inherit; }
+.time-rate .time-way.is-back { transform: scaleX(-1); }
 .time-deck .time-sun {
   grid-area: light;
   color: var(--deck-muted);

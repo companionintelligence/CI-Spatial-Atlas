@@ -57,6 +57,8 @@ export interface ImportedFile {
   text?: string;
   /** It belongs to a map kept on this device, and this device could not keep it. */
   notKept?: boolean;
+  /** What it brought is in their Companion Memory. */
+  saved?: boolean;
 }
 
 export interface ImportResult {

@@ -4,8 +4,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Story } from '@companion-atlas/story';
 import {
-  clearLocalHandoff, dropExpiredHandoffs, handedOverSaved, localHandoffScope, readLocalHandoff, writeLocalHandoff,
+  clearLocalHandoff, dropExpiredHandoffs, localHandoffScope, readLocalHandoff, writeLocalHandoff,
 } from '../src/story/localHandoff.js';
+import { importText } from '../src/interop/importFile.js';
 import { TopBar } from '../src/ui/Shell.js';
 
 const base: Story = {
@@ -61,12 +62,20 @@ describe('the copy made for the headset view', () => {
   });
 
   it('says whether it was a saved journey, whose words are its own', async () => {
-    await writeLocalHandoff(base, 'story', base, null, true);
-    expect([await readable(tab), handedOverSaved()]).toEqual([true, true]);
+    await writeLocalHandoff(base, 'story', base, null, { saved: true });
+    expect((await readLocalHandoff(base, 'story'))?.saved).toBe(true);
     await writeLocalHandoff(base, 'story', base);
-    expect([await readable(tab), handedOverSaved()]).toEqual([true, false]);
-    await clearLocalHandoff();
-    expect(handedOverSaved()).toBe(false);
+    expect((await readLocalHandoff(base, 'story'))?.saved).toBeUndefined();
+  });
+
+  it('has the files that were open over a linked story, which nothing else keeps', async () => {
+    const beach = importText('surf.kml', '<kml><Placemark><name>Surf spot</name><Point><coordinates>2,1</coordinates></Point></Placemark></kml>');
+    expect(beach.items).toHaveLength(1);
+    const inMemory = { ...importText('pier.kml', '<kml/>'), saved: true };
+    const broken = importText('photos.zip', 'not a map');
+    expect(broken.error).toBeTruthy();
+    await writeLocalHandoff(base, 'story', { ...base, items: beach.items }, null, { files: [beach, inMemory, broken] });
+    expect((await readLocalHandoff(base, 'story'))?.files).toEqual([beach]);
   });
 
   it('is deleted when the person leaves the headset view, not only hidden from this tab', async () => {

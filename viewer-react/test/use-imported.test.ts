@@ -7,7 +7,7 @@ import { importText, type ImportedFile } from '../src/interop/importFile.js';
 import { useImported, type ImportedState } from '../src/interop/useImported.js';
 import { keepFile, keptFiles, leaveFilesOut, leftOutFiles } from '../src/story/myMap.js';
 import { AppErrorBoundary } from '../src/ui/AppStopped.js';
-import { mount, words } from './mount.js';
+import { mount, settle, use, words } from './mount.js';
 import { storeAsBefore } from './stored-files.js';
 
 const ride = (title: string) => `<gpx><trk><name>${title}</name><trkseg>
@@ -43,6 +43,15 @@ function openMap() {
 /** Longer than the usual second, for a busy machine. */
 const until = (check: () => unknown) => vi.waitFor(check, 20_000);
 const ready = (map: ReturnType<typeof openMap>) => until(() => expect(map.files.ready).toBe(true));
+
+it('knows which of the opened files are in their Memory', async () => {
+  const map = use(() => useImported());
+  map.current().add([opened(FIRST), opened(SECOND)]);
+  await settle();
+  map.current().markSaved(map.current().files.slice(0, 1));
+  await settle();
+  expect(map.current().files.map((file) => file.saved)).toEqual([true, undefined]);
+});
 
 it('brings an uploaded photo back as a photo, not as a story named after its file', async () => {
   const photo: ImportedFile = { fileName: 'pier.jpg', format: 'media', items: [{

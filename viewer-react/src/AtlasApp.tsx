@@ -29,7 +29,7 @@ import { DEFAULT_BASEMAP } from './renderers/basemaps.js';
 import { satelliteTiles, type SatelliteSource } from './renderers/openMaps.js';
 import { useViewInAR } from './renderers/useViewInAR.js';
 import { probeXRSupport, type XRLike } from './renderers/rendererForDevice.js';
-import { clearLocalHandoff, handedOverSaved, localHandoffScope, readLocalHandoff, writeLocalHandoff } from './story/localHandoff.js';
+import { clearLocalHandoff, localHandoffScope, readLocalHandoff, writeLocalHandoff } from './story/localHandoff.js';
 
 const buildEnv = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 const buildingsAvailable = Boolean(
@@ -227,7 +227,7 @@ export function AtlasApp() {
     const found = memImport?.story ?? (source === 'memory' ? loadedStory : null);
     return found && withoutDrawn(found, readItems(memory?.url ?? null));
   }, [memImport, source, loadedStory, memory?.url]);
-  const { baseStory, importedItems, stories, hasLocalFiles, usingLocalStory } = useMemo(
+  const { baseStory, importedItems, stories, hasLocalFiles, unsavedFiles, usingLocalStory } = useMemo(
     () => resolveImportedStory(memoryStory ?? loadedStory, isSample && !memImport, imported.files, onMyMap),
     [memoryStory, loadedStory, isSample, memImport, imported, onMyMap],
   );
@@ -420,6 +420,8 @@ export function AtlasApp() {
   const [journalOpen, setJournalOpen] = useState(false);
   const [cleanView, setCleanView] = useState(false);
   const reachedEnd = useRef(false);
+  /** The globe has been on the screen. Taking it off again would start another one from nothing. */
+  const shown = useRef(false);
   const positionKey = story && !chrome.embedded && !journey && !hasLocalFiles && !memImport
     ? resumeKey(memory?.url ?? (displaySample ? 'demo' : 'story'), story.id) : null;
   const restoring = useRef(false);
@@ -1054,23 +1056,29 @@ export function AtlasApp() {
 
   const [frameImportVersion, requestFrameImported] = useState(0);
   const framedImportVersion = useRef(0);
-  const previousLocal = useRef({ local: false, stories: 0 });
+  const previousLocal = useRef({ local: false, stories: 0, kept: false });
   useEffect(() => {
     if (!story || !noMap && (!viewer || viewer.isDestroyed())) return;
     const previous = previousLocal.current;
-    previousLocal.current = { local: usingLocalStory, stories };
+    previousLocal.current = { local: usingLocalStory, stories, kept: files.ready };
     if (previous.local && displaySample) {
       // Removing the final file should also restore the sample camera and clock.
       introDone.current = false;
       framedImportVersion.current = frameImportVersion;
       return;
     }
-    // A story can have scenes only, and nobody asks to frame those.
-    const openedStory = usingLocalStory && stories > previous.stories;
-    if (!openedStory && frameImportVersion === framedImportVersion.current) return;
+    const requested = frameImportVersion !== framedImportVersion.current;
     framedImportVersion.current = frameImportVersion;
+    // A story can have scenes only, and nobody asks to frame those. Nor the files that are kept on this
+    // device, which can be back later than their map was opened.
+    const arrived = usingLocalStory && (stories > previous.stories || hasLocalFiles && files.ready && !previous.kept);
+    // Atlas starts at the newest memory, whatever their files hold.
+    if (!requested && !(arrived && introDone.current)) return;
+    // The whole map is in view, so no opening flight follows.
+    introDone.current = true;
+    openedDone.current = true;
     frameAll();
-  }, [viewer, noMap, story, frameImportVersion, frameAll, usingLocalStory, stories, displaySample]);
+  }, [viewer, noMap, story, frameImportVersion, frameAll, usingLocalStory, stories, hasLocalFiles, files.ready, displaySample]);
 
   const playSlides = useRef(() => {});
   const togglePlay = useCallback(() => {
@@ -1080,11 +1088,12 @@ export function AtlasApp() {
     const clock = viewer.clock;
     if (!clock.shouldAnimate) {
       cancelRooftop.current();
-      const reverse = playbackRate < 0;
-      const atEnd = reverse ? Cesium.JulianDate.lessThanOrEquals(clock.currentTime, clock.startTime)
-        : Cesium.JulianDate.greaterThanOrEquals(clock.currentTime, clock.stopTime);
-      if (atEnd) {
-        clock.currentTime = Cesium.JulianDate.clone(reverse ? clock.stopTime : clock.startTime);
+      const way = playbackRate < 0 ? -1 : 1;
+      const [from, to] = way < 0 ? [clock.stopTime, clock.startTime] : [clock.startTime, clock.stopTime];
+      const past = (time: Cesium.JulianDate) => way * Cesium.JulianDate.compare(clock.currentTime, time);
+      // A place can be dated outside the clock of its story. From there, one that repeats would begin at the wrong end.
+      if (past(to) >= 0 || past(from) < 0) {
+        clock.currentTime = Cesium.JulianDate.clone(from);
         setCurrentMs(clockMs(clock.currentTime));
       }
       setJournalOpen(false);
@@ -1143,9 +1152,14 @@ export function AtlasApp() {
 
   // The scrubber flies the camera *along the route*: while playing, as the clock
   // crosses each memory, fly to it and focus it (the inspector follows too).
+  const followed = useRef(model);
   useEffect(() => {
+    const replaced = followed.current !== model;
+    followed.current = model;
     if (!viewer || viewer.isDestroyed() || !model || (!playing && !reachedEnd.current) || !introDone.current) return;
     reachedEnd.current = false;
+    // The playhead still stands where it was in the story before.
+    if (replaced) return;
     const passed = activeMemoryAt(model.memories, currentMs, playbackRate < 0);
     if (passed && passed.id !== flownToRef.current) {
       flownToRef.current = passed.id;
@@ -1154,25 +1168,33 @@ export function AtlasApp() {
     }
   }, [currentMs, playing, viewer, model, flyTo, playbackRate, leg, follow]);
 
-  // Restore a selected local scrapbook when the XR viewer returns to its
+  // Restore the opened files and a selected local scrapbook when the XR viewer returns to its
   // base URL. Leave the original collection in place for Exit journey.
   const returnTime = useRef<number | null>(null);
+  const addOpened = files.add;
   useEffect(() => {
     if (!loadedStory || new URLSearchParams(location.search).get('xrReturn') !== '1') return;
     let live = true;
-    void readLocalHandoff(loadedStory, source, memory).then(saved => {
+    void readLocalHandoff(loadedStory, source, memory).then(handed => {
       if (!live) return;
       dropXRReturn();
-      if (!saved || !isScrapbook(saved)) return;
+      if (!handed) return;
+      const { story: saved } = handed;
+      if (handed.files?.length) {
+        addOpened(handed.files);
+        // The place they come back from can be in one of the files. Look for it again.
+        introDone.current = openedDone.current = false;
+      }
+      if (!isScrapbook(saved)) return;
       returnTime.current = opened.timeMs ?? Date.parse(saved.timeline?.start ?? '');
       introDone.current = false;
       journeyMapRef.current = new Map(saved.scenes.map(sc => [sc.id, sc.id.replace(/^sb-/, '')]));
-      savedJourney.current = handedOverSaved();
+      savedJourney.current = handed.saved === true;
       setJourney(withoutDrawn(saved, drawn.current));
       layerControl.mergeStoryLayers(saved.layers, saved.id);
     }).catch(() => { if (live) setHandoffError('Could not reopen the local scrapbook.'); });
     return () => { live = false; };
-  }, [loadedStory, source, opened.timeMs, memory]);
+  }, [loadedStory, source, opened.timeMs, memory, addOpened]);
 
   // Explicit links take precedence. Resume only after this story is loaded,
   // including its current history scope. Never persist imported or embedded views.
@@ -2035,7 +2057,11 @@ export function AtlasApp() {
         // The editor export also contains unchecked scenes. In a running
         // journey, hand off only what the reader chose.
         const selected = journey ? withLocalScrapbookPhotos(drawnStory, journeyMedia.current) : exportStory;
-        await writeLocalHandoff(loadedStory, source, selected, memory, !!journey && savedJourney.current);
+        await writeLocalHandoff(loadedStory, source, selected, memory, {
+          saved: !!journey && savedJourney.current,
+          // Their own map keeps its files.
+          files: isSample ? [] : files.files,
+        });
       } else {
         clearLocalHandoff();
       }
@@ -2044,7 +2070,7 @@ export function AtlasApp() {
     } catch (e) {
       setHandoffError(e instanceof Error ? e.message : 'Could not move local data into VR.');
     }
-  }, [hasUnsavedLocalView, loadedStory, drawnStory, exportStory, source, journey, memory, visitWeather]);
+  }, [hasUnsavedLocalView, loadedStory, drawnStory, exportStory, source, journey, memory, isSample, files.files, visitWeather]);
 
   /** What there is to say about the map, over its middle. */
   const notice: { says: string; button?: string; press?: () => void } | null =
@@ -2112,10 +2138,12 @@ export function AtlasApp() {
     [viewer, pause, scrub, reduceMotion, displaySample],
   );
 
-  if (loading || (onMyMap && !files.ready)) return <BootScreen />;
+  // Their map waits for the files that are kept on this device, but not in place of a globe that is there already.
+  if (loading || (onMyMap && !files.ready && !shown.current)) return <BootScreen />;
   if (error || !model || !story) {
     return <StoryLoadError error={error} memoryUrl={memory?.url} historyScope={historyGrantActive} />;
   }
+  shown.current = true;
   const placeCount = model.stats.places + otherPlaces.length;
   return (
     <div onPointerDownCapture={chrome.embedded ? undefined : unlockSound} onKeyDownCapture={chrome.embedded ? undefined : unlockSound}
@@ -2244,12 +2272,12 @@ export function AtlasApp() {
             </>}
             <h1>{story.title}</h1>
             {onMyMap && notKept && <p>{NOT_KEPT}</p>}
-            {hasLocalFiles && !onMyMap && <p>Not saved: the files you opened go when you close Atlas. Export a copy in Import &amp; export.</p>}
+            {unsavedFiles && !onMyMap && <p>Not saved: the files you opened go when you close Atlas. Export the map in Import &amp; export.</p>}
             {partial && !memImport && <p>
               The newest {partial.shown.toLocaleString()} of {partial.total.toLocaleString()} memories with a place.
             </p>}
             {onMyMap && model.memories.length === 0 ? <>
-              {!notKept && <p>{draw.items.length || sceneControl.count || hasLocalFiles ? 'Your drawings and files are kept on this device.'
+              {!notKept && <p>{!files.ready ? 'Loading your files…' : draw.items.length || sceneControl.count || hasLocalFiles ? 'Your drawings and files are kept on this device.'
                 : noMap ? 'Open a KML, KMZ, GPX or GeoJSON file.' : 'Add notes and drawings, or open a KML, KMZ, GPX or GeoJSON file.'}</p>}
               {otherPlaces.length > 0 && <button className="browse-moments" onClick={() => setJournalOpen(true)}><ImagesIcon/>
                 {otherPlaces.length.toLocaleString()} {otherPlaces.length === 1 ? 'place' : 'places'} <b>›</b>
@@ -2576,6 +2604,7 @@ export function AtlasApp() {
         onImported={addFiles}
         onRemoveFile={files.removeFile}
         onClearImported={() => imported.files.forEach(files.removeFile)}
+        onFilesSaved={files.markSaved}
         onFrameImported={() => requestFrameImported((v) => v + 1)}
         memory={memory}
         onMemoryImported={onMemoryImported}

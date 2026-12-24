@@ -12,12 +12,19 @@ interface Recording { path: TrackSample[]; start: number; stop: number }
 const recordingOf = (path: readonly TrackSample[]): Recording =>
   ({ path: [...path], start: Date.parse(path[0]!.time), stop: Date.parse(path[path.length - 1]!.time) });
 
-/** A pause splits a recording into tracks. One that begins where the last one ended goes on with it. */
+/** A pause splits a recording into tracks. One that begins where an earlier one ended goes on with it. */
 function joined(recordings: Recording[]): Recording[] {
   const whole: Recording[] = [];
   for (const next of recordings.sort((a, b) => a.start - b.start)) {
-    const last = whole[whole.length - 1];
-    if (last && last.stop <= next.start && haversineMetres(last.path[last.path.length - 1]!, next.path[0]!) <= NEAR) {
+    const [from] = next.path;
+    // Another person's walk of the same hours may stand between the two.
+    let last: Recording | undefined;
+    for (const one of whole) {
+      const end = one.path[one.path.length - 1]!;
+      if (one.stop <= next.start && !(last && last.stop > one.stop)
+        && Math.abs(end.lat - from!.lat) < FAR && haversineMetres(end, from!) <= NEAR) last = one;
+    }
+    if (last) {
       for (const sample of next.path) last.path.push(sample);
       last.stop = next.stop;
     } else whole.push(next);

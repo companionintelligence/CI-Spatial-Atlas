@@ -37,6 +37,19 @@ describe('a date without an hour', () => {
     for (const open of [true, false]) expect(readout(open)).toEqual(['May 1, 2024', 'May 3, 2024  12:00 PM PDT']);
   });
 
+  it('has the date of its place on the time bar, also outside the clock of the story', () => {
+    const timeline = { start: '2026-08-01T00:00:00Z', stop: '2026-08-03T23:59:59Z' };
+    const model = deriveModel(mapOf([
+      pin('Before', '2026-07-20'), pin('Within', '2026-08-02T11:00:00Z'), pin('After', '2026-08-20T11:00:00Z'),
+    ], { timeline }));
+    const none = () => {};
+    expect(model.memories.map((memory) => renderToStaticMarkup(createElement(TimeMachine, {
+      model, activeMemory: memory, currentMs: memory.timeMs, playing: false, sunLighting: false,
+      onTogglePlay: none, onToggleSun: none, onScrub: none, onScrubEnd: none, onStep: none,
+    })).match(/class="time-stamp">(.*?)<\/span><svg/)![1]!.replace(/<[^>]*>/g, ' ').trim()))
+      .toEqual(['Jul 20, 2026', 'Aug 2, 2026  12:00 PM GMT+1', 'Aug 20, 2026  12:00 PM GMT+1']);
+  });
+
   it('is still what it was after a trip through a KML file', () => {
     const times = ['2024-05-01', '2024-05', '2024', '0079-08-24', '-000044-03-15', '2024-05-01T10:00:00Z'];
     const map = mapOf(times.map((time) => pin(time, time, CITIES['San Francisco'])));

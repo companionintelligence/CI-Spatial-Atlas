@@ -171,6 +171,32 @@ describe('fit all places', () => {
       expect(map.camera.upWC.z).toBeGreaterThan(0.8);
     });
 
+    it('shows both of two far places wherever one view can', () => {
+      const pairs = [['Lisbon', 'Singapore'], ['Cairo', 'Tokyo'], ['New York', 'Tokyo'], ['San Francisco', 'Sydney'], ['Mumbai', 'Auckland']] as const;
+      // The horizon is nearest in a square window.
+      for (const [width, height] of [[1280, 800], [411, 731], [900, 900]] as const) {
+        for (const pair of pairs) {
+          for (const stop of pair) {
+            const map = windowOf(SCENE3D, width, height);
+            const both = pair.map((name) => cities[name]);
+            fit(map.viewer, both, true, [], cities[stop]);
+            const eye = map.camera.positionWC;
+            // Before the horizon, seen from there.
+            for (const place of both) expect(Cesium.Cartesian3.dot(place, eye), pair.join()).toBeGreaterThan(Cesium.Cartesian3.magnitudeSquared(place));
+          }
+        }
+      }
+    });
+
+    it('stays near the stop where no view can show the other place', () => {
+      const perth = at(115.9, -32), capeTown = at(18.4, -33.9);
+      for (const [stop, other] of [[cities.Lisbon, cities.Sydney], [cities['New York'], perth], [cities['San Francisco'], capeTown]] as const) {
+        const map = windowOf(SCENE3D, 1280, 800);
+        fit(map.viewer, [stop, other], true, [], stop);
+        expect(Cesium.Math.toDegrees(Cesium.Cartesian3.angleBetween(stop, map.camera.positionWC))).toBeLessThan(15);
+      }
+    });
+
     it('counts a town with a hundred photos once', () => {
       const map = windowOf(SCENE3D, 411, 731);
       const home = Array.from({ length: 100 }, (_, i) => at(-157.8 + i / 1000, 21.3));
@@ -269,7 +295,7 @@ describe('fit all places', () => {
   it.each([[1440, 900, 0.72], [390, 844, 0.84]])(
     'frames the Earth disc with room for playback at %i × %i', (width, height, fraction) => {
       const { viewer, camera } = windowOf(SCENE3D, width, height);
-      fit(viewer, world, true, []);
+      fit(viewer, world, true, [], world[0]);
       const eye = camera.positionWC;
       const angle = Math.asin(Cesium.Ellipsoid.WGS84.maximumRadius / Cesium.Cartesian3.magnitude(eye));
       const diameter = height * Math.tan(angle) / Math.tan((camera.frustum as Cesium.PerspectiveFrustum).fovy! / 2);

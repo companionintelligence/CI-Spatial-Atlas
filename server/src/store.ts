@@ -157,7 +157,7 @@ export class InMemoryStore implements StoryStore, JobStore {
   async addMedia(storyId: string, media: MediaItem[]): Promise<MediaItem[] | null> {
     const story = this.stories.get(storyId);
     if (!story) return null;
-    story.media.push(...media);
+    story.media = [...story.media, ...media];
     story.updatedAt = now();
     return media;
   }

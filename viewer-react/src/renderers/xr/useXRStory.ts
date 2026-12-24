@@ -32,7 +32,7 @@ export function useXRStory(): XRStory {
     let live = true;
     setLocalLoading(true);
     void readLocalHandoff(loadedStory, source, memory)
-      .then((next) => { if (live) setLocalStory(next); })
+      .then((next) => { if (live) setLocalStory(next?.story ?? null); })
       .catch((reason: unknown) => {
         if (live) setLocalError(reason instanceof Error ? reason.message : String(reason));
       })

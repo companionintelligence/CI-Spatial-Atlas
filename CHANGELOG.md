@@ -202,6 +202,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - After you leave VR or AR, the globe is in front of the page again, at the same stop and time, whichever way you faced. It could be out of sight, and no button brought it back. When the headset ends the session by itself, a journey stops where it was.
 - Street View inside VR was black after a visit to a city, until you came close to the ground again.
 - A long history no longer slows VR down with thousands of arcs. The arcs of the newest memories are drawn, and a town with many memories is one stop, as on the map.
+- Files that you open over a linked story or a connected Memory are still on the map when you come back from VR. They were gone without a word.
 - On the VR page, the keyboard focus stays in place when you close Controls, Connect memories or a caption, and while Atlas waits for the headset.
 
 #### Servers and assistants

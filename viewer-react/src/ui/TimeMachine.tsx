@@ -2,7 +2,7 @@ import { civilTime, photoZone } from '../model/civilTime.js';
 import { clockFace, clockStamp, clockTarget, dayOf, daysWithMemories, solarShift } from '../model/clockPicker.js';
 import { storyFraction, storyTimeAt } from '../model/storyClock.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
+import { ArrowIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
 import { activeMemoryAt, solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
 import { canLocate } from '../story/resume.js';
 import { byMouse } from './keyboardPlace.js';
@@ -138,7 +138,10 @@ export function TimeMachine({
   const { startMs: start, stopMs: stop } = model.timeline;
   const span = stop - start;
   const canPlay = Number.isFinite(span) && span > 0;
-  const ms = Number.isFinite(currentMs) ? Math.max(start, Math.min(stop, currentMs)) : start;
+  /** Where the playhead is. A place can have a date outside the clock of its story. */
+  const at = Number.isFinite(currentMs) ? currentMs : start;
+  /** Its mark on the bar. */
+  const ms = Math.max(start, Math.min(stop, at));
   const fractionAt = (value: number) => beats ? storyFraction(beats, value) : canPlay ? (value - start) / span : 0;
   const progress = fractionAt(ms);
   const deck = useRef<HTMLDivElement>(null);
@@ -213,14 +216,14 @@ export function TimeMachine({
 
   if (!shown) return null;
   const lon = searchedPlace?.lon ?? activeMemory?.lon;
-  const sun = solarLocal(ms, lon);
+  const sun = solarLocal(at, lon);
   const noDates = !!model.timeline.undated;
   // The clock has to stand at some hour of a day without one. That hour is not the place's own.
-  const here = activeMemory ?? activeMemoryAt(model.memories, ms);
-  const guess = !searchedPlace && here?.timeEstimated && (here.undated || here.timeMs === ms) ? here : null;
+  const here = activeMemory ?? activeMemoryAt(model.memories, at);
+  const guess = !searchedPlace && here?.timeEstimated && (here.undated || here.timeMs === at) ? here : null;
   const when = noDates ? { whenDate: 'No dates', whenTime: 'on this map', zoneLabel: '' }
     : guess ? { whenDate: guess.whenDate, whenTime: guess.whenTime, zoneLabel: '' }
-    : timeZone ? civilTime(ms, timeZone) : { ...sun, zoneLabel: lon != null ? 'solar' : 'UTC' };
+    : timeZone ? civilTime(at, timeZone) : { ...sun, zoneLabel: lon != null ? 'solar' : 'UTC' };
   const place = searchedPlace?.label || activeMemory?.place;
   const zone = when.zoneLabel;
   const clockText = [when.whenTime, zone].filter(Boolean).join(' ');
@@ -232,7 +235,6 @@ export function TimeMachine({
   // they go on to the places that a story has after the end of its own clock.
   const first = located[0];
   const last = located.at(-1);
-  const at = Number.isFinite(currentMs) ? currentMs : start;
   const selected = activeMemory && (activeMemory.undated || activeMemory.timeMs === at) && canLocate(activeMemory) ? activeMemory : null;
   const prev = first && (selected ? first.id !== selected.id : first.timeMs < at);
   const next = last && (selected ? last.id !== selected.id : last.timeMs > at || last.undated);
@@ -334,7 +336,7 @@ export function TimeMachine({
           fill="none" strokeWidth="1.5" strokeLinecap="round"><path d="m4 10 4-4 4 4" /></svg>}
       </button>
       {jumpOpen && (
-        <DateJump id={pickerId} timeZone={timeZone} lon={lon} ms={ms} start={start} stop={stop} stops={dated} onChoose={jump} onClose={closePicker} />
+        <DateJump id={pickerId} timeZone={timeZone} lon={lon} ms={at} start={start} stop={stop} stops={dated} onChoose={jump} onClose={closePicker} />
       )}
       <div className="time-transport">
         <button type="button" title="Previous memory" aria-label="Previous memory" disabled={!prev} onClick={() => onStep(-1)}>
@@ -386,7 +388,8 @@ export function TimeMachine({
       ) : <div className="time-still">{!noDates ? 'Single moment' : stops.length > 1 ? 'Previous and Next go from place to place' : ''}</div>}
       {onPlaybackRate && (
         <label className="time-rate" title="Playback speed and direction">
-          <span aria-hidden="true">{reverse ? '←' : '→'} {Math.abs(playbackRate)}×</span>
+          <ArrowIcon className={reverse ? 'time-way is-back' : 'time-way'} aria-hidden="true" />
+          <span aria-hidden="true">{Math.abs(playbackRate)}×</span>
           <select value={playbackRate} aria-label="Playback speed and direction" disabled={!canPlay}
             onChange={event => onPlaybackRate(Number(event.target.value))}>
             {[-4, -2, -1, -0.5, 0.5, 1, 2, 4].map(rate =>

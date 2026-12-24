@@ -132,7 +132,7 @@ export class SqliteStore implements StoryStore, JobStore {
     return this.transact(() => {
       const story = this.story(storyId);
       if (!story) return null;
-      story.media.push(...media);
+      story.media = [...story.media, ...media];
       story.updatedAt = now();
       this.db.prepare('UPDATE stories SET updated_at = ?, doc = ? WHERE id = ?')
         .run(story.updatedAt, JSON.stringify(story), storyId);

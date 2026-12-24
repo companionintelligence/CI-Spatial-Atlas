@@ -157,8 +157,8 @@ function bestSide(positions: readonly Cesium.Cartesian3[], here: Cesium.Cartesia
       const up = Cesium.Math.toRadians(lat), east = Math.atan2(stop.y, stop.x) + Cesium.Math.toRadians(turn);
       const way = new Cesium.Cartesian3(Math.cos(up) * Math.cos(east), Math.cos(up) * Math.sin(east), Math.sin(up));
       const shown = (place: Cesium.Cartesian3) => Cesium.Math.clamp((dot(way, place) - AT_EDGE) / (IN_SIGHT - AT_EDGE), 0, 1);
-      // Where a turn shows nothing more, `here` stays in the middle.
-      let sum = 1000 * shown(stop) - Math.abs(turn) / 100;
+      // Where nothing more can be shown, `here` stays as near to the middle as it can.
+      let sum = 1000 * shown(stop) + dot(way, stop) / 1000;
       for (const area of areas.values()) sum += shown(area);
       if (sum > most) [best, most] = [way, sum];
     }
@@ -171,15 +171,20 @@ function overWorld(
   { camera, scene }: Cesium.Viewer, positions: readonly Cesium.Cartesian3[], sphere: Cesium.BoundingSphere,
   here: Cesium.Cartesian3 | undefined,
 ): Flight {
+  const { dot, magnitude, multiplyByScalar, normalize } = Cesium.Cartesian3;
   const radius = scene.globe.ellipsoid.maximumRadius;
+  const { fovy, aspectRatio } = lens(camera, scene.canvas);
+  const distance = overviewDistance(radius, fovy, aspectRatio);
   // For a nearly symmetric round-the-world trip the sphere centre can be
   // at Earth's origin, which has no longitude. Use the first stop then.
-  const target = here ? bestSide(positions, here)
-    : Cesium.Cartesian3.magnitude(sphere.center) < radius * 0.01 ? positions[0]! : sphere.center;
-  const normal = Cesium.Cartesian3.normalize(target, new Cesium.Cartesian3());
-  const { fovy, aspectRatio } = lens(camera, scene.canvas);
+  const target = magnitude(sphere.center) < radius * 0.01 ? positions[0]! : sphere.center;
+  let way = normalize(target, new Cesium.Cartesian3());
+  // The middle of two continents shows both. A side has to be chosen only where a place would lie behind the
+  // horizon, or less than about two degrees before it.
+  const edge = radius / distance + 0.035;
+  if (here && positions.some((place) => dot(place, way) < magnitude(place) * edge)) way = bestSide(positions, here);
   return {
-    destination: Cesium.Cartesian3.multiplyByScalar(normal, overviewDistance(radius, fovy, aspectRatio), normal),
+    destination: multiplyByScalar(way, distance, new Cesium.Cartesian3()),
     orientation: STRAIGHT_DOWN,
     easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
   };

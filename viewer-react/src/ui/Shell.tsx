@@ -195,7 +195,7 @@ export function TopBar({
             <path d={sound ? 'M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14' : 'm16 9 6 6m0-6-6 6'}/>
           </svg>
         </button>}
-        {localData && <span className="atlas-origin" title={`${kept ? 'Kept on this device only' : 'Not saved: these files go when you close Atlas'}. Export a copy in Import & export.`}>Local</span>}
+        {localData && <span className="atlas-origin" title={`${kept ? 'Kept on this device only' : 'Not saved: these files go when you close Atlas'}. Export the map in Import & export.`}>Local</span>}
         {live && <span className="atlas-origin connected" title="Connected to Companion Memory">Connected</span>}
         {sample && onConnect && <button type="button" className="atlas-connect-action" title="Connect your memories" aria-label="Connect your memories" onClick={onConnect}>
           <CloudIcon/><span>Connect memories</span>

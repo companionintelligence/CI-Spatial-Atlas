@@ -13,7 +13,7 @@ let base = SAMPLE;
 vi.mock('../src/story/useStory.js', () => ({
   useStory: () => ({ story: base, error: null, loading: false, source: loaded.source, isSample: loaded.source === 'story' && loaded.sample, memory: null }),
 }));
-vi.mock('../src/story/localHandoff.js', () => ({ readLocalHandoff: async () => loaded.handoff, localHandoffScope: () => null }));
+vi.mock('../src/story/localHandoff.js', () => ({ readLocalHandoff: async () => loaded.handoff && { story: loaded.handoff }, localHandoffScope: () => null }));
 vi.mock('../src/story/usePlaces.js', () => ({ usePlaces: () => ({ places: [] }) }));
 
 async function view(from: { source?: string; story?: Story; handoff?: Story; shared?: boolean; search?: string }) {

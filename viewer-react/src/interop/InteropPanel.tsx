@@ -47,6 +47,8 @@ export interface InteropPanelProps {
   onImported: (files: ImportedFile[]) => void;
   onRemoveFile: (file: ImportedFile) => void;
   onClearImported: () => void;
+  /** An export to their Memory took these files along. */
+  onFilesSaved?: (files: readonly ImportedFile[]) => void;
   /** Fly the globe to everything that just arrived. */
   onFrameImported?: () => void;
   /** The connected CI-Server, or null. Null disables the two Memory sections
@@ -87,7 +89,7 @@ export interface InteropPanelProps {
 }
 
 export function InteropPanel({
-  open, onClose, story, files, kept = false, onImported, onRemoveFile, onClearImported, onFrameImported,
+  open, onClose, story, files, kept = false, onImported, onRemoveFile, onClearImported, onFilesSaved, onFrameImported,
   memory, onMemoryImported, onConnectMemory, onOpenStory, shareUrl, uploadPosition, onShare,
 }: InteropPanelProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -124,7 +126,8 @@ export function InteropPanel({
   useEffect(() => cancelCompactTimer, [cancelCompactTimer]);
   // Above the `!open` early return: a closed panel must still be allowed to
   // hold a running import, or closing the drawer would cancel one mid-page.
-  const transfer = useMemoryTransfer(memory?.historyScope ? null : memory, { onImported: onMemoryImported, shareUrl });
+  const transfer = useMemoryTransfer(memory?.historyScope ? null : memory,
+    { onImported: onMemoryImported, files, onFilesSaved, shareUrl });
 
   const take = useCallback(
     async (list: FileList | File[] | null) => {
@@ -278,8 +281,8 @@ export function InteropPanel({
           {imported.length > 0 && failed.length > 0 && (
             <p className="io-hint">The files that worked are already on the globe.</p>
           )}
-          {!kept && imported.length > 0 && (
-            <p className="io-note warn">These files are not kept after you close or reload Atlas. Export story JSON below to keep them.</p>
+          {!kept && imported.some((f) => !f.saved) && (
+            <p className="io-note warn">These files are not kept after you close or reload Atlas. Export story JSON below to keep what they added to the map.</p>
           )}
         </section>
       )}

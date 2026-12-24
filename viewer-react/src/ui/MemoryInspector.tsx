@@ -10,7 +10,7 @@ import { samplePlaceContext } from '../story/samplePlaces.js';
 import { coversPlace, type MapPack } from '../offline/maps.js';
 import { useLayoutEffect, useRef, useId, useState } from 'react';
 import { ExternalArrow, StreetViewDialog } from './StreetViewDialog.js';
-import { PinIcon, ClockIcon, CameraIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
+import { PinIcon, ClockIcon, CameraIcon, PlaneIcon, SaveIcon, BuildingIcon, EnlargeIcon, PlayIcon } from './icons.js';
 import { mediaFull, mediaThumb, mediaVideo, whenClock, whenLine, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
@@ -249,7 +249,7 @@ export function MemoryInspector(props: InspectorProps) {
           <span className="atlas-insp-peek-weather">{peekWeather || where || time}</span>
         </span>
         {memory.whenDate && <span className="atlas-insp-peek-date">{memory.whenDate}</span>}
-        <span className="atlas-insp-peek-arrow" aria-hidden="true">⌃</span>
+        <svg className="atlas-insp-peek-arrow" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 11L9 6L14 11" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
       </button>
       <div className="memory-tabs" role="group" aria-label="Memory views">
         <button type="button" aria-pressed={!browsing} onClick={() => setBrowsing(false)}>Overview</button>
@@ -272,7 +272,7 @@ export function MemoryInspector(props: InspectorProps) {
           <button className="atlas-insp-hero" onClick={onExpand} aria-label={videoUrl ? 'Play full video' : 'Open full image'}>
             {hero ? <VisitPhoto key={hero} memory={memory} preview={hero} upgrade={!onRead} onError={() => setFailedImage(hero)}/>
               : <span className="hero-media hero-video-placeholder">Play video</span>}
-            <span className={'expand-hint' + (videoUrl ? ' is-video' : '')}>{videoUrl ? '▶' : '⤢'}</span>
+            <span className={'expand-hint' + (videoUrl ? ' is-video' : '')}>{videoUrl ? <PlayIcon/> : <EnlargeIcon/>}</span>
           </button>
         ) : null}
         <div className="atlas-insp-body" key={memory.id}>

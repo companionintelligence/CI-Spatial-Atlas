@@ -218,7 +218,8 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-inspector .atlas-insp-body::-webkit-scrollbar-thumb { background: var(--atlas-line-2); border-radius: 8px; }
 .atlas-insp-hero { height: 168px; position: relative; flex: none; display: block; width: 100%; border: 0; padding: 0; cursor: pointer; overflow: hidden; background: var(--atlas-card); }
 .atlas-insp-hero .hero-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.atlas-insp-hero .expand-hint { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: rgba(4,18,26,.55); border: 1px solid var(--atlas-line-2); color: var(--atlas-teal); font-size: 13px; opacity: 0; transition: opacity .15s; }
+.atlas-insp-hero .expand-hint { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: rgba(4,18,26,.55); border: 1px solid var(--atlas-line-2); color: var(--atlas-teal); opacity: 0; transition: opacity .15s; }
+.atlas-insp-hero .expand-hint svg { width: 14px; height: 14px; }
 .atlas-insp-hero:hover .expand-hint, .atlas-insp-hero:focus-visible .expand-hint { opacity: 1; }
 .atlas-insp-hero .tint { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(9,32,43,.9)); }
 .atlas-insp-hero .now { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; background: rgba(4,18,26,.55); border: 1px solid rgba(255,178,122,.4); font-size: 11px; color: var(--primary); backdrop-filter: blur(6px); }
@@ -1054,7 +1055,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-insp-peek-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
   .atlas-insp-peek-weather { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--primary); }
   .atlas-insp-peek-date { flex: none; font-size: 11px; color: var(--atlas-fg-dim); }
-  .atlas-insp-peek-arrow { flex: none; font-size: 20px; line-height: 1; color: var(--atlas-aqua); }
+  .atlas-insp-peek-arrow { flex: none; color: var(--atlas-aqua); }
 }
 @media (max-width: 760px) {
   .atlas-app .atlas-interop { max-height: min(42dvh, 360px); }
