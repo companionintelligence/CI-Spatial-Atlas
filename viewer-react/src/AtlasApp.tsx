@@ -8,7 +8,7 @@ import { TravelReadout } from './ui/TravelReadout.js';
 import { reloadAtlas } from './ui/AppStopped.js';
 import { coversPlace, savedMap, serverMaps, rememberMap, type MapPack } from './offline/maps.js';
 import { BootScreen } from './ui/BootScreen.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { buildScrapbookStory, curateJourney, instantMs, scrapbookId, storyEntities, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
 import { useStory } from './story/useStory.js';
@@ -330,6 +330,8 @@ export function AtlasApp() {
   lastFix.current = device.position ?? lastFix.current;
   /** The viewer that is on its way there. */
   const goingToDevice = useRef<Cesium.Viewer | null>(null);
+  /** Where they are, for a map that cannot go there yet. */
+  const deviceWaits = useRef<DevicePosition | null>(null);
   const [offlinePack, setOfflinePack] = useState(savedMap);
   const [basemap, setBasemap] = useState<string>(() => offlinePack ? 'saved' : DEFAULT_BASEMAP);
   const [satelliteSource, setSatelliteSource] = useState<SatelliteSource>(() => satelliteTiles().provider);
@@ -430,7 +432,9 @@ export function AtlasApp() {
   const shown = useRef(false);
   const positionKey = story && !chrome.embedded && !journey && !hasLocalFiles && !memImport
     ? resumeKey(memory?.url ?? (displaySample ? 'demo' : 'story'), story.id) : null;
-  const restoring = useRef(false);
+  /** The viewer that changes its projection before it flies on, and the flight that waits for that. */
+  const restoring = useRef<Cesium.Viewer | null>(null);
+  const laterFlight = useRef<(() => void) | null>(null);
   // A demo starts still: the visitor chooses the moment, and the globe does not fly off
   // on its own before anyone has read what they are looking at.
   const [playing, setPlaying] = useState(false);
@@ -483,12 +487,10 @@ export function AtlasApp() {
   const edits = useRef(0);
   const lastSync = useRef(0);
   const flownToRef = useRef<string | null>(null);
-  /** The memory that somebody opened. Atlas opens others by itself. */
-  const chosenId = useRef<string | null>(null);
+  /** The memory that somebody opened, and the time they chose with it. Atlas opens others by itself. */
+  const chosen = useRef<{ id: string | null; ms: number }>({ id: null, ms: NaN });
   /** Where a guided journey is. */
   const slideRef = useRef<DeckSlide | null>(null);
-  /** An alert has started Atlas, and its memory is open already. */
-  const alerted = useRef(false);
   const introDone = useRef(false);
   /** Whether the URL's `?view=` has been honoured. Deliberately separate from
    *  `introDone`, which is reset every time a journey is played so the new
@@ -631,6 +633,12 @@ export function AtlasApp() {
   // The card describes the stop's timestamp, even while the sky follows
   // a playhead that is travelling towards the next memory.
   const visitWeather = useWeather(focused);
+
+  // A new globe has a clock of its own, which begins at the time that somebody has chosen by then.
+  useEffect(() => {
+    const { ms } = chosen.current;
+    if (viewer && !viewer.isDestroyed() && Number.isFinite(ms)) viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(ms));
+  }, [viewer]);
 
   // Sync React state from the Cesium clock (throttled) so the Time Machine + the
   // "sky follows the moment" readout track playback.
@@ -807,7 +815,8 @@ export function AtlasApp() {
   // the moment) and flies the camera. `flownToRef` keeps the playback fly-through
   // from immediately re-flying the same memory.
   const select = useCallback((m: AtlasMemory) => {
-    flownToRef.current = chosenId.current = m.id;
+    flownToRef.current = m.id;
+    chosen.current = { id: m.id, ms: m.offClock ? chosen.current.ms : m.timeMs };
     setJournalOpen(false);
     setOpenDrawer(null);
     setFocusedPlace(null);
@@ -917,8 +926,9 @@ export function AtlasApp() {
   }, [stopMotion, openPlace, flyToPlace]);
 
   // Turning on "Show my location" takes the map there once. After that only the dot moves.
-  showDevice.current = ({ lat, lon }) => {
-    if (!viewer || viewer.isDestroyed()) return;
+  showDevice.current = (at) => {
+    if (!viewer || viewer.isDestroyed() || !openedDone.current || restoring.current === viewer) { deviceWaits.current = at; return; }
+    const { lat, lon } = at;
     stopMotion();
     setSearchedPlace(null);
     setViewContext('free');
@@ -939,9 +949,9 @@ export function AtlasApp() {
   openAlert.current = (memoryId) => {
     const memory = memoriesNamed.find((m) => m.id === memoryId);
     if (!memory) return;
-    alerted.current = !openedDone.current;
     setLayersOpen(false);
     setOpenDrawer(null);
+    setPresenting(false);
     inspect(memory);
   };
 
@@ -996,14 +1006,31 @@ export function AtlasApp() {
   const showAll = useCallback(() => {
     if (!story || !noMap && (!viewer || viewer.isDestroyed())) return;
     cancelRooftop.current();
+    laterFlight.current = null;
     pause();
     closeCard();
     setViewContext('overview');
     cue('return');
     setFraming({});
   }, [viewer, noMap, story, pause, closeCard]);
+  const [frameImportVersion, setFrameImportVersion] = useState(0);
+  /** Why the whole map comes into view: somebody asked for it, or files came, or the kept files did after all. */
+  const toFrame = useRef<'asked' | 'files' | 'late' | null>(null);
+  /** What is open closes now, and the map follows as soon as there is a globe. */
+  const requestFrameImported = useCallback(() => {
+    closePanels();
+    closeCard();
+    pause();
+    deviceWaits.current = null;
+    toFrame.current = 'asked';
+    setFrameImportVersion((v) => v + 1);
+  }, [closePanels, closeCard, pause]);
   /** "Fit all": the whole map in place of what is open. */
-  const frameAll = useCallback(() => { closePanels(); showAll(); }, [closePanels, showAll]);
+  const frameAll = useCallback(() => {
+    if (!openedDone.current) { requestFrameImported(); return; }
+    closePanels();
+    showAll();
+  }, [requestFrameImported, closePanels, showAll]);
   useEffect(() => {
     if (!framing || !viewer) return;
     const { points: places } = framing;
@@ -1074,84 +1101,67 @@ export function AtlasApp() {
     northUp(viewer);
   }, [viewer, sceneMode, stopMotion]);
 
-  /** The way to what somebody opened before there was a globe, which is not where the map would open. */
+  /** The way to what somebody opened before the map did, which is not where Atlas would open it. What shows no
+   *  place leaves the whole map in view. */
   const goOn = useRef<() => (() => void) | null>(() => null);
   goOn.current = () => {
-    const started = alerted.current;
-    alerted.current = false;
-    const at = device.locating && !wentToDevice.current.length ? device.position : null;
-    if (presenting) return () => { if (slideRef.current) presentScene(slideRef.current); };
-    if (focused && focused.id === chosenId.current) return () => {
-      scrub(currentMs);
-      setFocusedId(focused.id);
-      flyTo(focused);
+    // Whatever comes now, where they are has had its chance.
+    const at = viewer && !journey && device.locating ? deviceWaits.current : null;
+    deviceWaits.current = null;
+    // The map flies to the stop that has been passed once more.
+    if (playing) return () => { flownToRef.current = null; };
+    if (presenting) return () => {
+      const slide = slideRef.current;
+      if (slide) presentScene(slide);
+      if (!slide?.camera) setFraming({});
     };
+    if (focused && focused.id === chosen.current.id) return () => { if (focused.lat == null) setFraming({}); else flyTo(focused); };
     if (focusedPlace) return () => flyToPlace(focusedPlace);
     if (searchedPlace) return () => flyToGeoPlace(searchedPlace);
-    if (at) return () => showDevice.current(at);
-    // The flight to the memory of the alert has begun.
-    return started ? () => {} : null;
+    return at ? () => showDevice.current(at) : null;
   };
-  /** Flies in a projection. While it changes the map flies nowhere, and somebody may open something. */
+  /** Flies in a projection. While it changes the map flies nowhere, and somebody may open or close something. */
   const flyIn = useCallback((mode: SceneModeName, fly: () => void) => {
     if (!viewer || viewer.isDestroyed()) return;
     const { scene } = viewer;
     const target = mode === '2d' ? Cesium.SceneMode.SCENE2D : mode === 'columbus'
       ? Cesium.SceneMode.COLUMBUS_VIEW : Cesium.SceneMode.SCENE3D;
     if (scene.mode === target) { fly(); return; }
-    restoring.current = true;
+    laterFlight.current = fly;
+    setSceneMode(mode);
+    if (restoring.current === viewer) return;
+    restoring.current = viewer;
     const remove = scene.morphComplete.addEventListener(() => {
-      remove();
       // The renderer preserves the old centre in its own morph listener.
       queueMicrotask(() => {
-        if (viewer.isDestroyed()) return;
-        (goOn.current() ?? fly)();
-        restoring.current = false;
+        // Whoever chooses another projection in the meantime ends the change to this one.
+        if (restoring.current !== viewer || viewer.isDestroyed() || scene.mode === Cesium.SceneMode.MORPHING) return;
+        remove();
+        const go = goOn.current() ?? laterFlight.current;
+        restoring.current = laterFlight.current = null;
+        go?.();
       });
     });
-    setSceneMode(mode);
   }, [viewer]);
 
-  const [frameImportVersion, setFrameImportVersion] = useState(0);
-  /** What is open closes now, and the map follows as soon as there is a globe. */
-  const requestFrameImported = useCallback(() => {
-    closePanels();
-    closeCard();
-    setFrameImportVersion((v) => v + 1);
-  }, [closePanels, closeCard]);
-  const framedImportVersion = useRef(0);
   const previousLocal = useRef({ local: false, stories: 0, kept: false });
+  /** A map that is to open or to be framed, and whose effects have run. */
+  const [settled, setSettled] = useState<{ viewer: Cesium.Viewer | null; model: typeof model } | null>(null);
   useEffect(() => {
     if (!story || !noMap && (!viewer || viewer.isDestroyed())) return;
     const previous = previousLocal.current;
     previousLocal.current = { local: usingLocalStory, stories, kept: files.ready };
+    // Nobody asks for the files that are kept on this device, which can be back later than their map was opened.
+    const late = files.ready && !previous.kept;
+    const arrived = usingLocalStory && (late ? hasLocalFiles : stories > previous.stories);
     if (previous.local && displaySample) {
       // Removing the final file should also restore the sample camera and clock.
       introDone.current = false;
-      framedImportVersion.current = frameImportVersion;
-      return;
-    }
-    const requested = frameImportVersion !== framedImportVersion.current;
-    framedImportVersion.current = frameImportVersion;
-    // The panel does not ask to frame a story of scenes only. Nor does anybody for the files that are kept on
-    // this device, which can be back later than their map was opened. Whoever is busy by then keeps their view.
-    const late = files.ready && !previous.kept;
-    const arrived = usingLocalStory && (late ? hasLocalFiles && titled && !playing : stories > previous.stories);
+      toFrame.current = null;
     // Atlas starts at the newest memory, whatever their files hold.
-    if (!requested && !(arrived && introDone.current)) return;
-    // The whole map is in view, so no opening flight follows.
-    introDone.current = true;
-    openedDone.current = true;
-    // What was open closed when they asked. Whoever has opened something since then goes on with it.
-    const go = requested ? goOn.current() : null;
-    if (go) {
-      pause();
-      flyIn(sceneMode, go);
-      return;
-    }
-    if (!requested && !late) closePanels();
-    showAll();
-  }, [viewer, noMap, story, frameImportVersion, closePanels, showAll, usingLocalStory, stories, hasLocalFiles, files.ready, titled, playing, displaySample, pause, flyIn, sceneMode]);
+    } else if (arrived && introDone.current && toFrame.current !== 'asked') toFrame.current = late ? 'late' : 'files';
+    if (toFrame.current || !introDone.current) setSettled({ viewer, model });
+  }, [viewer, noMap, story, model, frameImportVersion, usingLocalStory, stories, hasLocalFiles, files.ready, displaySample]);
 
   const playSlides = useRef(() => {});
   const togglePlay = useCallback(() => {
@@ -1273,11 +1283,37 @@ export function AtlasApp() {
     return () => { live = false; };
   }, [loadedStory, source, opened.timeMs, memory, addOpened]);
 
+  // A map opens with the drawing that follows its effects. On a phone, a tap can come between the moment that a globe
+  // is drawn and its effects, and what was open before VR can come back. Here all of that is known, and nothing can
+  // come in between.
+  //
   // Explicit links take precedence. Resume only after this story is loaded,
   // including its current history scope. Never persist imported or embedded views.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // It has changed again, and opens once the effects of that have run.
+    if (!settled || settled.viewer !== viewer || settled.model !== model) return;
     const map = viewer && !viewer.isDestroyed() ? viewer : null;
-    if (!map && !noMap || !model || introDone.current) return;
+    if (!map && !noMap || !model) return;
+    setSettled(null);
+    const frame = toFrame.current;
+    toFrame.current = null;
+    // Files that come with a map that is still to open are part of that. Whoever is busy when the kept files come keeps their view.
+    if (frame === 'asked' || frame && introDone.current && (frame === 'files' || titled && !playing)) {
+      // The whole map is in view, so no opening flight follows.
+      introDone.current = true;
+      openedDone.current = true;
+      // What was open closed when they asked. Whoever has opened something since then goes on with it.
+      const go = frame === 'asked' ? goOn.current() : null;
+      if (go) {
+        if (!playing) pause();
+        flyIn(sceneMode, go);
+        return;
+      }
+      if (frame === 'files') closePanels();
+      showAll();
+      return;
+    }
+    if (introDone.current) return;
     const { startMs, stopMs } = model.timeline;
     if (!Number.isFinite(startMs) || !Number.isFinite(stopMs)) return;
     introDone.current = true;
@@ -1286,16 +1322,21 @@ export function AtlasApp() {
     openedDone.current = true;
     const explicit = first && (opened.camera || opened.timeMs != null);
     const saved = !explicit && positionKey ? readView(positionKey, model.memories, startMs, stopMs) : null;
-    // The projection that the map was left in, or that somebody has chosen by now.
+    // The projection and the speed that the map was left with, or that somebody has chosen by now.
     const mode = first && sceneMode !== '3d' ? sceneMode : saved?.mode ?? sceneMode;
+    const rate = first && playbackRate !== 1 ? playbackRate : saved?.rate;
     const go = first ? goOn.current() : null;
     if (go) {
       returnTime.current = null;
-      if (saved) setPlaybackRate(saved.rate);
-      pause();
+      if (!playing) {
+        if (rate != null) setPlaybackRate(rate);
+        pause();
+      }
       flyIn(mode, go);
       return;
     }
+    // From here on Atlas opens the map by itself, and what it opens is nobody's choice.
+    chosen.current = { id: null, ms: NaN };
     if (journey) {
       const restored = returnTime.current;
       returnTime.current = null;
@@ -1312,6 +1353,8 @@ export function AtlasApp() {
         if (follow && travel?.length) showTravelPosition(map, travel, ms);
         play();
       }
+      // A map that still changes its projection goes to the stop after that.
+      flyIn(mode, () => {});
       return;
     }
     pause();
@@ -1322,17 +1365,17 @@ export function AtlasApp() {
     const ms = momentIn(model.memories, model.timeline, explicit ? linked
       : saved?.timeMs ?? (told ? startMs : newest?.timeMs ?? startMs));
     scrub(ms);
-    setPlaybackRate(saved?.rate ?? (ms >= stopMs && ms > startMs ? -1 : 1));
+    setPlaybackRate(rate ?? (ms >= stopMs && ms > startMs ? -1 : 1));
     const active = (explicit && ms === linked ? xrVisit(model.memories, ms, returnedVisit) : null)
       ?? activeMemoryAt(model.memories, ms);
     flownToRef.current = active?.id ?? null;
     const pose = poseFromCamera(explicit ? opened.camera : saved?.camera);
     if (map && !explicit && offlinePack && !saved) {
       setViewContext('free');
-      map.camera.setView({
+      flyIn(mode, () => map.camera.setView({
         destination: Cesium.Cartesian3.fromDegrees(offlinePack.lon, offlinePack.lat, offlinePack.radiusKm * 1400),
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
-      });
+      }));
     } else if (saved?.context === 'overview') {
       setSceneMode(mode);
       showAll();
@@ -1355,7 +1398,7 @@ export function AtlasApp() {
         flyIn(mode, () => flyTo(destination));
       } else showAll();
     }
-  }, [viewer, noMap, model, journey, positionKey, told, offlinePack, opened, fromXR, returnedVisit, scrub, pause, play, flyTo, flyIn, showAll, follow, travel, settleScrub, sceneMode]);
+  }, [settled]);
 
   useEffect(() => {
     if (!viewer || viewer.isDestroyed() || !model || !positionKey || presenting || !introDone.current ||
@@ -1363,7 +1406,7 @@ export function AtlasApp() {
     const anchor = focused ?? activeMemoryAt(model.memories, currentMs);
     if (!anchor) return;
     const save = () => {
-      if (restoring.current || viewer.isDestroyed() || viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
+      if (restoring.current === viewer || viewer.isDestroyed() || viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
       const { camera } = viewer;
       const { longitude, latitude, height } = camera.positionCartographic;
       const target = arrival.current;
@@ -1381,7 +1424,7 @@ export function AtlasApp() {
     window.addEventListener('pagehide', save);
     const timer = window.setTimeout(save, 950);
     return () => { clearTimeout(timer); remove(); window.removeEventListener('pagehide', save); };
-  }, [viewer, model, positionKey, currentMs, sceneMode, focused, focusedId, playbackRate, presenting, viewContext, opened, fromXR]);
+  }, [viewer, model, settled, positionKey, currentMs, sceneMode, focused, focusedId, playbackRate, presenting, viewContext, opened, fromXR]);
 
   // ————— the scrapbook loop: collect → curate → play → save —————
 
@@ -1440,6 +1483,7 @@ export function AtlasApp() {
     journeyMapRef.current = new Map(s.scenes.map(sc => [sc.id, byScene.get(sc.id)?.id ?? sc.id]));
     journeyMedia.current = new Map(s.scenes.map(sc => [sc.id, byScene.get(sc.id)?.media]));
     introDone.current = false;
+    toFrame.current = null;
     flownToRef.current = null;
     setFocusedId(null);
     setFocusedPlace(null);
@@ -1451,8 +1495,8 @@ export function AtlasApp() {
     reachedEnd.current = false;
     setPlaybackRate(1);
     dropJourneyLayers();
-    // The drawing tools show what they have here, also while a journey plays.
-    setJourney(withoutDrawn(s, drawn.current));
+    // The drawing tools show what they have here, also while a journey plays. One that plays already begins again.
+    setJourney({ ...withoutDrawn(s, drawn.current) });
     // Only one drawer can be open at once now, so "close whichever of these
     // sent us here" is just "close whatever is open".
     setOpenDrawer(null);
@@ -2184,7 +2228,8 @@ export function AtlasApp() {
       setFocusedId(slide.id);
       // Claim the fly so the playback fly-through doesn't re-fly this scene
       // from under the presenter a frame later.
-      flownToRef.current = chosenId.current = slide.id;
+      flownToRef.current = slide.id;
+      chosen.current = { id: slide.id, ms: slide.timeMs ?? chosen.current.ms };
       if (!viewer || viewer.isDestroyed() || !slide.camera) return;
       const { lon, lat, height, heading, pitch, roll, range } = slide.camera;
       const duration = reduceMotion ? 0 : slide.transition.durationMs / 1000; // already 0 for a cut
@@ -2538,7 +2583,7 @@ export function AtlasApp() {
         onTogglePlay={togglePlay}
         onToggleSun={toggleSun}
         onScrub={scrub}
-        onScrubEnd={(ms) => { closePanels(); settleScrub(ms); chosenId.current = flownToRef.current; }}
+        onScrubEnd={(ms) => { closePanels(); settleScrub(ms); chosen.current = { id: flownToRef.current, ms }; }}
         onStep={step}
       />
       {chrome.scrapbook && (

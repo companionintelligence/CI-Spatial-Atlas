@@ -6,9 +6,10 @@
 import 'cesium'; // Before the stand-ins for a page, which it would take for a real one.
 import { readFileSync } from 'node:fs';
 import { loadStory } from '@companion-atlas/story';
-import { createElement, useEffect, useLayoutEffect } from 'react';
+import { createElement, useEffect, useLayoutEffect, useState } from 'react';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { all, click, mount, settle, words } from './mount.js';
+import { standInGlobe } from './standInGlobe.js';
 
 const WALK = `<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="37.8" lon="-122.5">
   <time>2026-05-16T15:00:00Z</time><name>Baker Beach</name></wpt></gpx>`;
@@ -24,30 +25,75 @@ const LINKED = JSON.stringify({ schema: 'companion.atlas/story@1', id: 'porto', 
   { id: 'ribeira', type: 'marker', title: 'Ribeira', time: { at: '2026-04-05T17:00:00Z' }, position: { lat: 41.14, lon: -8.61 } },
   { id: 'foz', type: 'marker', title: 'Foz do Douro', time: { at: '2026-04-06T17:00:00Z' }, position: { lat: 41.15, lon: -8.67 } },
 ] });
+/** A story that begins with a title, which shows no place. */
+const JAPAN = JSON.stringify({ schema: 'companion.atlas/story@1', id: 'japan', title: 'Three days in Japan', items: [], scenes: [
+  { id: 'title', title: 'The beginning', narrative: 'A short story.', time: '2026-04-01T00:00:00Z' },
+  { id: 'tokyo', title: 'Shibuya', time: '2026-04-02T03:00:00Z', camera: { location: { lat: 35.66, lon: 139.7 }, range: 4000, pitch: -45 } },
+  { id: 'kyoto', title: 'Gion', time: '2026-04-03T03:00:00Z', camera: { location: { lat: 35, lon: 135.78 }, range: 4000, pitch: -45 } },
+] });
 type Files = { fileName: string; text: string }[];
 let bringBack!: (files: Files) => void;
 /** Atlas goes on without the globe, which frames the map here as a globe would. */
 let globeOff!: () => void;
+/** The globe itself. */
+let globeOn!: () => void;
+let globe!: ReturnType<typeof standInGlobe>;
 /** Runs each time that Atlas has drawn itself, before its effects. */
 let whenDrawn: (() => void) | undefined;
 /** The memory of an alert that somebody taps. A phone tells Atlas once there is a globe. */
 let alertAbout: string | undefined;
 /** What the time bar is given. */
 let bar!: {
-  model: { memories: { id: string; title: string }[] };
-  onScrub: (ms: number) => void; onScrubEnd: (ms: number) => void; onStep: (dir: 1 | -1) => void;
+  model: { memories: { id: string; title: string; timeMs: number }[] }; currentMs: number; playing: boolean; playbackRate: number;
+  onScrub: (ms: number) => void; onScrubEnd: (ms: number) => void; onStep: (dir: 1 | -1) => void; onPlaybackRate: (rate: number) => void;
+  onTogglePlay: () => void;
 };
+/** "Show my location" is on, and this is where they are. */
+let locate!: (at: { lat: number; lon: number }) => void;
+/** Somebody taps an alert about a memory while Atlas is open. */
+let tapAlert!: (id: string) => void;
+/** Opens a journey that is saved in a Memory. */
+let openSaved!: (story: object) => void;
+/** The area of the map that is kept for use without the internet. */
+let savedArea: { lat: number; lon: number; radiusKm: number; levels: object[] } | null = null;
 /** Hands over what was open before VR. */
 let handBack!: (handed: object) => void;
 vi.mock('../src/story/myMap.js', async (actual) => ({
   ...await actual<object>(), keptFiles: () => new Promise((resolve) => { bringBack = resolve; }), keepFile: async () => true,
 }));
 vi.mock('../src/renderers/CesiumStoryViewer.js', () => ({
-  CesiumStoryViewer: ({ onGlobeStatus }: { onGlobeStatus: (status: string) => void }) => {
-    useEffect(() => { globeOff = () => onGlobeStatus('off'); }, []);
+  CesiumStoryViewer: ({ onGlobeStatus, onViewer, sceneMode }: {
+    onGlobeStatus: (status: string) => void; onViewer: (viewer: object) => void; sceneMode: '3d' | '2d' | 'columbus';
+  }) => {
+    const [viewer, setViewer] = useState<typeof globe | null>(null);
+    useEffect(() => {
+      globeOff = () => onGlobeStatus('off');
+      globeOn = () => {
+        globe = standInGlobe();
+        onViewer(globe);
+        setViewer(globe);
+      };
+    }, []);
+    useEffect(() => viewer?.project(sceneMode), [viewer, sceneMode]);
     useLayoutEffect(() => whenDrawn?.());
     return null;
   },
+}));
+vi.mock('../src/renderers/fitAllCamera.js', async (actual) => ({
+  ...await actual<object>(), fitAllCamera: (viewer: typeof globe) => viewer.fit(),
+}));
+vi.mock('../src/offline/maps.js', async (actual) => ({ ...await actual<object>(), savedMap: () => savedArea }));
+vi.mock('../src/renderers/orbitalLight.js', () => ({ mountOrbitalLight: () => () => {} }));
+vi.mock('../src/ui/creditHeight.js', () => ({ watchCreditHeight: () => undefined }));
+vi.mock('../src/ui/GlobeControls.js', () => ({ GlobeControls: () => null }));
+vi.mock('../src/ui/Overlays.js', () => ({ PlaceChip: () => null, ScrapbookFrames: () => null }));
+vi.mock('../src/authoring/useAuthoring.js', async (actual) => {
+  const { useAuthoring } = await actual<{ useAuthoring: (viewer: null, options: object) => object }>();
+  return { ...await actual<object>(), useAuthoring: (_: unknown, options: object) => useAuthoring(null, options) };
+});
+vi.mock('../src/interop/MemorySections.js', async (actual) => ({
+  ...await actual<object>(),
+  MemoryImportSection: ({ onOpenStory }: { onOpenStory: typeof openSaved }) => { openSaved = onOpenStory; return null; },
 }));
 vi.mock('../src/ui/Backdrop.js', () => ({ Starfield: () => null }));
 vi.mock('../src/ui/TimeMachine.js', () => ({ TimeMachine: (props: typeof bar) => { bar = props; return null; } }));
@@ -56,20 +102,25 @@ vi.mock('../src/story/localHandoff.js', async (actual) => ({
 }));
 vi.mock('../src/location/useDeviceLocation.js', async (actual) => ({
   ...await actual<object>(),
-  useDeviceLocation: ({ onAlertOpened }: { onAlertOpened: (id: string) => void }) => {
+  useDeviceLocation: ({ viewer, onAlertOpened, onFirstFix }: {
+    viewer: object | null; onAlertOpened: (id: string) => void; onFirstFix: typeof locate;
+  }) => {
+    const [position, setPosition] = useState<object | null>(null);
+    locate = (at) => { setPosition(at); onFirstFix(at); };
+    tapAlert = onAlertOpened;
     useEffect(() => {
-      if (!alertAbout || !whatItSays().includes(OFF)) return;
+      if (!alertAbout || !viewer && !whatItSays().includes(OFF)) return;
       onAlertOpened(alertAbout);
       alertAbout = undefined;
     });
-    return { locating: false, nearby: false, position: null, note: null, toggleLocating() {}, toggleNearby() {} };
+    return { locating: position !== null, nearby: false, position, note: null, toggleLocating() {}, toggleNearby() {} };
   },
 }));
 
 const element = (): Record<string, unknown> => ({
   addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, append() {}, remove() {},
   classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, dataset: {}, style: { setProperty() {}, removeProperty() {} },
-  querySelector: () => null, querySelectorAll: () => [], contains: () => false, getContext: () => null,
+  querySelector: () => null, querySelectorAll: () => [], contains: () => false, getContext: () => null, closest: () => null,
 });
 class Observer { observe() {} disconnect() {} }
 const kept = new Map<string, string>();
@@ -93,6 +144,7 @@ for (const [name, value] of Object.entries({
   fetch: async (what: unknown) => {
     if (String(what).includes('world-postcards.json')) return new Response(STORY);
     if (String(what).includes('porto.json')) return new Response(LINKED);
+    if (String(what).includes('japan.json')) return new Response(JAPAN);
     throw new TypeError('Failed to fetch');
   },
 })) vi.stubGlobal(name, value);
@@ -120,18 +172,31 @@ async function start(files?: Files) {
   /** What is open: the card of a memory, the list, a photo. */
   const open = () => ['aside', 'section', 'div'].flatMap((type) => all(app.page, type))
     .flatMap((node) => /^atlas-(inspector|journal|lightbox)\b/.exec(String(node.props.className))?.[1] ?? []);
-  const pick = async (row: string) => { click(all(app.page, 'button').find((b) => !b.props['aria-label'] && words(b).includes(row))!); await settle(); };
-  /** The globe is there, or Atlas goes on without it, which opens the map in the same way. */
-  const globe = async () => {
+  const tap = (row: string) => click(all(app.page, 'button').find((b) => !b.props['aria-label'] && words(b).includes(row))!);
+  const pick = async (row: string) => { tap(row); await settle(); };
+  /** The globe is there, or Atlas goes on without it, which opens the map in the same way. What happens `meanwhile`
+   *  comes when Atlas has drawn that, and the effects of it are still to run: 15 ms here, and 150 on a phone. Or it
+   *  comes with a later `drawing`. */
+  const globe = async (meanwhile?: () => void, drawing = 1) => {
+    let happened = false;
+    let drawings = 0;
+    if (meanwhile) whenDrawn = () => {
+      if (happened || !says().includes(OFF) || (drawings += 1) < drawing) return;
+      happened = true;
+      queueMicrotask(meanwhile);
+      // React makes way for others when drawing has taken 5 ms.
+      for (const from = performance.now(); performance.now() - from < 20;);
+    };
     globeOff();
     await until(() => expect(says()).toContain(OFF));
     for (let i = 0; i < 5; i += 1) await settle();
+    expect(happened).toBe(!!meanwhile);
   };
   await until(() => {
     if (files) bringBack(files);
     expect(button('Memories')).toBeDefined();
   });
-  return { ...app, says, button, press, pick, open, globe };
+  return { ...app, says, button, press, tap, pick, open, globe };
 }
 
 /** Goes from the sample to the person's own map, whose files are still out. */
@@ -189,6 +254,20 @@ it('leaves open what somebody taps while Atlas is drawing the files', async () =
   bringBack([{ fileName: 'walk.gpx', text: WALK }]);
   await until(() => expect(says()).toContain('Select a moment'));
   await settle();
+  expect(says()).toContain('Select a moment');
+
+  click(button('Scrapbook')!);
+  await settle();
+  expect(says()).not.toContain('Select a moment');
+  whenDrawn = () => {
+    if (bar.model.memories.length < 2) return;
+    whenDrawn = undefined;
+    for (const end = Date.now() + 50; Date.now() < end;);
+    queueMicrotask(() => click(button('Scrapbook')!));
+  };
+  drop('lisbon.story.json', JOURNEY);
+  await until(() => expect(says()).toContain('Select a moment'));
+  for (let i = 0; i < 5; i += 1) await settle();
   expect(says()).toContain('Select a moment');
   unmount();
 }, 120_000);
@@ -263,6 +342,33 @@ it('goes on from where somebody puts the time bar, or a guided journey, before t
   again.unmount();
 }, 120_000);
 
+it('goes on with what somebody taps while the globe is coming', async () => {
+  for (const drawing of [1, 2]) {
+    const sample = await start();
+    await sample.press('Memories');
+    const title = /02 · [^]{5}/.exec(sample.says())![0];
+    await sample.globe(() => sample.tap(title), drawing);
+    expect(sample.open()).toEqual(['inspector']);
+    expect(sample.says()).toContain(title);
+    sample.unmount();
+  }
+
+  const guided = await start();
+  await guided.globe(() => click(guided.button('Play journey')!));
+  expect(guided.says()).toContain('Scene 1 of 300');
+  guided.unmount();
+
+  const own = await ownMap();
+  bringBack([{ fileName: 'walk.gpx', text: WALK }, { fileName: 'lake.gpx', text: LAKE }]);
+  await until(() => expect(own.says()).not.toContain(LOADING));
+  await own.press('Memories');
+  await own.globe(() => own.tap('Baker Beach'));
+  expect(own.open()).toEqual(['inspector']);
+  expect(own.says()).toContain('Baker Beach');
+  expect(own.says()).not.toContain('Lake Tahoe');
+  own.unmount();
+}, 120_000);
+
 it('goes from the start of the time bar to the next stop before the globe is there', async () => {
   const { says, open, globe, unmount } = await start();
   const [, second, third] = bar.model.memories;
@@ -300,6 +406,39 @@ it('opens the memory of the alert that starts Atlas', async () => {
   again.unmount();
 }, 120_000);
 
+it('opens it with its time, in place of what is open by then', async () => {
+  await leftFlat();
+  const { says, press, pick, open, unmount } = await start();
+  await press('Memories');
+  await pick('03 ·');
+  locate({ lat: 52.5, lon: 13.4 });
+  await settle();
+  const clocks = bar.model.memories.find(({ title }) => title.startsWith('02 ·'))!;
+  alertAbout = clocks.id;
+  await globeComes();
+  await changed();
+  expect(open()).toEqual(['inspector']);
+  expect(says()).toContain(clocks.title);
+  expect(bar.currentMs).toBe(clocks.timeMs);
+  expect(globe.went.at(-1)).toBe('columbus 41 -74');
+  unmount();
+}, 120_000);
+
+it('leaves a guided journey for the memory of an alert', async () => {
+  const { says, press, open, unmount } = await start();
+  await globeComes();
+  await press('Play journey');
+  expect(says()).toContain('Scene 1 of 300');
+  const about = bar.model.memories.find(({ title }) => title.startsWith('02 ·'))!;
+  tapAlert(about.id);
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect(says()).not.toContain('Scene 1 of 300');
+  expect(open()).toEqual(['inspector']);
+  expect(says()).toContain(about.title);
+  expect(globe.went.at(-1)).toBe('3d 41 -74');
+  unmount();
+}, 120_000);
+
 it('leaves a panel open on the way back from VR to a journey', async () => {
   at('/?xrReturn=1');
   const { says, press, open, globe, unmount } = await start();
@@ -317,19 +456,38 @@ it('leaves a panel open on the way back from VR to a journey', async () => {
   unmount();
 }, 120_000);
 
-it('goes back to the place that somebody left for VR, also where the globe was there before the files', async () => {
+it.each(['after the globe', 'with the globe'])('goes back to the place that somebody left for VR when the files come %s', async (when) => {
   at(`/?story=/stories/porto.json&xrReturn=1&t=${Date.parse('2026-05-16T15:00:00Z')}`);
   const { says, open, globe, unmount } = await start();
-  await globe();
-  // Nobody chose what Atlas opened by then.
-  expect(says()).toContain('Foz do Douro');
   const files = [importText('walk.gpx', WALK), importText('lake.gpx', LAKE)];
-  handBack({ files, story: loadStory(JSON.parse(LINKED)) });
+  const back = () => handBack({ files, story: loadStory(JSON.parse(LINKED)) });
+  await globe(when === 'with the globe' ? back : undefined);
+  if (when === 'after the globe') {
+    // Nobody chose what Atlas opened by then.
+    expect(says()).toContain('Foz do Douro');
+    back();
+  }
   await until(() => expect(bar.model.memories).toHaveLength(4));
   for (let i = 0; i < 5; i += 1) await settle();
   expect(open()).toEqual(['inspector']);
   expect(says()).toContain('Baker Beach');
   expect(says()).not.toContain('Foz do Douro');
+  unmount();
+}, 120_000);
+
+it.each(['after the globe', 'with the globe'])('goes on with the journey that somebody left for VR when it comes %s', async (when) => {
+  // After the time of the sample, which would lead to the same day.
+  const summer = JOURNEY.replaceAll('2026-04', '2026-06');
+  at(`/?xrReturn=1&t=${Date.parse('2026-06-06T17:00:00Z')}`);
+  const { says, open, globe, unmount } = await start();
+  const back = () => handBack({ story: loadStory(JSON.parse(summer)) });
+  await globe(when === 'with the globe' ? back : undefined);
+  if (when === 'after the globe') back();
+  await until(() => expect(bar.model.memories).toHaveLength(2));
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect(open()).toEqual(['inspector']);
+  expect(says()).toContain('Alfama');
+  expect(says()).not.toContain('Belem');
   unmount();
 }, 120_000);
 
@@ -367,4 +525,357 @@ it('says so when a file that is dropped on the map holds no place', async () => 
   for (let i = 0; i < 5; i += 1) await settle();
   expect(says()).toMatch(/nothing locatable[^]*Take data out/);
   unmount();
+}, 120_000);
+
+/** The globe is on the screen. A map that was left flat, or that somebody wants flat, then changes its projection. */
+const globeComes = async () => { globeOn(); for (let i = 0; i < 5; i += 1) await settle(); };
+/** The projection has changed. */
+const changed = async () => { globe.scene.completeMorph(); for (let i = 0; i < 5; i += 1) await settle(); };
+/** Somebody closes Atlas. */
+const leave = ({ unmount }: { unmount: () => void }) => { page.dispatchEvent(new Event('pagehide')); unmount(); };
+const FLAT = 'Flat map with height';
+/** Somebody looked at the first memory of the sample, and left the map flat. */
+async function leftFlat() {
+  const app = await start();
+  await app.press('Memories');
+  await app.pick('01 ·');
+  await globeComes();
+  await app.press(FLAT);
+  await changed();
+  leave(app);
+}
+/** Puts two memories of the sample into the scrapbook, and plays them. */
+async function playScrapbook({ page: here, press, pick }: Awaited<ReturnType<typeof start>>, before?: () => void) {
+  for (const row of ['02 ·', '03 ·']) {
+    await press('Memories');
+    await pick(row);
+    await press('Save');
+  }
+  await press('Scrapbook');
+  before?.();
+  click(all(here, 'button').filter((b) => /play journey/i.test(b.props['aria-label'] ?? words(b))).at(-1)!);
+  for (let i = 0; i < 5; i += 1) await settle();
+}
+
+it('opens the sample where somebody left it', async () => {
+  const app = await start();
+  await app.press('Memories');
+  await app.pick('02 ·');
+  await globeComes();
+  expect(globe.went).toEqual(['3d 41 -74']);
+  globe.look(38, -70);
+  leave(app);
+  const { says, open, unmount } = await start();
+  await globeComes();
+  expect(globe.went).toEqual(['3d 38 -70']);
+  expect(open()).toEqual(['inspector']);
+  expect(says()).toContain('02 ·');
+  unmount();
+
+  const flat = await start();
+  await flat.press(FLAT);
+  await globeComes();
+  await changed();
+  expect(globe.went).toEqual(['columbus 38 -70']);
+  flat.unmount();
+
+  const back = await start();
+  await globeComes();
+  await changed();
+  await back.press('My own map');
+  await back.press('View the sample journey');
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect(globe.went).toEqual(['columbus 38 -70', 'columbus all', 'columbus 38 -70']);
+  back.unmount();
+}, 120_000);
+
+it('keeps the time of what somebody opens before the globe is there', async () => {
+  const { press, pick, unmount } = await start();
+  const { timeMs } = bar.model.memories.find(({ title }) => title.startsWith('03 ·'))!;
+  await press('Memories');
+  await pick('03 ·');
+  expect(bar.currentMs).toBe(timeMs);
+  await globeComes();
+  expect(bar.currentMs).toBe(timeMs);
+  unmount();
+
+  await leftFlat();
+  const guided = await start();
+  await guided.press('Play journey');
+  await guided.press('Next scene');
+  expect(bar.currentMs).toBe(bar.model.memories[1]!.timeMs);
+  await globeComes();
+  expect(bar.currentMs).toBe(bar.model.memories[1]!.timeMs);
+  await changed();
+  expect(bar.currentMs).toBe(bar.model.memories[1]!.timeMs);
+  expect(guided.says()).toContain('Scene 2 of 300');
+  expect(globe.went).toEqual(['columbus 38 -122']);
+  guided.unmount();
+}, 120_000);
+
+it('opens a map that was left flat at the time that somebody has chosen by then', async () => {
+  await leftFlat();
+  const { says, open, unmount } = await start();
+  const ms = Date.parse('2026-04-09T05:10:00Z');
+  bar.onScrub(ms);
+  bar.onScrubEnd(ms);
+  await settle();
+  const card = /Bangkok[^]{60}/.exec(says())![0];
+  await globeComes();
+  expect(globe.went).toEqual([]);
+  await changed();
+  expect(globe.went).toEqual(['columbus 14 101']);
+  expect(open()).toEqual(['inspector']);
+  expect(says()).toContain(card);
+  expect(bar.currentMs).toBe(ms);
+  unmount();
+}, 120_000);
+
+it('leaves closed what somebody closes while the projection changes', async () => {
+  await leftFlat();
+  const app = await start();
+  await app.press('Memories');
+  await app.pick('02 ·');
+  await globeComes();
+  expect(app.open()).toEqual(['inspector']);
+  await app.press('Close memory');
+  await changed();
+  expect(app.open()).toEqual([]);
+  expect(globe.went).toEqual(['columbus 41 -74']);
+  app.unmount();
+
+  const again = await start();
+  await again.press('Memories');
+  await again.pick('02 ·');
+  await globeComes();
+  await again.press('Explore all memories');
+  await changed();
+  expect(again.open()).toEqual([]);
+  expect(globe.went).toEqual(['columbus all']);
+  again.unmount();
+}, 120_000);
+
+it('goes on with what somebody opened when they choose another projection in the meantime', async () => {
+  await leftFlat();
+  const { press, pick, open, unmount } = await start();
+  await press('Memories');
+  await pick('02 ·');
+  await globeComes();
+  await press('Globe');
+  await changed();
+  expect(globe.went).toEqual(['3d 41 -74']);
+  expect(open()).toEqual(['inspector']);
+  unmount();
+}, 120_000);
+
+it('shows the whole map to whoever asks for it before the globe is there', async () => {
+  const { press, pick, open, unmount } = await start();
+  await press('Memories');
+  await pick('02 ·');
+  await press('Explore all memories');
+  expect(open()).toEqual([]);
+  await globeComes();
+  expect(open()).toEqual([]);
+  expect(globe.went).toEqual(['3d all']);
+  unmount();
+
+  const own = await ownMap();
+  bringBack([{ fileName: 'walk.gpx', text: WALK }, { fileName: 'lake.gpx', text: LAKE }]);
+  await until(() => expect(own.says()).not.toContain(LOADING));
+  await own.press('Memories');
+  await own.pick('Baker Beach');
+  await own.press('Explore all memories');
+  await globeComes();
+  expect(own.open()).toEqual([]);
+  expect(globe.went).toEqual(['3d all']);
+  own.unmount();
+}, 120_000);
+
+it('goes to where somebody is, unless they have opened something since', async () => {
+  const berlin = { lat: 52.5, lon: 13.4 };
+  const { unmount } = await start();
+  locate(berlin);
+  await settle();
+  await globeComes();
+  expect(globe.went).toEqual(['3d 53 13']);
+  unmount();
+
+  const own = await ownMap();
+  bringBack([{ fileName: 'walk.gpx', text: WALK }]);
+  await until(() => expect(own.says()).not.toContain(LOADING));
+  locate(berlin);
+  await own.press('Memories');
+  await own.pick('Baker Beach');
+  await globeComes();
+  expect(globe.went).toEqual(['3d 38 -123']);
+  // Their place had its chance.
+  drop('lake.gpx', LAKE);
+  await until(() => expect(bar.model.memories).toHaveLength(2));
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect(globe.went).toEqual(['3d 38 -123', '3d all']);
+  own.unmount();
+
+  kept.clear();
+  const journey = await start();
+  locate(berlin);
+  await playScrapbook(journey);
+  await globeComes();
+  expect(bar.playing).toBe(true);
+  expect(globe.went).toEqual(['3d 41 -74']);
+  journey.unmount();
+
+  // Nor does the map go there later, once another projection has changed.
+  kept.clear();
+  const before = await start();
+  await globeComes();
+  await before.press('Memories');
+  await before.pick('02 ·');
+  globe.look(38, -70);
+  leave(before);
+  const later = await start();
+  locate(berlin);
+  await playScrapbook(later);
+  await globeComes();
+  await later.press(FLAT);
+  await changed();
+  await later.press('Back to all memories');
+  await changed();
+  expect(globe.went.at(-1)).toBe('3d 38 -70');
+  later.unmount();
+
+  kept.clear();
+  const whole = await start();
+  locate(berlin);
+  await settle();
+  await whole.press('Explore all memories');
+  await globeComes();
+  expect(globe.went).toEqual(['3d all']);
+  whole.unmount();
+
+  kept.clear();
+  await leftFlat();
+  const flat = await start();
+  await globeComes();
+  locate(berlin);
+  await settle();
+  await changed();
+  expect(globe.went).toEqual(['columbus 53 13']);
+  flat.unmount();
+}, 120_000);
+
+it('goes back to the view before a journey, whatever the projection by then', async () => {
+  const app = await start();
+  await globeComes();
+  await playScrapbook(app, () => { globe.look(38, -70); });
+  expect(app.button('Back to all memories')).toBeDefined();
+  await app.press(FLAT);
+  await changed();
+  await app.press('Back to all memories');
+  await changed();
+  expect(globe.went.at(-1)).toBe('3d 38 -70');
+  app.unmount();
+}, 120_000);
+
+it('plays a journey after the whole map was asked for', async () => {
+  const app = await start();
+  await app.press('Explore all memories');
+  await playScrapbook(app);
+  await globeComes();
+  expect(bar.playing).toBe(true);
+  expect(globe.went).toEqual(['3d 41 -74']);
+  app.unmount();
+}, 120_000);
+
+it('shows the files that come to a map that plays, and leaves alone who is busy when the kept ones come', async () => {
+  const { says, press, unmount } = await ownMap();
+  await globeComes();
+  expect(globe.went).toEqual(['3d all']);
+  await press('Open a file');
+  bringBack([{ fileName: 'walk.gpx', text: WALK }, { fileName: 'lake.gpx', text: LAKE }]);
+  await until(() => expect(bar.model.memories).toHaveLength(2));
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect(says()).toContain(PANEL);
+  expect(globe.went).toEqual(['3d all']);
+
+  bar.onTogglePlay();
+  await settle();
+  expect(bar.playing).toBe(true);
+  drop('peak.gpx', WALK.replace('37.8', '46.6').replace('-122.5', '8').replace('Baker Beach', 'Eiger'));
+  await until(() => expect(bar.model.memories).toHaveLength(3));
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect(bar.playing).toBe(false);
+  expect(globe.went.at(-1)).toBe('3d all');
+  expect(globe.went.length).toBeGreaterThan(1);
+  unmount();
+}, 120_000);
+
+it('begins a journey again on a map that changes its projection, and one that plays already', async () => {
+  const app = await start();
+  await app.press(FLAT);
+  await playScrapbook(app);
+  await globeComes();
+  expect(bar.playing).toBe(true);
+  await changed();
+  await new Promise((resolve) => { setTimeout(resolve, 120); });
+  globe.clock.tick();
+  await settle();
+  expect(globe.went).toEqual(['columbus 41 -74']);
+  app.unmount();
+
+  kept.clear();
+  const { press, unmount } = await start();
+  await globeComes();
+  await press('Import & export');
+  const saved = loadStory(JSON.parse(JOURNEY));
+  openSaved(saved);
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect(bar.playing).toBe(true);
+  expect(globe.went.at(-1)).toBe('3d 39 -9');
+  const flights = globe.went.length;
+  openSaved(saved);
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect(bar.playing).toBe(true);
+  expect(globe.went).toHaveLength(flights + 1);
+  unmount();
+}, 120_000);
+
+it('opens the area that is kept for use without the internet, whatever the projection', async () => {
+  savedArea = { lat: 47.4, lon: 8.5, radiusKm: 5, levels: [] };
+  try {
+    const { press, unmount } = await start();
+    await press(FLAT);
+    await globeComes();
+    await changed();
+    expect(globe.went).toEqual(['columbus 47 9']);
+    unmount();
+  } finally { savedArea = null; }
+}, 120_000);
+
+it('keeps the speed that somebody chooses before the globe is there', async () => {
+  const { unmount } = await start();
+  bar.onPlaybackRate(2);
+  await settle();
+  await globeComes();
+  expect(bar.playbackRate).toBe(2);
+  unmount();
+}, 120_000);
+
+it('shows the whole map with a title, which has no place', async () => {
+  at('/?story=/stories/japan.json');
+  const { press, says, unmount } = await start();
+  await press('Play guided journey');
+  await globeComes();
+  expect(says()).toContain('The beginning');
+  expect(globe.went).toEqual(['3d all']);
+  unmount();
+
+  const again = await start();
+  const ms = Date.parse('2026-04-01T00:00:00Z');
+  bar.onScrub(ms);
+  bar.onScrubEnd(ms);
+  await settle();
+  await globeComes();
+  expect(again.open()).toEqual(['inspector']);
+  expect(globe.went).toEqual(['3d all']);
+  again.unmount();
 }, 120_000);
