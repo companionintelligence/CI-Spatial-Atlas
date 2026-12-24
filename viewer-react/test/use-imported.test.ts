@@ -115,6 +115,7 @@ it('leaves a file that was added while the kept ones were read on the map', asyn
   map.files.add([opened(SECOND)]);
   await ready(map);
   expect(map.titles()).toEqual(['first', 'second']);
+  await until(async () => expect(await keptFiles()).toHaveLength(2));
 });
 
 it('keeps a file only once Atlas has drawn it, so that one that stops Atlas is gone after a reload', async () => {

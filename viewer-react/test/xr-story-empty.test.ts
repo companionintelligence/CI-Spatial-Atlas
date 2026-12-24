@@ -3,7 +3,8 @@ import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { STORY_SCHEMA_ID, type Story } from '@companion-atlas/story';
 import { useXRStory, type XRStory } from '../src/renderers/xr/useXRStory.js';
-import { mount } from './mount.js';
+import { XRAtlasApp } from '../src/renderers/xr/XRAtlasApp.js';
+import { all, mount, words } from './mount.js';
 
 const loaded = vi.hoisted(() => ({ source: 'story', sample: true, handoff: null as unknown }));
 const story = (over: Partial<Story>): Story => ({ schema: STORY_SCHEMA_ID, id: 'local-imports', title: 'My map', scenes: [], ...over });
@@ -15,6 +16,7 @@ vi.mock('../src/story/useStory.js', () => ({
 }));
 vi.mock('../src/story/localHandoff.js', () => ({ readLocalHandoff: async () => loaded.handoff && { story: loaded.handoff }, localHandoffScope: () => null }));
 vi.mock('../src/story/usePlaces.js', () => ({ usePlaces: () => ({ places: [] }) }));
+vi.mock('../src/renderers/XRStoryScene.js', () => ({ XRStoryScene: () => null }));
 
 async function view(from: { source?: string; story?: Story; handoff?: Story; shared?: boolean; search?: string }) {
   vi.stubGlobal('window', { location: { search: from.search ?? '' } });
@@ -35,6 +37,18 @@ const note = { id: 'n', type: 'note', text: 'Lunch', position: { lat: 1, lon: 2 
 it('says so for a map with notes only, and does not call it a Memory', async () => {
   expect(await view({ handoff: story({ items: [note] }) })).toEqual({ status: 'empty', memory: false });
   expect(await view({ source: 'memory', story: story({ id: 'companion-memory' }) })).toEqual({ status: 'empty', memory: true });
+});
+
+it('leads back to the map that somebody left, not to the sample', async () => {
+  loaded.handoff = story({ items: [note] });
+  base = SAMPLE;
+  // The time of a stop alone would be a link into the sample.
+  vi.stubGlobal('window', { location: { search: '?t=1798125525906', href: 'https://atlas.example/?renderer=xr&t=1798125525906' } });
+  const { page, unmount } = mount(createElement(XRAtlasApp));
+  await vi.waitFor(() => expect(words(page)).toContain('No places yet'));
+  expect(new URL(all(page, 'a')[0]!.props.href).searchParams.get('xrReturn')).toBe('1');
+  unmount();
+  vi.unstubAllGlobals();
 });
 
 it('opens a map with a stop, or with only a line', async () => {

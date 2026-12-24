@@ -1,7 +1,7 @@
 import { civilTime, photoZone } from '../model/civilTime.js';
 import { clockFace, clockStamp, clockTarget, dayOf, daysWithMemories, solarShift } from '../model/clockPicker.js';
 import { storyFraction, storyTimeAt } from '../model/storyClock.js';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
 import { activeMemoryAt, solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
 import { canLocate } from '../story/resume.js';
@@ -164,18 +164,21 @@ export function TimeMachine({
     [dated, start, stop, room, beats, timeZone, recorded]);
   const dots = useMemo(() => groupStops(dated, start, stop, width, beats), [dated, start, stop, width, beats]);
 
-  useEffect(() => {
+  // Before the first picture, because the labels for a wider bar would stand on each other.
+  useLayoutEffect(() => {
     const el = ruler.current;
     if (!el) return;
     const tick = el.querySelector('.time-tick');
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       const wide = el.getBoundingClientRect().width;
       if (!wide) return;
       // The labels are chosen for text of 11.5 px. A phone can draw it twice as large.
       const larger = tick ? Math.max(1, tick.getBoundingClientRect().height / 11.5) : 1;
       setWidth(Math.round(wide));
       setRoom(Math.round(wide / larger));
-    });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
     if (tick) observer.observe(tick);
     return () => observer.disconnect();

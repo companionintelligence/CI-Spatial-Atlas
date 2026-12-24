@@ -195,6 +195,8 @@ node ../scripts/patch-quest-twa.mjs
 bubblewrap build --signingKeyPath=<key> --signingKeyAlias=atlas-quest
 ```
 
+The tool runs on JDK 17. `bubblewrap build --skipSigning` tries the same steps without a key.
+
 The passwords go in `BUBBLEWRAP_KEYSTORE_PASSWORD` and `BUBBLEWRAP_KEY_PASSWORD`. Check `app-release-signed.apk` with
 `aapt2 dump badging` and `apksigner verify --verbose`. Then put the key's SHA-256 fingerprint in
 [`../public/.well-known/assetlinks.json`](../public/.well-known/assetlinks.json) and deploy the website again. Without it

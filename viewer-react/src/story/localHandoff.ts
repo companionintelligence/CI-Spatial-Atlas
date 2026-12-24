@@ -24,7 +24,7 @@ interface StoredStory extends Marker {
   story: Story;
   /** It is a journey as somebody saved it, so it keeps its own words. */
   saved?: boolean;
-  /** Files that were opened over a story and that nothing else keeps. The headset has them within the story, the way back as they are. */
+  /** Files that were opened over a story. The headset has them within the story, the way back as they are. */
   files?: ImportedFile[];
 }
 
@@ -74,7 +74,11 @@ function changeRecords(change: (store: IDBObjectStore) => void): Promise<void> {
     const tx = db.transaction(STORE, 'readwrite');
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error('Could not save local data for VR.')); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error('Local VR storage was interrupted.')); };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error?.name === 'QuotaExceededError' ? new Error('There is no room on this device to take the map to VR.')
+        : tx.error ?? new Error('Local VR storage was interrupted.'));
+    };
     change(tx.objectStore(STORE));
   }));
 }
@@ -117,8 +121,8 @@ export async function writeLocalHandoff(
     scope,
     expiresAt: Date.now() + LIFETIME_MS,
   };
-  // Memory brings the saved ones again, and nothing could be read from those with an error.
-  const files = more.files?.filter((file) => !file.saved && !file.error);
+  // Those that went to a Memory as well: it has a pin for each of their places, and no line, area or recording.
+  const files = more.files?.filter((file) => !file.error);
   await changeRecords((store) => { store.put({ ...next, ...more, files, story } satisfies StoredStory); });
   sessionStorage.setItem(MARKER_KEY, JSON.stringify(next));
 }

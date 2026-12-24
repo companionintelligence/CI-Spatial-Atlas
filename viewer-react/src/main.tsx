@@ -13,6 +13,7 @@ import { rendererForDevice } from './renderers/rendererForDevice.js';
 import { maybeInstallXREmulator } from './renderers/xr/devEmulator.js';
 import { endedOpeningFiles } from './story/openingFiles.js';
 import { AppErrorBoundary, AppStopped } from './ui/AppStopped.js';
+import { closeKeyboardWhenSent } from './ui/sentForms.js';
 
 // Installable as an app, with an offline page. Production builds only; see
 // src/pwa/registerServiceWorker.ts and public/sw.js. It never throws (it runs before the
@@ -20,6 +21,7 @@ import { AppErrorBoundary, AppStopped } from './ui/AppStopped.js';
 registerServiceWorker();
 // index.html has its own loading screen, so the phone apps' launch picture can go.
 hideSplash();
+closeKeyboardWhenSent();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root not found');

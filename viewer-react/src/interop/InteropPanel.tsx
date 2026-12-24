@@ -39,11 +39,13 @@ const ATLAS_API = atlasApiFromEnv(
 export interface InteropPanelProps {
   open: boolean;
   onClose: () => void;
-  /** The story as currently rendered, including anything already imported. */
+  /** The story as currently rendered, including anything already imported. None while the files of a kept map load. */
   story: Story | null;
   files: ImportedFile[];
   /** The files belong to a map kept on this device, and are kept with it. */
   kept?: boolean;
+  /** A journey is played, so `story` has its stops and nothing else. */
+  inJourney?: boolean;
   onImported: (files: ImportedFile[]) => void;
   onRemoveFile: (file: ImportedFile) => void;
   onClearImported: () => void;
@@ -89,7 +91,7 @@ export interface InteropPanelProps {
 }
 
 export function InteropPanel({
-  open, onClose, story, files, kept = false, onImported, onRemoveFile, onClearImported, onFilesSaved, onFrameImported,
+  open, onClose, story, files, kept = false, inJourney = false, onImported, onRemoveFile, onClearImported, onFilesSaved, onFrameImported,
   memory, onMemoryImported, onConnectMemory, onOpenStory, shareUrl, uploadPosition, onShare,
 }: InteropPanelProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -282,7 +284,9 @@ export function InteropPanel({
             <p className="io-hint">The files that worked are already on the globe.</p>
           )}
           {!kept && imported.some((f) => !f.saved) && (
-            <p className="io-note warn">These files are not kept after you close or reload Atlas. Export story JSON below to keep what they added to the map.</p>
+            <p className="io-note warn">These files are not kept after you close or reload Atlas. {inJourney
+              ? 'To export what they added to the map, go back to all memories first.'
+              : 'Export story JSON below to keep what they added to the map.'}</p>
           )}
         </section>
       )}
@@ -295,8 +299,9 @@ export function InteropPanel({
         <h3>Take data out</h3>
         <p className="io-hint">
           {kept && 'This map is only on this device. Export it to share it or keep a copy. '}
-          {onlyScenes ? 'This story is made of scenes, which KML can’t hold. Story JSON has all of it.'
-            : 'KML for Google Earth, without scenes; story JSON for the full Atlas story.'}
+          {kept && !story ? 'Loading your files…'
+            : onlyScenes ? 'This story is made of scenes, which KML can’t hold. Story JSON has all of it.'
+              : 'KML for Google Earth, without scenes; story JSON for the full Atlas story.'}
         </p>
         <div className="io-actions">
           <button className="atlas-btn" disabled={!story || onlyScenes} onClick={() => story && downloadKml(story)}>

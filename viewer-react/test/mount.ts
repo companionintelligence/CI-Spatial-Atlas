@@ -13,14 +13,20 @@ export interface Node {
   open?: boolean;
   contains(node: unknown): boolean;
   querySelector(type: string): Node | null;
+  getBoundingClientRect(): { left: number; width: number; height: number };
   focus(): void;
 }
+
+/** What a test's page answers in place of the plain objects, for each type of node. */
+type More = (type: string) => object;
+type Page = Node & { more?: More };
 
 function create(type: string, props: Record<string, unknown>): Node {
   const node: Node = {
     type, props, children: [],
     contains: (other) => other === node || node.children.some((child) => child.contains(other)),
     querySelector: (wanted) => all(node, wanted)[0] ?? null,
+    getBoundingClientRect: () => ({ left: 0, width: 0, height: 0 }),
     focus() { if (typeof document !== 'undefined') Object.assign(document, { activeElement: node }); },
   };
   return node;
@@ -36,7 +42,7 @@ const nothing = () => {};
 const renderer = Reconciler({
   supportsMutation: true, supportsPersistence: false, supportsHydration: false, isPrimaryRenderer: true,
   noTimeout: -1, scheduleTimeout: setTimeout, cancelTimeout: clearTimeout,
-  createInstance: create,
+  createInstance: (type: string, props: Record<string, unknown>, page: Page) => Object.assign(create(type, props), page.more?.(type)),
   createTextInstance: (text: string) => create('#text', { text }),
   appendInitialChild: append, appendChild: append, appendChildToContainer: append,
   insertBefore: insert, insertInContainerBefore: insert,
@@ -63,8 +69,8 @@ export const words = (node: Node): string =>
   node.type === '#text' ? String(node.props.text) : node.children.map(words).filter(Boolean).join(' ');
 
 /** Mounts a component. `unmount` runs its clean-up. */
-export function mount(element: ReactElement): { page: Node; unmount: () => void } {
-  const page = create('page', {});
+export function mount(element: ReactElement, more?: More): { page: Node; unmount: () => void } {
+  const page: Page = Object.assign(create('page', {}), { more });
   const root = renderer.createContainer(page, 1, null, false, null, '', (error) => { throw error; }, null);
   const show = (what: ReactElement | null) => {
     renderer.flushSync(() => { renderer.updateContainer(what, root, null, null); });

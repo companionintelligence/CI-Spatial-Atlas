@@ -158,6 +158,12 @@ function dropXRReturn(): void {
   for (const key of ['xrReturn', 'xrVisit', 't']) url.searchParams.delete(key);
   window.history.replaceState(window.history.state, '', url);
 }
+/** The browser's Back button opens this address again. With this it looks for what was open here, as the link back does. */
+function expectXRReturn(): void {
+  const url = new URL(location.href);
+  url.searchParams.set('xrReturn', '1');
+  window.history.replaceState(window.history.state, '', url);
+}
 
 /**
  * Companion Atlas — a social scrapbook and memory time machine. A CI-branded
@@ -1070,14 +1076,18 @@ export function AtlasApp() {
     const requested = frameImportVersion !== framedImportVersion.current;
     framedImportVersion.current = frameImportVersion;
     // A story can have scenes only, and nobody asks to frame those. Nor the files that are kept on this
-    // device, which can be back later than their map was opened.
-    const arrived = usingLocalStory && (stories > previous.stories || hasLocalFiles && files.ready && !previous.kept);
+    // device, which can be back later than their map was opened. Whoever is busy by then keeps their view.
+    const late = files.ready && !previous.kept;
+    const busy = viewContext !== 'overview' || !!openDrawer || journalOpen || drawing || presenting || !!journey;
+    const arrived = usingLocalStory && (late ? hasLocalFiles && !busy : stories > previous.stories);
     // Atlas starts at the newest memory, whatever their files hold.
     if (!requested && !(arrived && introDone.current)) return;
     // The whole map is in view, so no opening flight follows.
     introDone.current = true;
     openedDone.current = true;
     frameAll();
+    // What somebody is busy with counts in the turn that brings the files, and changes nothing later.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewer, noMap, story, frameImportVersion, frameAll, usingLocalStory, stories, hasLocalFiles, files.ready, displaySample]);
 
   const playSlides = useRef(() => {});
@@ -1192,7 +1202,11 @@ export function AtlasApp() {
       savedJourney.current = handed.saved === true;
       setJourney(withoutDrawn(saved, drawn.current));
       layerControl.mergeStoryLayers(saved.layers, saved.id);
-    }).catch(() => { if (live) setHandoffError('Could not reopen the local scrapbook.'); });
+    }).catch(() => {
+      if (!live) return;
+      dropXRReturn();
+      setHandoffError('Could not bring back what was open before VR.');
+    });
     return () => { live = false; };
   }, [loadedStory, source, opened.timeMs, memory, addOpened]);
 
@@ -2062,6 +2076,7 @@ export function AtlasApp() {
           // Their own map keeps its files.
           files: isSample ? [] : files.files,
         });
+        expectXRReturn();
       } else {
         clearLocalHandoff();
       }
@@ -2079,12 +2094,15 @@ export function AtlasApp() {
         : globeStatus === 'slow' ? { says: 'Still loading imagery', button: 'Use offline map', press: () => chooseMap('natural') }
           : globeStatus === 'loading' ? { says: 'Preparing Earth…' } : null;
 
-  const viewInAR = directViewInAR
+  /** Without the files that are still on their way, their map would leave Atlas incomplete. */
+  const complete = !onMyMap || files.ready;
+  const viewInAR = directViewInAR && complete
     ? () => { void handoffToXR(directViewInAR); }
     : undefined;
-  const viewInVR = vrAvailable
+  const viewInVR = vrAvailable && complete
     ? () => { void handoffToXR(() => {
         const url = new URL(window.location.href);
+        url.searchParams.delete('xrReturn');
         url.searchParams.set('renderer', 'xr');
         // Without a date, the memory that is open can only be found at the end of the clock.
         const at = focused?.undated ? focused.timeMs : currentMs;
@@ -2196,7 +2214,7 @@ export function AtlasApp() {
         handoffError={handoffError}
         live={source === 'memory'}
         sample={displaySample}
-        localData={hasLocalFiles || onMyMap}
+        localData={unsavedFiles || onMyMap}
         kept={onMyMap}
         onConnect={canConnect ? () => setConnectOpen(true) : undefined}
         // On a phone the panel with the location switches covers this place, so it shows the note itself.
@@ -2598,9 +2616,10 @@ export function AtlasApp() {
       <InteropPanel
         open={interopOpen}
         onClose={closeInterop}
-        story={exportStory}
+        story={complete ? exportStory : null}
         files={imported.files}
         kept={onMyMap}
+        inJourney={journey !== null}
         onImported={addFiles}
         onRemoveFile={files.removeFile}
         onClearImported={() => imported.files.forEach(files.removeFile)}

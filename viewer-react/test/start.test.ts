@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   tab.clear();
-  vi.stubGlobal('document', { getElementById: () => ({}) });
+  vi.stubGlobal('document', { getElementById: () => ({}), addEventListener: () => {} });
   vi.stubGlobal('window', { location: { search: '' } });
   vi.stubGlobal('sessionStorage', { getItem: (key: string) => tab.get(key) ?? null });
 });

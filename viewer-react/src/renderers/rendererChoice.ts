@@ -98,6 +98,7 @@ export function isHandheld({ userAgent, formFactors, touchFirst }: DeviceFacts):
 /** The page's own address, asking for AR. The reload target of "View in AR". */
 export function withARView(href: string): string {
   const url = new URL(href);
+  url.searchParams.delete('xrReturn');
   url.searchParams.set('view', AR_VIEW);
   return url.toString();
 }

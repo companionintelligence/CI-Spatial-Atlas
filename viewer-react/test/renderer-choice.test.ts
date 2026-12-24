@@ -181,6 +181,10 @@ describe('withARView', () => {
     expect(url.searchParams.get('t')).toBe('1700000000000');
   });
 
+  it('leaves out what only the way back from a headset needs', () => {
+    expect(withARView('https://atlas.example/?xrReturn=1')).toBe('https://atlas.example/?view=ar');
+  });
+
   it('keeps the rest of the address, so the same story loads in AR', () => {
     const url = new URL(
       withARView('https://atlas.example/app/?story=https%3A%2F%2Fexample.org%2Fjourney.story.json#top'),

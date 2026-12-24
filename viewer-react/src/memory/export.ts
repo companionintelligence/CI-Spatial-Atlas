@@ -186,6 +186,22 @@ function momentOf(time: string | undefined, lon: number): string | undefined {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 }
 
+/**
+ * A Memory's story without the events that it has for these items, which are on the map themselves. An
+ * event that has another place or date by now stays beside its item.
+ */
+export function withoutEventsOf(items: readonly Item[], story: Story): Story {
+  if (!items.length || !story.items?.length) return story;
+  const sent = new Map(items.map((item) => [sourceIdOf(item, story), item]));
+  const others = story.items.filter((event) => {
+    const item = sent.get(event.source?.sourceId ?? '');
+    const [here, there] = [item && positionOf(item), positionOf(event)];
+    return !item || !here || !there || Math.abs(here.lat - there.lat) > 1e-6 || Math.abs(here.lon - there.lon) > 1e-6
+      || momentOf(timeOf(item), here.lon) !== momentOf(timeOf(event), there.lon);
+  });
+  return others.length < story.items.length ? { ...story, items: others } : story;
+}
+
 /** A picture that is stored in the story itself, as a journey has them from opened files. */
 const isStored = (media?: MediaItem): boolean => !!media?.uri.startsWith('data:');
 

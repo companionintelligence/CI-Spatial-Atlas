@@ -13,6 +13,7 @@ import {
   STORY_SCHEMA_ID, sceneHighlightIds, sceneNarrative, storyEntities, timelineBounds, type Item, type Layer, type Story,
 } from '@companion-atlas/story';
 import { placeInView } from '../authoring/camera.js';
+import { withoutEventsOf } from '../memory/export.js';
 import { localStoryBase, OWN_MAP } from '../story/localStory.js';
 import { dropFile, keepFile, keptFiles } from '../story/myMap.js';
 import { fileKey, importText, safeIdPrefix, type ImportedFile } from './importFile.js';
@@ -149,7 +150,7 @@ export function resolveImportedStory(
   });
   const items = parts.flatMap((part) => part.items);
   return {
-    baseStory: base && usingLocalStory ? ownMap(base, parts) : withImported(base, items),
+    baseStory: base && (usingLocalStory ? ownMap(base, parts) : withImported(withoutEventsOf(items, base), items)),
     /** What the files brought, with the ids that `baseStory` has. */
     importedItems: items,
     /** How many of the files are stories. */

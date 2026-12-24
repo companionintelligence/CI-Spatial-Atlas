@@ -68,14 +68,24 @@ describe('the copy made for the headset view', () => {
     expect((await readLocalHandoff(base, 'story'))?.saved).toBeUndefined();
   });
 
-  it('has the files that were open over a linked story, which nothing else keeps', async () => {
+  it('has the files that were open over a story, also one that went to a Memory', async () => {
     const beach = importText('surf.kml', '<kml><Placemark><name>Surf spot</name><Point><coordinates>2,1</coordinates></Point></Placemark></kml>');
     expect(beach.items).toHaveLength(1);
     const inMemory = { ...importText('pier.kml', '<kml/>'), saved: true };
     const broken = importText('photos.zip', 'not a map');
     expect(broken.error).toBeTruthy();
     await writeLocalHandoff(base, 'story', { ...base, items: beach.items }, null, { files: [beach, inMemory, broken] });
-    expect((await readLocalHandoff(base, 'story'))?.files).toEqual([beach]);
+    expect((await readLocalHandoff(base, 'story'))?.files).toEqual([beach, inMemory]);
+  });
+
+  it('says so where this device has no room for it, which a browser reports without words', async () => {
+    const full = Object.assign(new Error(''), { name: 'QuotaExceededError' });
+    const change = { error: null as Error | null, onabort: () => {}, objectStore: () => ({
+      put: () => queueMicrotask(() => { change.error = full; change.onabort(); }),
+    }) };
+    const opening = { onsuccess: () => {}, result: { transaction: () => change, close: () => {} } };
+    vi.stubGlobal('indexedDB', { open: () => { queueMicrotask(() => opening.onsuccess()); return opening; } });
+    await expect(writeLocalHandoff(base, 'story', base)).rejects.toThrow('There is no room on this device');
   });
 
   it('is deleted when the person leaves the headset view, not only hidden from this tab', async () => {

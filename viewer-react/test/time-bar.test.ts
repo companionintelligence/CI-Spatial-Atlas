@@ -14,7 +14,7 @@ const model = deriveModel(story);
 const none = () => {};
 
 /** The bar in a page that is `width` wide and draws a label `text` high. */
-function bar({ width, text, height }: { width: number; text: number; height: number }) {
+function bar({ width, text, height, reported = true }: { width: number; text: number; height: number; reported?: boolean }) {
   const style = { setProperty: vi.fn(), removeProperty: vi.fn() };
   const watchers: (() => void)[] = [];
   vi.stubGlobal('ResizeObserver', class {
@@ -22,22 +22,15 @@ function bar({ width, text, height }: { width: number; text: number; height: num
     observe = none;
     disconnect = none;
   });
-  const { page, unmount } = mount(createElement(() => {
-    const main = useRef<Node>(null);
-    // What a browser would answer, before the bar asks.
-    useLayoutEffect(() => {
-      for (const node of all(main.current!, 'div')) Object.assign(node, {
-        closest: () => ({ style }),
-        getBoundingClientRect: () => ({ width, height }),
-        querySelector: () => ({ getBoundingClientRect: () => ({ height: text }) }),
-      });
-    }, []);
-    return createElement('main', { ref: main as never }, createElement(TimeMachine, {
-      model, activeMemory: null, currentMs: model.timeline.startMs, playing: false, sunLighting: true,
-      onTogglePlay: none, onToggleSun: none, onScrub: none, onScrubEnd: none, onStep: none,
-    }));
-  }));
-  for (const changed of watchers) changed();
+  const { page, unmount } = mount(createElement(TimeMachine, {
+    model, activeMemory: null, currentMs: model.timeline.startMs, playing: false, sunLighting: true,
+    onTogglePlay: none, onToggleSun: none, onScrub: none, onScrubEnd: none, onStep: none,
+  }), (type) => type === 'div' ? {
+    closest: () => ({ style }),
+    getBoundingClientRect: () => ({ width, height }),
+    querySelector: () => ({ getBoundingClientRect: () => ({ height: text }) }),
+  } : {});
+  if (reported) for (const changed of watchers) changed();
   const labels = () => all(page, 'span').filter((span) => span.props.className === 'time-tick').map(words);
   return { labels, style, unmount };
 }
@@ -57,6 +50,10 @@ it('leaves out a label that large words would push into the next', async () => {
   const large = bar({ width: 300, text: 23, height: 141 });
   await settle();
   expect(large.labels()).toEqual(['8:00 AM', '9:10 AM']);
+});
+
+it('has labels that stand apart in its first picture, before the browser reports a size', () => {
+  expect(bar({ width: 300, text: 23, height: 141, reported: false }).labels()).toEqual(['8:00 AM', '9:10 AM']);
 });
 
 it('has a place without an hour under its own day, whichever place is open', async () => {

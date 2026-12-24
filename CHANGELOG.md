@@ -155,6 +155,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - "Import from Memory" goes by the days on the cards. From and To counted days in UTC, so the last dinner of a trip to California was missing.
 - A place with only a day goes to Companion Memory as that day, and one on the date line stays there. It was saved near Greenwich.
 - When one thing that Atlas saved in Companion Memory can't be read, an import brings all the others and names that one.
+- Open a file whose places are already in your Companion Memory, and each place is on the map once. They were all there twice.
 - A time without a time zone reaches Companion Memory as the hour at its place. Each Memory read it in a time zone of its own.
 
 #### Phones and tablets
@@ -163,6 +164,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Map credits show in full on phones, and the controls keep clear of them.
 - On an iPhone or iPad, one tap is enough to go from the Map panel to another button. Buttons no longer stay lit after a tap.
 - The date and time fields no longer overlap on an iPhone.
+- The keyboard closes when you sign in, add a layer or search for an address. It covered the answer, such as a wrong password.
 - On a phone, your location and what Atlas says about it stay in sight. They could lie behind an open card or panel.
 - Drawing works on a phone: the panel is smaller, "Finish" stays in sight, and closing the panel keeps a pin, line or area that is complete.
 - Exports did nothing on iPhone, iPad, Android and the Mac.
@@ -202,7 +204,8 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - After you leave VR or AR, the globe is in front of the page again, at the same stop and time, whichever way you faced. It could be out of sight, and no button brought it back. When the headset ends the session by itself, a journey stops where it was.
 - Street View inside VR was black after a visit to a city, until you came close to the ground again.
 - A long history no longer slows VR down with thousands of arcs. The arcs of the newest memories are drawn, and a town with many memories is one stop, as on the map.
-- Files that you open over a linked story or a connected Memory are still on the map when you come back from VR. They were gone without a word.
+- Files that you open over a linked story or a connected Memory are still on the map when you come back from VR, also with the browser's Back button. They were gone without a word.
+- When this device has no room for the map that VR needs, **View in VR** says so. It seemed to do nothing.
 - On the VR page, the keyboard focus stays in place when you close Controls, Connect memories or a caption, and while Atlas waits for the headset.
 
 #### Servers and assistants

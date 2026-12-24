@@ -36,6 +36,8 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
   }
 
   if (view.status === 'empty') {
+    const back = mapFromXR(window.location.href);
+    back.searchParams.set('xrReturn', '1'); // To what was open there: their own map, or files over a story.
     return (
       <div className="atlas-boot">
         <div className="msg">
@@ -43,7 +45,7 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
           <span>{view.memory
             ? 'Memory is connected, but none of its memories have a place on the map.'
             : 'VR shows photos, named places, tracks, lines and areas. This map has none of them.'}</span>
-          <a className="atlas-btn primary" href={mapFromXR(window.location.href).href}>Return to map</a>
+          <a className="atlas-btn primary" href={back.href}>Return to map</a>
         </div>
       </div>
     );
