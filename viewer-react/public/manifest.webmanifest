@@ -31,6 +31,50 @@
       "purpose": "maskable"
     }
   ],
+  "screenshots": [
+    {
+      "src": "/screenshots/wide-globe.webp",
+      "sizes": "1920x1080",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "The sample journey on a globe, with photo cards for Paris and San Francisco"
+    },
+    {
+      "src": "/screenshots/wide-memory.webp",
+      "sizes": "1920x1080",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "A memory in Cairo beside its place on the map, with a photo of the Sphinx, the date and the weather that day"
+    },
+    {
+      "src": "/screenshots/wide-walk.webp",
+      "sizes": "1920x1080",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "A recorded walk along the coast of San Francisco, opened from a GPX file"
+    },
+    {
+      "src": "/screenshots/narrow-globe.webp",
+      "sizes": "1080x1920",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "The sample journey on a globe, with photo cards for Paris, Tokyo and San Francisco"
+    },
+    {
+      "src": "/screenshots/narrow-memory.webp",
+      "sizes": "1080x1920",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "A memory in Cairo beside its place on the map, with a photo of the Sphinx, the date and the weather that day"
+    },
+    {
+      "src": "/screenshots/narrow-walk.webp",
+      "sizes": "1080x1920",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "A recorded walk along the coast of San Francisco, opened from a GPX file"
+    }
+  ],
   "shortcuts": [
     {
       "name": "Open in a headset",

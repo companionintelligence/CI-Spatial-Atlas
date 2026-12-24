@@ -25,7 +25,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - **Report this story**, for a story that somebody shared.
 - **Straight into VR.** `/headset/` opens Atlas in VR on a Quest 3 or 3S, and the new Quest app shows that page. Waiting, an empty Memory and a lost connection are said inside VR, each with something to do next.
 - **Every control in VR is also a row** in the list on your other hand: recenter, next and previous stop, play, route, comfort settings and leaving. The list works with controllers, with hands, and by looking and pinching. The comfort settings let you choose the hand that points. The way out is also in view beside the globe, and on every message with something to choose.
-- The installed web app opens KML, KMZ, GPX and GeoJSON files in Chrome and Edge on a computer.
+- The installed web app opens KML, KMZ, GPX and GeoJSON files in Chrome and Edge on a computer, and the window that installs it shows pictures of Atlas.
 - The desktop app opens map files from the file manager, has a menu bar and remembers its window. On the Mac it asks where to save an export. On Windows the installers make it the default app for these files. There are ARM64 builds for Windows and Linux.
 - **A credit for your own layers.** The form that adds a layer has a field for it, and the map shows it.
 - The Atlas server can delete an uploaded file, a story with its files, and everything it keeps for an account.

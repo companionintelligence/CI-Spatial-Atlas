@@ -7,7 +7,7 @@ import test from 'node:test';
 
 const script = path.join(import.meta.dirname, '../scripts/after-copy.mjs');
 const COPIES = { ios: 'ios/App/App/public', android: 'android/app/src/main/assets/public' };
-const FILES = ['headset/index.html', 'offline/index.html', 'xr/profiles/profilesList.json', 'xr/earth.jpg', 'index.html'];
+const FILES = ['headset/index.html', 'offline/index.html', 'screenshots/wide-globe.webp', 'xr/profiles/profilesList.json', 'xr/earth.jpg', 'index.html'];
 
 /** Runs the hook the way the Capacitor CLI does, on two small copies, and says what is left. */
 function run(platform) {
