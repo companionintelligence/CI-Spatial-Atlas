@@ -74,6 +74,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - **Fit all** keeps every place clear of the menu, the title, an open card, the bars and the header of an embedded map, in all three projections. The end of a route from north to south used to lie under the time bar, and on a phone the flat map of a journey around the world stood to one side. It also goes closer to a small map, which was never shown from less than 35 km.
 - Hundreds of memories in one town no longer melt into a black spot. Pins that have no room come out as you go closer. In such a town the route leaves out the ways from stop to stop, and a way that you took often is drawn once. A scrapbook keeps every connection.
 - Clouds look like clouds. They were ellipses full of fine lines.
+- The line of a journey and the dot that travels along it stand out on a light map too.
 - On the flat map with height, Fit all, "Point north" and "Tilt" keep the place that you look at. Changing the projection keeps the title and the photo cards, and shows the whole map again.
 - Photo cards on the globe no longer slip under the title of the journey, the map's buttons or the notice that the satellite picture is unavailable, and cards within one city say what each photo shows.
 - The North Pole no longer looks like a hole in the map.

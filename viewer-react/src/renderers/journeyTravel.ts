@@ -23,9 +23,11 @@ type Located = AtlasMemory & { lat: number; lon: number };
  * jump or an explicit skip must split geometry, even on a round trip.
  * `everyStop`: see `routeLines`. */
 export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[], everyStop = false) {
-  const amber = Cesium.Color.fromCssColorString('#c5e8dc');
+  // The land can be dark or light, so the line and the traveler have a color for each.
+  const mint = Cesium.Color.fromCssColorString('#c5e8dc');
+  const dark = Cesium.Color.fromCssColorString('#041620');
   const material = new Cesium.PolylineDashMaterialProperty({
-    color: amber, gapColor: Cesium.Color.TRANSPARENT, dashLength: 14,
+    color: mint, gapColor: dark.withAlpha(0.5), dashLength: 14,
   });
   const runs = routeLines(
     legs.filter(canTrace).map((leg) => [leg.from as Located, leg.to as Located] as const), everyStop);
@@ -52,7 +54,7 @@ export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[], e
       return Cesium.Cartesian3.fromDegrees(p.lon, p.lat, TRACE_HEIGHT, undefined, result);
     }, false),
     point: {
-      pixelSize: 12, color: Cesium.Color.WHITE, outlineColor: amber, outlineWidth: 4,
+      pixelSize: 14, color: mint, outlineColor: dark, outlineWidth: 3,
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
     },
   });
