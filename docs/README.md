@@ -9,6 +9,7 @@
 | [`INTEGRATION.md`](INTEGRATION.md) | Wiring Atlas to CI-Portal and CI-Server |
 | [`SCRAPBOOK-TRAVEL.md`](SCRAPBOOK-TRAVEL.md) | Playback, transport estimates, corrections and saved stories |
 | [`OFFLINE-MAPS.md`](OFFLINE-MAPS.md) | Server downloads, offline coverage, map licensing and 3D performance |
+| [`adr/0002-physical-sky.md`](adr/0002-physical-sky.md) | How the sky, clouds and precipitation are drawn, and the systems compared first |
 | [`HISTORICAL-WEATHER.md`](HISTORICAL-WEATHER.md) | Historical weather sources, Story metadata, sky effects, API access and attribution |
 | [`mcp-api.md`](mcp-api.md) | The MCP tool reference for creating and publishing stories, manually or by an agent |
 

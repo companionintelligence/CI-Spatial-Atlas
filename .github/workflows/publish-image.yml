@@ -13,6 +13,13 @@ name: Publish images
 # from main:
 #   gh workflow run publish-image.yml --ref main -f tag=v0.2.2 -f publish=true
 #
+# TO START BEFORE THE TAG EXISTS, alongside native-release.yml (which creates the tag at its
+# end), also name the commit that run is building:
+#   gh workflow run publish-image.yml --ref main -f tag=v0.2.2 -f commit=<full commit id> -f publish=true
+# The commit must be on main and carry the tag's version. The images are first pushed only as
+# :sha-<short>. Once the tag exists on that same commit, the last job adds :<tag> and :latest.
+# Hubs pull :latest, so a release that fails, or a tag on another commit, must not move it.
+#
 # The viewer resolves private @companionintelligence packages from GitHub
 # Packages with the job's GITHUB_TOKEN, passed as a BuildKit secret.
 
@@ -22,6 +29,11 @@ on:
       tag:
         description: "Git tag or ref to build (e.g. v0.2.2)"
         required: true
+        type: string
+      commit:
+        description: "Only if the tag does not exist yet: full id of the commit being released"
+        required: false
+        default: ''
         type: string
       publish:
         description: "Push the images to GHCR. Off builds and smoke-tests only."
@@ -33,8 +45,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Skipped in an ordinary run, which builds an existing tag or ref.
+  check-commit:
+    name: Check the commit to build
+    if: inputs.commit != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The dispatched ref, not the commit: nothing is known about the commit yet. All history,
+      # for origin/main and the commit's package.json.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the commit and the tag
+        env:
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::commit must be a full commit id: 40 characters, 0-9 and a-f."
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::With commit, tag must be a release tag such as v0.2.0 or v0.2.0-rc.1."
+            exit 1
+          fi
+          # Releases are built from main. This also keeps out commits from forks, which GitHub
+          # serves from this repository too.
+          if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+            echo "::error::$COMMIT is not on main."
+            exit 1
+          fi
+          core="${TAG#v}"
+          core="${core%%-*}"
+          version="$(git show "$COMMIT:package.json" | jq -r .version)"
+          if [ "$version" != "$core" ]; then
+            echo "::error::$TAG does not match version $version in package.json at $COMMIT."
+            exit 1
+          fi
+          # An annotated tag is listed twice; the last line is the commit it points at.
+          refs="$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          tagged="$(tail -n 1 <<< "$refs" | cut -f 1)"
+          if [ -n "$tagged" ] && [ "$tagged" != "$COMMIT" ]; then
+            echo "::error::The tag $TAG already exists on $tagged, not on $COMMIT."
+            exit 1
+          fi
+
   publish-viewer:
     name: Viewer image - build, smoke-test, publish
+    needs: check-commit
+    if: ${{ !cancelled() && (needs.check-commit.result == 'success' || needs.check-commit.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -42,10 +106,12 @@ jobs:
       packages: write
     env:
       IMAGE_NAME: ghcr.io/companionintelligence/companion-atlas-viewer
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.commit || inputs.tag }}
           fetch-depth: 0
 
       - name: Set up QEMU
@@ -63,10 +129,16 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
         run: |
           set -euo pipefail
           short="$(git rev-parse --short HEAD)"
           echo "sha_tag=${IMAGE_NAME}:sha-${short}" >> "$GITHUB_OUTPUT"
+          if [ -n "$COMMIT" ]; then
+            # The tag may not exist yet; the name-release job adds the other names once it does.
+            echo "tags=${IMAGE_NAME}:sha-${short}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Docker tags cannot contain '/', so sanitise a branch-style ref.
           safe="$(printf '%s' "${INPUT_TAG}" | tr '/' '-')"
           tags="${IMAGE_NAME}:sha-${short},${IMAGE_NAME}:${safe}"
@@ -88,8 +160,9 @@ jobs:
           tags: ${{ steps.meta.outputs.sha_tag }}
           secrets: |
             NODE_AUTH_TOKEN=${{ secrets.GITHUB_TOKEN }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # One cache name per image, or each job would overwrite the other's.
+          cache-from: type=gha,scope=viewer
+          cache-to: type=gha,mode=max,scope=viewer
 
       - name: Start container
         run: docker run -d --name app -p 18080:8080 ${{ steps.meta.outputs.sha_tag }}
@@ -143,8 +216,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           secrets: |
             NODE_AUTH_TOKEN=${{ secrets.GITHUB_TOKEN }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=viewer
+          cache-to: type=gha,mode=max,scope=viewer
 
       - name: Summarize
         if: always()
@@ -160,6 +233,8 @@ jobs:
 
   publish-api:
     name: API image - build, smoke-test, publish
+    needs: check-commit
+    if: ${{ !cancelled() && (needs.check-commit.result == 'success' || needs.check-commit.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -167,10 +242,12 @@ jobs:
       packages: write
     env:
       IMAGE_NAME: ghcr.io/companionintelligence/companion-atlas-api
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.commit || inputs.tag }}
           fetch-depth: 0
 
       - name: Set up QEMU
@@ -188,10 +265,16 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
         run: |
           set -euo pipefail
           short="$(git rev-parse --short HEAD)"
           echo "sha_tag=${IMAGE_NAME}:sha-${short}" >> "$GITHUB_OUTPUT"
+          if [ -n "$COMMIT" ]; then
+            # The tag may not exist yet; the name-release job adds the other names once it does.
+            echo "tags=${IMAGE_NAME}:sha-${short}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           safe="$(printf '%s' "${INPUT_TAG}" | tr '/' '-')"
           tags="${IMAGE_NAME}:sha-${short},${IMAGE_NAME}:${safe}"
           if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
@@ -209,8 +292,8 @@ jobs:
           file: server/Dockerfile
           load: true
           tags: ${{ steps.meta.outputs.sha_tag }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
 
       - name: Start container
         # The issuer only has to be set so the API boots; it is the production Portal
@@ -280,8 +363,8 @@ jobs:
           push: true
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
 
       - name: Summarize
         if: always()
@@ -294,3 +377,67 @@ jobs:
           else
             echo "$IMAGE_NAME: dry run, nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # Only for a run given a commit.
+  name-release:
+    name: Name the images after the release tag
+    needs: [check-commit, publish-viewer, publish-api]
+    if: inputs.publish && inputs.commit != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Wait for the tag
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          # 30 minutes, for the installers to finish and create the tag.
+          for _ in $(seq 1 120); do
+            # A failed lookup is not an answer, so ask again.
+            refs="$(git ls-remote --tags "$repo" "refs/tags/$TAG" "refs/tags/$TAG^{}")" || refs=""
+            tagged="$(tail -n 1 <<< "$refs" | cut -f 1)"
+            if [ "$tagged" = "$COMMIT" ]; then
+              echo "$TAG is on $COMMIT."
+              exit 0
+            elif [ -n "$tagged" ]; then
+              echo "::error::The tag $TAG is on $tagged, but these images were built from $COMMIT. They stay under :sha- only. Run this workflow again with only the tag."
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "::error::There is no tag $TAG after 30 minutes. The images stay under :sha- only. Once the tag exists, re-run this job."
+          exit 1
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+
+      # Adds names to the images already pushed; nothing is built again.
+      - name: Add the version and latest
+        env:
+          VIEWER_DIGEST: ${{ needs.publish-viewer.outputs.digest }}
+          API_DIGEST: ${{ needs.publish-api.outputs.digest }}
+        run: |
+          set -euo pipefail
+          names=("$TAG")
+          # As in an ordinary run: :latest only when dispatched from main.
+          if [ "$GITHUB_REF" = refs/heads/main ]; then names+=(latest); fi
+          add_names() {
+            local image="ghcr.io/companionintelligence/$1" digest="$2" args=() name
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::No digest for $image, so it was not named."
+              exit 1
+            fi
+            for name in "${names[@]}"; do args+=(--tag "$image:$name"); done
+            docker buildx imagetools create "${args[@]}" "$image@$digest"
+            echo "- $image: ${names[*]}" >> "$GITHUB_STEP_SUMMARY"
+          }
+          add_names companion-atlas-viewer "$VIEWER_DIGEST"
+          add_names companion-atlas-api "$API_DIGEST"

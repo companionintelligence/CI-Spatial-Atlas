@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { BackSide, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, RedFormat, RepeatWrapping, Vector3 } from 'three';
+import { BackSide, DataTexture, type Texture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, RedFormat, RepeatWrapping, Vector3 } from 'three';
 import { EARTH_RADIUS_M } from './worldTransform.js';
 import { skyRadius } from './skyShell.js';
 
@@ -15,12 +15,27 @@ export function weatherUniforms() {
     uAtlasMeters: { value: 1 },
     uAtlasHeight: { value: 1e7 },
     uAtlasDrift: { value: 0 },
+    uNoise: { value: null as Texture | null },
+    uEarthMask: { value: null as Texture | null },
   };
 }
 
+/** The orbital cloud banks, shared with the ground shader so that the shadows
+ * match the clouds above them. `p` is equirectangular and already drifted. */
+export const ORBIT_CLOUDS = /* glsl */`
+  vec2 cloudPlane(vec3 n, float drift) {
+    return vec2(atan(n.y, n.x) * 0.63662 - drift, asin(clamp(n.z, -1.0, 1.0)) * 0.92);
+  }
+  vec2 cloudWarp(sampler2D noise, vec2 p) {
+    float swirl = texture2D(noise, p * vec2(1.0, 1.2)).r;
+    return p * vec2(1.75, 3.6) + vec2(0.32, 0.19) * (swirl - 0.5);
+  }
+  float cloudBank(float density, float detail) { return smoothstep(0.52, 0.75, mix(density, detail, 0.25)); }
+`;
+
 // Tileable fractal density. This is illustrative weather, not an archived
 // satellite mosaic. It is generated once, off the immersive frame loop.
-function cloudNoise() {
+export function cloudNoise() {
   const size = 256;
   const data = new Float32Array(size * size);
   let seed = 0x801997;
@@ -63,9 +78,6 @@ function cloudNoise() {
 export function WeatherSky({ uniforms, sky }: { uniforms: ReturnType<typeof weatherUniforms>; sky: boolean }) {
   const dome = useRef<Mesh>(null);
   const clouds = useRef<Mesh>(null);
-  const noise = useMemo(cloudNoise, []);
-  useEffect(() => () => noise.dispose(), [noise]);
-  const cloudUniforms = useMemo(() => ({ ...uniforms, uNoise: { value: noise } }), [uniforms, noise]);
   useFrame(({ camera }) => {
     if (dome.current) {
       dome.current.visible = uniforms.uAtlasHeight.value < 155_000;
@@ -80,7 +92,7 @@ export function WeatherSky({ uniforms, sky }: { uniforms: ReturnType<typeof weat
   return <>
     <mesh ref={clouds} rotation={[Math.PI / 2, 0, 0]} scale={[1, POLAR_RATIO, 1]} renderOrder={5}>
       <sphereGeometry args={[EARTH_RADIUS_M + 3000, 192, 96]} />
-      <shaderMaterial uniforms={cloudUniforms} transparent depthWrite={false} side={DoubleSide} forceSinglePass
+      <shaderMaterial uniforms={uniforms} transparent depthWrite={false} side={DoubleSide} forceSinglePass
         vertexShader={`
           varying vec3 earth;
           void main() {
@@ -92,6 +104,7 @@ export function WeatherSky({ uniforms, sky }: { uniforms: ReturnType<typeof weat
           uniform vec3 uAtlasSun, uAtlasPlace;
           uniform float uAtlasCloud, uAtlasDrift, uAtlasHeight;
           varying vec3 earth;
+          ${ORBIT_CLOUDS}
           void main() {
             vec3 n = normalize(earth);
             // Avoid double compositing a far-side layer. A small fade hides
@@ -103,16 +116,14 @@ export function WeatherSky({ uniforms, sky }: { uniforms: ReturnType<typeof weat
             float light = dot(n, uAtlasSun);
             float day = smoothstep(-0.15, 0.21, light);
             float dusk = 1.0 - smoothstep(0.0, 0.19, abs(light));
-            vec2 p = vec2(atan(n.y, n.x) * 0.63662, asin(clamp(n.z,-1.0,1.0)) * 0.92);
-            p.x -= uAtlasDrift;
+            vec2 p = cloudPlane(n, uAtlasDrift);
             float d = distance(n, uAtlasPlace) * 6371000.0;
             float local = 1.0 - smoothstep(48000.0, 140000.0, d);
             float nearby = 1.0 - smoothstep(26000.0, 260000.0, uAtlasHeight);
-            float swirl = texture2D(uNoise, p * vec2(1.0, 1.2)).r;
-            vec2 q = p * vec2(1.75, 3.6) + vec2(0.32, 0.19) * (swirl - 0.5);
+            vec2 q = cloudWarp(uNoise, p);
             float density = texture2D(uNoise, q).r;
             float detail = texture2D(uNoise, q * 4.0).r;
-            float banks = smoothstep(0.52, 0.75, mix(density, detail, 0.25));
+            float banks = cloudBank(density, detail);
             banks *= 1.0 - smoothstep(0.93, 1.0, abs(n.z));
             // The selected archive's estimate affects only its own region.
             // Preserve a clear patch above the pin and its immediate streets.
@@ -123,6 +134,11 @@ export function WeatherSky({ uniforms, sky }: { uniforms: ReturnType<typeof weat
             float alpha = mix(0.52 * banks, 0.48 * cumulus * opening, local) * side;
             alpha *= 1.0 - nearby * (1.0 - local);
             vec3 sunlit = mix(vec3(0.46, 0.55, 0.64), vec3(1.0, 0.99, 0.96), mix(detail, fine, local));
+            // One step toward the sun shades the far side of each bank.
+            vec3 east = normalize(vec3(-n.y, n.x, 1e-5));
+            vec2 toSun = vec2(dot(uAtlasSun, east), dot(uAtlasSun, cross(n, east)));
+            float block = cloudBank(texture2D(uNoise, q + toSun * vec2(0.013, 0.027)).r, detail);
+            sunlit *= mix(1.0, 0.62, block * (1.0 - 0.45 * max(light, 0.0)) * (1.0 - local));
             sunlit = mix(sunlit, vec3(1.0, 0.68, 0.44), dusk * 0.8);
             gl_FragColor = vec4(mix(vec3(0.10, 0.15, 0.24), sunlit, day), alpha);
           }`}

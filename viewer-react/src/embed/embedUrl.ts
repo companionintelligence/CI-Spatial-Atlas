@@ -273,7 +273,7 @@ export function appLink(href: string): string {
   try {
     const url = new URL(href);
     url.searchParams.delete(EMBED_PARAM);
-    return url.toString();
+    return stripForSharing(url).toString();
   } catch {
     return href;
   }

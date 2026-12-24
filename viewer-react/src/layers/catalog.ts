@@ -326,7 +326,8 @@ export function layerFromCatalog(entry: CatalogEntry): AtlasLayer {
     catalogId: entry.id,
   });
   if (!draft.ok) throw new Error(`catalog entry "${entry.id}" is invalid: ${draft.problem} ${draft.suggestion}`);
-  return draft.layer;
+  // Only the user picks from the catalog.
+  return { ...draft.layer, addedByUser: true };
 }
 
 /** Free-text search over the catalog, matching name, description, tags,

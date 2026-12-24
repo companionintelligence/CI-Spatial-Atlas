@@ -23,6 +23,10 @@ export interface HistoricalAtmospherePreset {
   /** Multiplier for a directional sun light, not Cesium's astronomical position. */
   sunlightMultiplier: number;
   windSpeedKmh?: number;
+  /** The report names a thunderstorm. */
+  thunder: boolean;
+  /** The report names fog. */
+  foggy: boolean;
 }
 
 const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n));
@@ -66,5 +70,7 @@ export function weatherScenePreset(weather: MemoryWeather | null): HistoricalAtm
     precipitation: { kind, intensity: precipitation },
     sunlightMultiplier: clamp(1 - 0.30 * cloud - 0.15 * precipitation, 0.5, 1),
     windSpeedKmh: weather.windSpeedKmh,
+    thunder: weather.code >= 95 && weather.code <= 99,
+    foggy: fog > 0,
   };
 }

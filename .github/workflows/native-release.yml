@@ -6,6 +6,7 @@ name: Native Release
 # Manual dispatch only (org CI policy: no push, pull_request or schedule triggers):
 #   gh workflow run native-release.yml --ref main -f tag=v0.2.2
 #   gh workflow run native-release.yml --ref main -f tag=v0.2.2 -f sign=true -f publish=true
+# The container images need not wait for this run: README, "CI and releases".
 #
 # Two switches, both off by default:
 #   sign      signs the Windows app and installers with Azure Artifact Signing, signs and
@@ -92,7 +93,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: '22'
+  NODE_VERSION: '26'
 
 jobs:
   preflight:

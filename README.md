@@ -29,7 +29,7 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 | | |
 |---|---|
 | **Try it** | [atlas.ci.computer](https://atlas.ci.computer), or a [desktop / Android pre-release](#desktop-and-android-pre-releases) |
-| **Version** | 0.3.3 pre-release (2026-12-21) — see [`CHANGELOG.md`](CHANGELOG.md) |
+| **Version** | 0.3.4 pre-release (2026-12-23) — see [`CHANGELOG.md`](CHANGELOG.md) |
 | **Stack** | TypeScript · React + **Resium/CesiumJS** (desktop + mobile) · React-Three-Fiber + `@react-three/xr` (WebXR) · Fastify / Hono + MCP SDK (server) · Tauri 2 (desktop) · Capacitor 8 (iOS + Android) · Docker Compose |
 | **License** | [PolyForm Noncommercial 1.0.0](LICENSE.md) — free for personal, research and nonprofit use; see [§ License](#license) |
 
@@ -66,9 +66,9 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 - **Companion Memory.** Choose **Connect memories** and approve history access
   in Companion. An interruption keeps the pending approval usable until it
   expires. A manually entered server is a separate connection and never
-  receives the Companion history grant. When a Memory advertises ML-DSA-65 on
-  `/api/health`, sign-in asks Portal for a post-quantum token and falls back to
-  Ed25519 if the Memory refuses it ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
+  receives the Companion history grant. Sign-in asks Portal for a post-quantum
+  (ML-DSA-65) token, and the Atlas server accepts no other kind
+  ([`docs/INTEGRATION.md`](docs/INTEGRATION.md)).
 - **Spatial scrapbook.** Collect memories into a draft, let the Companion curate
   it, and save it back to Memory as a shareable story.
 - **Timeline playback.** Scrub or play the journey in time order with day/night
@@ -159,7 +159,7 @@ Diagrams of the system, the viewer module map and the processing server are in
 
 ### Prerequisites
 
-- **Node.js 22 or newer** (CI and the container images use Node 22).
+- **Node.js 26** (CI and the container images use Node 26).
 - **A GitHub token with `read:packages`** on `companionintelligence`.
   `@companionintelligence/tokens` and `@companionintelligence/config` come from
   GitHub Packages, so `npm install` fails with a 401 without one:
@@ -423,6 +423,26 @@ gh workflow run native-release.yml --ref main -f tag=vX.Y.Z
 gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publish=true
 ```
 
+Start the images in the same minute, without waiting for the installers:
+
+```sh
+commit=$(gh api repos/companionintelligence/ci-spatial-atlas/commits/main --jq .sha)
+gh workflow run native-release.yml --ref main -f tag=vX.Y.Z -f sign=true -f publish=true
+gh workflow run publish-image.yml --ref main -f tag=vX.Y.Z -f commit="$commit" -f publish=true
+```
+
+The installer run creates the tag when it finishes, on the commit `main` had when it started.
+The image run builds `commit`, pushes the images as `:sha-<short>`, and adds `:vX.Y.Z` and
+`:latest` only once that tag is on the same commit. It waits up to 30 minutes after the builds:
+
+- If the installers took longer, use **Re-run failed jobs** on the image run once the tag
+  exists. Nothing is built again.
+- If the installer run failed, cancel the image run. `:latest` has not moved.
+- If `main` moved between the two commands, the tag is on another commit and the image run
+  refuses. Start it again with only `tag`.
+
+To build the images of a tag that already exists, leave `commit` out.
+
 Each release is a `vX.Y.Z` tag, and the tag must match the version in every
 `package.json`, `viewer-react/desktop` and
 `viewer-react/mobile/ios/version.xcconfig` (see the head of
@@ -448,6 +468,7 @@ Each release is a `vX.Y.Z` tag, and the tag must match the version in every
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Wiring Atlas to CI-Portal and CI-Server: OIDC, token verification and local development |
 | [`docs/DISCOVERY.md`](docs/DISCOVERY.md) | Companion discovery, sign-on and local caption models |
 | [`docs/SCRAPBOOK-TRAVEL.md`](docs/SCRAPBOOK-TRAVEL.md) | Playback, travel estimates, corrections and saved stories |
+| [`docs/adr/0002-physical-sky.md`](docs/adr/0002-physical-sky.md) | How the sky, clouds and precipitation are drawn |
 | [`docs/HISTORICAL-WEATHER.md`](docs/HISTORICAL-WEATHER.md) | Weather sources, camera time, sky effects and attribution |
 | [`docs/OFFLINE-MAPS.md`](docs/OFFLINE-MAPS.md) | Server downloads, offline coverage, map licensing and 3D performance |
 | [`docs/REDESIGN.md`](docs/REDESIGN.md) | What the viewer's UI is trying to be |

@@ -16,3 +16,17 @@ export function aboveHorizon(eye: Ecef, anchor: Ecef): boolean {
   const dot = eye.x * x + eye.y * y + eye.z * z;
   return dot > 0 && dot * dot > anchor.x * x + anchor.y * y + anchor.z * z;
 }
+
+/** Store an anchor as four numbers so that a whole layer can be tested on every
+ * camera move without rescaling it. Pair with `anchorAboveHorizon`. */
+export function horizonAnchor(anchor: Ecef, out: Float64Array, at: number): void {
+  const x = anchor.x * XY, y = anchor.y * XY, z = anchor.z * Z;
+  out[at] = x; out[at + 1] = y; out[at + 2] = z;
+  out[at + 3] = anchor.x * x + anchor.y * y + anchor.z * z;
+}
+
+/** `aboveHorizon` for an anchor stored by `horizonAnchor`. */
+export function anchorAboveHorizon(eye: Ecef, anchors: Float64Array, at: number): boolean {
+  const dot = eye.x * anchors[at]! + eye.y * anchors[at + 1]! + eye.z * anchors[at + 2]!;
+  return dot > 0 && dot * dot > anchors[at + 3]!;
+}

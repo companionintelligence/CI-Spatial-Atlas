@@ -441,11 +441,12 @@ export function AtlasApp() {
   }, [viewer, positionKey, story?.id, focusedId, focused?.lat, focused?.lon, sceneMode, presenting]);
   const [gpu, setGpu] = useState(false);
   const [enhanced, setEnhanced] = useState(true);
+  const [physicalSky, setPhysicalSky] = useState(false);
   useEffect(() => {
     setGpu(false);
     if (!viewer || viewer.isDestroyed() || !enhanced || chrome.embedded) return;
-    return mountOrbitalLight(viewer, setGpu);
-  }, [viewer, enhanced, chrome.embedded]);
+    return mountOrbitalLight(viewer, setGpu, physicalSky);
+  }, [viewer, enhanced, chrome.embedded, physicalSky]);
   const toggleSound = () => {
     setSoundEnabled(!sound);
     setSound(!sound);
@@ -1766,7 +1767,7 @@ export function AtlasApp() {
   }
   return (
     <div onPointerDownCapture={chrome.embedded ? undefined : unlockSound} onKeyDownCapture={chrome.embedded ? undefined : unlockSound}
-      data-atmosphere={gpu ? 'webgpu' : 'webgl'} className={`atlas-app${chrome.embedded ? ' is-embed' : ''}${cleanView ? ' is-quiet' : ''}`}>
+      data-atmosphere={gpu ? 'webgpu' : 'webgl'} data-sky={physicalSky ? 'physical' : 'stock'} className={`atlas-app${chrome.embedded ? ' is-embed' : ''}${cleanView ? ' is-quiet' : ''}`}>
       <Starfield />
       {chrome.topBar && (
       <TopBar
@@ -1849,8 +1850,8 @@ export function AtlasApp() {
               </>}
               <div className="lay-head">This device</div>
               <label className="vis-row"><input type="checkbox" checked={sound} onChange={toggleSound}/>Sound effects</label>
-              {typeof navigator.gpu !== 'undefined' && <label className="vis-row"><input type="checkbox" checked={enhanced}
-                onChange={() => setEnhanced(v => !v)}/>Atmosphere · {gpu ? 'WebGPU + WebGL' : 'WebGL'}</label>}
+              <label className="vis-row"><input type="checkbox" checked={enhanced}
+                onChange={() => setEnhanced(v => !v)}/>Realistic sky and clouds{gpu ? ' · WebGPU' : ''}</label>
               <label className="vis-row"><input type="checkbox" checked={device.locating} onChange={device.toggleLocating}/>Show my location</label>
               <label className="vis-row"><input type="checkbox" checked={device.nearby} onChange={device.toggleNearby}/>Nearby memory alerts</label>
             </>}
@@ -1882,6 +1883,8 @@ export function AtlasApp() {
           onGlobeStatus={setGlobeStatus}
           onBasemapUnavailable={(reason) => { chooseMap('natural'); setMapWarning(reason); }}
           weatherEffects={weatherEffects}
+          atmosphere={enhanced && !chrome.embedded}
+          onAtmosphere={setPhysicalSky}
           sunLighting={sunLighting}
           weather={weather}
           weatherLocation={searchedPlace ?? (viewContext === 'memory' ? currentPlace : null)}

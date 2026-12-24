@@ -4,6 +4,7 @@ import cesium from 'vite-plugin-cesium';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { assertPwa } from './scripts/check-pwa.mjs';
+import { contentSecurityPolicy } from './scripts/content-security-policy.mjs';
 
 // Resolve Cesium wherever it lives — under npm-workspace hoisting it lands in the
 // repo-root node_modules, not viewer-react/node_modules, and vite-plugin-cesium's
@@ -93,7 +94,7 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     // pwaCheck() stays last so it checks the output after every other plugin has had its say.
-    plugins: [react(), cesium({ cesiumBuildRootPath, cesiumBuildPath }), pwaCheck()],
+    plugins: [react(), cesium({ cesiumBuildRootPath, cesiumBuildPath }), contentSecurityPolicy(), pwaCheck()],
     server: {
       host: '127.0.0.1',
       port: Number(process.env.PORT) || 4174,

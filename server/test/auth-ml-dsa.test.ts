@@ -1,6 +1,7 @@
 /**
  * ML-DSA-65 Portal tokens (Companion Hub ADR 004): `verifyToken` and `verifyBearer` accept a
- * token Portal signed with ML-DSA-65, still accept Ed25519, and run the same claim checks on both.
+ * token Portal signed with ML-DSA-65, refuse an Ed25519 one unless the operator turned the
+ * requirement off, and run the same claim checks on both.
  *
  * `testdata/portal-ml-dsa-65-token.json` was made by Portal's own signer from the seed of 32 bytes
  * of 0x01 (copied from CI-Server's portalMlDsa.spec.ts). Its claims are iss https://hub.test,
@@ -14,7 +15,7 @@ import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet, type JWK } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { ANONYMOUS, verifyBearer, verifyToken, type OidcConfig } from '../src/auth.js';
+import { ANONYMOUS, MlDsaRequiredError, verifyBearer, verifyToken, type OidcConfig } from '../src/auth.js';
 import { isMlDsaToken, type PortalKeySource } from '../src/portal-ml-dsa.js';
 
 const vector = JSON.parse(
@@ -22,7 +23,7 @@ const vector = JSON.parse(
 ) as { kid: string; token: string };
 
 const ISSUER = 'https://hub.test';
-const cfg: OidcConfig = { issuer: ISSUER, jwksUri: `${ISSUER}/api/auth/jwks`, audience: ['ci-server'] };
+const cfg: OidcConfig = { issuer: ISSUER, jwksUri: `${ISSUER}/api/auth/jwks`, audience: ['ci-server'], requireMlDsa: true };
 
 const b64 = (bytes: Uint8Array | string) => Buffer.from(bytes).toString('base64url');
 const portalKey = ml_dsa65.keygen(new Uint8Array(32).fill(1));
@@ -106,6 +107,14 @@ describe('verifyToken with an ML-DSA-65 token', () => {
     await expect(check(claims({ sub: 'anonymous' }))).rejects.toThrow();
   });
 
+  it('refuses a good Ed25519 token, and takes it with the requirement off', async () => {
+    const { publicKey, privateKey } = await generateKeyPair('EdDSA');
+    const token = await new SignJWT(claims()).setProtectedHeader({ alg: 'EdDSA' }).sign(privateKey);
+
+    await expect(verifyToken(token, cfg, publicKey)).rejects.toBeInstanceOf(MlDsaRequiredError);
+    await expect(verifyToken(token, { ...cfg, requireMlDsa: false }, publicKey)).resolves.toMatchObject({ subject: 'user_pq' });
+  });
+
   it('tells ML-DSA-65 tokens apart by header, and never throws on garbage', () => {
     expect(isMlDsaToken(vector.token)).toBe(true);
     expect(isMlDsaToken('not-a-jwt')).toBe(false);
@@ -155,9 +164,19 @@ describe('verifyBearer against a live JWKS that lists Ed25519 and ML-DSA-65 keys
     expect(ctx.subject).toBe('portal-sub-1');
   });
 
-  it('still accepts an Ed25519 token when the key set also holds an ML-DSA-65 key', async () => {
-    const ctx = await verifyBearer(`Bearer ${await edToken('user_ed')}`);
-    expect(ctx.subject).toBe('user_ed');
+  it('refuses an Ed25519 token, says why once, and takes it with PORTAL_ML_DSA_REQUIRED=off', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await verifyBearer(`Bearer ${await edToken('user_ed')}`)).toEqual(ANONYMOUS);
+      expect(await verifyBearer(`Bearer ${await edToken('user_ed')}`)).toEqual(ANONYMOUS);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain('PORTAL_ML_DSA_REQUIRED=off');
+
+      const off = await verifyBearer(`Bearer ${await edToken('user_ed')}`, { ...process.env, PORTAL_ML_DSA_REQUIRED: 'off' });
+      expect(off.subject).toBe('user_ed');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('degrades a forged ML-DSA-65 token to ANONYMOUS', async () => {

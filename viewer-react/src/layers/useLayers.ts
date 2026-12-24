@@ -229,7 +229,7 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
     const result = draftLayer({ url, ...(o.name ? { name: o.name } : {}), ...(format ? { format } : {}) });
     if (result.ok) {
       revive(result.layer.url);
-      setLayers((ls) => appendLayer(ls, result.layer));
+      setLayers((ls) => appendLayer(ls, { ...result.layer, addedByUser: true }));
     }
     return result;
   }, [fetchImpl, revive]);
@@ -240,7 +240,7 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
   // would re-run the merge and immediately re-adopt what was just removed.
   const mergeStoryLayers = useCallback((storyLayers: readonly Layer[] | undefined, storyId?: string) => {
     setLayers((ls) => adoptStoryLayers(ls, storyLayers, {
-      ...(storyId ? { storyId } : {}),
+      storyId,
       dismissed: dismissedRef.current,
     }));
   }, []);

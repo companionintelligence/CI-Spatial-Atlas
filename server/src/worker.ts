@@ -78,6 +78,7 @@ export interface Env {
   COMPANION_OIDC_ISSUER?: string;
   COMPANION_OIDC_JWKS_URI?: string;
   COMPANION_OIDC_AUDIENCE?: string;
+  PORTAL_ML_DSA_REQUIRED?: string;
   ATLAS_DEV_SUBJECT?: string;
   ATLAS_ALLOW_DEV_AUTH?: string;
 
@@ -100,6 +101,7 @@ function toProcessEnv(env: Env): NodeJS.ProcessEnv {
     COMPANION_OIDC_ISSUER: env.COMPANION_OIDC_ISSUER,
     COMPANION_OIDC_JWKS_URI: env.COMPANION_OIDC_JWKS_URI,
     COMPANION_OIDC_AUDIENCE: env.COMPANION_OIDC_AUDIENCE,
+    PORTAL_ML_DSA_REQUIRED: env.PORTAL_ML_DSA_REQUIRED,
     ATLAS_DEV_SUBJECT: env.ATLAS_DEV_SUBJECT,
     ATLAS_ALLOW_DEV_AUTH: env.ATLAS_ALLOW_DEV_AUTH,
     ATLAS_CORS_ORIGINS: env.ATLAS_CORS_ORIGINS,
@@ -236,7 +238,7 @@ async function requireAuth(c: AppContext, next: Next) {
   await next();
 }
 
-app.get('/healthz', (c) => c.json({ ok: true, service: 'companion-atlas', version: '0.3.3' }));
+app.get('/healthz', (c) => c.json({ ok: true, service: 'companion-atlas', version: '0.3.4' }));
 
 // ── Browser sign-in: the Portal's code is redeemed here, not in the page ──
 // The viewer posts the code it was given with its PKCE verifier. The Portal is called

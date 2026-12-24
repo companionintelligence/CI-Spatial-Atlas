@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { aboveHorizon } from './horizon.js';
+import { aboveHorizon, anchorAboveHorizon, horizonAnchor } from './horizon.js';
 
 type View = { mode: Cesium.SceneMode; camera: Pick<Cesium.Camera, 'positionWC' | 'positionCartographic'> };
 
@@ -20,6 +20,21 @@ export function bindPinVisibility(
   const eye = new Cesium.Cartesian3();
   const scratch = new Cesium.Cartesian3();
   let mode: Cesium.SceneMode | undefined;
+  // Fixed anchors in flat form: scaled x, y, z and the horizon limit for each
+  // pin. One pass over plain numbers replaces a property lookup per pin.
+  let fixed: Cesium.Entity[] = [];
+  let anchors = new Float64Array(0);
+  let cached = -1;
+  const readAnchors = (time: Cesium.JulianDate) => {
+    fixed = source.entities.values.filter(pin => pin !== traveler && !!(pin.point || pin.label || pin.billboard));
+    anchors = new Float64Array(fixed.length * 4);
+    fixed.forEach((pin, i) => {
+      const position = pin.position?.getValue(time, scratch);
+      if (position) horizonAnchor(position, anchors, i * 4);
+      else anchors[i * 4 + 3] = Infinity;
+    });
+    cached = source.entities.values.length;
+  };
   const routes = source.entities.values.filter((e) => String(e.id).startsWith('atlas-route'));
   const route = routes[0];
   const traveler = source.entities.getById('atlas-traveler');
@@ -28,7 +43,16 @@ export function bindPinVisibility(
     if (moved || !fixedLayer) {
       mode = scene.mode;
       Cesium.Cartesian3.clone(scene.camera.positionWC, eye);
-      for (const pin of source.entities.values) {
+      if (fixedLayer) {
+        if (cached !== source.entities.values.length) readAnchors(time);
+        const solid = mode === Cesium.SceneMode.SCENE3D, still = mode !== Cesium.SceneMode.MORPHING;
+        for (let i = 0; i < fixed.length; i++) {
+          const limit = anchors[i * 4 + 3]!;
+          const visible = still && limit !== Infinity && (!solid || anchorAboveHorizon(eye, anchors, i * 4));
+          const pin = fixed[i]!;
+          if (pin.show !== visible) pin.show = visible;
+        }
+      } else for (const pin of source.entities.values) {
         if (pin === traveler || !(pin.point || pin.label || pin.billboard)) continue;
         const position = pin.position?.getValue(time, scratch);
         const visible = !!position && pinVisible(scene, position);

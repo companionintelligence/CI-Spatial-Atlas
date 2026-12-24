@@ -1,4 +1,5 @@
 /// <reference types="@webgpu/types" />
+import { gpuDevice } from './gpuDevice.js';
 import { Cartesian3, Transforms, JulianDate, Matrix3, PerspectiveFrustum,
   SceneMode, Simon1994PlanetaryPositions, type Viewer } from 'cesium';
 
@@ -36,7 +37,8 @@ struct Vertex { @builtin(position) pos: vec4f, @location(0) xy: vec2f };
   let scatter = exp(-abs(h) * 22.0) * smoothstep(-0.09,0.0,h);
   let horizon = mix(vec3f(0.11,0.35,0.88),vec3f(0.50,0.84,1.0),daylight);
   let sky = mix(horizon,vec3f(1.0,0.51,0.22),twilight * 0.85);
-  let alpha = (0.10 + daylight * 0.30 + twilight * 0.31) * (edge + 0.37 * scatter);
+  // The WebGL sky draws its own limb. Keep only the glare over it.
+  let alpha = (1.0 - frame.origin.w) * (0.10 + daylight * 0.30 + twilight * 0.31) * (edge + 0.37 * scatter);
   let angle = 1.0 - clamp(dot(frame.sun.xyz, ray),0.0,1.0);
   let haze = (0.22 * exp(-angle * 100.0) + 0.6 * exp(-angle * 3200.0)) * smoothstep(0.0,0.012,h);
   let light = vec3f(1.0,0.84,0.54) * haze;
@@ -49,11 +51,11 @@ export function orbitalExposure(height: number) {
 
 /** WebGPU is optional. No transfer/readback of map imagery, no second
  * animation loop, and no software GPU allocation on unsupported devices. */
-export function mountOrbitalLight(viewer: Viewer, status: (enabled: boolean) => void) {
+export function mountOrbitalLight(viewer: Viewer, status: (enabled: boolean) => void, glareOnly = false) {
   const { scene } = viewer;
   let detach: (() => void) | undefined;
   let disposed = false;
-  let device: GPUDevice | undefined;
+  let buffer: GPUBuffer | undefined;
   const canvas = document.createElement('canvas');
   canvas.className = 'atlas-orbital-light';
   canvas.setAttribute('aria-hidden', 'true');
@@ -62,16 +64,13 @@ export function mountOrbitalLight(viewer: Viewer, status: (enabled: boolean) => 
     disposed = true;
     detach?.();
     canvas.remove();
-    device?.destroy();
+    buffer?.destroy();
   };
   const fallback = () => { if (!disposed) { dispose(); status(false); } };
   async function init() {
-    if (!navigator.gpu) return fallback();
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'low-power' });
-    if (!adapter || disposed || adapter.info?.isFallbackAdapter) return fallback();
-    const gpu = await adapter.requestDevice();
-    if (disposed) { gpu.destroy(); return; }
-    device = gpu;
+    const gpu = await gpuDevice();
+    if (disposed) return;
+    if (!gpu) return fallback();
     void gpu.lost.then(fallback);
     const surface = canvas.getContext('webgpu');
     if (!surface) return fallback();
@@ -86,6 +85,7 @@ export function mountOrbitalLight(viewer: Viewer, status: (enabled: boolean) => 
     const data = new Float32Array(20);
     const previous = new Float32Array(20);
     const state = gpu.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    buffer = state;
     const group = gpu.createBindGroup({ layout: pipeline.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: state } }] });
     const { camera } = scene;
@@ -124,7 +124,7 @@ export function mountOrbitalLight(viewer: Viewer, status: (enabled: boolean) => 
         Cartesian3.normalize(sun, sun);
       }
       const tangent = Math.tan(lens.fovy * .5);
-      put(0, camera.positionWC, 1 / 6378137);
+      put(0, camera.positionWC, 1 / 6378137); data[3] = glareOnly ? 1 : 0;
       put(4, camera.directionWC); put(8, camera.rightWC, tangent * (lens.aspectRatio ?? w/h));
       put(12, camera.upWC, tangent); put(16, sun); data[19] = amount;
       if (data.every((value, i) => value === previous[i])) return;

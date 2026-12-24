@@ -16,7 +16,7 @@ separate mobile UI: the app ships `viewer-react/dist` inside a WKWebView
 ## Capacitor 8
 
 The shell moved from Capacitor 7.6.10 to 8.6.0 before it had any users. Capacitor 8 needs
-Node 22+, Xcode 26+ and Android Studio Otter 2025.2.1+. Capacitor's
+Node 26, Xcode 26+ and Android Studio Otter 2025.2.1+. Capacitor's
 [support policy](https://capacitorjs.com/docs/main/reference/support-policy) puts 7.x in
 extended support, which ends on **2026-12-08** and is no longer offered to new customers, so
 a store build on 7 would have been out of support within weeks. What the move changed:
@@ -63,7 +63,7 @@ would change the root `package-lock.json` that the Docker image installs with
 
 ## Prerequisites
 
-- Node 22, and the root install done (`npm install` at the repo root, with
+- Node 26, and the root install done (`npm install` at the repo root, with
   `NODE_AUTH_TOKEN` set for GitHub Packages — see the root README).
 - **iOS:** macOS and Xcode 26 or newer. Dependencies come from Swift Package Manager, so
   there is no CocoaPods step; the first build downloads `capacitor-swift-pm`.
