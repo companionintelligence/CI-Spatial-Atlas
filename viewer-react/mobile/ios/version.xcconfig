@@ -3,5 +3,5 @@
 // MARKETING_VERSION is the name users see (CFBundleShortVersionString, Android versionName).
 // CURRENT_PROJECT_VERSION is the build number (CFBundleVersion, Android versionCode). It must be a
 // whole number, and it must go up for every upload to either store (Play rejects a reused versionCode).
-MARKETING_VERSION = 0.3.3
-CURRENT_PROJECT_VERSION = 8
+MARKETING_VERSION = 0.3.4
+CURRENT_PROJECT_VERSION = 9
