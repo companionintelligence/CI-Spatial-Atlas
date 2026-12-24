@@ -38,6 +38,16 @@ const STEPS: Record<SkyQuality, { air: number; cloud: number; light: number }> =
   low: { air: 8, cloud: 22, light: 3 },
 };
 
+/** Cesium's own copy of the globe's depth, taken in each frame before it wipes the depth
+ * buffer for everything that stands on the ground. White, which reads as nothing drawn,
+ * where a frame has none. */
+function groundDepth(scene: Cesium.Scene): object {
+  const { context } = scene as unknown as { context: {
+    uniformState: { globeDepthTexture?: object }; defaultTexture: object;
+  } };
+  return context.uniformState.globeDepthTexture ?? context.defaultTexture;
+}
+
 function softwareRenderer(scene: Cesium.Scene): boolean {
   const gl = (scene as unknown as { context?: { _gl?: WebGL2RenderingContext } }).context?._gl;
   if (!gl?.getExtension) return true;
@@ -139,16 +149,24 @@ export async function mountSkyStage(viewer: Cesium.Viewer, signal: AbortSignal):
   let weight = 0, wind = 0, before = 0, flash = 0;
   let sunLit = 1, banks = 0, pixel = 0.001;
   const site = new Cesium.Cartesian3();
+  const place = new Cesium.Cartographic();
   const offset = new Cesium.Cartesian3();
   const camera = new Cesium.Cartesian3();
   const east = new Cesium.Cartesian3(1, 0, 0), north = new Cesium.Cartesian3(0, 1, 0), up = new Cesium.Cartesian3(0, 0, 1);
   const flashAt = new Cesium.Cartesian3();
-  let ground = 0;
+  // Decks at sea level would sit inside the ground in Mexico City or Cusco. The
+  // hills of a place arrive after the place was chosen, so go on asking.
+  let ground = 0, askAgain = 0;
+  const findGround = () => {
+    const height = scene.globe.getHeight(place);
+    if (height !== undefined && Number.isFinite(height)) ground = Math.max(0, height) / 1000;
+  };
 
   const shared = {
     uTransmittance: () => textures.uTransmittance,
     uMultiscatter: () => textures.uMultiscatter,
     uVolume: () => textures.uVolume,
+    uGround: () => groundDepth(scene),
     uAirSteps: () => quality.air,
     uSunLit: () => sunLit,
     uCover: () => deck.cover,
@@ -210,6 +228,7 @@ export async function mountSkyStage(viewer: Cesium.Viewer, signal: AbortSignal):
     const elapsed = Math.min(100, now - before) / 1000;
     before = now;
     if (!local) return;
+    if (weight > 0 && now > askAgain) { askAgain = now + 500; findGround(); }
     if (!local.still) wind = (wind + deck.wind * elapsed) % 4096;
     Cesium.Cartesian3.subtract(eye, site, offset);
     camera.x = Cesium.Cartesian3.dot(offset, east) / 1000;
@@ -229,9 +248,9 @@ export async function mountSkyStage(viewer: Cesium.Viewer, signal: AbortSignal):
       const axis = (column: number, out: Cesium.Cartesian3) => Cesium.Cartesian3.fromElements(
         frame[column * 4]!, frame[column * 4 + 1]!, frame[column * 4 + 2]!, out);
       axis(0, east); axis(1, north); axis(2, up);
-      // Sea-level decks would sit inside the ground in Mexico City or Cusco.
-      const height = globe.getHeight(Cesium.Cartographic.fromDegrees(next.lon, next.lat));
-      ground = height !== undefined && Number.isFinite(height) ? Math.max(0, height) / 1000 : 0;
+      Cesium.Cartographic.fromDegrees(next.lon, next.lat, 0, place);
+      ground = 0;
+      findGround();
       scene.requestRender();
     },
     setWeight(next) { weight = local ? next : 0; },

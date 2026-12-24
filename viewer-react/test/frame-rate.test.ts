@@ -6,10 +6,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
 import { AMBIENT_FPS, governFrames, IDLE_FPS } from '../src/renderers/frameGovernor.js';
+import type { SkyQuality } from '../src/renderers/sky/model.js';
 
 let page: EventTarget;
 
-function setup({ ambient = false } = {}) {
+function setup({ ambient = false, start: first = 'high' as SkyQuality } = {}) {
   const camera = { viewMatrix: Cesium.Matrix4.clone(Cesium.Matrix4.IDENTITY) };
   const clock = { currentTime: Cesium.JulianDate.fromIso8601('2026-01-01T00:00:00Z') };
   const mesh = Object.assign(Object.create(Cesium.Cesium3DTileset.prototype) as object, { show: true });
@@ -26,7 +27,7 @@ function setup({ ambient = false } = {}) {
     targetFrameRate: undefined as number | undefined, isDestroyed: () => false,
   };
   const onQuality = vi.fn();
-  const stop = governFrames(viewer as unknown as Cesium.Viewer, { start: 'high', ambient: () => ambient, onQuality });
+  const stop = governFrames(viewer as unknown as Cesium.Viewer, { start: first, ambient: () => ambient, onQuality });
   /** Let `ms` pass, then draw. */
   const drawAfter = (ms: number) => { vi.advanceTimersByTime(ms); scene.postRender.raiseEvent(); };
   /** Fly for a while, with that long between two frames. */
@@ -118,6 +119,39 @@ describe('a map that is too much for its device', () => {
     expect(onQuality).toHaveBeenLastCalledWith('high');
     fly(33, 200);
     expect(onQuality).toHaveBeenCalledTimes(2);
+    expect(viewer.resolutionScale).toBe(0.5);
+  });
+
+  it('keeps every pixel on a phone that begins with the plainest sky and is held at 30 pictures a second', () => {
+    const { viewer, fly, stop } = setup({ start: 'low' });
+    fly(33);
+    expect(viewer.resolutionScale).toBeLessThan(0.5);
+    fly(33, 200);
+    expect(viewer.resolutionScale).toBe(0.5);
+    stop();
+    expect(viewer.resolutionScale).toBe(0.5);
+  });
+
+  it('gives back what a slow start took', () => {
+    const { viewer, fly, onQuality } = setup();
+    fly(60);
+    fly(45);
+    fly(35);
+    expect(viewer.resolutionScale).toBeCloseTo(0.5 * 0.7);
+    fly(8, 45 * 4);
+    expect(viewer.resolutionScale).toBe(0.5);
+    expect(onQuality).toHaveBeenLastCalledWith('high');
+  });
+
+  it('does not go up and down for ever', () => {
+    const { viewer, fly, onQuality } = setup();
+    fly(60);
+    fly(12);
+    expect(onQuality).toHaveBeenLastCalledWith('high');
+    fly(60);
+    expect(onQuality).toHaveBeenLastCalledWith('medium');
+    fly(12, 45 * 6);
+    expect(onQuality).toHaveBeenCalledTimes(3);
     expect(viewer.resolutionScale).toBe(0.5);
   });
 

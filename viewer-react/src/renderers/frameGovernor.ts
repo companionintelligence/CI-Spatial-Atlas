@@ -59,7 +59,8 @@ function loading({ globe, primitives }: Cesium.Scene): boolean {
  * Idle: the globe used to redraw an unchanged picture at the display's rate
  * for as long as the tab stayed open. Busy: if a moving view runs long, step
  * down `DETAIL`. A step that does not help is undone and the search ends, so a
- * browser capped at 30 Hz by a battery saver keeps its full resolution.
+ * browser capped at 30 Hz by a battery saver keeps its full resolution. Detail
+ * comes back when the view runs easily again, until that proves too much once.
  */
 export function governFrames(viewer: Cesium.Viewer, options: {
   start: SkyQuality;
@@ -74,6 +75,7 @@ export function governFrames(viewer: Cesium.Viewer, options: {
   let level = Math.max(0, DETAIL.findIndex(d => d.quality === options.start));
   const first = level;
   let settled = false, before = 0;
+  let raised = false, enough = false;
   let intervals: number[] = [];
 
   const wake = () => {
@@ -84,7 +86,8 @@ export function governFrames(viewer: Cesium.Viewer, options: {
   };
   const apply = () => {
     const detail = DETAIL[level]!;
-    viewer.resolutionScale = fullScale * detail.scale;
+    // A device that begins with the plainest sky still gets its whole resolution.
+    viewer.resolutionScale = level > first ? fullScale * detail.scale : fullScale;
     options.onQuality(detail.quality);
   };
   const median = () => [...intervals].sort((a, b) => a - b)[intervals.length >> 1]!;
@@ -112,12 +115,19 @@ export function governFrames(viewer: Cesium.Viewer, options: {
       settled = true;
       apply();
     } else if (tooSlow(intervals) && level < DETAIL.length - 1) {
+      enough = raised;
       before = median();
       level++;
       apply();
     } else {
       before = 0;
       // One comfortable run is not proof. Keep watching for a heavier view.
+      // It is worth one try to give back what a slow stretch of loading took.
+      if (level > first && !enough && median() < 20) {
+        raised = true;
+        level--;
+        apply();
+      }
     }
     intervals = [];
   });
@@ -132,6 +142,6 @@ export function governFrames(viewer: Cesium.Viewer, options: {
     document.removeEventListener('visibilitychange', wake);
     if (viewer.isDestroyed()) return;
     viewer.targetFrameRate = undefined as unknown as number;
-    if (level !== first) viewer.resolutionScale = fullScale;
+    viewer.resolutionScale = fullScale;
   };
 }

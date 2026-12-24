@@ -1304,7 +1304,6 @@ export function buildMemoryLayer(
         pixelOffset: new Cesium.Cartesian2(0, -18),
         verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
         disableDepthTestDistance: onTop,
-        translucencyByDistance: new Cesium.NearFarScalar(180_000, 1, 600_000, 0),
         // Only label pins the camera is actually near. A real Companion Memory
         // has hundreds of located events (290 here), and with every label drawn
         // depth-test-disabled they overlap into unreadable horizontal bars
@@ -1312,6 +1311,8 @@ export function buildMemoryLayer(
         // three. Below ~600km the pins are sparse enough on screen to name;
         // above it the point markers alone carry the distribution, and the
         // focused title is shown in the place chip and inspector regardless.
+        // The name does not fade on the way there: the sky draws no haze behind a
+        // name, so a clear box would stand around the last trace of the letters.
         distanceDisplayCondition: new Cesium.DistanceDisplayCondition(800, 6.0e5),
       },
     });
@@ -1402,7 +1403,7 @@ function buildPlacesLayer(places: Place[]): Cesium.CustomDataSource {
         pixelOffset: new Cesium.Cartesian2(0, -14),
         verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
         disableDepthTestDistance: onTop,
-        translucencyByDistance: new Cesium.NearFarScalar(2.0e6, 1.0, 1.2e7, 0.0),
+        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 7.0e6),
       } : undefined,
     });
   }

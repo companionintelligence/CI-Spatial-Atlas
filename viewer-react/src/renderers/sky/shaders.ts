@@ -12,6 +12,7 @@
 export const SKY_COMMON = /* glsl */ `
 uniform sampler2D colorTexture;
 uniform sampler2D depthTexture;
+uniform sampler2D uGround;
 uniform sampler2D uTransmittance;
 uniform sampler2D uMultiscatter;
 uniform highp sampler3D uVolume;
@@ -109,6 +110,9 @@ float cloud(vec3 e, float h, bool fine) {
   if (here <= 0.0) return 0.0;
   vec3 p = vec3(e.xy - vec2(uWind, uWind * 0.35), h * 1.25);
   float weather = textureLod(uVolume, p * vec3(0.021, 0.021, 0.0) + 0.37, 0.0).g - 0.48;
+  // The volume repeats every seven kilometres, which looks like wallpaper from
+  // a plane. Cut it at a slant, so that every copy shows another slice.
+  p.z += dot(p.xy, vec2(0.755, 0.570));
   float cover = clamp(uCover + weather * (1.0 - abs(uCover * 2.0 - 1.0)) * 0.8, 0.0, 1.0) * here;
   float edge = mix(0.70, -0.04, cover) + 0.24 * rise * rise;
   float shape = textureLod(uVolume, p * 0.15, fine ? 0.0 : 1.0).r;
@@ -126,16 +130,25 @@ vec3 toEnu(vec3 world) { return vec3(dot(world, uEast), dot(world, uNorth), dot(
 
 vec3 sunDirection(vec3 cam) { return normalize(mix(normalize(cam), czm_sunDirectionWC, uSunLit)); }
 
-// Distance to the drawn surface in kilometres; the sky reads as 1e9. From
-// orbit Cesium moves the near plane out and its log depth no longer converts
-// back with the uniforms a post-process sees (34% off at 9,000 km), while
-// terrain is under a pixel tall. Use the ellipsoid itself there.
+// Distance to the drawn surface in kilometres; the sky reads as 1e9.
+//
+// The depth of the scene does not hold the ground. Cesium wipes the globe out
+// of it, so that no pin or model is buried in a hill, and draws a plane through
+// the horizon instead, about twice as far away as the ground. The globe's own
+// depth is kept apart, in uGround. The nearer of the two is what one sees.
+//
+// From orbit terrain is under a pixel tall. Use the ellipsoid itself there.
 float reach(vec2 uv, float height, bool ground, float ellipsoid) {
   if (height > 200.0) return ground ? ellipsoid : 1e9;
-  float depth = texture(depthTexture, uv).r;
-  if (depth >= 1.0 || depth <= 0.0) return 1e9;
+  float drawn = texture(depthTexture, uv).r, land = czm_unpackDepth(texture(uGround, uv));
+  // Pins are drawn on the near plane. The ground behind them is what counts.
+  if (drawn <= 0.0) drawn = 1.0;
+  float depth = land > 0.0 ? min(land, drawn) : drawn;
+  if (depth >= 1.0) return 1e9;
   vec4 e = czm_windowToEyeCoordinates(uv * czm_viewport.zw + czm_viewport.xy, depth);
-  return length(e.xyz / e.w) * 0.001;
+  float far = length(e.xyz / e.w) * 0.001;
+  // Where a tile is still missing there is only the plane.
+  return ground && land <= 0.0 ? min(far, ellipsoid) : far;
 }
 
 vec3 rayAt(vec2 uv) {
@@ -266,9 +279,11 @@ void main() {
   vec3 front, pass;
   air(o, d, sun, distance_, false, 6, 0.5, front, pass);
   vec3 colour = film(light / a * pass + front);
-  // Weather must not hide the map. Seen from above, cap the deck's opacity
-  // and leave a window over the place itself; from below draw all of it.
-  float above = smoothstep(uBase, uTop + 1.5, height);
+  // Weather must not hide the map. Where the deck lies in front of the ground,
+  // also for an eye in the middle of it, cap its opacity and leave a window
+  // over the place itself. In front of the sky draw all of it.
+  float down = ground ? smoothstep(0.02, 0.3, dot(-ray, normalize(o))) : 0.0;
+  float above = max(down, smoothstep(uBase, uTop + 1.5, height));
   vec2 foot = (uCamEnu + step_ * (ground ? earth.x : distance_)).xy;
   float window_ = mix(1.0, 0.12 + 0.88 * smoothstep(2.0, 11.0, length(foot)), above);
   a *= mix(1.0, 0.58, above) * window_;
@@ -387,8 +402,11 @@ void main() {
       scene = mix(scene, grey, over * smoothstep(25.0, 90.0, far) * smoothstep(uTop + 2.0, uBase, height) * uLocal);
     }
     if (uFog > 0.0) {
-      // Exponential ground fog, integrated in closed form along the ray.
+      // Exponential ground fog, integrated in closed form along the ray. It
+      // ends at the height of the place: below that it would grow without end
+      // and hide the map from everybody who looks down on it.
       float path = min(far, 40.0);
+      if (rise < 0.0) path = min(path, max(0.1, height - uSite) / -rise);
       float k = rise / 0.35;
       float depth = exp(-max(0.0, height - uSite) / 0.35) * (abs(k * path) < 1e-3 ? path : (1.0 - exp(-clamp(k * path, -30.0, 60.0))) / k);
       scene = mix(scene, grey, (1.0 - exp(-uFog * max(0.0, depth))) * uLocal);
