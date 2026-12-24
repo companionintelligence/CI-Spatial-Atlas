@@ -1,6 +1,6 @@
 import { dayOnly, type Camera } from '@companion-atlas/story';
 import type { AtlasMemory } from '../model/atlasModel.js';
-import { byTime } from '../model/storyClock.js';
+import { byTime, happensAt } from '../model/storyClock.js';
 import { decodeView, encodeView } from '../embed/embedUrl.js';
 import { haversineMetres, validLatLon, type LatLon } from '../location/logic.js';
 
@@ -23,7 +23,7 @@ export function latestLocated(memories: AtlasMemory[]) {
 
 /** Links from before 1.0 name a stop that has a date but no hour by the midnight in UTC that its day began with. */
 export const linkedMoment = (memories: readonly AtlasMemory[], ms: number): number =>
-  (ms % 86_400_000 ? undefined : memories.find((m) => m.timeEstimated && dayOnly(m.day)?.ms === ms)?.timeMs) ?? ms;
+  (ms % 86_400_000 || happensAt(memories, ms) ? undefined : memories.find((m) => m.timeEstimated && dayOnly(m.day)?.ms === ms)?.timeMs) ?? ms;
 
 // Use a non-identifying lookup key instead of storing a server address or a
 // story URL (which might itself contain credentials). Never use it for auth.
@@ -67,13 +67,13 @@ export function rememberView(key: string, point: ResumePoint, anchor: AtlasMemor
 export function readView(key: string, memories: AtlasMemory[], start: number, stop: number): ResumePoint | null {
   try {
     const data = JSON.parse(localStorage.getItem(key) || 'null');
-    if (!data || !Number.isFinite(data.at) || data.at < start || data.at > stop) return null;
+    if (!data || !Number.isFinite(data.at)) return null;
     const camera = decodeView(data.pose);
     if (!camera || camera.height == null || camera.height <= 0 || camera.height > 200_000_000) return null;
     // A new login, changed history scope or replaced file can have the same
     // story ID. Only resume after the anchor has been loaded again.
     const match = memories.find(m => canLocate(m) && signature(m) === data.anchor);
-    if (!match) return null;
+    if (!match || ((data.at < start || data.at > stop) && data.at !== match.timeMs)) return null;
     return {
       camera, timeMs: data.at, focus: data.detail ? match.id : null,
       context: data.context === 'memory' || data.context === 'overview' ? data.context : 'free',

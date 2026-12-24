@@ -29,9 +29,10 @@ export function framed(scene: Scene, media: MediaItem[]): Scene {
 
 /**
  * A scene with a camera flight for each photo and video that has a place and is in no other scene, in
- * the order of their dates. They replace the ones that were made here before, or come at the end the first
- * time. Scenes that somebody wrote stay, and get the view of their media if they have none. So does the clock: a story without one plays from its
- * first date to its last in under a minute. Without any media that have a place there is nothing to change.
+ * the order of their dates. They replace the ones that were made here before, or come at the end the
+ * first time. Scenes that somebody wrote stay, and get the view of their media if they have none.
+ * The story's clock stays as it is, too. A story without one plays from its first date to its last in
+ * under a minute. Without any media that have a place there is nothing to change.
  */
 export function composed(story: Pick<Story, 'scenes' | 'media'>): Partial<Pick<Story, 'scenes'>> {
   const located = story.media.filter((item): item is LocatedMedia => !!item.location);

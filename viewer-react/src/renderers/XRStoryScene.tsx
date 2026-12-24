@@ -22,6 +22,7 @@ import { playbackLabel, stepStop } from './xr/journeyPlayback.js';
 import '../theme/clarity.css';
 import './xr/preview.css';
 import { isSavedSource } from './xr/tilePolicy.js';
+import { timeForMemory } from './xr/timeSelection.js';
 import { useStoryGlobe, type StoryGlobeProps } from './xr/useStoryGlobe.js';
 import { XRCanvas } from './xr/XRCanvas.js';
 import { createAtlasXRStore } from './xr/xrStore.js';
@@ -98,7 +99,9 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
   const back = mapFromXR(window.location.href);
   if (localHandoff) back.searchParams.set('xrReturn', '1');
   else if (instant !== null || current) back.searchParams.set('xrReturn', 'map');
-  if (instant !== null) back.searchParams.set('t', String(Math.round(instant)));
+  // A stop without a date, or with one that the story's clock leaves out, is found by its own time only.
+  const own = current && (current.offClock || timeForMemory(current.timeMs, scene.timeline).instantMs === instant);
+  if (instant !== null && !own) back.searchParams.set('t', String(Math.round(instant)));
   else if (current) back.searchParams.set('t', String(current.timeMs));
   else back.searchParams.delete('t');
   setXRVisit(back.searchParams, stops, current?.id);

@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Story } from '@companion-atlas/story';
 import {
-  clearLocalHandoff, dropExpiredHandoffs, localHandoffScope, readLocalHandoff, writeLocalHandoff,
+  clearLocalHandoff, dropExpiredHandoffs, handedOverSaved, localHandoffScope, readLocalHandoff, writeLocalHandoff,
 } from '../src/story/localHandoff.js';
 import { TopBar } from '../src/ui/Shell.js';
 
@@ -58,6 +58,15 @@ describe('the copy made for the headset view', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('says whether it was a saved journey, whose words are its own', async () => {
+    await writeLocalHandoff(base, 'story', base, null, true);
+    expect([await readable(tab), handedOverSaved()]).toEqual([true, true]);
+    await writeLocalHandoff(base, 'story', base);
+    expect([await readable(tab), handedOverSaved()]).toEqual([true, false]);
+    await clearLocalHandoff();
+    expect(handedOverSaved()).toBe(false);
   });
 
   it('is deleted when the person leaves the headset view, not only hidden from this tab', async () => {

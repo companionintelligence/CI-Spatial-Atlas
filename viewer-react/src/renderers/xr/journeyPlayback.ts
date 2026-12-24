@@ -1,12 +1,11 @@
 import { latestLocated, xrVisit } from '../../story/resume.js';
 import type { Story } from '@companion-atlas/story';
 import { activeMemoryAt, type AtlasMemory } from '../../model/atlasModel.js';
-import { byTime, storyFraction, storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
+import { byTime, momentIn, storyFraction, storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../../story/travel.js';
 import { chosenMode, isScrapbook, legMetrics, travelLabel } from '../../story/travelDisplay.js';
 import { haversineMetres } from '../../location/logic.js';
 import { EARTH_RADIUS_M } from './worldTransform.js';
-import { clampToSpan } from './skyTime.js';
 
 export interface JourneyPlayback {
   times: number[];
@@ -19,11 +18,20 @@ export function locatedStops(memories: readonly AtlasMemory[]) {
     .sort(byTime);
 }
 
+/** The stops that a journey plays. One without a date shares the time of the last, and is not on the way. */
+const onTheWay = (stops: readonly AtlasMemory[]) => stops.filter((stop) => !stop.offClock);
+
+/** One stop for each moment of a journey. */
+export function journeyRoute(stops: readonly AtlasMemory[], times: readonly number[]): AtlasMemory[] {
+  const at = new Map(onTheWay(stops).map((stop) => [stop.timeMs, stop]));
+  return times.map((ms) => at.get(ms)!);
+}
+
 /** Personal history and scrapbooks share the web clock. Keep missing locations
  * in the travel input so two nonadjacent observations never become a leg. */
 export function playbackFor(story: Story, memories: AtlasMemory[], fromMemory: boolean): JourneyPlayback | null {
   if (!fromMemory && !isScrapbook(story)) return null;
-  const times = storyStops(locatedStops(memories).filter(m => !m.offClock).map(m => m.timeMs));
+  const times = storyStops(onTheWay(locatedStops(memories)).map(m => m.timeMs));
   const tracked = story.items?.some(item => item.type === 'track' && item.path.length > 1);
   return { times, duration: storyPlaybackDuration(times.length), legs: tracked ? [] : travelLegs(memories) };
 }
@@ -39,8 +47,7 @@ export function openingMoment(
   ordinal?: string | null,
 ) {
   const stops = locatedStops(memories);
-  const ms = requested === null ? null : timeline.stopMs <= timeline.startMs
-    ? timeline.startMs : clampToSpan(requested, timeline.startMs, timeline.stopMs);
+  const ms = requested === null ? null : momentIn(stops, timeline, requested);
   if (ms === null) {
     const latest = latestLocated(stops);
     return latest ? opensAt(latest, timeline) : { id: null, timeMs: null };
@@ -108,9 +115,10 @@ const middleOf = (from: Place, to: Place) => centroid(between(from, to) < 130 * 
  * making up a path between them. Average unit vectors across the date line.
  * A trip around the Earth does not fit: then `from` and `to` are in the middle. */
 export function journeyFrame(stops: AtlasMemory[], from: Place = stops[0]!, to: Place = from) {
-  const centre = centroid(stops);
+  const played = onTheWay(stops);
+  const centre = centroid(played);
   let extent = 0;
-  for (const stop of stops) {
+  for (const stop of played) {
     extent = Math.max(extent, haversineMetres(centre, { lat: stop.lat!, lon: stop.lon! }));
   }
   const radius = Math.max(0.45, EARTH_RADIUS_M * 0.34 / Math.max(900, extent));

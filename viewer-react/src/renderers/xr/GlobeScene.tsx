@@ -17,7 +17,7 @@ import { civilTime } from '../../model/civilTime.js';
 import { activeMemoryAt, nearestMemory, solarLocal, type AtlasMemory } from '../../model/atlasModel.js';
 import { advanceStoryTime } from '../../model/storyClock.js';
 import {
-  aimForLeg, centroid, journeyButtons, journeyFrame, legIndex, locatedStops, playbackLabel, stepStop, type JourneyPlayback,
+  aimForLeg, centroid, journeyButtons, journeyFrame, journeyRoute, legIndex, locatedStops, playbackLabel, stepStop, type JourneyPlayback,
 } from './journeyPlayback.js';
 import { useWeather } from '../../story/useWeather.js';
 import { cue } from '../../story/sound.js';
@@ -228,11 +228,7 @@ export function GlobeScene({
     : memories.length ? centroid(memories) : routeCentre ?? centroid([]), [offline, source, memories, routeCentre]);
   const stops = useMemo(() => locatedStops(memories), [memories]);
   const canPlay = !!journey && journey.times.length > 1;
-  // One stop for each moment of the journey.
-  const route = useMemo(() => {
-    const at = new Map(stops.map((stop) => [stop.timeMs, stop]));
-    return (journey?.times ?? []).map((ms) => at.get(ms)!);
-  }, [journey, stops]);
+  const route = useMemo(() => journeyRoute(stops, journey?.times ?? []), [journey, stops]);
   const routeShortcut = !!routeCentre && !(journey && stops.length > 1);
   const playing = useRef(false);
   const fitOnPlay = useRef(true);

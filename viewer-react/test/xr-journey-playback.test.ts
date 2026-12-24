@@ -4,7 +4,7 @@ import { deriveModel } from '../src/model/atlasModel.js';
 import { advanceStoryTime, storyFraction } from '../src/model/storyClock.js';
 import { estimatedPosition } from '../src/story/travelDisplay.js';
 import {
-  aimForLeg, journeyButtons, journeyFrame, legIndex, locatedStops, openingMoment, playbackFor, playbackLabel, stepStop, streetButtons,
+  aimForLeg, journeyButtons, journeyFrame, journeyRoute, legIndex, locatedStops, openingMoment, playbackFor, playbackLabel, stepStop, streetButtons,
 } from '../src/renderers/xr/journeyPlayback.js';
 import { journeyHeight, storyPaths } from '../src/renderers/xr/pathData.js';
 
@@ -25,6 +25,25 @@ describe('scrapbook and Memory playback in XR', () => {
     expect(openingMoment(memories, timeline, t)).toEqual({ id: 'sb-b', timeMs: t });
     expect(openingMoment(memories, timeline, null)).toEqual({ id: 'sb-c', timeMs: 71 * MIN });
     expect(openingMoment(memories, timeline, -1)).toEqual({ id: 'sb-a', timeMs: 0 });
+  });
+
+  it('opens at a place that its story\'s own clock leaves out', () => {
+    const { memories } = model;
+    const short = { startMs: 0, stopMs: 11 * MIN };
+    expect(openingMoment(memories, short, 71 * MIN)).toEqual({ id: 'sb-c', timeMs: 71 * MIN });
+    // Any other moment after the end is the end.
+    expect(openingMoment(memories, short, 70 * MIN)).toEqual({ id: 'sb-b', timeMs: 11 * MIN });
+  });
+
+  it('goes from dated stop to dated stop, not to the one without a date that comes last', () => {
+    const entries = [a, b, c, stop('someday', -43, 0, { undated: true })];
+    const mixed = buildScrapbookStory(entries);
+    const { memories } = deriveModel(mixed);
+    const stops = locatedStops(memories);
+    expect(stops.at(-1)?.id).toBe('sb-someday');
+    expect(journeyRoute(stops, playbackFor(mixed, memories, false)!.times).map((m) => m.id)).toEqual(['sb-a', 'sb-b', 'sb-c']);
+    // It would shrink a walk through one city to a dot on the whole globe.
+    expect(journeyFrame(stops)).toEqual(journeyFrame(locatedStops(model.memories)));
   });
 
   it('gives a walk and a train the same playback duration without distorting the estimates', () => {

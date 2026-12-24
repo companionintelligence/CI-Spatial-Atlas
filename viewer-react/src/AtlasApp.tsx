@@ -1,4 +1,4 @@
-import { advanceStoryTime, byTime, storyPlaybackDuration, storyStops } from './model/storyClock.js';
+import { advanceStoryTime, byTime, happensAt, momentIn, storyPlaybackDuration, storyStops } from './model/storyClock.js';
 import { linkPhotoWeather, retainWeatherDay } from './memory/stationWeather.js';
 import { isScrapbook } from './story/travelDisplay.js';
 import { activeLeg, travelLegs } from './story/travel.js';
@@ -29,7 +29,7 @@ import { DEFAULT_BASEMAP } from './renderers/basemaps.js';
 import { satelliteTiles, type SatelliteSource } from './renderers/openMaps.js';
 import { useViewInAR } from './renderers/useViewInAR.js';
 import { probeXRSupport, type XRLike } from './renderers/rendererForDevice.js';
-import { clearLocalHandoff, localHandoffScope, readLocalHandoff, writeLocalHandoff } from './story/localHandoff.js';
+import { clearLocalHandoff, handedOverSaved, localHandoffScope, readLocalHandoff, writeLocalHandoff } from './story/localHandoff.js';
 
 const buildEnv = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 const buildingsAvailable = Boolean(
@@ -49,6 +49,7 @@ import { useWeather } from './story/useWeather.js';
 import { cue, unlockSound, soundEnabled, setSoundEnabled } from './story/sound.js';
 import { centerSurface, clearDistance, flyToRooftop, type RooftopStatus } from './renderers/rooftop.js';
 import { mountOrbitalLight } from './renderers/orbitalLight.js';
+import { rememberSky, skyWanted } from './renderers/sky/preference.js';
 import { ConnectMemorySheet } from './ui/ConnectMemorySheet.js';
 import { MemoryInspector } from './ui/MemoryInspector.js';
 import { GlobeControls } from './ui/GlobeControls.js';
@@ -527,7 +528,7 @@ export function AtlasApp() {
     return () => { cancelRooftop.current(); };
   }, [viewer, positionKey, story?.id, focusedId, focused?.lat, focused?.lon, sceneMode, presenting]);
   const [gpu, setGpu] = useState(false);
-  const [enhanced, setEnhanced] = useState(true);
+  const [enhanced, setEnhanced] = useState(skyWanted);
   const [physicalSky, setPhysicalSky] = useState(false);
   useEffect(() => {
     setGpu(false);
@@ -661,10 +662,15 @@ export function AtlasApp() {
   // left the viewer one story behind on every swap), so the app is the single
   // owner of range/pacing/bounds — and it re-applies on each story change.
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed() || !model || !story) return;
-    const clock = viewer.clock;
+    if (!model || !story) return;
     const { startMs, stopMs } = model.timeline;
     if (!Number.isFinite(startMs) || !Number.isFinite(stopMs)) return;
+    // A place can have a date that its story's own clock leaves out. There the playhead may stand too.
+    const outside = (ms: number) => (ms < startMs || ms > stopMs) && !happensAt(model.memories, ms);
+    // Without the map there is only the time bar to set.
+    if (noMap) setCurrentMs((ms) => (outside(ms) ? startMs : ms));
+    if (!viewer || viewer.isDestroyed()) return;
+    const clock = viewer.clock;
     const start = Cesium.JulianDate.fromDate(new Date(startMs));
     const stop = Cesium.JulianDate.fromDate(new Date(Math.max(stopMs, startMs + 1000)));
     const spanSec = Math.max(1, (stopMs - startMs) / 1000);
@@ -674,12 +680,12 @@ export function AtlasApp() {
     clock.clockRange = story.timeline?.loop === true ? Cesium.ClockRange.LOOP_STOP : Cesium.ClockRange.CLAMPED;
     // The scrapbook clock above owns time when stops have equal screen space.
     clock.multiplier = beats ? 0 : (Math.abs(story.timeline?.multiplier ?? 0) || spanSec / PLAYBACK_SECONDS) * playbackRate;
-    // Clamp the playhead into the new story's window.
-    if (Cesium.JulianDate.lessThan(clock.currentTime, start) || Cesium.JulianDate.greaterThan(clock.currentTime, stop)) {
+    // Bring the playhead into the new story's window.
+    if (outside(clockMs(clock.currentTime))) {
       clock.currentTime = Cesium.JulianDate.clone(start);
       setCurrentMs(startMs);
     }
-  }, [viewer, model, story, playbackRate, beats]);
+  }, [viewer, noMap, model, story, playbackRate, beats]);
 
   // A tab can close during a long transfer. Resume at the chosen place,
   // never at an arbitrary point on the arc between memories.
@@ -1154,6 +1160,7 @@ export function AtlasApp() {
       returnTime.current = opened.timeMs ?? Date.parse(saved.timeline?.start ?? '');
       introDone.current = false;
       journeyMapRef.current = new Map(saved.scenes.map(sc => [sc.id, sc.id.replace(/^sb-/, '')]));
+      savedJourney.current = handedOverSaved();
       setJourney(withoutDrawn(saved, drawn.current));
       layerControl.mergeStoryLayers(saved.layers, saved.id);
     }).catch(() => { if (live) setHandoffError('Could not reopen the local scrapbook.'); });
@@ -1174,8 +1181,7 @@ export function AtlasApp() {
     if (journey) {
       const restored = returnTime.current;
       returnTime.current = null;
-      const ms = restored != null && Number.isFinite(restored)
-        ? Math.max(startMs, Math.min(stopMs, restored)) : startMs;
+      const ms = restored != null && Number.isFinite(restored) ? momentIn(model.memories, model.timeline, restored) : startMs;
       scrub(ms);
       const dated = model.memories.filter(m => !m.undated);
       if (!map || restored != null || stopMs <= startMs || dated.length < model.memories.length || storyStops(dated.map(m => m.timeMs)).length <= 1) {
@@ -1196,8 +1202,8 @@ export function AtlasApp() {
     // Where nothing has a date, no place is the newest.
     const newest = last?.undated ? null : last;
     const linked = opened.timeMs == null ? startMs : linkedMoment(model.memories, opened.timeMs);
-    const ms = Math.min(stopMs, Math.max(startMs, explicit ? linked
-      : saved?.timeMs ?? (told ? startMs : newest?.timeMs ?? startMs)));
+    const ms = momentIn(model.memories, model.timeline, explicit ? linked
+      : saved?.timeMs ?? (told ? startMs : newest?.timeMs ?? startMs));
     scrub(ms);
     setPlaybackRate(saved?.rate ?? (ms >= stopMs && ms > startMs ? -1 : 1));
     const active = (explicit && ms === linked ? xrVisit(model.memories, ms, returnedVisit) : null)
@@ -2022,7 +2028,7 @@ export function AtlasApp() {
         // The editor export also contains unchecked scenes. In a running
         // journey, hand off only what the reader chose.
         const selected = journey ? withLocalScrapbookPhotos(drawnStory, journeyMedia.current) : exportStory;
-        await writeLocalHandoff(loadedStory, source, selected, memory);
+        await writeLocalHandoff(loadedStory, source, selected, memory, !!journey && savedJourney.current);
       } else {
         clearLocalHandoff();
       }
@@ -2195,7 +2201,7 @@ export function AtlasApp() {
               <div className="lay-head">This device</div>
               <label className="vis-row"><input type="checkbox" checked={sound} onChange={toggleSound}/>Sound effects</label>
               <label className="vis-row"><input type="checkbox" checked={enhanced}
-                onChange={() => setEnhanced(v => !v)}/>Realistic sky and clouds</label>
+                onChange={() => { rememberSky(!enhanced); setEnhanced(!enhanced); }}/>Realistic sky and clouds</label>
               {locationAvailable() && <label className="vis-row"><input type="checkbox" checked={device.locating}
                 aria-describedby="where-you-are" onChange={device.toggleLocating}/>Show my location</label>}
               {locationAvailable() && <p className="vis-note" id="where-you-are">Atlas does not save your location. The map loads pictures of the area around you from its map service.</p>}
@@ -2231,6 +2237,7 @@ export function AtlasApp() {
             </>}
             <h1>{story.title}</h1>
             {onMyMap && notKept && <p>{NOT_KEPT}</p>}
+            {hasLocalFiles && !onMyMap && <p>Not saved: the files you opened go when you close Atlas. Export a copy in Import &amp; export.</p>}
             {partial && !memImport && <p>
               The newest {partial.shown.toLocaleString()} of {partial.total.toLocaleString()} memories with a place.
             </p>}

@@ -225,11 +225,17 @@ describe('importFilteredMemory', () => {
       sourceSystem: 'companion-atlas', eventType: 'atlas-media', sourceId, metadata: { atlas: 'media', item },
     });
     mem = await startFakeMemory({
-      events: [photoEvent(1), markerEvent(2, saved('local:walk', { id: 'walk', type: 'track', title: 'A walk without a way' }))],
+      events: [
+        photoEvent(1),
+        markerEvent(2, { title: 'A walk without a way', ...saved('local:walk', { id: 'walk', type: 'track', title: 'A walk without a way' }) }),
+        markerEvent(3, saved('local:cafe', { id: 'cafe', type: 'marker', title: 'Café', position: { lat: 48.85, lon: 2.35 } })),
+      ],
     });
     const outcome = await importFilteredMemory({ url: mem.url }, EMPTY_MEMORY_FILTER);
-    expect(outcome.ok && [outcome.result.story.media?.length, outcome.result.warnings.join()])
-      .toEqual([1, expect.stringContaining('are missing')]);
+    if (!outcome.ok) throw new Error('not imported');
+    const { story, warnings } = outcome.result;
+    expect([story.media?.length, story.items?.map((item) => item.id)]).toEqual([1, ['cafe']]);
+    expect(warnings).toEqual(['This version of Atlas can’t read “A walk without a way”.']);
   });
 
   it('reports every phase as it goes, with counts', async () => {

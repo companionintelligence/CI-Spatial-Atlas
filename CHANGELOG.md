@@ -13,7 +13,7 @@ and in `server/src/version.ts`. A test compares them.
 The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS and Windows, with downloads for Linux, next to the web.
 
 ### Added
-- **A realistic sky.** Blue air and haze from orbit down to the street, clouds with depth, sunlight on open water, and city lights on the night side. Clouds, fog, rain, snow and lightning follow the weather report for a visit. In VR the globe has city lights, light on the water and the shadows of clouds. **Realistic sky and clouds** in Map > Display switches it off. A device that cannot draw it keeps the older sky, and reduced motion leaves out lightning.
+- **A realistic sky.** Blue air and haze from orbit down to the street, clouds with depth, sunlight on open water, and city lights on the night side. Clouds, fog, rain, snow and lightning follow the weather report for a visit. In VR the globe has city lights, light on the water and the shadows of clouds. **Realistic sky and clouds** in Map > Display switches it off, and the device remembers that. A device that cannot draw it keeps the older sky, and reduced motion leaves out lightning.
 - **Your own map.** "Start my own map" opens an empty map. Its notes, drawings, scenes and files stay on the device and are there at the next start. The phone apps keep a second copy, except of files over 5 MB, because a phone can clear a web page's storage.
 - **Several files on one map.** A story file keeps its title, its scenes and the scrapbook you made from it when you add other files beside it.
 - **KMZ files.** Atlas opens what Google Earth and My Maps export, without unzipping it first.
@@ -114,6 +114,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A very long track, such as a day and a half with a point for each second, no longer stops Atlas, and recordings of a few hours no longer slow the map.
 - A story opened from a link stays apart from your own map. It showed your notes and scenes, and what you drew on it went into your map.
 - When one of several files cannot be opened, Atlas says which. KML files whose tags have a prefix open.
+- Files that you open over a connected Companion Memory or a linked story go when you close or reload Atlas. The map and Import & export now say so. Import & export also names your files right under the button. With a Memory connected, a long form stood in between, so choosing a file that Atlas can't read seemed to do nothing.
 - A file that is no map, and a story from a newer version of Atlas, get a message that says so. They came in as an empty map. A story with a place that is not on the globe names that place.
 - Descriptions in KML, GPX and GeoJSON files show as words, with their line breaks and the addresses of their links. They showed as HTML code.
 - A KML recording with pauses opens, with a track for each part. It was left out. A KML file whose descriptions hold unescaped tags came in empty.
@@ -152,6 +153,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Atlas offered sign-ins that could not work. "Sign in with Companion" is gone from atlas.ci.computer, because it never opened a Memory. "Connect with Companion" shows only where Companion answers, which a copy of Atlas on a Hub is not yet, and it says why a Memory did not let Atlas in.
 - "Import from Memory" goes by the days on the cards. From and To counted days in UTC, so the last dinner of a trip to California was missing.
 - A place with only a day goes to Companion Memory as that day, and one on the date line stays there. It was saved near Greenwich.
+- When one thing that Atlas saved in Companion Memory can't be read, an import brings all the others and names that one.
 - A time without a time zone reaches Companion Memory as the hour at its place. Each Memory read it in a time zone of its own.
 
 #### Phones and tablets

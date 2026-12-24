@@ -237,10 +237,6 @@ export function InteropPanel({
 
       {ATLAS_API && <MediaUploadSection api={ATLAS_API} onUploaded={took} position={uploadPosition} />}
 
-      {memory?.historyScope ? (
-        <p className="io-hint">Your approved connection shows located history on the globe. To import more from Memory or save to it, connect with a separate Memory account.</p>
-      ) : (memory || onConnectMemory) && <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} onOpenStory={onOpenStory} />}
-
       {files.length > 0 && (
         <section className="io-section">
           <div className="io-section-head">
@@ -282,8 +278,15 @@ export function InteropPanel({
           {imported.length > 0 && failed.length > 0 && (
             <p className="io-hint">The files that worked are already on the globe.</p>
           )}
+          {!kept && imported.length > 0 && (
+            <p className="io-note warn">These files are not kept after you close or reload Atlas. Export story JSON below to keep them.</p>
+          )}
         </section>
       )}
+
+      {memory?.historyScope ? (
+        <p className="io-hint">Your approved connection shows located history on the globe. To import more from Memory or save to it, connect with a separate Memory account.</p>
+      ) : (memory || onConnectMemory) && <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} onOpenStory={onOpenStory} />}
 
       <section className="io-section">
         <h3>Take data out</h3>

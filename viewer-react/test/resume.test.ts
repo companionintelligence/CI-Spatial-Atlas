@@ -47,6 +47,9 @@ describe('navigating located history', () => {
     expect(linkedMoment([timed, dated], midnight)).toBe(dated.timeMs);
     expect([linkedMoment([timed], midnight), linkedMoment([dated], midnight + 1), linkedMoment([dated], midnight - 86_400_000)])
       .toEqual([midnight, midnight + 1, midnight - 86_400_000]);
+    // Five in the afternoon in Los Angeles is midnight in UTC. A link to that stop is not one to the day.
+    const five = memory('five', midnight);
+    expect(linkedMoment([dated, five], midnight)).toBe(midnight);
   });
 
   it('steps through simultaneous memories by selection and stops at both ends', () => {
@@ -122,6 +125,14 @@ describe('returning to a saved view', () => {
     }
     expect(readView(key, [first], 1800, 3000)).toBeNull();
     expect(readView(key, [first], 1000, 1600)).toBeNull();
+  });
+
+  it('comes back to a place with a date after the end of its story\'s own clock', () => {
+    rememberView(key, { ...point, timeMs: last.timeMs, focus: last.id }, last);
+    expect(readView(key, [first, last], 1000, 2000)).toMatchObject({ timeMs: 3000, focus: last.id });
+    // At no other moment out there.
+    rememberView(key, { ...point, timeMs: 2500, focus: last.id }, last);
+    expect(readView(key, [first, last], 1000, 2000)).toBeNull();
   });
 
   it('rejects invalid poses and falls back to safe playback settings for unknown values', () => {

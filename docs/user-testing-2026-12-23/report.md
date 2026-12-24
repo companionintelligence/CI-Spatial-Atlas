@@ -48,7 +48,7 @@ Findings 6 to 9 and 12 to 22 are open.
 
 | Finding | In 1.0.0 |
 |---|---|
-| 1. Import lost on reload | Fixed. Files stay on the device and are on the map at the next start, so Atlas asks nothing when you leave the page. |
+| 1. Import lost on reload | Fixed. On your own map, files stay on the device and are there at the next start. Over a connected Memory or a linked story they are not kept, and Atlas says so. |
 | 2. `compose` deletes scenes | Fixed as above. |
 | 3. Wrong dates and times | Fixed, for the other spellings and for GPX files too. A time with no offset becomes the exact time at its place when the story comes in, so everyone sees the same moment. |
 | 4. Undated stops vanish | Fixed, also in VR. A GeoJSON `year` is read. **Play journey** in the scrapbook visits undated stops too, slide by slide. On a map without any date, the time bar says so once. |

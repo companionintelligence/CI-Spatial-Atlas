@@ -56,6 +56,15 @@ describe('the way that a recording shows', () => {
     expect(recordedWays(story(before, dog))(start, stop('pond', 40, -122.52, 37.75))).toBe(false);
   });
 
+  it('is known between stops without a date that it came by', () => {
+    const someday = (id: string, lon: number, lat: number) => ({ ...stop(id, 600, lon, lat), undated: true });
+    const recorded = recordedWays(story(walk));
+    const bench = someday('bench', -122.501, 37.75);
+    expect(recorded(someday('gate', -122.5, 37.701), bench)).toBe(true);
+    expect(recorded(start, bench)).toBe(true);
+    expect(recorded(bench, someday('hotel', -122.41, 37.79))).toBe(false);
+  });
+
   it('gets no straight line and no second dot beside it on the map', () => {
     const ds = buildMemoryLayer([start, corner, end, dinner], null, true, undefined, false, recordedWays(story(walk)));
     const lines = ds.entities.values.filter((entity) => entity.polyline);

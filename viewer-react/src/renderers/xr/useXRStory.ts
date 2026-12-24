@@ -7,6 +7,7 @@ import { restoredView } from '../../embed/embedUrl.js';
 import { linkPhotoWeather } from '../../memory/stationWeather.js';
 import { deriveModel, nameUnplacedMemories } from '../../model/atlasModel.js';
 import { localHandoffScope, readLocalHandoff } from '../../story/localHandoff.js';
+import { linkedMoment } from '../../story/resume.js';
 import { isScrapbook } from '../../story/travelDisplay.js';
 import { usePlaces } from '../../story/usePlaces.js';
 import { useStory } from '../../story/useStory.js';
@@ -51,7 +52,8 @@ export function useXRStory(): XRStory {
   const named = useMemo(() => model ? nameUnplacedMemories(model.memories, places) : [], [model, places]);
   const opening = useMemo(() => {
     if (!model) return null;
-    const time = restoredView(window.location.search).timeMs;
+    const asked = restoredView(window.location.search).timeMs;
+    const time = asked === null ? null : linkedMoment(model.memories, asked);
     if (time === null && source === 'story' && !localStory) {
       // A story starts at its beginning, and the vacation at its first postcard. A saved
       // date still wins, and the legacy demo keeps its original globe overview.

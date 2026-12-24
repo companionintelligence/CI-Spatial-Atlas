@@ -184,8 +184,11 @@ describe('a key while a shape is being drawn', () => {
     expect(controller.getDraft().vertexCount).toBe(0);
   });
 
-  it('closes the card of a memory before it drops the points', () => {
-    Object.assign(g.document as object, { querySelector: (selector: string) => (selector.includes('.atlas-inspector') ? {} : null) });
+  it.each([
+    ['closes the card of a memory', '.atlas-inspector'],
+    ['brings the controls back that somebody hid', '.atlas-app.is-quiet'],
+  ])('%s before it drops the points', (_what, open) => {
+    Object.assign(g.document as object, { querySelector: (selector: string) => (selector.split(', ').includes(open) ? {} : null) });
     expect(press('Escape')).toBe(false);
     expect(controller.getDraft().vertexCount).toBe(2);
   });

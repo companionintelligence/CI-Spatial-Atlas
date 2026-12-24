@@ -40,8 +40,7 @@ import {
   PLACE_EVENT,
   readGeoJsonPoint,
   STORY_SCHEMA_ID,
-  type GeoPoint,
-  type Item,
+  Item,
   type MediaItem,
   type Place,
   type Story,
@@ -517,14 +516,10 @@ function enrichMedia(media: MediaItem[], byMemoryId: Map<string, EventNode>): Me
   });
 }
 
-/** Reconstruct the canonical `Item` an `atlas-media` export parked in metadata. */
+/** The canonical `Item` that an `atlas-media` export parked in metadata. Throws where it is damaged. */
 function itemFromAtlasMedia(node: EventNode): Item | undefined {
-  const meta = readMetadata(node.metadata);
-  const raw = meta?.item;
-  if (!raw || typeof raw !== 'object') return undefined;
-  const item = raw as Item & { position?: GeoPoint };
-  if (!item.id || !item.type) return undefined;
-  return item;
+  const raw = readMetadata(node.metadata)?.item;
+  return raw ? Item.parse(raw) : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -649,6 +644,8 @@ export async function importFromMemory(
   // callers that only want the archive.
   const stories: Story[] = [];
   const authored: Item[] = [];
+  /** What Atlas saved and this version of it cannot read. */
+  const unread: string[] = [];
   if (opts.includeSavedStories !== false && result.hasMetadata) {
     try {
       const saved = await searchPhase(
@@ -680,14 +677,23 @@ export async function importFromMemory(
             }
           }
         } else {
-          const item = itemFromAtlasMedia(node);
-          if (item) authored.push(item);
+          try {
+            const item = itemFromAtlasMedia(node);
+            if (item) authored.push(item);
+          } catch {
+            // One bad thing must not keep all the others from arriving.
+            unread.push(`“${node.title || node.id}”`);
+          }
         }
       }
     } catch (e) {
       if (ctl.signal?.aborted) return aborted(title, places, warnings);
       // Everything real already imported; saved stories are the bonus.
       warnings.push(`Couldn't read saved Atlas stories (${scrub(e, src)}).`);
+    }
+    if (unread.length) {
+      const more = unread.length > 3 ? ` and ${unread.length - 3} more` : '';
+      warnings.push(`This version of Atlas can’t read ${unread.slice(0, 3).join(', ')}${more}.`);
     }
   }
 

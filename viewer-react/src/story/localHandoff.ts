@@ -18,7 +18,11 @@ const MARKER_KEY = 'companion-atlas:local-handoff:v1';
 const MAX_BYTES = 64 * 1024 * 1024;
 const LIFETIME_MS = 8 * 60 * 60 * 1000;
 
-interface Marker { id: string; scope: string; expiresAt: number }
+interface Marker {
+  id: string; scope: string; expiresAt: number;
+  /** It is a journey as somebody saved it, so it keeps its own words. */
+  saved?: boolean;
+}
 interface StoredStory extends Marker { story: Story }
 
 export function localHandoffScope(baseStory: Story, source: StorySource, memory?: MemorySource | null): string {
@@ -94,8 +98,13 @@ function getRecord(id: string): Promise<StoredStory | null> {
   }));
 }
 
+/** Whether the story that this tab handed over was a saved journey. */
+export const handedOverSaved = (): boolean => marker()?.saved === true;
+
 /** Called only when the user chooses View in VR, before navigating. */
-export async function writeLocalHandoff(baseStory: Story, source: StorySource, story: Story, memory?: MemorySource | null): Promise<void> {
+export async function writeLocalHandoff(
+  baseStory: Story, source: StorySource, story: Story, memory?: MemorySource | null, saved = false,
+): Promise<void> {
   const encoded = JSON.stringify(story);
   if (new Blob([encoded]).size > MAX_BYTES) {
     throw new Error('This local story exceeds the 64 MB VR handoff limit. Export or save a smaller story.');
@@ -106,6 +115,7 @@ export async function writeLocalHandoff(baseStory: Story, source: StorySource, s
     id: prior?.id ?? crypto.randomUUID(),
     scope,
     expiresAt: Date.now() + LIFETIME_MS,
+    ...(saved ? { saved } : {}),
   };
   await changeRecords((store) => { store.put({ ...next, story } satisfies StoredStory); });
   sessionStorage.setItem(MARKER_KEY, JSON.stringify(next));
