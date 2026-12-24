@@ -13,6 +13,7 @@ and in `server/src/version.ts`. A test compares them.
 The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS and Windows, with downloads for Linux, next to the web.
 
 ### Added
+- **A realistic sky.** Blue air and haze from orbit down to the street, clouds with depth, sunlight on open water, and city lights on the night side. Clouds, fog, rain, snow and lightning follow the weather report for a visit. In VR the globe has city lights, light on the water and the shadows of clouds. **Realistic sky and clouds** in Map > Display switches it off. A device that cannot draw it keeps the older sky, and reduced motion leaves out lightning.
 - **Your own map.** "Start my own map" opens an empty map. Its notes, drawings, scenes and files stay on the device and are there at the next start. The phone apps keep a second copy, except of files over 5 MB, because a phone can clear a web page's storage.
 - **Several files on one map.** A story file keeps its title, its scenes and the scrapbook you made from it when you add other files beside it.
 - **KMZ files.** Atlas opens what Google Earth and My Maps export, without unzipping it first.
@@ -39,7 +40,8 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - **Signing in from a phone lasts.** The Companion approval opens over the app and stays for as long as you open Atlas at least once a week. It needs Companion Memory v2026.12.15 or later. After a password sign-in, a Memory from v2026.12.1 on gives the phone a key of its own. "Disconnect" ends it on the server too, and so does a new sign-in. Atlas says so when it could not.
 - "Show my location" takes the map to you once. After that only the dot moves.
 - On Android 12 and later, Atlas asks for an approximate position. Only nearby alerts ask for a precise one, when you turn them on.
-- The map draws less while nothing moves, which saves battery. When it stops with an error it says so and offers to reload, or to open without the files you added. It then lists those files, to remove or to put back. "Remove all" asks before it takes several files off your map.
+- The map draws 8 times a second while nothing moves and 30 times while clouds drift, which saves battery. Any touch, key or movement brings back full speed at once. When a moving map runs slowly, Atlas gives up detail in the clouds first and sharpness second.
+- When the map stops with an error it says so and offers to reload, or to open without the files you added. It then lists those files, to remove or to put back. "Remove all" asks before it takes several files off your map.
 - Keyboard shortcuts can be switched off in Map > Display.
 - The iPhone and Android apps have the same icon as the web app.
 - The headset view no longer downloads the map's engine, which was three quarters of its code. Controller models come from Atlas and not from another site, and the emulated headset for developers is out of every build.

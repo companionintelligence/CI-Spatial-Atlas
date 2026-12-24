@@ -19,6 +19,10 @@ export interface HistoricalAtmospherePreset {
   /** Multiplier for a directional sun light, not Cesium's astronomical position. */
   sunlightMultiplier: number;
   windSpeedKmh?: number;
+  /** The report names a thunderstorm. */
+  thunder: boolean;
+  /** The report names fog. */
+  foggy: boolean;
 }
 
 const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n));
@@ -45,6 +49,7 @@ export function weatherScenePreset(weather: MemoryWeather | null): HistoricalAtm
   const kind = snowfall > 0 || snowCode ? 'snow' : rain > 0 || rainCode ? 'rain' : 'none';
   // The archive's precipitation and snowfall are preceding-hour totals, not
   // instantaneous particle counts. Keep simulated effects subdued.
+  const foggy = weather.code === 45 || weather.code === 48;
   const precipitation = kind === 'snow'
     ? clamp(snowfall / 6 || (snowCode ? 0.2 : 0), 0, 1)
     : kind === 'rain' ? clamp(rain / 8 || (rainCode ? 0.2 : 0), 0, 1) : 0;
@@ -53,10 +58,12 @@ export function weatherScenePreset(weather: MemoryWeather | null): HistoricalAtm
       brightnessShift: cloud || precipitation ? -0.10 * cloud - 0.03 * precipitation : 0,
       saturationShift: cloud ? -0.08 * cloud : 0,
     },
-    haze: weather.code === 45 || weather.code === 48 ? 4 : 1,
+    haze: foggy ? 4 : 1,
     cloudCover: cloud,
     precipitation: { kind, intensity: precipitation },
     sunlightMultiplier: clamp(1 - 0.30 * cloud - 0.15 * precipitation, 0.5, 1),
     windSpeedKmh: weather.windSpeedKmh,
+    thunder: weather.code >= 95 && weather.code <= 99,
+    foggy,
   };
 }

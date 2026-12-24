@@ -537,6 +537,7 @@ of [`CHANGELOG.md`](CHANGELOG.md)). A test compares them.
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Wiring Atlas to CI-Portal and CI-Server: OIDC, token verification and local development |
 | [`docs/DISCOVERY.md`](docs/DISCOVERY.md) | Companion discovery, sign-on and local caption models |
 | [`docs/SCRAPBOOK-TRAVEL.md`](docs/SCRAPBOOK-TRAVEL.md) | Playback, travel estimates, corrections and saved stories |
+| [`docs/adr/0002-physical-sky.md`](docs/adr/0002-physical-sky.md) | How the sky, clouds and precipitation are drawn |
 | [`docs/HISTORICAL-WEATHER.md`](docs/HISTORICAL-WEATHER.md) | Weather sources, camera time, sky effects and attribution |
 | [`docs/OFFLINE-MAPS.md`](docs/OFFLINE-MAPS.md) | Server downloads, offline coverage, map licensing and 3D performance |
 | [`docs/REDESIGN.md`](docs/REDESIGN.md) | What the viewer's UI is trying to be |

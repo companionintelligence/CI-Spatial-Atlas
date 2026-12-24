@@ -5,6 +5,25 @@ and in both renderers comes from the same reading. Station reports describe a
 region and can include model estimates. A weather effect is an interpretation
 of those conditions.
 
+## What the sky shows
+
+A report gives the cloud amount, the type of weather, precipitation and wind
+for a region. It does not give cloud shapes or heights. The desktop and mobile
+map draws a cloud deck with the reported cover at a typical height for that
+type of weather, so the shapes and heights are illustrative.
+
+- Rain and snow become denser with the reported amount.
+- Fog appears for WMO codes 45 and 48. Rain and snow add a thinner haze.
+- Codes 95 to 99 add lightning. A strike has two pulses, at least 6 seconds
+  apart from the next strike. Reduced motion turns lightning off.
+- Without a report, Atlas adds no local clouds.
+
+The clouds seen from orbit are always illustrative. They are not a satellite
+picture of that day, and they clear before the map is close enough to read.
+City lights come from a 2012 NASA composite, whatever the date of the visit.
+
+[ADR 0002](adr/0002-physical-sky.md) describes how the sky is drawn.
+
 ## The sample journey
 
 The vacation and its journal are fictional. The viewer includes an hourly

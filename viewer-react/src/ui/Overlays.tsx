@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
-import { pinVisible } from '../renderers/pinVisibility.js';
+import { pinVisible, viewChanges } from '../renderers/pinVisibility.js';
 import { cardLabel, cardPlace, GAP, isCompact, type Box } from './cardPlace.js';
 import { boxOf } from './mapRooms.js';
 import { PinIcon, ImagesIcon, ClockIcon } from './icons.js';
@@ -88,6 +88,10 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
     if (!viewer || viewer.isDestroyed()) { setPlaced([]); return; }
     const scene = viewer.scene;
 
+    const viewChanged = viewChanges(scene);
+    const anchors = new WeakMap<AtlasMemory, Cesium.Cartesian3>();
+    let seen: AtlasMemory[] | null = null;
+
     // Read when one of them or the globe changes size, or the bars below move, because measuring in
     // every frame costs a layout.
     const parts = [title, buttons, notice, buttons?.closest('.atlas-app')?.querySelector('.atlas-projection')].filter((part) => part != null);
@@ -101,6 +105,8 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
       });
       const bar = buttons?.parentElement;
       floor = bar ? boxOf(bar, scene.canvas).top : undefined;
+      // Another place to keep clear of moves the cards of a still view as well.
+      seen = null;
       project();
     };
     const measured = new ResizeObserver(measure);
@@ -109,14 +115,18 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
 
     const project = () => {
       if (viewer.isDestroyed()) return;
-      const located = memoriesRef.current.filter((m) => m.lat != null && m.lon != null);
+      // This runs after every frame. A still view cannot move a card.
+      if (!viewChanged() && seen === memoriesRef.current) return;
+      seen = memoriesRef.current;
       const next: { m: AtlasMemory; x: number; y: number; below: boolean }[] = [];
       const taken = [...boxes];
       const width = scene.canvas.clientWidth;
       const height = scene.canvas.clientHeight;
       const most = isCompact(width, height) ? 3 : 6;
-      for (const m of located) {
-        const carto = Cesium.Cartesian3.fromDegrees(m.lon!, m.lat!);
+      for (const m of seen) {
+        if (m.lat == null || m.lon == null) continue;
+        let carto = anchors.get(m);
+        if (!carto) anchors.set(m, carto = Cesium.Cartesian3.fromDegrees(m.lon, m.lat));
         if (!pinVisible(scene, carto)) continue;
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, carto);
         if (!win || win.x < 0 || win.x > width || win.y < 0 || win.y > height) continue;

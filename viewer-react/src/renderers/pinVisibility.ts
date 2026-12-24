@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { aboveHorizon } from './horizon.js';
+import { aboveHorizon, anchorAboveHorizon, horizonAnchor } from './horizon.js';
 
 type View = {
   mode: Cesium.SceneMode; camera: Pick<Cesium.Camera, 'positionWC' | 'positionCartographic'>;
@@ -71,6 +71,25 @@ export function bindPinVisibility(
   const eye = new Cesium.Cartesian3();
   const scratch = new Cesium.Cartesian3();
   let mode: Cesium.SceneMode | undefined;
+  // Fixed anchors in flat form: scaled x, y, z and the horizon limit for each
+  // pin. One pass over plain numbers replaces a property lookup per pin.
+  let fixed: Cesium.Entity[] = [];
+  let anchors = new Float64Array(0);
+  // Choosing a pin puts another one in its place, so their number says nothing.
+  let stale = true;
+  source.entities.collectionChanged.addEventListener((_all, added, removed) => {
+    if (added.length || removed.length) stale = true;
+  });
+  const readAnchors = (time: Cesium.JulianDate) => {
+    fixed = source.entities.values.filter(pin => pin !== traveler && !!(pin.point || pin.label || pin.billboard));
+    anchors = new Float64Array(fixed.length * 4);
+    fixed.forEach((pin, i) => {
+      const position = pin.position?.getValue(time, scratch);
+      if (position) horizonAnchor(position, anchors, i * 4);
+      else anchors[i * 4 + 3] = Infinity;
+    });
+    stale = false;
+  };
   const route = source.entities.getById('atlas-route');
   const traveler = source.entities.getById('atlas-traveler');
   source.update = (time) => {
@@ -78,18 +97,24 @@ export function bindPinVisibility(
     if (room?.changed() || moved || !fixedLayer) {
       mode = scene.mode;
       Cesium.Cartesian3.clone(scene.camera.positionWC, eye);
+      if (fixedLayer && stale) readAnchors(time);
+      const pins = fixedLayer ? fixed : source.entities.values;
+      const solid = mode === Cesium.SceneMode.SCENE3D, morphing = mode === Cesium.SceneMode.MORPHING;
       room?.clear();
-      const show = (pin: Cesium.Entity) => {
-        const position = pinPosition(pin, scene, time, scratch);
-        const visible = !!position && pinVisible(scene, position) && (!room || room.take(position));
+      const show = (pin: Cesium.Entity, i: number) => {
+        // Its height does not matter for the horizon, so a fixed pin behind it needs no position.
+        const behind = fixedLayer && (morphing || (solid && !anchorAboveHorizon(eye, anchors, i * 4)));
+        const position = behind ? undefined : pinPosition(pin, scene, time, scratch);
+        const visible = !!position && (fixedLayer || pinVisible(scene, position)) && (!room || room.take(position));
         if (pin.show !== visible) pin.show = visible;
       };
       const id = room?.first();
       const first = id ? source.entities.getById(id) : undefined;
-      if (first) show(first);
-      for (const pin of source.entities.values) {
-        if (pin !== first && pin !== traveler && (pin.point || pin.label || pin.billboard)) show(pin);
-      }
+      const place = first ? pins.indexOf(first) : -1;
+      if (first && place >= 0) show(first, place);
+      pins.forEach((pin, i) => {
+        if (i !== place && pin !== traveler && (pin.point || pin.label || pin.billboard)) show(pin, i);
+      });
       // The legacy route is raised by 30 m. Avoid floating across a rooftop.
       if (route) route.show = mode !== Cesium.SceneMode.SCENE3D || scene.camera.positionCartographic.height >= 3000;
     }

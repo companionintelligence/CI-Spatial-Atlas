@@ -5,12 +5,12 @@ import type { HistoricalAtmospherePreset } from '../historicalAtmosphere.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useXR } from '@react-three/xr';
-import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector2, type Object3D } from 'three';
+import { BackSide, CanvasTexture, DoubleSide, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, NoColorSpace, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, type Object3D } from 'three';
 import { TileCompressionPlugin, XYZTilesPlugin } from '3d-tiles-renderer/plugins';
 import { TilesRenderer as TilesRendererImpl } from '3d-tiles-renderer/three';
 import { EARTH_RADIUS_M, playerHeight, playerToEarth } from './worldTransform.js';
 import { sunDirectionEarth } from './skyTime.js';
-import { WeatherSky, weatherUniforms } from './WeatherSky.js';
+import { cloudNoise, ORBIT_CLOUDS, WeatherSky, weatherUniforms } from './WeatherSky.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 import { CityDetail, filterTileMap, photoTileBudget } from './tileQuality.js';
 import { RooftopSurface } from './rooftop.js';
@@ -58,6 +58,14 @@ export interface ImageryGlobeProps {
 // street level, even once the viewer has passed through the atmosphere.
 function rasterLighting() {
   const uniforms = weatherUniforms();
+  const noise = uniforms.uNoise.value = cloudNoise();
+  // Black until it arrives: no city lights and no glint, which is safe.
+  const mask = new TextureLoader().load(new URL('../sky/earth-night-water.webp', import.meta.url).href);
+  mask.colorSpace = NoColorSpace;
+  mask.flipY = false;
+  mask.wrapS = RepeatWrapping;
+  mask.minFilter = LinearMipmapLinearFilter;
+  uniforms.uEarthMask.value = mask;
   const shade = (body: boolean): MeshBasicMaterial['onBeforeCompile'] => shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'varying vec3 vAtlasNormal; varying vec3 vAtlasView;\n' + shader.vertexShader.replace(
@@ -73,6 +81,11 @@ function rasterLighting() {
       uniform float uAtlasCloud;
       uniform float uAtlasHeight;
       uniform float uAtlasMeters;
+      uniform float uAtlasDrift;
+      uniform vec3 uAtlasEye;
+      uniform sampler2D uNoise;
+      uniform sampler2D uEarthMask;
+      ${ORBIT_CLOUDS}
       varying vec3 vAtlasView;
       varying vec3 vAtlasNormal;
     ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -85,6 +98,29 @@ function rasterLighting() {
       outgoingLight *= mix(vec3(1.0), vec3(0.13, 0.20, 0.32), night);
       outgoingLight += vec3(0.095, 0.033, 0.010) * dusk * (1.0 - overcast);
       outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.21, 0.72, 0.07))) * 0.68, overcast * 0.56);
+      // The view from space: city lights, sun glint and cloud shadow. Close to
+      // the ground this branch costs nothing but the test.
+      float orbit = smoothstep(120000.0, 520000.0, uAtlasHeight);
+      if (orbit > 0.0) {
+        vec2 lonLat = vec2(atan(n.y, n.x) * 0.15915494 + 0.5, asin(clamp(n.z, -1.0, 1.0)) * 0.31830989 + 0.5);
+        // Pick the mip by hand. Implicit derivatives draw a seam at 180 degrees.
+        float lod = log2(max(1.0, length(vAtlasView) * uAtlasMeters * 0.0009 / 19600.0));
+        if (daylight < 0.02) {
+          float lamps = textureLod(uEarthMask, vec2(lonLat.x, 0.5 - lonLat.y * 0.5), lod).r;
+          outgoingLight += vec3(1.0, 0.66, 0.34) * lamps * (0.35 + lamps) * 1.4 * smoothstep(0.02, -0.16, daylight) * orbit;
+        } else {
+          vec2 q = cloudWarp(uNoise, cloudPlane(normalize(n + uAtlasSun * 0.0016), uAtlasDrift));
+          float bank = cloudBank(texture2D(uNoise, q).r, 0.5) * (1.0 - smoothstep(0.93, 1.0, abs(n.z)));
+          outgoingLight *= 1.0 - 0.34 * bank * orbit * smoothstep(0.02, 0.25, daylight);
+          float water = textureLod(uEarthMask, vec2(lonLat.x, 1.0 - lonLat.y * 0.5), lod).r;
+          vec3 toEye = normalize(uAtlasEye - n * 6371000.0);
+          vec3 halfway = normalize(uAtlasSun + toEye);
+          float nh = max(dot(n, halfway), 0.05);
+          float glint = exp(-(1.0 - nh * nh) / (nh * nh) / 0.036) / (nh * nh * nh * nh * max(0.2, dot(n, toEye)));
+          float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(halfway, toEye), 0.0), 5.0);
+          outgoingLight += vec3(1.0, 0.95, 0.86) * min(glint * fresnel * 9.0 * daylight, 0.4) * water * (1.0 - bank) * orbit;
+        }
+      }
       // Aerial perspective over the distant ground. Use true metres so
       // changing the size of the globe cannot put the whole planet in fog.
       float nearby = 1.0 - smoothstep(25000.0, 175000.0, uAtlasHeight);
@@ -96,7 +132,7 @@ function rasterLighting() {
       #include <opaque_fragment>
     `);
   };
-  return { uniforms, body: shade(true), tile: shade(false) };
+  return { uniforms, body: shade(true), tile: shade(false), dispose: () => { noise.dispose(); mask.dispose(); } };
 }
 
 /**
@@ -241,6 +277,7 @@ const _drawingSize = new Vector2();
 export function ImageryGlobe({ source, errorTarget = 8, onAttributions, onFailed, onDetail, world, sky, timeMs, conditionsAt, weatherPreset }: ImageryGlobeProps) {
   const google = isPhotorealSource(source);
   const lighting = useMemo(rasterLighting, []);
+  useEffect(() => () => lighting.dispose(), [lighting]);
   const supported = useThree(state => state.gl.capabilities.getMaxAnisotropy());
   const [layer, setLayer] = useState<{ tiles: TilesRendererImpl; quality: CityDetail | null } | null>(null);
   const tiles = layer?.tiles ?? null;
