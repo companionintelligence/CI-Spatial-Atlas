@@ -219,7 +219,9 @@
   max-width: min(510px,90vw); width: max-content; font: 600 12px/1.4 var(--font-sans);
   z-index: var(--z-chip); background: var(--atlas-glass); padding: 8px 14px; border: 1px solid var(--atlas-line); border-radius: 14px;
 }
-.atlas-load button { color: var(--atlas-amber); margin-left: 10px; }
+.atlas-load button { color: var(--atlas-amber); }
+/* A wide space and no margin, so the button starts at the edge when it comes below the words. */
+.atlas-load .gap { word-spacing: 7px; }
 .atlas-app:has(.atlas-place-chip, .atlas-journey-chip) .atlas-load { top: calc(var(--content-y) + max(48px, 2.6lh)); }
 .atlas-app:has(.travel-readout) .atlas-load { top: calc(var(--content-y) + max(64px, 2.9lh)); }
 /* An open card or panel would hide it: it goes beside that (in one line at 820 px), or below the small
@@ -366,7 +368,7 @@
   .route-intro .browse-moments { font-size: 12px; }
   /* The button is as tall as a finger is wide, without making the notice taller. */
   .atlas-load { padding-block: 5px; }
-  .atlas-load button { margin: -14px 0 -14px 2px; }
+  .atlas-load button { margin-block: -14px; }
   .geo-print { --paper-w: 74px; --tail: 15px; }
   .print-paper { padding: 4px 4px 5px; }
   .print-paper span { margin-top: 3px; }
@@ -878,7 +880,7 @@
     min-width: 44px; min-height: 44px;
   }
   .atlas-app :is(.sc-action, .sc-input, .io-input, .atlas-interop .atlas-btn) { min-height: 44px; }
-  .atlas-load button { min-height: 44px; padding-inline: 8px; }
+  .atlas-load button { min-height: 44px; padding-inline: 8px; margin-left: -8px; }
   .rooftop-status button { min-height: 44px; margin-block: -14px; }
   .share-close { width: 44px; height: 44px; margin-block: -8px; }
   .atlas-app .memory-detail .memory-head button,

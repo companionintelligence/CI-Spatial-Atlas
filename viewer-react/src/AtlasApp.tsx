@@ -2270,9 +2270,9 @@ export function AtlasApp() {
         {!rooftop && (globeStatus === 'loading' || globeStatus === 'slow' || mapWarning) &&
           <div ref={setMapNotice} className="atlas-load" role="status">
             {mapWarning ?? (globeStatus === 'slow' ? 'Still loading imagery' : 'Preparing Earth…')}
-            {(globeStatus === 'slow' || mapWarning) && <button onClick={() => {
+            {(globeStatus === 'slow' || mapWarning) && <><span className="gap"> </span><button onClick={() => {
               chooseMap(mapWarning ? DEFAULT_BASEMAP : 'natural');
-            }}>{mapWarning ? 'Retry satellite' : 'Use offline map'}</button>}
+            }}>{mapWarning ? 'Retry satellite' : 'Use offline map'}</button></>}
           </div>}
         {(journey || (leg && !chrome.embedded && (playing || viewContext === 'memory'))) && (
           <TravelReadout title={story.title || 'Scrapbook'} leg={leg} ms={currentMs} playing={playing}
