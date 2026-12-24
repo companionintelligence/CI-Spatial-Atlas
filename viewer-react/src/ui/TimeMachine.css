@@ -321,7 +321,8 @@
 .time-deck .jump-days button { width: 44px; padding: 0; align-items: center; justify-content: center; }
 .jump-days strong { font-size: 13px; }
 .time-deck .time-jump-stops { margin-top: 3px; padding-top: 3px; }
-.jump-list { position: relative; max-height: min(25dvh, 214px); overflow-y: auto; overscroll-behavior: contain; }
+/* The rows are wider than their text on both sides, and a list that scrolls cuts off what is outside it. */
+.jump-list { position: relative; margin-inline: -8px; padding-inline: 8px; max-height: min(25dvh, 214px); overflow-y: auto; overscroll-behavior: contain; }
 .jump-list button[aria-current=true] { background: var(--tint); color: var(--primary); }
 .jump-list time { max-width: 100%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .time-jump p { font-size: 12px; color: var(--muted-foreground); }
