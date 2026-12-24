@@ -113,9 +113,6 @@
   color: var(--atlas-fg-hi); font: 500 12px Manrope, sans-serif;
 }
 .io-input:disabled { opacity: .5; }
-/* The native date picker's indicator is near-black on this ground and reads as
-   an empty field with nothing to click. */
-.io-input::-webkit-calendar-picker-indicator { filter: invert(1); opacity: .55; cursor: pointer; }
 
 .io-box {
   margin: 0; padding: 9px; border: 1px solid var(--atlas-line); border-radius: 10px;

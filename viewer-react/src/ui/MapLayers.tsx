@@ -58,13 +58,19 @@ export function MapLayers({
   const [tab, setTab] = useState<PanelTab>('basemap');
 
   const [manage, setManage] = useState(false);
+  const close = useCallback(() => { onClose(); popRef.current?.querySelector('button')?.focus(); }, [onClose]);
+  // The pressed row goes away with its page, so the keyboard goes on from the button that leads back.
+  const showOffline = (show: boolean) => {
+    setManage(show);
+    requestAnimationFrame(() => popRef.current?.querySelector<HTMLElement>(show ? '.offline-back' : '.offline-entry')?.focus());
+  };
   usePressOutside(open, target => popRef.current?.contains(target) ?? false, onClose);
   useEffect(() => {
     if (!open) { setManage(false); return; }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); popRef.current?.querySelector('button')?.focus(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, close]);
 
   return (
     <div className="atlas-layers" ref={popRef}>
@@ -83,8 +89,8 @@ export function MapLayers({
 
       {open && (
         <div className={`atlas-layers-pop${layers ? ' has-manager' : ''}`} role="dialog" aria-label="Map layers">
-          <div className="atlas-menu-head"><strong>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={onClose}>×</button></div>
-          {manage && offline ? <OfflineMaps {...offline} back={() => setManage(false)} /> : <>
+          <div className="atlas-menu-head"><strong>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={close}>×</button></div>
+          {manage && offline ? <OfflineMaps {...offline} back={() => showOffline(false)} /> : <>
           {layers && (
             <div className="laym-tabs" role="tablist" aria-label="Layer panels"
               onKeyDown={event => {
@@ -125,7 +131,7 @@ export function MapLayers({
                 <span className="lay-hint">{weatherEffects ? 'At the selected place and hour' : 'Show weather at the selected time'}</span>
               </button>}
               {offline && <button type="button" className={`lay-row offline-entry${offline.active ? ' active' : ''}`}
-                onClick={() => setManage(true)}>
+                onClick={() => showOffline(true)}>
                 <DownloadIcon /><span className="lay-label">Offline maps</span>
                 <span className="lay-hint">{offline.active ? 'Viewing a saved area · Manage maps' : 'Save an area to your server'}</span>
               </button>}
@@ -332,7 +338,7 @@ function LayerRow({ layer, control, failed, atTop, atBottom }: {
   atBottom: boolean;
 }) {
   const meta = FORMAT_META[layer.format];
-  const outside = !isAvailableAt(layer, control.timeMs);
+  const outside = !isAvailableAt(layer, control.timeMs, control.lon);
   const window = describeAvailability(layer.availability);
   const percent = Math.round(layer.opacity * 100);
   // A layer can come with somebody else's story.

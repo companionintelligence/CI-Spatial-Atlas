@@ -32,6 +32,7 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
   const [before, setBefore] = useState<{ text: string; ai: boolean }>();
   const pending = useRef<AbortController>();
   const input = useRef<HTMLTextAreaElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
   const editing = draft !== null;
   useEffect(() => {
     let alive = true;
@@ -85,6 +86,8 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
       if (request === pending.current) { setWorking(undefined); pending.current = undefined; }
     }
   };
+  /** The pressed button goes away, so the keyboard goes on from the one that takes its place. */
+  const moveOn = () => requestAnimationFrame(() => (next.current ?? input.current)?.focus());
   const close = () => {
     pending.current?.abort();
     pending.current = undefined;
@@ -93,12 +96,13 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
     setBefore(undefined);
     setModel(undefined);
     setDraft(null);
+    moveOn();
   };
   const brief = editing && captionSeed(memory, weather, nearby, true);
   return <section className="visit-caption" aria-label="Scrapbook caption">
     {draft === null ? <>
       {saved && <><h3>Scrapbook caption</h3><p>{saved}</p></>}
-      <button type="button" className="info-text-action" onClick={() => setDraft(saved ?? captionSeed(memory, weather, nearby))}>
+      <button type="button" className="info-text-action" ref={next} onClick={() => setDraft(saved ?? captionSeed(memory, weather, nearby))}>
         {saved ? 'Edit caption' : 'Draft a scrapbook caption'}
       </button>
     </> : <>
@@ -106,23 +110,24 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
         <textarea ref={input} autoFocus value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
           onChange={event => { setDraft(event.target.value); setMessage(''); }} />
       </label>
-      {brief && brief !== draft && !before && <button type="button" className="info-text-action" disabled={busy} onClick={() => {
-        setBefore({ text: draft, ai: false }); setDraft(brief); setMessage('');
+      {brief && brief !== draft && !before && <button type="button" className="info-text-action" ref={next} disabled={busy} onClick={() => {
+        setBefore({ text: draft, ai: false }); setDraft(brief); setMessage(''); moveOn();
       }}>Use a short summary of this visit</button>}
       {model && <>
         {(still || model === 'ollama') && <p className="info-fine">
           {still && 'Describe sends a scaled photo to Ollama on this device. '}
           {model === 'ollama' && 'Polish sends only the note to local Ollama.'}
         </p>}
-        {still && <button type="button" className="info-text-action" disabled={busy} onClick={() => void improve(true)}>
+        {/* Not disabled while they work: a disabled button loses the keyboard focus. */}
+        {still && <button type="button" className="info-text-action" aria-disabled={busy} onClick={() => void improve(true)}>
           {working === 'photo' ? 'Describing photo…' : 'Describe photo with local AI'}
         </button>}
-        <button type="button" className="info-text-action" disabled={busy || !draft.trim()} onClick={() => void improve(false)}>
+        <button type="button" className="info-text-action" disabled={!draft.trim()} aria-disabled={busy} onClick={() => void improve(false)}>
           {working === 'text' ? 'Editing…' : model === 'browser' ? 'Polish with on-device AI' : 'Polish with local AI'}
         </button>
       </>}
-      {before && <button type="button" className="info-text-action" disabled={busy} onClick={() => {
-        setDraft(before.text); setBefore(undefined); setMessage('');
+      {before && <button type="button" className="info-text-action" ref={next} disabled={busy} onClick={() => {
+        setDraft(before.text); setBefore(undefined); setMessage(''); moveOn();
       }}>{before.ai ? 'Undo AI edit' : 'Undo summary'}</button>}
       {message && <p role="status">{message}</p>}
       <p className="info-fine">{before?.ai ? 'AI can misread details. Review before saving. ' : ''}

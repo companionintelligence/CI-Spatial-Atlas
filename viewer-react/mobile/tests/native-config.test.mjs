@@ -221,6 +221,13 @@ test('Android keeps the page through a new window, text size or input', () => {
     'touchscreen', 'uiMode']) assert.ok(kept.includes(change), change);
 });
 
+// The web view starts with the phone's text size, however little room there is, and hears of no change.
+test('Android fits the text size to the window, at the start and after every change', () => {
+  assert.match(activity, /super\.onCreate\(savedInstanceState\);\s+matchTextSize\(getResources\(\)\.getConfiguration\(\)\);/);
+  assert.match(activity, /super\.onConfigurationChanged\((\w+)\);\s+matchTextSize\(\1\);/);
+  assert.match(activity, /setTextZoom\(Math\.min\(Math\.round\(phone\.fontScale \* 100\), room\)\)/);
+});
+
 test('Android shows alerts with the Atlas mark, and asks for nothing alarms would need', async () => {
   for (const permission of ['SCHEDULE_EXACT_ALARM', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK']) {
     assert.match(manifest, new RegExp(`android\\.permission\\.${permission}" tools:node="remove"`));

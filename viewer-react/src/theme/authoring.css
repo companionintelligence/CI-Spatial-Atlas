@@ -24,7 +24,7 @@
   /* Under the top bar and above the time bar, clear of a notch at the side. */
   left: calc(var(--edge) + var(--atlas-inset-left));
   top: var(--content-y);
-  width: var(--atlas-gutter, 296px);
+  width: min(var(--atlas-gutter, 296px), var(--beside-map, 100vw));
   max-height: var(--available);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -57,7 +57,8 @@
    a 9px caption under each no longer was — "Measure" rendered clipped. */
 .draw-modes {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  /* From 0, or six squares of the 44px a finger needs would be wider than the panel. */
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2px;
   padding: 3px;
   border-radius: 12px;
@@ -74,6 +75,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
   aspect-ratio: 1;
   padding: 0;
   border: 1px solid transparent;
@@ -372,7 +374,7 @@
   color: var(--atlas-fg);
   cursor: pointer;
 }
-.draw-check input { margin: 2px 0 0; accent-color: var(--atlas-teal); }
+.draw-check input { width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--atlas-teal); }
 .draw-check small { display: block; margin-top: 2px; font-size: 11px; line-height: 1.35; color: var(--atlas-fg-dim); }
 
 /* ---- focus: the same ring the rest of the shell uses --------------------- */
@@ -442,7 +444,9 @@
 
 /* Coarse pointers need real tap targets — matching `atlas.css`'s own rule. */
 @media (pointer: coarse) {
-  .draw-mode { min-height: 44px; }
+  .draw-mode { position: relative; min-height: 44px; }
+  /* The gaps between the tools count as well: without them a tool is 42px wide. */
+  .draw-mode::after { content: ''; position: absolute; inset: -1px -2px; }
   .draw-action { min-height: 40px; }
   .draw-swatch { width: 30px; height: 30px; }
   .draw-unit, .draw-measure-mode-btn { min-height: 40px; }

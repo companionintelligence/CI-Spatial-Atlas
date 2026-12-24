@@ -244,15 +244,16 @@ Little, now that Capacitor 8's own template uses API 36, AGP 8.13.0 and UIScene:
   instead. Phones update it from the Play Store. Don't use Capacitor's `server.errorPath` for that
   page: it also appears after any failed load, on iPhones too.
 - **`AtlasViewController` is the root view controller** instead of Capacitor's own. It registers the
-  app's plugins, and zooms the page to the text size chosen in Settings, up to 160 percent. In a
-  simulator it also turns off the web view's fraudulent-site check: that service never answers on
-  iOS 27 simulators, and the page stays blank.
+  app's plugins, and zooms the page to the text size chosen in Settings, up to 160 percent, while the
+  page stays at least 320 points wide and high. In a simulator it also turns off the web view's
+  fraudulent-site check: that service never answers on iOS 27 simulators, and the page stays blank.
 - **`ios.contentInset: 'never'`**: the page pads its bars itself with `env(safe-area-inset-*)`.
 - **`MainActivity` answers when Android ends the web view's process**, which happens when memory runs
   low. It starts the activity again, once, and hands it a file that was opened in the meantime. A page
   that ends within 30 seconds of that closes the app.
 - **Folding, resizing and a new text size don't restart the app** (`configChanges` in the manifest),
-  because a restart loads the globe again.
+  because a restart loads the globe again. `MainActivity` passes the phone's text size on to the page,
+  up to 200 percent, and less in a window lower than 480 dp (150 percent at 360 dp).
 - **The launch screen** shows the mark until the page has its own loading screen
   (`viewer-react/src/native/splash.ts`), and for 3 seconds at the longest.
 - **Android system bars.** Targeting 36 forces edge-to-edge. `windowBackground`

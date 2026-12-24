@@ -12,7 +12,7 @@ const walks: AtlasLayer = {
   visible: true, opacity: 1, order: 0,
 };
 
-function open(layers: AtlasLayer[], failed: string[] = []) {
+function open(layers: AtlasLayer[], failed: string[] = [], clock: Partial<LayerControl> = {}) {
   vi.stubGlobal('window', new EventTarget());
   vi.stubGlobal('document', new EventTarget());
   const none = () => {};
@@ -20,7 +20,7 @@ function open(layers: AtlasLayer[], failed: string[] = []) {
   const { page } = mount(createElement(MapLayers, {
     open: true, basemap: 'imagery', sunLighting: false, buildings: false, buildingsAvailable: false,
     onBasemap: none, onToggleSun: none, onToggleBuildings: none, onToggle: none, onClose: none,
-    layers: { layers, stack: layers, count: layers.length, outsideWindow: [], timeMs: null, busy: false, addByUrl } as unknown as LayerControl,
+    layers: { layers, stack: layers, count: layers.length, outsideWindow: [], timeMs: null, ...clock, busy: false, addByUrl } as unknown as LayerControl,
     failedLayers: new Set(failed),
   }));
   const settle = () => new Promise((resolve) => { setTimeout(resolve); });
@@ -40,6 +40,16 @@ it('says why a layer that is switched on shows nothing', async () => {
   const hidden = open([{ ...walks, visible: false }], ['walks']);
   await hidden.show();
   expect(words(hidden.page)).not.toContain('Nothing from this layer has loaded');
+});
+
+it('has the same day for a daily layer as the map', async () => {
+  const daily: AtlasLayer = { ...walks, availability: { stop: '2026-11-30T23:59:59Z' }, options: { followsClock: true } };
+  const evening = Date.UTC(2026, 11, 1, 6); // Still November 30 in Hawaii.
+  for (const [lon, outside] of [[-157.9, false], [2.3, true]] as const) {
+    const { page, show } = open([daily], [], { timeMs: evening, lon });
+    await show();
+    expect(words(page).includes('Outside the current time')).toBe(outside);
+  }
 });
 
 it('sends the credit along with a new layer', async () => {

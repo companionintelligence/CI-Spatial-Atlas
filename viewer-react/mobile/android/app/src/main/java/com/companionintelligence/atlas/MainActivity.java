@@ -41,6 +41,7 @@ public class MainActivity extends BridgeActivity {
             }
         );
         super.onCreate(savedInstanceState);
+        matchTextSize(getResources().getConfiguration());
 
         if (getBridge() != null && !getBridge().isMinimumWebViewInstalled()) {
             getBridge().getWebView().loadUrl("file:///android_asset/update-webview.html");
@@ -78,9 +79,17 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        // The web view reads the phone's text size only when it is made.
-        if (getBridge() != null) {
-            getBridge().getWebView().getSettings().setTextZoom(Math.round(newConfig.fontScale * 100));
-        }
+        matchTextSize(newConfig);
+    }
+
+    /**
+     * The web view reads the phone's text size only when it is made. Android offers up to 200 percent,
+     * and the page has room for that in a window 480 dp high. On a phone held sideways it stops
+     * earlier: at 150 percent where the screen is 360 dp high.
+     */
+    private void matchTextSize(Configuration phone) {
+        if (getBridge() == null) return;
+        int room = Math.max(100, phone.screenHeightDp * 100 / 240);
+        getBridge().getWebView().getSettings().setTextZoom(Math.min(Math.round(phone.fontScale * 100), room));
     }
 }

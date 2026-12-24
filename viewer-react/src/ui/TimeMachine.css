@@ -223,8 +223,6 @@
   left: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  width: min(392px, 100%);
-  max-height: calc(100dvh - var(--atlas-deck-height) - var(--atlas-deck-bottom, 24px) - 78px);
   box-shadow: 0 8px 28px rgb(6 9 16 / 35%);
   border: 1px solid var(--deck-hairline);
   border-radius: 16px;

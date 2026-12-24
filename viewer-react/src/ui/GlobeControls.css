@@ -10,7 +10,7 @@
   display: inline-flex; align-items: center; justify-content: center;
   gap: 6px; min-width: 40px; height: 40px; padding: 0 10px;
   border: none; border-radius: 11px; background: transparent; color: var(--atlas-fg);
-  font: 600 13px/1 var(--font-sans); cursor: pointer;
+  font: 600 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
 }
 .atlas-globe-controls svg { width: 20px; height: 20px; }
 .globe-control-north path:first-of-type { stroke: var(--atlas-amber); }
@@ -68,7 +68,7 @@
   box-shadow: var(--shadow-lg);
 }
 @media (max-width: 1440px) {
-  .atlas-app:has(.globe-views) .rooftop-status { bottom: calc(var(--deck-clear) + 60px); }
+  .atlas-app:where(:has(.globe-views)) .rooftop-status { bottom: calc(var(--deck-clear) + 60px); }
 }
 @media (min-width: 761px) and (min-height: 591px) {
   .globe-views-hint { left: 0; right: auto; }
@@ -88,17 +88,19 @@
     box-shadow: var(--shadow-md);
   }
   .globe-views-hint { bottom: 0; right: calc(100% + 8px); }
-  .atlas-app:has(.globe-views) .rooftop-status {
+  .atlas-app:where(:has(.globe-views)) .rooftop-status {
     left: calc(50% - 34px);
     max-width: min(calc(100vw - 100px), 248px);
     padding: 9px 12px;
   }
   .atlas-globe-controls .globe-views button {
     flex-direction: column;
-    width: 54px;
-    height: 49px;
+    width: auto;
+    min-width: 54px;
+    height: auto;
+    min-height: 49px;
     gap: 3px;
-    padding: 0;
+    padding: 0 5px;
     font-size: 11px;
     line-height: 1;
     background: transparent;
@@ -108,5 +110,4 @@
 }
 @media (max-height: 590px) and (min-width: 550px) {
   .globe-views { flex-direction: row; right: 60px; }
-  .atlas-app:has(.globe-views) .rooftop-status { left: calc(50% - 76px); }
 }
