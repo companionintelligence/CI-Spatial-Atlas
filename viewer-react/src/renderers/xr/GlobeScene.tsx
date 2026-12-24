@@ -695,7 +695,7 @@ export function GlobeScene({
       lines: [
         guess ? guess.whenTime : activeMemory ? `${when.whenTime} ${when.zoneLabel} · ${sun.tod}` : `${when.whenTime} UTC`,
         ...clockWeather(weather),
-        timeCountLabel(timeFiltered, windowed.length, memories.length, days),
+        ...(memories.length > 0 ? [timeCountLabel(timeFiltered, windowed.length, memories.length, days)] : []),
       ],
     };
   }, [activeMs, activeMemory, windowed, memories, timeFiltered, weather]);
