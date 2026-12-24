@@ -89,7 +89,7 @@ import { useMediaQuery } from './ui/useMediaQuery.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { readItems } from './authoring/persist.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
-import { adjacentMemory, awayFrom, canLocate, fingerprint, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
+import { adjacentMemory, awayFrom, canLocate, fingerprint, latestLocated, linkedMoment, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
 import { cameraFromPose, placeInView, poseFromCamera } from './authoring/camera.js';
 import { useScenes, withAuthoredScenes } from './scenes/index.js';
 import { SceneList } from './scenes/SceneList.js';
@@ -484,6 +484,8 @@ export function AtlasApp() {
   lightboxRef.current = lightbox;
   /** journey scene id → base memory id, for the currently playing journey. */
   const journeyMapRef = useRef(new Map<string, string>());
+  /** A journey that was saved has its own words, whatever the scrapbook says by now. */
+  const savedJourney = useRef(false);
 
   // Scope the draft to the story it collects from — memory ids only mean
   // something within one story, so a global draft counted memories the current
@@ -1193,11 +1195,12 @@ export function AtlasApp() {
     const last = latestLocated(model.memories);
     // Where nothing has a date, no place is the newest.
     const newest = last?.undated ? null : last;
-    const ms = Math.min(stopMs, Math.max(startMs, explicit ? opened.timeMs ?? startMs
+    const linked = opened.timeMs == null ? startMs : linkedMoment(model.memories, opened.timeMs);
+    const ms = Math.min(stopMs, Math.max(startMs, explicit ? linked
       : saved?.timeMs ?? (told ? startMs : newest?.timeMs ?? startMs)));
     scrub(ms);
     setPlaybackRate(saved?.rate ?? (ms >= stopMs && ms > startMs ? -1 : 1));
-    const active = (explicit && ms === opened.timeMs ? xrVisit(model.memories, ms, returnedVisit) : null)
+    const active = (explicit && ms === linked ? xrVisit(model.memories, ms, returnedVisit) : null)
       ?? activeMemoryAt(model.memories, ms);
     flownToRef.current = active?.id ?? null;
     const pose = poseFromCamera(explicit ? opened.camera : saved?.camera);
@@ -1279,7 +1282,7 @@ export function AtlasApp() {
   const toBaseId = useCallback((id: string) => journeyMapRef.current.get(id) ?? id, []);
   /** The captions, under the ids that the stops have in an open journey. */
   const slideCaptions = useMemo(() => (journey ? new Map(journey.scenes.flatMap(({ id }) => {
-    const text = captions.get(toBaseId(id));
+    const text = !savedJourney.current && captions.get(toBaseId(id));
     return text ? [[id, text] as const] : [];
   })) : captions), [journey, captions, toBaseId]);
   const collected = useCallback((m: AtlasMemory) => sb.has(toBaseId(m.id)), [sb, toBaseId]);
@@ -1320,7 +1323,8 @@ export function AtlasApp() {
    *  the clock: every route to collecting a memory pauses it (inspect = select +
    *  pause), so without this the chip reads "Playing journey" while the globe
    *  sits frozen on the first memory. */
-  const playStory = useCallback((s: Story, sources: AtlasMemory[]) => {
+  const playStory = useCallback((s: Story, sources: AtlasMemory[], saved = false) => {
+    savedJourney.current = saved;
     // Remember which base memory each journey scene came from.
     const byScene = new Map(sources.map(m => ['sb-' + m.id, m]));
     journeyMapRef.current = new Map(s.scenes.map(sc => [sc.id, byScene.get(sc.id)?.id ?? sc.id]));
@@ -2564,7 +2568,7 @@ export function AtlasApp() {
         onConnectMemory={canConnect ? () => setConnectOpen(true) : undefined}
         onOpenStory={(saved) => {
           // Its layers come last: the journey that played before may have had the same ones.
-          playStory(saved, baseModel?.memories ?? []);
+          playStory(saved, baseModel?.memories ?? [], true);
           layerControl.mergeStoryLayers(saved.layers, saved.id);
         }}
         // Sharing moved here from the top bar: a link and an iframe snippet are

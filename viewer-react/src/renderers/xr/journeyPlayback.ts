@@ -28,6 +28,10 @@ export function playbackFor(story: Story, memories: AtlasMemory[], fromMemory: b
   return { times, duration: storyPlaybackDuration(times.length), legs: tracked ? [] : travelLegs(memories) };
 }
 
+/** A map opens at a stop. One without a date is at no end of the clock, which then starts from its beginning. */
+export const opensAt = (stop: AtlasMemory, timeline: { startMs: number }) =>
+  ({ id: stop.id, timeMs: stop.offClock ? timeline.startMs : stop.timeMs });
+
 /** A web handoff can be partway through a trip. Never advance to tomorrow's
  * photo because it happens to be closer to the requested instant. */
 export function openingMoment(
@@ -37,9 +41,12 @@ export function openingMoment(
   const stops = locatedStops(memories);
   const ms = requested === null ? null : timeline.stopMs <= timeline.startMs
     ? timeline.startMs : clampToSpan(requested, timeline.startMs, timeline.stopMs);
-  const stop = ms === null ? latestLocated(stops)
-    : (ms === requested ? xrVisit(stops, ms, ordinal) : null) ?? activeMemoryAt(stops, ms);
-  return { id: stop?.id ?? null, timeMs: ms ?? stop?.timeMs ?? null };
+  if (ms === null) {
+    const latest = latestLocated(stops);
+    return latest ? opensAt(latest, timeline) : { id: null, timeMs: null };
+  }
+  const stop = (ms === requested ? xrVisit(stops, ms, ordinal) : null) ?? activeMemoryAt(stops, ms);
+  return { id: stop?.id ?? null, timeMs: ms };
 }
 
 export function playbackLabel(journey: JourneyPlayback | null, ms: number | null) {

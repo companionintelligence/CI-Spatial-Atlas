@@ -170,8 +170,23 @@ describe('time availability', () => {
     expect(isAvailableAt(daily, Date.UTC(2026, 10, 30, 22), newZealand)).toBe(false); // the morning of December 1
     expect(isAvailableAt(daily, Date.UTC(2000, 1, 23, 22), newZealand)).toBe(true);
     expect(isAvailableAt(daily, Date.UTC(2000, 1, 24, 6), hawaii)).toBe(false);
-    // Any other window is a matter of exact times.
+    // Any other window with an hour is a matter of exact times.
     expect(isAvailableAt(mosaic, Date.UTC(2024, 0, 1, 6), hawaii)).toBe(false);
+  });
+
+  it('is there for all of a first and last day that has no hour, where the story is', () => {
+    const [hawaii, tokyo] = [-157.9, 139.7];
+    const shown = (start: string, stop: string | undefined, atMs: number, lon?: number) =>
+      isAvailableAt(layer('days', { availability: { start, stop } }), atMs, lon);
+    const day = (hour: number) => Date.UTC(2026, 2, 16, hour);
+    // From midnight to midnight in Tokyo, and from midnight to midnight in Hawaii.
+    expect([-10, -9, 14, 15].map((hour) => shown('2026-03-16', '2026-03-16', day(hour), tokyo))).toEqual([false, true, true, false]);
+    expect([10, 11, 34, 35].map((hour) => shown('2026-03-16', '2026-03-16', day(hour), hawaii))).toEqual([false, true, true, false]);
+    expect([-1, 0, 23, 24].map((hour) => shown('2026-03-16', '2026-03-16', day(hour)))).toEqual([false, true, true, false]);
+    expect([shown('2026-02', '2026-03', Date.UTC(2026, 2, 31, 12)), shown('2025', '2026', Date.UTC(2026, 11, 31, 12)), shown('2027', undefined, day(0))])
+      .toEqual([true, true, false]);
+    // With an hour at one end only, each end is read as it is written.
+    expect([8, 9, 20].map((hour) => shown('2026-03-16T09:00:00Z', '2026-03-16', day(hour)))).toEqual([false, true, true]);
   });
 
   it('finds the day of a place whatever numbers a story holds', () => {

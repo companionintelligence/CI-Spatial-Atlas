@@ -1,4 +1,5 @@
 import type { AtlasMemory } from '../model/atlasModel.js';
+import { byTime } from '../model/storyClock.js';
 
 /**
  * Which ways a map draws between the memories of a journey.
@@ -8,9 +9,16 @@ import type { AtlasMemory } from '../model/atlasModel.js';
  */
 export interface Stop { lat: number; lon: number }
 
-/** Nobody knows when something without a date was on the way. Scenes without any date keep the order of their author. */
-export const onTheWay = (m: Pick<AtlasMemory, 'offClock' | 'itemType' | 'timeEstimated' | 'day'>): boolean =>
-  !m.offClock && !(m.itemType && m.timeEstimated && !m.day);
+type OnTheWay = Pick<AtlasMemory, 'offClock' | 'itemType' | 'timeEstimated' | 'day' | 'timeMs' | 'undated'>;
+
+/**
+ * The stops that the way through a story leads to, in their order. Nobody knows when something without a
+ * date was on it. Where that is true for all scenes, they keep the order of their author.
+ */
+export function wayThrough<T extends OnTheWay>(stops: readonly T[]): T[] {
+  const dated = stops.filter((m) => !m.offClock && !(m.itemType && m.timeEstimated && !m.day));
+  return (dated.length ? dated : stops.filter((m) => !m.itemType)).sort(byTime);
+}
 
 /** More memories than this in one town, and it is one stop. */
 const CROWD = 50;

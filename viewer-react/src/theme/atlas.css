@@ -274,7 +274,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-rail-btn:disabled:hover, .atlas-icon-btn:disabled:hover { color: var(--atlas-fg-dim); background: transparent; }
 
 /* app-shell loading / error / empty states */
-.atlas-boot { position: fixed; inset: 0; display: grid; place-items: center; background: var(--atlas-bg); color: var(--atlas-fg-dim); font-family: 'Manrope', system-ui, sans-serif; }
+.atlas-boot { position: fixed; inset: 0; overflow-y: auto; display: grid; place-items: center; background: var(--atlas-bg); color: var(--atlas-fg-dim); font-family: 'Manrope', system-ui, sans-serif; }
 .atlas-boot .msg { width: min(420px, calc(100vw - 32px)); text-align: center; display: flex; flex-direction: column; gap: 8px; }
 .atlas-boot .msg strong { color: var(--atlas-fg-hi); font-size: 16px; }
 .atlas-boot .msg > span { line-height: 1.5; }

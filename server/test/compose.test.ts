@@ -8,7 +8,7 @@ const compose = (media: MediaItem[], scenes: Scene[] = []) => composed({ media, 
 
 describe('composed', () => {
   it('is a scene for each photo with a place, in the order of their dates and the undated ones last', () => {
-    const { scenes, timeline } = compose([
+    const { scenes } = compose([
       photo('undated'),
       photo('second', { capturedAt: '2026-03-12T09:00:00Z', caption: 'Geyser', location: { lat: 65, lon: -18, height: 12 } }),
       photo('nowhere', { location: undefined, capturedAt: '2026-03-01' }),
@@ -19,11 +19,10 @@ describe('composed', () => {
       { title: 'Geyser', time: '2026-03-12T09:00:00Z', mediaIds: ['second'], camera: { location: { lat: 65, lon: -18 } } },
       { title: 'Stop 3', mediaIds: ['undated'] },
     ]);
-    expect(timeline).toMatchObject({ start: '2026-03-11', stop: '2026-03-12T09:00:00Z' });
   });
 
   it('has the order and the estimated times of the map', () => {
-    const { scenes, timeline } = compose([
+    const { scenes } = compose([
       photo('no date', { capturedAt: '0001-01-01T00:00:00Z' }),
       photo('that day', { capturedAt: '2026-03-11' }),
       photo('that morning', { capturedAt: '2026-03-11T09:00:00Z' }),
@@ -32,39 +31,18 @@ describe('composed', () => {
     expect(scenes!.map(({ mediaIds, timeEstimated }) => [mediaIds![0], timeEstimated])).toEqual([
       ['that morning', undefined], ['that day', undefined], ['imported', true], ['no date', undefined],
     ]);
-    expect(timeline).toMatchObject({ start: '2026-03-11T09:00:00Z', stop: '2026-03-12T09:00:00Z' });
   });
 
-  it('leaves the clock alone for a single date, and everything when nothing has a place', () => {
-    expect(compose([photo('a', { capturedAt: '2026-03-11' }), photo('b')])).not.toHaveProperty('timeline');
+  it('changes nothing when nothing has a place', () => {
     expect(compose([photo('a', { location: undefined })], [{ id: 'mine', title: 'Mine' }])).toEqual({});
   });
 
-  it('plays from the first scene to the end of the last one, the written ones among them', () => {
-    const trip: Scene = { id: 'mine', title: 'The trip', time: { start: '2026-03', stop: '2026-04-02' } };
-    expect(compose([photo('a', { capturedAt: '2026-03-11' })], [trip]).timeline)
-      .toMatchObject({ start: '2026-03', stop: '2026-04-02' });
-    const undated: Scene = { id: 'mine', title: 'The trip', time: '0001-01-01T00:00:00Z' };
-    expect(compose([photo('a', { capturedAt: '2026-03-11' })], [undated])).not.toHaveProperty('timeline');
-  });
-
-  it('reads every way to write the time of a scene', () => {
-    const photos = [photo('a', { capturedAt: '2026-01-05T09:00:00Z' }), photo('b', { capturedAt: '2026-01-06T09:00:00Z' })];
-    const clock = (time: Scene['time']) => compose(photos, [{ id: 'mine', title: 'Mine', time }]).timeline;
-    expect(clock({ at: '2026-01-01T09:00:00Z' })).toMatchObject({ start: '2026-01-01T09:00:00Z', stop: '2026-01-06T09:00:00Z' });
-    expect(clock({ start: '2026-01-05T08:00:00Z', end: '2026-01-09T09:00:00Z' }))
-      .toMatchObject({ start: '2026-01-05T08:00:00Z', stop: '2026-01-09T09:00:00Z' });
-  });
-
-  it('leaves the clock to the viewer when a time has no time zone', () => {
-    const tokyo = { location: { lat: 35.68, lon: 139.77 } };
-    const photos = [photo('a', { ...tokyo, capturedAt: '2026-07-01T01:00:00Z' }), photo('b', { ...tokyo, capturedAt: '2026-07-01T05:00:00Z' })];
-    // Eight in the morning in Tokyo is before both, and eight in the evening in UTC after them.
-    const breakfast: Scene = { id: 'mine', title: 'Breakfast', time: '2026-07-01T08:00:00', camera: tokyo };
-    const story = { media: photos, scenes: [breakfast], timeline: { start: '2026-07-01T01:00:00Z', stop: '2026-07-01T05:00:00Z' } };
-    const after = JSON.parse(JSON.stringify({ ...story, ...composed(story) }));
-    expect(after).not.toHaveProperty('timeline');
-    expect(after.scenes).toHaveLength(3);
+  it('leaves the clock to its author, and to the viewer where there is none', () => {
+    const photos = [photo('a', { capturedAt: '2026-03-11T09:00:00Z' }), photo('b', { capturedAt: '2026-03-14T09:00:00Z' })];
+    const timeline = { start: '2026-03-01', stop: '2026-03-31', multiplier: 60, loop: false };
+    const story = { media: photos, scenes: [], timeline };
+    expect({ ...story, ...composed(story) }).toMatchObject({ timeline, scenes: [{ mediaIds: ['a'] }, { mediaIds: ['b'] }] });
+    expect(compose(photos)).not.toHaveProperty('timeline');
   });
 
   it('gives no second scene to a photo that is in a written one', () => {

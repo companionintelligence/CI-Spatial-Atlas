@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import {
-  adjacentMemory, awayFrom, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit, type ResumePoint,
+  adjacentMemory, awayFrom, latestLocated, linkedMoment, readView, rememberView, resumeKey, setXRVisit, xrVisit, type ResumePoint,
 } from '../src/story/resume.js';
 
 function memory(id: string, timeMs: number, lat = 35.6895, lon = 139.6917): AtlasMemory {
@@ -38,6 +38,15 @@ describe('navigating located history', () => {
     expect(latestLocated([last, first, ...broken])).toBe(last);
     expect(latestLocated([last, duplicate, first])).toBe(duplicate);
     expect(latestLocated(broken)).toBeNull();
+  });
+
+  it('finds the stop of a link from before 1.0, where a day without an hour began at midnight in UTC', () => {
+    const midnight = Date.UTC(2026, 2, 14);
+    const dated: AtlasMemory = { ...memory('dated', midnight + 4 * 3_600_000), day: '2026-03-14', timeEstimated: true };
+    const timed: AtlasMemory = { ...memory('timed', midnight + 9 * 3_600_000), day: '2026-03-14' };
+    expect(linkedMoment([timed, dated], midnight)).toBe(dated.timeMs);
+    expect([linkedMoment([timed], midnight), linkedMoment([dated], midnight + 1), linkedMoment([dated], midnight - 86_400_000)])
+      .toEqual([midnight, midnight + 1, midnight - 86_400_000]);
   });
 
   it('steps through simultaneous memories by selection and stops at both ends', () => {

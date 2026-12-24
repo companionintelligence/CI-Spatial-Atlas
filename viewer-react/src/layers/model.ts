@@ -1,4 +1,4 @@
-import { instantMs, type Layer } from '@companion-atlas/story';
+import { dayEnd, dayOnly, instantMs, type Layer } from '@companion-atlas/story';
 import { randomId } from '../model/randomId.js';
 
 /**
@@ -480,22 +480,27 @@ export function sunTime(ms: number, lon = 0): number {
  */
 export const dayAt = (ms: number, lon?: number): string => (new Date(sunTime(ms, lon)).toJSON() ?? '').slice(0, 10);
 
+/** Where a window begins, or where it is over. A day, month or year without an hour belongs to it in full. */
+function edgeOf(text: string | undefined, over: boolean): number | null {
+  const day = dayOnly(text);
+  return day ? (over ? dayEnd(day) - 1 : day.ms) : parseInstant(text);
+}
+
 /** Is this layer true at `atMs`? No availability window = always true. A layer of daily pictures has
- *  one for the whole of its first and last day, counted where the story is. */
+ *  one for the whole of its first and last day, and a day without an hour is one, counted where the story is. */
 export function isAvailableAt(
   layer: Pick<AtlasLayer, 'availability' | 'options'>, atMs: number | null | undefined, lon?: number,
 ): boolean {
   const a = layer.availability;
   if (!a || atMs == null || !Number.isFinite(atMs)) return true;
-  const start = parseInstant(a.start);
-  const stop = parseInstant(a.stop);
+  const start = edgeOf(a.start, false);
+  const stop = edgeOf(a.stop, true);
   if (layer.options?.followsClock) {
     const day = dayAt(atMs, lon);
     return (start == null || day >= dayAt(start)) && (stop == null || day <= dayAt(stop));
   }
-  if (start != null && atMs < start) return false;
-  if (stop != null && atMs > stop) return false;
-  return true;
+  const clock = (edge: string | undefined) => (dayOnly(edge) ? sunTime(atMs, lon) : atMs);
+  return (start == null || clock(a.start) >= start) && (stop == null || clock(a.stop) <= stop);
 }
 
 /** The layers a user has switched on that the current clock time excludes. The

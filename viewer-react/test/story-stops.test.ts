@@ -3,6 +3,7 @@
  * alone or no date must not gain a time, a speed or an order nobody wrote, and
  * nothing listed or drawn may drop out when a scene points at it.
  */
+import * as Cesium from 'cesium';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -10,8 +11,10 @@ import { type Item, type Scene, type Story } from '@companion-atlas/story';
 import { activeMemoryAt, deriveModel as derive, nearestMemory, placeSummaries } from '../src/model/atlasModel.js';
 import { importText } from '../src/interop/importFile.js';
 import { resolveImportedStory } from '../src/interop/useImported.js';
+import { buildMemoryLayer } from '../src/renderers/CesiumStoryViewer.js';
 import { selectMemories } from '../src/renderers/xr/memoryIndex.js';
-import { openingMoment } from '../src/renderers/xr/journeyPlayback.js';
+import { openingMoment, opensAt } from '../src/renderers/xr/journeyPlayback.js';
+import { journeyLinks } from '../src/renderers/xr/pathData.js';
 import { sceneMediaPool } from '../src/scenes/sceneMedia.js';
 import { exactTimes } from '../src/story/exactTimes.js';
 import { importedOverlayIds } from '../src/story/localStory.js';
@@ -65,6 +68,34 @@ describe('stops dated but not timed', () => {
       media: { url: 'https://example.test/p.jpg' },
     }] });
     expect(pool.candidates[0]!.detail).toContain('Mar 19, 1923');
+  });
+});
+
+describe('a tour whose scenes have no dates', () => {
+  const stop = (id: string, location: At, time?: string): Scene => ({ id, title: id, time, camera: { location, range: 2600 } });
+  const scenes = [stop('rome', ROME), stop('naples', NAPLES), stop('palermo', PALERMO)];
+  const timeline = { start: '2026-01-01', stop: '2026-02-01' };
+  const way = (story: Partial<Story>) => {
+    const { memories } = deriveModel({ ...base, ...story });
+    const { entities } = buildMemoryLayer(memories, null, true);
+    const lines = entities.values.flatMap(({ polyline }) => polyline?.positions?.getValue(Cesium.JulianDate.now()) ? [polyline.positions.getValue(Cesium.JulianDate.now()).length] : []);
+    return { lines, links: journeyLinks(memories).length, traveler: !!entities.getById('atlas-traveler') };
+  };
+
+  it('is one line in the order of its author, also with a clock of its own', () => {
+    expect(way({ scenes })).toEqual({ lines: [3], links: 2, traveler: false });
+    expect(way({ scenes, timeline })).toEqual({ lines: [3], links: 2, traveler: false });
+    // Between two dates, nobody knows where one without a date belongs.
+    expect(way({ scenes: [stop('rome', ROME, '2026-01-05T10:00:00Z'), scenes[1]!, stop('palermo', PALERMO, '2026-01-07T10:00:00Z')] }))
+      .toEqual({ lines: [2], links: 1, traveler: true });
+  });
+
+  it('starts from the beginning of the clock in the headset', () => {
+    const model = deriveModel({ ...base, scenes, timeline });
+    const { startMs, stopMs } = model.timeline;
+    expect(stopMs).toBeGreaterThan(startMs);
+    expect(opensAt(model.memories[0]!, model.timeline)).toEqual({ id: 'rome', timeMs: startMs });
+    expect(openingMoment(model.memories, model.timeline, null).timeMs).toBe(startMs);
   });
 });
 

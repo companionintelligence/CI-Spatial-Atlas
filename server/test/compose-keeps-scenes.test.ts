@@ -107,15 +107,17 @@ describe('POST /api/stories/:id/compose', () => {
 });
 
 describe('atlas_auto_compose', () => {
-  it('keeps hand-written scenes and fits the timeline around all of them', async () => {
+  it('keeps hand-written scenes and the clock', async () => {
     const id = await seed(
       [written('a', { time: '2026-01-01T00:00:00Z' })],
       [photo('p1', '2026-01-02T00:00:00Z'), photo('p2', '2026-01-03T00:00:00Z')],
     );
+    const timeline = { start: '2025-12-31', stop: '2026-02-01', multiplier: 60, loop: false };
+    await store.updateStory(id, { timeline });
     const { isError, story } = await composeOverMcp(id);
     expect(isError).toBe(false);
     expect(story.scenes.map((s) => s.title)).toEqual(['Written a', 'Photo p1', 'Photo p2']);
-    expect(story.timeline).toMatchObject({ start: '2026-01-01T00:00:00Z', stop: '2026-01-03T00:00:00Z' });
+    expect(story.timeline).toEqual(timeline);
   });
 
   it('still refuses when nothing is located, without touching the story', async () => {

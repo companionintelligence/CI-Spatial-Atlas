@@ -70,7 +70,8 @@ it('memories become a story with their places, dates and captions, and Memory ke
     { title: 'Old print', time: '2026-03-12T09:00:00.000Z', timeEstimated: true, camera: { location: { lat: 64.33, lon: -20.12 } } },
     { title: 'Whales off Husavik', time: '2026-03-18T15:00:00.000Z', camera: { location: { lat: 66.04, lon: -17.34 } } },
   ]);
-  expect(story.timeline).toMatchObject({ start: '2026-03-10T09:00:00.000Z', stop: '2026-03-18T15:00:00.000Z' });
+  // Atlas plays a story without a clock from its first date to its last.
+  expect(story.timeline).toBeUndefined();
   const media = story.scenes.map(({ mediaIds }) => story.media!.find(({ id }) => id === mediaIds![0])!);
   expect(media.map(({ kind, timeEstimated, sourceMemoryId }) => [kind, timeEstimated, sourceMemoryId])).toEqual([
     ['video', undefined, '2'],

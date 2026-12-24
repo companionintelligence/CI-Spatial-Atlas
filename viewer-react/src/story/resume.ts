@@ -1,4 +1,4 @@
-import type { Camera } from '@companion-atlas/story';
+import { dayOnly, type Camera } from '@companion-atlas/story';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { byTime } from '../model/storyClock.js';
 import { decodeView, encodeView } from '../embed/embedUrl.js';
@@ -20,6 +20,10 @@ export function latestLocated(memories: AtlasMemory[]) {
   return memories.reduce<AtlasMemory | null>((best, m) =>
     canLocate(m) && (!best || (m.undated ? best.undated : best.undated || best.timeMs <= m.timeMs)) ? m : best, null);
 }
+
+/** Links from before 1.0 name a stop that has a date but no hour by the midnight in UTC that its day began with. */
+export const linkedMoment = (memories: readonly AtlasMemory[], ms: number): number =>
+  (ms % 86_400_000 ? undefined : memories.find((m) => m.timeEstimated && dayOnly(m.day)?.ms === ms)?.timeMs) ?? ms;
 
 // Use a non-identifying lookup key instead of storing a server address or a
 // story URL (which might itself contain credentials). Never use it for auth.

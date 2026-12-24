@@ -236,7 +236,7 @@ sequenceDiagram
     MCP-->>Agent: mediaIds
 
     Agent->>MCP: atlas_auto_compose(storyId)
-    MCP->>Store: order media by capturedAt → scenes + fitted timeline
+    MCP->>Store: order media by capturedAt → scenes with camera flights
 
     Agent->>MCP: atlas_publish_story(storyId, visibility)
     MCP->>Store: set access.visibility

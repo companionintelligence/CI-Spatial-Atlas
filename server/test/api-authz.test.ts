@@ -380,7 +380,7 @@ it('what the routes take opens in the viewer', async () => {
 });
 
 describe('composing', () => {
-  it('makes a scene of each photo with a place, and a clock to play them', async () => {
+  it('makes a scene of each photo with a place, and no clock', async () => {
     const story = await seed('user_alice');
     const sources = [
       { uri: 'https://example.test/b.jpg', capturedAt: '2026-03-12', location: { lat: 65, lon: -18 } },
@@ -389,10 +389,8 @@ describe('composing', () => {
     ];
     await app.inject({ method: 'POST', url: `/api/stories/${story.id}/media`, payload: { sources }, headers: alice });
     const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/compose`, headers: alice });
-    expect(res.json()).toMatchObject({
-      scenes: [{ title: 'Geyser', time: '2026-03-11' }, { title: 'Stop 2', time: '2026-03-12' }],
-      timeline: { start: '2026-03-11', stop: '2026-03-12' },
-    });
+    expect(res.json()).toMatchObject({ scenes: [{ title: 'Geyser', time: '2026-03-11' }, { title: 'Stop 2', time: '2026-03-12' }] });
+    expect(res.json()).not.toHaveProperty('timeline');
   });
 
   it('keeps the scenes that somebody wrote when no photo has a place', async () => {

@@ -26,8 +26,7 @@ import { watchImageryHealth } from './imageryHealth.js';
 import { fitAllCamera, watchBars } from './fitAllCamera.js';
 import type { FilePlace } from '../story/filePlaces.js';
 import { recordedWays } from '../story/recordedWays.js';
-import { byTime } from '../model/storyClock.js';
-import { onTheWay, routeLines } from '../story/routeLines.js';
+import { routeLines, wayThrough } from '../story/routeLines.js';
 import { buildPinLayer, choosePin, pinNames } from './filePins.js';
 import { cropNoteLabel } from '../authoring/draft.js';
 import { MEMORY_PREFIX, PIN_PREFIX, PLACE_PREFIX } from '../authoring/ids.js';
@@ -1322,7 +1321,7 @@ export function buildMemoryLayer(
     if (showRoute) addTravelLayer(ds, journeyLegs, scrapbook);
     return ds;
   }
-  const route = located.filter(onTheWay).sort(byTime);
+  const route = wayThrough(located);
   if (showRoute && route.length > 1) {
     // Its lines are its children, so that they all come and go with it.
     const parent = ds.entities.add({ id: 'atlas-route' });
@@ -1348,6 +1347,8 @@ export function buildMemoryLayer(
         },
       });
     }
+    // Without dates there is no moment at which somebody is on the way.
+    if (route.at(-1)!.timeMs <= route[0]!.timeMs) return ds;
     const travel = routeSampler(route, recorded);
     ds.entities.add({
       id: 'atlas-traveler',

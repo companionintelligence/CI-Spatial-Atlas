@@ -327,7 +327,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Auto-compose story',
       description:
-        'Automatically sequence a story\'s geolocated media into time-ordered scenes with camera flights and a fitted timeline. This is the one-shot "turn my media into a scrapbook map" path. Scenes that you or a person added stay as they are, and media in one of them do not get a second scene.',
+        'Automatically sequence a story\'s geolocated media into time-ordered scenes with camera flights. This is the one-shot "turn my media into a scrapbook map" path. Scenes that you or a person added stay as they are, and media in one of them do not get a second scene. The clock stays as well. A story without one plays from its first date to its last.',
       inputSchema: { storyId: z.string() }
     },
     async ({ storyId }) => {

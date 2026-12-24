@@ -291,7 +291,7 @@ export function storyToCzml(story: Story): CzmlResult {
         id: layer.id,
         url: layer.uri,
         kind: layer.kind === 'gaussian-splat' ? 'gaussian-splat' : '3d-tiles',
-        availability: av ? between(iso(av.start), iso((av.stop ?? av.end ?? bounds.stop) as string)) : undefined,
+        availability: av ? between(iso(av.start), endOf(av.stop ?? av.end ?? bounds.stop)) : undefined,
       });
     }
   }

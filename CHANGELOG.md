@@ -59,6 +59,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The scrapbook that you make from a linked story stays with that link.
 - A scene made from a memory has its pin at that place. It could be thousands of kilometers away.
 - A very long scene text no longer stops the guided journey.
+- A guided journey that you start from the last memory begins at the first one. It showed the last scene and stayed there.
 - A story opened from a link begins with its title, its first stop and all its places in view. It opened on the card of the last stop, and its title was nowhere to be seen.
 - A journey with a stop that has no date, or with a single date, plays from slide to slide and leaves no stop out.
 - The guided journey shows the caption that you wrote for a stop. Only the scrapbook's own journey did.
@@ -139,7 +140,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A time without a time zone, as cameras and many files write it, is the local time of its place. It was read in the time zone of whoever opened the file.
 - A map with thousands of dated places no longer freezes Atlas when you open it.
 - 01.05.2024 is May 1. It was January 5, and 13.05.2024 was lost. Dates that ArcGIS and lists of earthquakes write as numbers are read. "Pier 39" is no date any more, and neither is a day that does not exist, such as 2023-02-29, with which a story could fail to open in Safari.
-- Something from a file that is dated to a single day shows on the map on that day, and the last day, month or year of a span counts.
+- Something from a file that is dated to a single day shows on the map on that day, and the last day, month or year of a span counts. So does the last day of a layer that is only there for some days.
 - The date picker has a day without an hour on that day, and reaches it. With a memory from the other side of the world open, it could offer the day before and then refuse to go there.
 
 #### Companion Memory

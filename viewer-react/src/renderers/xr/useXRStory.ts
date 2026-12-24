@@ -10,7 +10,7 @@ import { localHandoffScope, readLocalHandoff } from '../../story/localHandoff.js
 import { isScrapbook } from '../../story/travelDisplay.js';
 import { usePlaces } from '../../story/usePlaces.js';
 import { useStory } from '../../story/useStory.js';
-import { locatedStops, openingMoment } from './journeyPlayback.js';
+import { locatedStops, openingMoment, opensAt } from './journeyPlayback.js';
 import { storyPaths } from './pathData.js';
 import type { StoryGlobeProps } from './useStoryGlobe.js';
 
@@ -56,7 +56,7 @@ export function useXRStory(): XRStory {
       // A story starts at its beginning, and the vacation at its first postcard. A saved
       // date still wins, and the legacy demo keeps its original globe overview.
       const [first] = locatedStops(model.memories);
-      return first && !(isSample && story?.id !== 'world-postcards') ? { id: first.id, timeMs: first.timeMs } : null;
+      return first && !(isSample && story?.id !== 'world-postcards') ? opensAt(first, model.timeline) : null;
     }
     return openingMoment(model.memories, model.timeline, time,
       new URLSearchParams(window.location.search).get('xrVisit'));

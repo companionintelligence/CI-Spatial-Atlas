@@ -939,7 +939,7 @@ export function createAuthoringController(
   // -------------------------------------------------------------------------
 
   /** What the app opens over the map. Each of them hears Escape itself. Cesium's box of credits is always in the page. */
-  const OPEN_PANELS = 'dialog[open], [role="dialog"]:not(.cesium-credit-lightbox), .atlas-more[open], .atlas-share, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-journal';
+  const OPEN_PANELS = '.atlas-inspector, dialog[open], [role="dialog"]:not(.cesium-credit-lightbox), .atlas-more[open], .atlas-share, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-journal';
   /** What Enter presses. */
   const PRESSABLE = 'button, a[href], summary, select, [role="button"]';
 

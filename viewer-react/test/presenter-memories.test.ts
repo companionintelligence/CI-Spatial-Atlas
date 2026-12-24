@@ -9,13 +9,14 @@
  * already solves the same problem for the globe by projecting located entities
  * into memories when a story has no scenes; `buildDeck` now does the same.
  */
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadStory, type Story } from '@companion-atlas/story';
 import { deriveModel } from '../src/model/atlasModel.js';
 import { Presenter } from '../src/ui/Presenter.js';
 import { buildDeck, type DeckMemory } from '../src/ui/sceneDeck.js';
+import { mount, settle } from './mount.js';
 
 const memoryStory = (): Story =>
   ({
@@ -41,6 +42,37 @@ const MEMORIES: DeckMemory[] = [
   { id: 'm-a', title: 'Morning at the ridge', timeMs: Date.parse('2019-06-17T07:00:00Z'), lat: 64.1, lon: -21.8 },
   { id: 'm-c', title: 'Undated note', timeMs: Date.parse('2019-06-19T12:00:00Z') },
 ];
+
+describe('where the slides start', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The first slide after somebody opens the slides with this memory in focus. */
+  async function opensOn(focused: string, autoAdvance: boolean) {
+    vi.stubGlobal('window', { setTimeout: () => 0, clearTimeout: () => {} });
+    vi.stubGlobal('document', { addEventListener: () => {}, removeEventListener: () => {}, activeElement: null });
+    const entered: string[] = [];
+    let show = () => {};
+    const { unmount } = mount(createElement(() => {
+      const [open, setOpen] = useState(false);
+      show = () => setOpen(true);
+      return createElement(Presenter, {
+        story: memoryStory(), memories: MEMORIES, open, autoAdvance, initialSceneId: focused,
+        onExit: () => {}, onSceneEnter: ({ id }) => entered.push(id),
+      });
+    }));
+    show();
+    await settle();
+    unmount();
+    return entered;
+  }
+
+  it('is the memory in focus, but a guided journey does not end where it starts', async () => {
+    expect(await opensOn('m-b', true)).toEqual(['m-b']);
+    // From the last one there is nowhere to go.
+    expect(await opensOn('m-c', true)).toEqual(['m-a']);
+    expect(await opensOn('m-c', false)).toEqual(['m-c']);
+  });
+});
 
 describe('buildDeck with no authored scenes', () => {
   it('projects memories into a deck, so Present works on a Memory story', () => {

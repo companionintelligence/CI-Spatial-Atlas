@@ -235,7 +235,9 @@ export function Presenter({
     // Opening resolves from `initialSceneId`; a deck edited under a live
     // presentation keeps the reader on the scene they are reading rather than
     // on the slot it used to occupy. `reconcileCursor` owns the interlock.
-    const next = reconcileCursor({ deck, deckKey, seenKey, open, wasOpen, cursor, initialSceneId });
+    const found = reconcileCursor({ deck, deckKey, seenKey, open, wasOpen, cursor, initialSceneId });
+    // From the last scene a guided journey has nowhere to go, so it starts over.
+    const next = open && !wasOpen && autoAdvance && found.index === count - 1 ? deckCursor(deck, 0) : found;
     if (!sameCursor(next, cursor)) setCursor(next);
     if (open && !wasOpen && contentsOpen) setContentsOpen(false);
   }
