@@ -386,7 +386,6 @@
   .cmdk-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 3px 10px; }
   .cmdk-ico { grid-row: 1 / 3; align-self: center; }
   .cmdk-label, .cmdk-sub { grid-column: 2; margin-left: 0; line-height: 1.25; white-space: normal; }
-  .pr-layout-card-left .pr-card, .pr-layout-card-right .pr-card { max-height: min(44dvh, 360px); }
   .pr-contents-btn span { display: inline; }
 }
 @media (max-width: 355px) {
@@ -458,14 +457,16 @@
 .atlas-app .lay-row .lay-label { padding-right: 28px; }
 
 .atlas-presenter .pr-card .pr-title { font: 700 23px/1.2 var(--font-sans); letter-spacing: -.025em; }
+.atlas-presenter .pr-layout-fullscreen .pr-card .pr-title { font-size: clamp(26px, 4.2vw, 44px); }
 /* The controls keep clear of the map credits, which can wrap onto more lines. */
 .atlas-presenter { --pr-bar-clear: calc(var(--atlas-deck-bottom) + var(--pr-bar-h) + var(--pr-gutter)); }
 .atlas-presenter .pr-bar { bottom: calc(var(--atlas-deck-bottom) + 2px); }
-.atlas-presenter .pr-card { background: var(--atlas-glass); }
 .atlas-presenter .pr-contents-btn span { display: inline; }
 @media (max-width: 720px) {
-  .atlas-presenter .pr-card { bottom: auto; max-height: min(43dvh, 344px); }
+  .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right, .pr-layout-split) .pr-card { max-height: min(43dvh, 344px); }
+  .atlas-presenter .pr-layout-card-bottom .pr-card { max-height: calc(50dvh - var(--pr-bar-clear) - 24px); }
   .atlas-presenter .pr-card .pr-card-img { height: clamp(80px, 15vh, 132px); }
+  .atlas-presenter .pr-layout-card-bottom .pr-card-img { width: 30%; height: auto; }
   .atlas-presenter .pr-card .pr-card-text { padding: 12px 16px 14px; gap: 9px; }
   .atlas-presenter .pr-card .pr-title { font-size: 22px; }
   .atlas-presenter .pr-md { font-size: 13px; line-height: 1.43; }
@@ -475,8 +476,22 @@
   .atlas-signature svg { filter: drop-shadow(0 1px 4px #070b0f); }
 }
 @media (max-height: 590px) and (min-width: 500px) {
-  .atlas-presenter .pr-card { max-width: 36vw; max-height: calc(100dvh - var(--pr-top) - var(--pr-bar-clear) - 6px); }
-  .atlas-presenter .pr-card .pr-card-img { height: 84px; }
+  /* A phone held sideways has no room for a band at the foot, so all three cards stand at a side. */
+  .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right, .pr-layout-card-bottom) .pr-card {
+    flex-direction: column; max-width: 36vw; max-height: calc(100dvh - var(--pr-top) - var(--pr-bar-clear) - 6px);
+  }
+  .atlas-presenter .pr-layout-card-right .pr-card { /* Below the exit control. */
+    left: auto; top: calc(62px + var(--atlas-inset-top)); max-height: calc(100dvh - 68px - var(--atlas-inset-top) - var(--pr-bar-clear));
+  }
+  .atlas-presenter .pr-layout-split .pr-card {
+    inset: 0 auto var(--pr-bar-clear) 0; width: calc(36vw + var(--atlas-inset-left)); max-height: none;
+    padding: var(--atlas-inset-top) 0 0 var(--atlas-inset-left); border-width: 0 1px 1px 0; border-radius: 0;
+  }
+  .atlas-presenter .pr-layout-split .pr-card-text { padding-bottom: 16px; }
+  .atlas-presenter .pr-layout-fullscreen .pr-card {
+    width: min(720px, 100% - 2 * (var(--pr-right) + 52px)); max-height: calc(100% - var(--pr-bar-clear) - var(--pr-gutter) * 2);
+  }
+  .atlas-presenter .pr-slide .pr-card .pr-card-img { width: 100%; height: 84px; }
 }
 @media (max-width: 355px) {
   .route-intro > span { font-size: 11px; }
@@ -658,9 +673,8 @@
 .atlas-presenter .pr-position { padding-inline: 4px; font: 600 12px var(--font-sans); font-variant-numeric: tabular-nums; }
 .atlas-presenter .pr-contents { bottom: var(--pr-bar-clear); max-height: calc(100dvh - 60px - var(--pr-bar-clear) - var(--atlas-inset-top)); }
 @media (max-width: 720px) {
-  .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right) .pr-card { top: calc(10px + var(--atlas-inset-top)); }
   .atlas-presenter .pr-exit { top: calc(16px + var(--atlas-inset-top)); right: calc(15px + var(--atlas-inset-right)); }
-  .atlas-presenter .pr-card:not(:has(img)) .pr-card-head { padding-right: 38px; }
+  .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right, .pr-layout-split) .pr-card:not(:has(img)) .pr-card-head { padding-right: 38px; }
 }
 
 /* In their native look, date and time fields get a width of WebKit's own on an iPhone, over the

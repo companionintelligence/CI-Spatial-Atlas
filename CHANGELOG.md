@@ -54,6 +54,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The scrapbook that you make from a linked story stays with that link.
 - A scene made from a memory has its pin at that place. It could be thousands of kilometers away.
 - A very long scene text no longer stops the guided journey.
+- Every layout of a scene fits every screen. On phones the cards of "Card below" and "Split" lay under the clock, and on all devices a box cut off the words of a full-screen scene.
 - The name of a journey has the dates of its cards. An evening in California counted as the next day.
 - You type the "Moment" of a scene in the local time of its place, and the field says which time that is. It used the clock of your device.
 

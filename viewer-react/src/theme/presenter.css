@@ -224,35 +224,35 @@
 }
 .pr-layout-fullscreen .pr-card {
   position: relative;
-  width: min(720px, 82vw);
+  width: min(720px, 100% - 2 * (var(--pr-right) + 52px)); /* Clear of the exit control. */
   max-height: calc(100% - var(--pr-bar-clear) - var(--pr-gutter) * 2);
   margin-bottom: var(--pr-bar-clear);
   /* The scrim is already doing the work; a second glass panel on top of it
      just adds edges. */
-  background: transparent; border: 0; box-shadow: none; backdrop-filter: none;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none;
 }
-.pr-layout-fullscreen .pr-card-text { padding: 0; gap: 16px; }
+.pr-layout-fullscreen .pr-card-text { padding: 4px; gap: 16px; }
 .pr-layout-fullscreen .pr-title { font-size: clamp(26px, 4.2vw, 44px); letter-spacing: -1px; }
 .pr-layout-fullscreen .pr-eyebrow { font-size: 12px; }
 .pr-layout-fullscreen .pr-md { font-size: 16px; line-height: 1.65; color: var(--atlas-fg-hi); }
 .pr-layout-fullscreen .pr-md p { max-width: 62ch; }
 
 /* ---- Layout: split -------------------------------------------------------
- * Half document, half world: a solid, full-height narrative column with the
- * globe live beside it. Distinct from card-left in that it is opaque and
- * reaches both edges, so a long piece of prose has somewhere to go.
+ * Half document, half world: a solid narrative column with the globe live
+ * beside it. Distinct from card-left in that it reaches the edges, so a long
+ * piece of prose has somewhere to go. It ends above the map's credit, which
+ * has to stay in sight.
  * ------------------------------------------------------------------------- */
 .pr-layout-split .pr-card {
-  position: absolute; left: 0; top: 0; bottom: 0;
+  position: absolute; left: 0; top: 0; bottom: var(--atlas-deck-bottom, 0px);
   width: calc(min(460px, 42vw) + var(--atlas-inset-left));
   padding: var(--atlas-inset-top) 0 0 var(--atlas-inset-left);
   border-radius: 0; border: 0; border-right: 1px solid var(--atlas-line-2);
-  background: linear-gradient(180deg, var(--atlas-bg-2), var(--atlas-bg));
   backdrop-filter: none;
 }
 .pr-layout-split .pr-card-img { height: 210px; }
 /* The control bar floats over the stage; keep the last paragraph clear of it. */
-.pr-layout-split .pr-card-text { padding: 20px 22px var(--pr-bar-clear); }
+.pr-layout-split .pr-card-text { padding: 20px 22px calc(var(--pr-bar-h) + var(--pr-gutter) * 2); }
 
 /* ---- Narration ----------------------------------------------------------- */
 .pr-audio { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 2px; }
@@ -396,26 +396,22 @@
 }
 
 /* ---- Small screens -------------------------------------------------------
- * Every side-docked layout collapses to the same bottom sheet. A 380px card
- * beside a 390px phone is a card *instead of* the globe, and `split` at 42vw
- * is a 164px column — a two-word line length. One shape, full width, with the
- * globe still visible above it.
+ * A 380px card beside a 390px phone is a card *instead of* the globe, and
+ * `split` at 42vw is a 164px column — a two-word line length. Both become one
+ * card across the top, and `card-bottom` stays a band at the foot. The scene's
+ * place is in the middle of the screen and in sight in either case.
  * ------------------------------------------------------------------------- */
 @media (max-width: 720px) {
   .atlas-presenter { --pr-gutter: 8px; }
   .pr-layout-card-left .pr-card,
   .pr-layout-card-right .pr-card,
-  .pr-layout-card-bottom .pr-card,
   .pr-layout-split .pr-card {
-    position: absolute; inset: auto var(--pr-right) var(--pr-bar-clear) var(--pr-left);
-    width: auto; top: auto; max-height: 46vh; padding: 0;
-    flex-direction: column; border-radius: 16px;
+    inset: calc(10px + var(--atlas-inset-top)) var(--pr-right) auto var(--pr-left);
+    width: auto; padding: 0; border-radius: 16px;
     border: 1px solid var(--atlas-line-2);
   }
-  .pr-layout-card-bottom .pr-card-img,
-  .pr-layout-split .pr-card-img { width: 100%; height: 130px; }
-  .pr-layout-split .pr-card-text { padding: 14px 16px 16px; }
-  .pr-layout-fullscreen .pr-card { width: calc(100% - 32px); }
+  /* Below the exit control, which takes the first 56px. */
+  .pr-layout-fullscreen .pr-card { width: calc(100% - 32px); max-height: calc(100% - var(--pr-bar-clear) - 112px); }
   .pr-contents { left: var(--pr-left); right: var(--pr-right); width: auto; }
   .pr-bar { left: var(--pr-left); right: var(--pr-right); transform: none; justify-content: center; }
   .pr-contents-btn span { display: none; }
