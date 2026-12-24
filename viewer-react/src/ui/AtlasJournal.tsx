@@ -20,7 +20,7 @@ function Thumbnail({ memory }: { memory: AtlasMemory }) {
   return mediaVideo(memory) ? <PlayIcon/> : src ? <CameraIcon/> : <PinIcon/>;
 }
 
-export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPlace, onClose, onPlay, onMedia, sample, story }: {
+export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPlace, onClose, onPlay, onMedia, sample, loading, story }: {
   story: Story;
   memories: AtlasMemory[];
   /** What the map holds besides memories: mostly lines, areas and tracks from a file. */
@@ -32,6 +32,8 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
   onClose: () => void;
   onPlay: () => void;
   sample: boolean;
+  /** The files that this device keeps are not back yet. */
+  loading?: boolean;
 }) {
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<View>(() => places.length && !memories.some(canLocate) ? 'Places' : 'Moments');
@@ -116,7 +118,8 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
           </button>)}
       </div>}
       {!count && <p className="sb-empty">{
-        underPlaces ? (ordered.length ? 'No memory matches.' : 'There are no memories on this map.')
+        loading && !ordered.length && !places.length ? 'Loading your files…'
+        : underPlaces ? (ordered.length ? 'No memory matches.' : 'There are no memories on this map.')
         : !ordered.length && !places.length ? 'No moments with a location in this view.'
         : view === 'Media' ? 'No photos or videos match this view.' : 'No matches. Try a place or year.'}</p>}
       {!count && underPlaces && <button type="button" className="journal-more" onClick={() => { setView('Places'); reset(); }}>
