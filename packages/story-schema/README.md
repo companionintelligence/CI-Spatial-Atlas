@@ -34,16 +34,23 @@ test suite.
   correctly), and — the part Google Earth handles badly — `TimeStamp`,
   `TimeSpan`, `gx:Track` and `gx:MultiTrack` (one track for each part), all
   landing on `Item.time` / `track.path` so an import drives the Atlas clock.
-  KMZ is detected and rejected with a clear error rather than unzipped.
+  KMZ is refused with a clear error; the viewer unzips it first
+  (`viewer-react/src/interop/kmz.ts`).
 - **`gpx.ts`** — `gpxToStory` / `gpxToItems`: waypoints, routes and tracks of a
   GPX 1.0 or 1.1 file, with their times and heights.
+- **`mapFile.ts`** — what these three readers share. `pointAt` takes only
+  degrees, brings longitudes into ±180 and leaves out heights that no place
+  has. `dateIn` gives ISO 8601 that every browser reads, and nothing where a
+  program knew no date. `decodeText` reads UTF-8, UTF-16 and the encoding that
+  an XML file names.
 - **`plainText.ts`** — `plainText(text, isHtml?)`: the words of a description.
   KML, GPX and GeoJSON files often hold HTML there; the parsers above keep its
   words, line breaks and link addresses, and nothing that a page could run.
 - **`kml-export.ts`** — `storyToKml(story)`: a KML 2.2 document covering
-  points, lines, polygons and tracks, with times and styles. Google Earth reads
-  a description as HTML, so words like `<this>` are written so that they stay
-  words.
+  points, lines, polygons and tracks, with times and styles. A day stays a day,
+  an open time span stays open, and a time without a date is left out. Google
+  Earth reads a description as HTML, so words like `<this>` are written so that
+  they stay words.
 
   Import and export both go through the **model**, never through renderer
   entities: content that lands in `Story` is exportable, collectable, and drawn
@@ -53,6 +60,11 @@ test suite.
   CI-Server Companion Memory → canonical `MediaItem[]` (ported from CI-Earth-2's
   live PR #8 integration — the only working Memory wiring across either build).
 - **`validate.ts`** — `validateStory`, `assertStory`.
+
+A time can be a day, a month or a year (`2024-05-01`, `2024-05`, `2024`), and
+Atlas shows just that. `0001-01-01`, `0000-01-01`, `-000001-11-30` and
+`9999-12-31` mean that there is no date. A year before 0 or after 9999 needs a
+sign and six digits, such as `-000044-03-15` for 45 BC.
 
 ## Use
 

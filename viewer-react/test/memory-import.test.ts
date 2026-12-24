@@ -220,6 +220,12 @@ describe('import: places', () => {
         photoEvent(2, {
           location: { id: 'p-ghost', name: 'Ghost Cafe', placeKind: 'venue' },
           locationCoordinates: { type: 'Point', coordinates: [-122.2, 37.6] },
+          startTime: '2019-06-09T20:00:00.000Z',
+        }),
+        photoEvent(3, {
+          location: { id: 'p-ghost', name: 'Ghost Cafe', placeKind: 'venue' },
+          locationCoordinates: { type: 'Point', coordinates: [-122.3, 37.7] },
+          startTime: '0001-01-01T00:00:00.000Z', // a program that knew no date
         }),
       ],
     });
@@ -228,8 +234,9 @@ describe('import: places', () => {
 
     const ghost = r.places.find((p) => p.id === 'p-ghost');
     expect(ghost?.name).toBe('Ghost Cafe');
-    expect(ghost?.visitStats.visitCount).toBe(2);
-    expect(ghost?.longitude).toBeCloseTo(-122.3); // centroid of the two visits
+    expect(ghost?.visitStats).toMatchObject({ visitCount: 3, lastVisitAt: '2019-06-09T20:00:00.000Z' });
+    expect(ghost?.visitStats.firstVisitAt).toMatch(/^2019-/);
+    expect(ghost?.longitude).toBeCloseTo(-122.3); // centroid of the visits
     expect(ghost?.latitude).toBeCloseTo(37.7);
   });
 
@@ -257,6 +264,27 @@ describe('import: places', () => {
 
     const named = nameUnplacedMemories(joined, r.places);
     expect(named[0]?.place).toBe('Adler Theater');
+  });
+});
+
+describe('import: a zero where a program knew no date', () => {
+  it('is no end of a stay', async () => {
+    const stay = (i: number, endTime: string) => markerEvent(i, { startTime: '2024-05-01T10:00:00Z', endTime });
+    mem = await startFakeMemory({ events: [stay(1, '0001-01-01T00:00:00Z'), stay(2, '9999-12-31T23:59:59Z'), stay(3, '2024-05-01T11:00:00Z')] });
+
+    const { story } = await importFromMemory({ url: mem.url });
+
+    expect(story.items!.map((item) => [item.id, (item as { durationMinutes?: number }).durationMinutes]).sort())
+      .toEqual([['mem:m1', undefined], ['mem:m2', undefined], ['mem:m3', 60]]);
+  });
+
+  it('leaves the clock at today when there is no other date', async () => {
+    mem = await startFakeMemory({ events: [markerEvent(1, { startTime: '0001-01-01T00:00:00Z' })] });
+
+    const { story } = await importFromMemory({ url: mem.url });
+
+    expect(story.items).toHaveLength(1);
+    expect(Math.abs(Date.now() - deriveModel(story).timeline.startMs)).toBeLessThan(60_000);
   });
 });
 

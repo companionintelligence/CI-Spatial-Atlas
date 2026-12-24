@@ -2,6 +2,7 @@
  * The KML document inside a KMZ, which is a ZIP archive of the document and its pictures. Atlas
  * reads the places. The pictures stay behind, as they do for a KML file that links to them.
  */
+import { decodeText } from '@companion-atlas/story';
 
 /** Far more than a map anyone can read, and few enough to hold in memory. A small archive can
  *  unpack to any size, and one may have come from a stranger's message. */
@@ -11,8 +12,7 @@ const DIRECTORY_END = 0x06054b50;
 const DIRECTORY_ENTRY = 0x02014b50;
 
 /** The KML text of a KMZ. Throws a message for the person who opened it. */
-export async function kmlFromKmz(archive: Blob, maxBytes = MAX_KML_BYTES): Promise<string> {
-  const bytes = new Uint8Array(await archive.arrayBuffer());
+export async function kmlFromKmz(bytes: Uint8Array<ArrayBuffer>, maxBytes = MAX_KML_BYTES): Promise<string> {
   const entry = findKml(bytes);
   if (!entry) throw new Error('This KMZ file is damaged, or it has no map in it.');
   const packed = new Blob([bytes.slice(entry.start, entry.start + entry.size)]).stream();
@@ -54,21 +54,20 @@ function findKml(bytes: Uint8Array): { start: number; size: number; deflated: bo
   }
 }
 
-async function readText(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
-  const decoder = new TextDecoder();
+async function readText(stream: ReadableStream<Uint8Array<ArrayBuffer>>, maxBytes: number): Promise<string> {
   const reader = stream.getReader();
-  let text = '';
+  const parts: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read().catch(() => {
       throw new Error('This KMZ file is damaged. Download it again, then import it.');
     });
-    if (done) return text + decoder.decode();
+    if (done) return decodeText(await new Blob(parts).arrayBuffer());
     size += value.length;
     if (size > maxBytes) {
       await reader.cancel();
       throw new Error('The map in this KMZ file is too large to open.');
     }
-    text += decoder.decode(value, { stream: true });
+    parts.push(value);
   }
 }

@@ -17,18 +17,20 @@
  * (`server/src/connectors.ts`) does the transport with a Portal OIDC bearer.
  */
 import { STORY_SCHEMA_ID, type GeoPoint, type Item, type MediaItem, type Story } from './schema.js';
-import { loadStory, storyEntities, timelineBounds } from './normalize.js';
+import { pointAt } from './mapFile.js';
+import { instantMs, loadStory, storyEntities, timelineBounds } from './normalize.js';
 
 /** Located media memories, paginated newest-first for CI-Server's stable
- *  keyset cursor. `query:""` takes the server's "timed" path;
+ *  keyset cursor. `$query` searches for words, and without them the server
+ *  takes its "timed" path;
  *  `includeTypes:["event"]` + `hasLocation:true` restricts to located events
  *  (the MapView surface). Full-story callers reverse the collected pages after
  *  paging so the canonical Story remains chronological. */
 export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
-  query AtlasLocatedMedia($first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
+  query AtlasLocatedMedia($query: String = "", $first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
     search(
       input: {
-        query: ""
+        query: $query
         includeTypes: ["event"]
         # Left unfiltered by default (null == no filter, confirmed against a
         # live server). This used to hardcode
@@ -181,16 +183,8 @@ export function readGeoJsonPoint(value: unknown): GeoPoint | null {
   const coords = (value as { coordinates?: unknown }).coordinates;
   if (!Array.isArray(coords) || coords.length < 2) return null;
   const [lng, lat] = coords as unknown[];
-  if (
-    typeof lat !== 'number' ||
-    typeof lng !== 'number' ||
-    Number.isNaN(lat) ||
-    Number.isNaN(lng) ||
-    (lat === 0 && lng === 0)
-  ) {
-    return null;
-  }
-  return { lat, lon: lng };
+  if (typeof lat !== 'number' || typeof lng !== 'number' || (lat === 0 && lng === 0)) return null;
+  return pointAt(lat, lng) ?? null;
 }
 
 interface MemoryPlaceRef {
@@ -249,7 +243,8 @@ function eventDurationMinutes(node: MemoryEventNode): number | undefined {
   const minutes = node.durationMinutes;
   if (minutes != null) return Number.isFinite(minutes) && minutes >= 0 ? minutes : undefined;
   if (!hasRealTime(node) || !node.startTime || !node.endTime) return;
-  const elapsed = Date.parse(node.endTime) - Date.parse(node.startTime);
+  // The year 1 or 9999 stands for an end that nobody knows.
+  const elapsed = instantMs(node.endTime) - instantMs(node.startTime);
   return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed / 60_000 : undefined;
 }
 
@@ -365,7 +360,7 @@ export function memoryToStory(
     // (on the string branch `.at` is String.prototype.at, not a timestamp).
     ...markers.map((k) => (typeof k.time === 'object' && k.time ? k.time.at ?? k.time.start : k.time)),
   ]
-    .map((t) => (t ? Date.parse(t) : NaN))
+    .map((t) => (t ? instantMs(t) : NaN))
     .filter((n) => !Number.isNaN(n))
     .sort((a, b) => a - b);
   const timeline = times.length

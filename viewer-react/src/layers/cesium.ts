@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { toCartesians, toGeoPoint } from '../authoring/pick.js';
 import { guardRootTileStalls, watchTerrainFailure } from '../renderers/terrain.js';
 import { safeHref } from '../ui/safeUrl.js';
 import { catalogCredit } from './catalog.js';
@@ -381,6 +382,7 @@ export function createLayerScene(viewer: Cesium.Viewer, onFailed?: (ids: Readonl
           .then((ds) => {
             if (!alive() || record.cancelled) return;
             record.dataSource = ds;
+            mendLines(ds);
             ds.show = record.shown;
             applyVectorAppearance(ds, { ...layer, opacity: record.opacity });
             void viewer.dataSources.add(ds).then(() => {
@@ -561,6 +563,35 @@ async function loadDataSource(layer: AtlasLayer, viewer: Cesium.Viewer): Promise
         clampToGround: layer.options?.clampToGround === true,
       });
   }
+}
+
+/** Metres from the middle of the Earth. Nothing on a map is farther away. */
+const FARTHEST = 60_000_000;
+
+/** A line as Cesium can draw it: see `splitLongLegs`. Nearly every line is one already. */
+function drawable(path: Cesium.Cartesian3[] | undefined): Cesium.Cartesian3[] | undefined {
+  const { dot, magnitudeSquared } = Cesium.Cartesian3;
+  const real = path?.filter((p) => magnitudeSquared(p) < FARTHEST ** 2) ?? [];
+  if (real.some((p, i) => i > 0 && dot(real[i - 1]!, p) < 0)) return toCartesians(real.flatMap((p) => toGeoPoint(p) ?? []));
+  return real.length === path?.length ? path : real;
+}
+
+/** Cesium reads the file of a web map itself, and stops at some of the lines that a file can have. */
+function mendLines(ds: Cesium.DataSource): void {
+  const now = Cesium.JulianDate.now();
+  const mended = (positions: Cesium.Property): Cesium.Property => (positions.isConstant
+    ? new Cesium.ConstantProperty(drawable(positions.getValue(now)))
+    : new Cesium.CallbackProperty((time) => drawable(positions.getValue(time)), false));
+  const mend = ({ polyline, wall }: Cesium.Entity) => {
+    // Lines of the other kinds do not follow the shortest way.
+    const shortest = (polyline?.arcType?.getValue(now) ?? Cesium.ArcType.GEODESIC) === Cesium.ArcType.GEODESIC;
+    if (polyline?.positions && shortest) polyline.positions = mended(polyline.positions);
+    // A wall can have a list of heights beside its points.
+    if (wall?.positions && !wall.maximumHeights && !wall.minimumHeights) wall.positions = mended(wall.positions);
+  };
+  ds.entities.values.forEach(mend);
+  // What a KML file links to comes later.
+  ds.entities.collectionChanged.addEventListener((_, added) => { added.forEach(mend); });
 }
 
 /** Colour + opacity for a vector layer, re-applied whenever either changes. */

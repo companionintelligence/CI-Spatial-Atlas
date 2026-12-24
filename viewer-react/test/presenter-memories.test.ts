@@ -9,9 +9,13 @@
  * already solves the same problem for the globe by projecting located entities
  * into memories when a story has no scenes; `buildDeck` now does the same.
  */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { loadStory, type Story } from '@companion-atlas/story';
+import { deriveModel } from '../src/model/atlasModel.js';
+import { Presenter } from '../src/ui/Presenter.js';
 import { buildDeck, type DeckMemory } from '../src/ui/sceneDeck.js';
-import type { Story } from '@companion-atlas/story';
 
 const memoryStory = (): Story =>
   ({
@@ -71,6 +75,19 @@ describe('buildDeck with no authored scenes', () => {
   it('carries the narrative through as the slide body', () => {
     const deck = buildDeck(memoryStory(), { memories: MEMORIES });
     expect(deck.find((s) => s.id === 'm-b')?.summary).toContain('light went orange');
+  });
+
+  it('dates a slide like the card of its memory, without an hour that nobody knows', () => {
+    const position = { lat: 37.77, lon: -122.42 };
+    const map = loadStory({
+      schema: 'companion.atlas/story@1', id: 'map', title: 'Map', scenes: [],
+      items: ['0079-08-24', '2024-05-01', '2024-06', '2024-07-03T03:00:00Z'].map((time) => ({ id: time, title: time, type: 'marker', time, position })),
+    });
+    const { memories } = deriveModel(map);
+    const deck = buildDeck(map, { memories });
+    expect(deck.map((s) => s.when)).toEqual(memories.map((m) => ({ date: m.whenDate, time: m.whenTime })));
+    expect(deck[1]!.when).toEqual({ date: 'May 1, 2024', time: 'Time estimated' });
+    expect(deck.map((s) => s.timeMs)).toEqual(memories.map((m) => m.timeMs));
   });
 
   it('is empty when there is nothing to present at all', () => {
@@ -143,5 +160,26 @@ describe("the journey over someone's own map of several files", () => {
     const authored = [{ id: 'mine', title: 'Mine' }] as unknown as Story['scenes'];
     const deck = buildDeck(map, { memories, authored });
     expect(deck.map((s) => [s.id, s.framed])).toEqual([['mine', true]]);
+  });
+});
+
+describe('a map with very many places', () => {
+  const COUNT = 3_000;
+
+  it('is looked through once for the pictures, and not once for each slide', () => {
+    let looks = 0;
+    const media = Array.from({ length: COUNT }, (_, i) => ({
+      get id() { looks++; return `p${i}`; }, kind: 'image', uri: `https://example.test/${i}.jpg`,
+    }));
+    const memories = media.map((_, i): DeckMemory =>
+      ({ id: `p${i}`, title: `Place ${i}`, timeMs: i * 60_000, lat: 1, lon: i / 100, media: { url: 'x' } }));
+    const deck = buildDeck({ ...memoryStory(), media } as unknown as Story, { memories });
+    expect(deck[COUNT - 1]!.backgroundUrl).toBe(`https://example.test/${COUNT - 1}.jpg`);
+    expect(looks).toBeLessThanOrEqual(COUNT * 2);
+  });
+
+  it('costs nothing while nobody presents it', () => {
+    const untouched = new Proxy({} as Story, { get: (_, key) => { throw new Error(`read ${String(key)}`); } });
+    expect(renderToStaticMarkup(createElement(Presenter, { story: untouched, open: false, onExit: () => {} }))).toBe('');
   });
 });

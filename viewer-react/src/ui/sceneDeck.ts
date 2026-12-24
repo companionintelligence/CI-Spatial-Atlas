@@ -1,4 +1,5 @@
 import { civilTime, photoZone } from '../model/civilTime.js';
+import { reachable } from '../authoring/camera.js';
 /**
  * The presentation deck: everything about stepping through `story.scenes[]`
  * that is not React.
@@ -14,7 +15,10 @@ import { civilTime, photoZone } from '../model/civilTime.js';
  * produces and owns no rules of its own.
  */
 import {
+  dayOnly,
+  dayOnlyName,
   normalizeCamera,
+  resolveInstant,
   sceneHighlightIds,
   sceneNarrative,
   type Camera,
@@ -156,14 +160,10 @@ export interface DeckSlide {
  *  photo, so a story that mixes the two does not look like two apps. */
 const TINTS = 5;
 
-type TimeLike = string | { at?: string; start?: string; end?: string; stop?: string } | undefined;
-
 /** A scene's instant in epoch ms, or null when it has no parseable time. */
-export function sceneTimeMs(time: TimeLike): number | null {
-  const iso = typeof time === 'string' ? time : (time?.at ?? time?.start);
-  if (!iso) return null;
-  const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? null : ms;
+export function sceneTimeMs(time: Scene['time'], lon?: number): number | null {
+  const ms = resolveInstant(time, lon);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /** Collapse either camera spelling into a pose with a guaranteed lon/lat. */
@@ -174,11 +174,11 @@ export function slideCamera(camera: Camera | undefined): SlideCamera | null {
   return {
     lon: loc.lon,
     lat: loc.lat,
-    height: loc.height,
+    height: reachable(loc.height),
     heading: c!.heading,
     pitch: c!.pitch,
     roll: c!.roll,
-    range: c!.range,
+    range: reachable(c!.range),
   };
 }
 
@@ -197,33 +197,39 @@ export function slideCamera(camera: Camera | undefined): SlideCamera | null {
  * looks intentional.
  */
 export function sceneBackground(story: Story, scene: Scene): string | undefined {
-  const ids = new Set(sceneHighlightIds(scene));
+  return backgroundsOf(story)(scene);
+}
 
+/** One look through the story for all slides of a deck: a map can hold many thousands of places. */
+function backgroundsOf(story: Story): (scene: Scene) => string | undefined {
+  const stills = new Map<string, { place: number; urls: (string | undefined)[] }[]>();
+  let place = 0;
+  const add = (id: string, ...urls: (string | undefined)[]) => {
+    const same = stills.get(id);
+    const still = { place: place++, urls };
+    if (same) same.push(still);
+    else stills.set(id, [still]);
+  };
   for (const item of story.items ?? []) {
-    if (!ids.has(item.id)) continue;
-    if (item.type !== 'photo' && item.type !== 'video') continue;
     // A video's poster is a still; its `url` is not something an <img> shows.
-    const candidate = item.type === 'photo' ? item.media?.url : undefined;
-    for (const u of [candidate, item.media?.posterUrl, item.media?.thumbnailUrl]) {
-      const src = loadablePhoto(u);
-      if (src) return src;
-    }
+    if (item.type === 'photo') add(item.id, item.media?.url, item.media?.posterUrl, item.media?.thumbnailUrl);
+    if (item.type === 'video') add(item.id, item.media?.posterUrl, item.media?.thumbnailUrl);
   }
-
   for (const m of story.media ?? []) {
-    if (!ids.has(m.id)) continue;
-    if (m.kind === 'video' || m.kind === 'audio') {
-      const src = loadablePhoto(m.thumbnailUri);
-      if (src) return src;
-      continue;
-    }
-    for (const u of [m.uri, m.thumbnailUri]) {
-      const src = loadablePhoto(u);
-      if (src) return src;
-    }
+    if (m.kind === 'video' || m.kind === 'audio') add(m.id, m.thumbnailUri);
+    else add(m.id, m.uri, m.thumbnailUri);
   }
+  const cover = loadablePhoto(story.cover);
 
-  return loadablePhoto(story.cover);
+  return (scene) => {
+    // The one that comes first in the story, in whatever order the scene names them.
+    const own = sceneHighlightIds(scene).flatMap((id) => stills.get(id) ?? []).sort((a, b) => a.place - b.place);
+    for (const url of own.flatMap(({ urls }) => urls)) {
+      const src = loadablePhoto(url);
+      if (src) return src;
+    }
+    return cover;
+  };
 }
 
 /**
@@ -251,6 +257,9 @@ export interface DeckMemory {
   title: string;
   narrative?: string;
   timeMs: number;
+  /** Nobody knows the hour, and without `day` not even the date. */
+  timeEstimated?: boolean;
+  day?: string;
   lat?: number;
   lon?: number;
   place?: string;
@@ -302,7 +311,8 @@ function scenesFromMemories(memories: readonly DeckMemory[]): Scene[] {
       id: m.id,
       title: m.title,
       narrative: m.narrative,
-      time: new Date(m.timeMs).toISOString(),
+      time: (m.timeEstimated && m.day) || new Date(m.timeMs).toISOString(),
+      timeEstimated: m.timeEstimated,
       // card-left keeps the globe visible beside the text. A projected memory
       // has a place worth looking at; fullscreen would hide it.
       layout: 'card-left' as const,
@@ -414,10 +424,11 @@ export function deckScenes(
 export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[] {
   const { scenes, source } = deckScenes(story, opts);
   const own = new Set(source === 'authored' ? scenes : story.scenes);
+  const background = backgroundsOf(story);
   return scenes.map((scene, index) => {
     const body = parseMarkdown(sceneNarrative(scene));
-    const timeMs = sceneTimeMs(scene.time as TimeLike);
     const camera = slideCamera(scene.camera);
+    const timeMs = sceneTimeMs(scene.time, camera?.lon);
     return {
       scene,
       id: scene.id,
@@ -426,10 +437,10 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
       body,
       summary: plainText(body, 110),
       layout: sceneLayout(scene),
-      backgroundUrl: sceneBackground(story, scene),
+      backgroundUrl: background(scene),
       tintClass: `pr-tint-${index % TINTS}`,
       timeMs,
-      when: timeMs == null ? null : whenLabel(timeMs, camera?.lon, camera?.lat),
+      when: timeMs == null ? null : whenLabel(scene, timeMs, camera),
       camera,
       framed: own.has(scene),
       transition: sceneTransition(scene, opts.reduceMotion),
@@ -438,11 +449,15 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
   });
 }
 
-// Use the same civil clock for a presented photo as its map card.
-export function whenLabel(ms: number, lon?: number, lat?: number): { date: string; time: string } {
-  const zone = photoZone(lat, lon);
-  const s = zone ? civilTime(ms, zone) : solarLocal(ms, lon);
-  return { date: s.whenDate, time: s.whenTime };
+// Use the same civil clock for a presented photo as its map card, and like there no hour that nobody knows.
+export function whenLabel(scene: Scene, ms: number, camera: SlideCamera | null): { date: string; time: string } {
+  const day = dayOnly(scene.time);
+  const zone = photoZone(camera?.lat, camera?.lon);
+  const s = zone ? civilTime(ms, zone) : solarLocal(ms, camera?.lon);
+  return {
+    date: day ? dayOnlyName(day) : s.whenDate,
+    time: day || scene.timeEstimated ? 'Time estimated' : s.whenTime,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@
  * valid `{errors:[…]}` body, an unknown field failing the whole query).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadStory, type Story } from '@companion-atlas/story';
+import { loadStory, type Item, type Story } from '@companion-atlas/story';
 import { resetMemoryCapabilities, type MemoryImport } from '../src/memory/import.js';
 import type { MemoryExportResult } from '../src/memory/export.js';
 import {
@@ -35,6 +35,7 @@ import {
   markerEvent,
   photoEvent,
   startFakeMemory,
+  type FakeEvent,
   type FakeMemoryServer,
 } from './memory-server.js';
 
@@ -58,21 +59,18 @@ afterEach(async () => { await mem?.close(); });
 // ---------------------------------------------------------------------------
 
 describe('parseMemoryFilter', () => {
-  it('makes the end date inclusive of its own day', () => {
+  it('covers the first and the last day everywhere on Earth', () => {
     // The bug this exists for: `endTime: "2019-06-30"` compares against
     // midnight, so a trip's last day silently falls outside the window the user
     // typed and they conclude the filter is broken.
     const { filter, problems } = parseMemoryFilter(draft({ start: '2019-06-01', end: '2019-06-30' }));
     expect(problems).toEqual([]);
-    expect(filter.start).toBe('2019-06-01T00:00:00.000Z');
-    expect(filter.end).toBe('2019-06-30T23:59:59.999Z');
+    expect(filter.start).toBe('2019-05-31T10:00:00.000Z'); // June 1 begins in Kiribati
+    expect(filter.end).toBe('2019-07-01T11:59:59.999Z'); // June 30 ends on Baker Island
   });
 
-  it('anchors the window in UTC, not the browser timezone', () => {
-    // Converting through local time would shift the window by the viewer's
-    // offset — a different window for every user, none of them the typed one.
-    const { filter } = parseMemoryFilter(draft({ start: '2019-06-01' }));
-    expect(filter.start).toMatch(/Z$/);
+  it('refuses a year that is none', () => {
+    expect(parseMemoryFilter(draft({ end: '20190-06-01' })).problems).toEqual(['The end date is not a date.']);
   });
 
   it('refuses a start after its end', () => {
@@ -142,14 +140,14 @@ describe('importFilteredMemory', () => {
     mem = await startFakeMemory({ events });
     const outcome = await importFilteredMemory(
       { url: mem.url },
-      draft({ start: '2019-06-01', end: '2019-06-30', west: '-180', south: '-90', east: '180', north: '90' }),
+      draft({ start: '2019-05-31', end: '2019-06-30', west: '-180', south: '-90', east: '180', north: '90' }),
     );
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
 
     const first = mem.searches[0]!;
-    expect(first.startTime).toBe('2019-06-01T00:00:00.000Z');
-    expect(first.endTime).toBe('2019-06-30T23:59:59.999Z');
+    expect(first.startTime).toBe('2019-05-30T10:00:00.000Z');
+    expect(first.endTime).toBe('2019-07-01T11:59:59.999Z');
     expect(first.bbox).toEqual([-180, -90, 180, 90]);
     // 150 rows past a server-side clamp of 100 is the regression `fetchMemoryStory`
     // had: without paging, the second half of the archive simply never arrives.
@@ -169,6 +167,44 @@ describe('importFilteredMemory', () => {
       draft({ start: '2019-06-01', end: '2019-06-30' }),
     );
     expect(outcome.ok && outcome.result.stats.media).toBe(1);
+  });
+
+  it('goes by the days on the cards, at the place of each memory', async () => {
+    const california = { type: 'Point' as const, coordinates: [-122.42, 37.77] as [number, number] };
+    const tokyo = { type: 'Point' as const, coordinates: [139.76, 35.68] as [number, number] };
+    const saved = (id: string, ...times: string[]): Partial<FakeEvent> => ({
+      sourceSystem: 'companion-atlas', eventType: 'atlas-story', startTime: times[0], mediaContentType: null,
+      metadata: { story: loadStory({
+        schema: 'companion.atlas/story@1', id, title: id, scenes: times.map((time) => ({ id: time, time, camera: { lon: -122.42, lat: 37.77 } })),
+      }) },
+    });
+    const way = [{ lat: 37.77, lon: -122.42 }, { lat: 37.8, lon: -122.4 }];
+    const drawing = (i: number, item: Item) => markerEvent(i, {
+      sourceSystem: 'companion-atlas', eventType: 'atlas-media', sourceId: `drawing:${item.id}`, startTime: '2026-06-04T10:00:00Z',
+      locationCoordinates: california, metadata: { atlas: 'media', item },
+    });
+    mem = await startFakeMemory({
+      events: [
+        photoEvent(1, { title: 'Night before', startTime: '2026-06-01T03:00:00Z', locationCoordinates: california }),
+        photoEvent(2, { title: 'First breakfast', startTime: '2026-05-31T22:30:00Z', locationCoordinates: tokyo }),
+        photoEvent(3, { title: 'Last dinner', startTime: '2026-06-04T03:00:00Z', locationCoordinates: california }),
+        markerEvent(4, { title: 'Morning after', startTime: '2026-06-03T23:00:00Z', locationCoordinates: tokyo }),
+        photoEvent(5, saved('The last evening and the next', '2026-06-04T03:30:00Z', '2026-06-05T03:30:00Z')),
+        photoEvent(6, saved('The evening before', '2026-06-01T03:30:00Z')),
+        drawing(7, { id: 'walk', type: 'track', title: 'Last walk', path: [{ time: '2026-06-04T03:00:00Z', lat: 37.77, lon: -122.42 }] }),
+        drawing(8, { id: 'walk-after', type: 'track', title: 'Walk after', path: [{ time: '2026-06-04T10:00:00Z', lat: 37.77, lon: -122.42 }] }),
+        drawing(9, { id: 'way', type: 'line', title: 'Last way', time: '2026-06-04T03:00:00Z', positions: way }),
+        drawing(10, { id: 'way-after', type: 'line', title: 'Way after', time: '2026-06-04', positions: way }),
+        drawing(11, { id: 'plan', type: 'line', title: 'Way without a date', positions: way }),
+      ],
+    });
+    const outcome = await importFilteredMemory({ url: mem.url }, draft({ start: '2026-06-01', end: '2026-06-03' }));
+    if (!outcome.ok) throw new Error(outcome.problems.join());
+    const { story, stories, stats } = outcome.result;
+    expect(story.media!.map((m) => m.caption).sort()).toEqual(['First breakfast', 'Last dinner']);
+    expect(story.items!.map((item) => item.title).sort()).toEqual(['Last walk', 'Last way', 'Way without a date']);
+    expect(stories.map((s) => s.title)).toEqual(['The last evening and the next']);
+    expect(stats).toMatchObject({ media: 2, markers: 3, stories: 1 });
   });
 
   it('reports every phase as it goes, with counts', async () => {

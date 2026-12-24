@@ -61,22 +61,23 @@ describe('the pins of a file', () => {
 });
 
 describe('the names beside the pins', () => {
-  /** Puts every pin where the test wants it on a screen of 400 x 300. A name is 60 pixels wide. */
-  function screen(spots: Record<string, [x: number, y: number]>, chosen: string | null = null) {
+  /** Puts every pin where the test wants it on a screen of 400 x 300, and higher up with an elevation. A name is 60 pixels wide. */
+  function screen(spots: Record<string, [x: number, y: number]>, chosen: string | null = null, elevations: Record<string, number> = {}) {
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ measureText: () => ({ width: 44 }) }) }) });
     const ids = Object.keys(spots);
-    const places = ids.map((id, i) => place(id, {}, i / 1000));
+    const places = ids.map((id, i) => place(id, { position: { lat: 0, lon: i / 1000, height: elevations[id] } } as Partial<Item>, i / 1000));
     const state = { chosen };
     const camera = {
       positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 20_000), positionCartographic: new Cesium.Cartographic(0, 0, 20_000),
       viewMatrix: Cesium.Matrix4.clone(Cesium.Matrix4.IDENTITY), frustum: { projectionMatrix: Cesium.Matrix4.IDENTITY },
     };
     const scene = {
-      mode: Cesium.SceneMode.SCENE3D, camera, canvas: { clientWidth: 400, clientHeight: 300 },
-      cartesianToCanvasCoordinates: vi.fn((position: Cesium.Cartesian3, result: Cesium.Cartesian2) => {
-        const lon = Cesium.Math.toDegrees(Cesium.Cartographic.fromCartesian(position).longitude);
-        const [x, y] = spots[ids[Math.round(lon * 1000)]!]!;
-        return Cesium.Cartesian2.fromElements(x, y, result);
+      mode: Cesium.SceneMode.SCENE3D as Cesium.SceneMode, camera, canvas: { clientWidth: 400, clientHeight: 300 },
+      globe: { show: true, terrainProvider: new Cesium.EllipsoidTerrainProvider() as Cesium.TerrainProvider },
+      cartesianToCanvasCoordinates: vi.fn((position: Cesium.Cartesian3, result: Cesium.Cartesian2): Cesium.Cartesian2 | undefined => {
+        const { longitude, height } = Cesium.Cartographic.fromCartesian(position);
+        const [x, y] = spots[ids[Math.round(Cesium.Math.toDegrees(longitude) * 1000)]!]!;
+        return Cesium.Cartesian2.fromElements(x, y - height / 50, result);
       }),
     };
     const ds = buildPinLayer(places, chosen);
@@ -115,6 +116,28 @@ describe('the names beside the pins', () => {
     expect(shown()).toEqual([['b'], ['b']]);
     choose(null);
     expect(shown()).toEqual([['a'], ['a']]);
+  });
+
+  it('and the pins have room where they are drawn: huts are on the ground of a map without mountains', () => {
+    const { ds, names, scene } = screen({ a: [200, 150], b: [205, 153] }, null, { a: 2_500, b: 4_800 });
+    const shown = () => [Object.keys(names()), ['a', 'b'].filter((id) => pin(ds, id).isShowing)];
+    expect(shown()).toEqual([['a'], ['a']]);
+    scene.globe.terrainProvider = {} as Cesium.TerrainProvider;
+    expect(shown()).toEqual([['a', 'b'], ['a', 'b']]);
+  });
+
+  it('are back after the flat map, also when nothing moves any more', () => {
+    const { ds, names, scene } = screen({ a: [200, 150], b: [205, 153], c: [100, 100] });
+    const shown = () => [Object.keys(names()), ['a', 'b', 'c'].filter((id) => pin(ds, id).isShowing)];
+    const before = shown();
+    scene.mode = Cesium.SceneMode.COLUMBUS_VIEW;
+    // Cesium knows no place on the screen until it has drawn the new map.
+    const where = scene.cartesianToCanvasCoordinates.getMockImplementation()!;
+    scene.cartesianToCanvasCoordinates.mockImplementation(() => undefined);
+    expect(Object.keys(names())).toEqual([]);
+    scene.cartesianToCanvasCoordinates.mockImplementation(where);
+    expect(shown()).toEqual(before);
+    expect(before).toEqual([['a', 'c'], ['a', 'c']]);
   });
 
   it('give way to the name of the chosen pin', () => {

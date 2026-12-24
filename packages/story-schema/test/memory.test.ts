@@ -83,6 +83,9 @@ describe('mediaItemsFromMemory', () => {
     expect(readGeoJsonPoint({ coordinates: ['x', 1] })).toBeNull();
     expect(readGeoJsonPoint(null)).toBeNull();
     expect(readGeoJsonPoint({ type: 'Point', coordinates: [-9.1, 38.7] })).toEqual({ lat: 38.7, lon: -9.1 });
+    // As in a map file: counted all the way around, and meters are no place.
+    expect(readGeoJsonPoint({ type: 'Point', coordinates: [202, 21] })).toEqual({ lat: 21, lon: -158 });
+    expect(readGeoJsonPoint({ type: 'Point', coordinates: [500_000, 4_649_776] })).toBeNull();
   });
 
   it('returns [] for a shapeless result', () => {
@@ -136,6 +139,12 @@ describe('memoryToStory (read path)', () => {
     const story = memoryToStory({ search: { edges: [at('visit', 'trip'), at('journey', 'atlas-story'), at('note', 'atlas-media'), at('plain')] } });
     expect(story.items!.map((item) => item.id)).toEqual(['mem:visit', 'mem:note', 'mem:plain']);
     for (const query of [LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY]) expect(query).toMatch(/^\s*eventType$/m);
+  });
+
+  it('can search for words, but not with a token that reads the history only', () => {
+    expect(LOCATED_MEDIA_QUERY).toMatch(/\$query: String = ""[\s\S]*\n\s+query: \$query\n/);
+    // Memory refuses a search for words with such a token.
+    expect(LOCATED_HISTORY_QUERY).not.toMatch(/\bquery:/);
   });
 
   it('produces an empty (but valid) Story from a shapeless result', () => {

@@ -7,7 +7,7 @@
  * other surfaces can call these too.
  */
 import { STORY_SCHEMA_ID, type MediaItem, type Story, type TravelFromPrevious, type Visibility } from './schema.js';
-import { loadStory } from './normalize.js';
+import { dayOnly, loadStory, yearName } from './normalize.js';
 
 export interface ScrapbookEntry {
   id: string;
@@ -16,7 +16,10 @@ export interface ScrapbookEntry {
   /** Human place label ("Reykjavík, Iceland"). */
   place?: string;
   timeMs: number;
+  /** Nobody knows the hour, and without `day` not even the date. */
   timeEstimated?: boolean;
+  /** The date at its place, as far as it is known: "2019-06-17", or "2019-06" or "2019". Without it a time counts by the sun. */
+  day?: string;
   durationMinutes?: number;
   /** Explicit choice using the source entry id, before scene ids are assigned. */
   travelFromPrevious?: TravelFromPrevious;
@@ -37,38 +40,49 @@ export interface ScrapbookOptions {
 const isHttp = (u?: string): u is string => !!u && /^https?:\/\//i.test(u);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function day(ms: number): string {
-  const d = new Date(ms);
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+const day = (d: Date): string => `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+
+/** The local time by the sun, in the UTC fields of a date (≈1h per 15°). */
+const bySun = (ms: number, lon = 0): Date => new Date(ms + (lon / 15) * 3_600_000);
+
+/** The day of an entry at its place, as its card has it. */
+function dayOf(e: ScrapbookEntry): Date | undefined {
+  const known = dayOnly(e.day);
+  if (known) return known.unit === 'day' ? new Date(known.ms) : undefined;
+  return e.timeEstimated ? undefined : bySun(e.timeMs, e.lon);
 }
 
 /** "Reykjavík → San Francisco · Mar 14–20, 2026" (falls back gracefully). */
 export function journeyTitle(entries: ScrapbookEntry[]): string {
   if (entries.length === 0) return 'My journey';
-  const sorted = [...entries].sort((a, b) => a.timeMs - b.timeMs);
+  // Nobody knows whether a stop without a date was the first or the last one.
+  const dated = entries.filter((e) => !e.timeEstimated || e.day);
+  const sorted = [...(dated.length ? dated : entries)].sort((a, b) => a.timeMs - b.timeMs);
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
   const from = (first.place ?? first.title).split(',')[0]!.trim();
   const to = (last.place ?? last.title).split(',')[0]!.trim();
   const arc = from === to ? from : `${from} → ${to}`;
-  if (first.timeEstimated || last.timeEstimated) return arc;
-  const a = new Date(first.timeMs);
-  const b = new Date(last.timeMs);
-  const year = b.getUTCFullYear();
-  if (a.getUTCFullYear() !== year) {
-    return `${arc} · ${day(first.timeMs)}, ${a.getUTCFullYear()}–${day(last.timeMs)}, ${year}`;
+  const start = dayOf(first);
+  const end = dayOf(last);
+  if (!start || !end) return arc;
+  // Across the date line the later stop can have the earlier date.
+  const [a, b] = start <= end ? [start, end] : [end, start];
+  const year = yearName(b.getUTCFullYear());
+  if (a.getUTCFullYear() !== b.getUTCFullYear()) {
+    return `${arc} · ${day(a)}, ${yearName(a.getUTCFullYear())}–${day(b)}, ${year}`;
   }
-  const range = day(first.timeMs) === day(last.timeMs)
-    ? `${day(first.timeMs)}, ${year}`
+  const range = day(a) === day(b)
+    ? `${day(a)}, ${year}`
     : a.getUTCMonth() === b.getUTCMonth()
-      ? `${day(first.timeMs)}–${b.getUTCDate()}, ${year}` // same month: "Mar 14–20"
-      : `${day(first.timeMs)}–${day(last.timeMs)}, ${year}`;
+      ? `${day(a)}–${b.getUTCDate()}, ${year}` // same month: "Mar 14–20"
+      : `${day(a)}–${day(b)}, ${year}`;
   return `${arc} · ${range}`;
 }
 
-/** Local-solar time-of-day word at a longitude (≈1h per 15°). */
+/** Local-solar time-of-day word. */
 function todWord(ms: number, lon?: number): string {
-  const h = new Date(ms + ((lon ?? 0) / 15) * 3_600_000).getUTCHours();
+  const h = bySun(ms, lon).getUTCHours();
   if (h < 6 || h >= 20) return 'Night';
   if (h < 8) return 'Dawn';
   if (h < 17) return 'Daylight';
@@ -120,7 +134,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
       caption: e.title,
       description: e.narrative,
       locationName: e.place,
-      capturedAt: e.timeEstimated ? undefined : new Date(e.timeMs).toISOString(),
+      capturedAt: e.timeEstimated ? e.day : new Date(e.timeMs).toISOString(),
       location: { lat: e.lat, lon: e.lon },
       people: e.people,
     });
@@ -132,7 +146,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
     title: e.title,
     place: e.place,
     narrative: e.narrative,
-    time: new Date(e.timeMs).toISOString(),
+    time: (e.timeEstimated && e.day) || new Date(e.timeMs).toISOString(),
     timeEstimated: e.timeEstimated,
     durationMinutes: e.durationMinutes,
     // Selection or reordering can change the previous stop. Never attach a

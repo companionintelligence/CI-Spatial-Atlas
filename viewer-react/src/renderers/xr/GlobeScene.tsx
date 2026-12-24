@@ -689,10 +689,11 @@ export function GlobeScene({
     const when = activeMemory?.timeZone ? civilTime(activeMs, activeMemory.timeZone)
       : { ...sun, zoneLabel: activeMemory ? 'solar' : 'UTC' };
     const days = Math.round(MEMORY_WINDOW_MS / 86_400_000);
+    const guess = activeMemory?.timeEstimated && activeMemory.timeMs === activeMs ? activeMemory : null;
     return {
-      heading: when.whenDate,
+      heading: (guess ?? when).whenDate,
       lines: [
-        activeMemory ? `${when.whenTime} ${when.zoneLabel} · ${sun.tod}` : `${when.whenTime} UTC`,
+        guess ? guess.whenTime : activeMemory ? `${when.whenTime} ${when.zoneLabel} · ${sun.tod}` : `${when.whenTime} UTC`,
         ...clockWeather(weather),
         timeCountLabel(timeFiltered, windowed.length, memories.length, days),
       ],

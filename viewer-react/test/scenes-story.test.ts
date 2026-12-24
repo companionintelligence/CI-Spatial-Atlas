@@ -218,6 +218,15 @@ describe('the clock has to contain the scenes now in it', () => {
     expect(merged.timeline?.stop).toBeUndefined();
   });
 
+  it('leaves a clock that names days all of its last day', () => {
+    const days = story({ timeline: { start: '2024-05-01', end: '2024-05-08' } });
+    const until = (time: string) => withAuthoredScenes(days, [scene('a', { time })])!.timeline;
+    expect(until('2024-05-08T19:00:00Z')).toEqual({ start: '2024-05-01', end: '2024-05-08' });
+    expect(until('2024-05-10T19:00:00Z')).toEqual({ start: '2024-05-01', end: '2024-05-10' });
+    const month = story({ timeline: { start: '2024-05', stop: '2024-05' } });
+    expect(withAuthoredScenes(month, [scene('a', { time: '2024-06-02T19:00:00Z' })])!.timeline).toEqual({ start: '2024-05', stop: '2024-06' });
+  });
+
   it('takes more scenes than one call may have arguments', () => {
     const many = Array.from({ length: 150_000 }, (_, i) => scene(`s${i}`, { time: `${2000 + (i % 30)}-06-01T00:00:00Z` }));
     const merged = withAuthoredScenes(timed, many)!;

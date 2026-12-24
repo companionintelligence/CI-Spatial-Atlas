@@ -12,15 +12,10 @@ import type { GeoPath, GeoPoint } from '@companion-atlas/story';
  *
  * ## The antimeridian
  *
- * Intersection, area and centroid below all treat lon/lat as a flat plane. That
- * is correct for the shapes a person draws by hand (a parcel, a route, a
- * building footprint — kilometres, not hemispheres) and wrong for a ring that
- * crosses ±180° or contains a pole. Cesium has the same limitation in its own
- * `PolygonGeometry` (`arcType: GEODESIC` interpolates, but the winding is still
- * computed in a projected frame), so a shape this module mis-measures is a
- * shape Cesium would also draw wrong — the failure is visible rather than
- * silent. Anything that needs true spherical topology (an import of a country
- * polygon, say) does not come through the drawing tools.
+ * Intersection and centroid below treat lon/lat as a flat plane. That is correct
+ * for the shapes a person draws by hand (a parcel, a route, a building
+ * footprint — kilometres, not hemispheres). ±180° runs through Fiji and
+ * Chukotka, so a path that crosses it is continued past 180 first: see `unbroken`.
  *
  * The one place this is NOT approximated is `pathLengthMeters`, which is a real
  * haversine: the toolbar's length readout is a number a user will compare
@@ -148,7 +143,7 @@ export function segmentsIntersect(p1: GeoPoint, p2: GeoPoint, p3: GeoPoint, p4: 
  * segments share an endpoint by construction and are skipped.
  */
 export function pathSelfIntersects(path: GeoPath): boolean {
-  const p = dedupePath(path);
+  const p = unbroken(dedupePath(path));
   for (let i = 0; i + 1 < p.length; i++) {
     for (let j = i + 2; j + 1 < p.length; j++) {
       if (segmentsIntersect(p[i]!, p[i + 1]!, p[j]!, p[j + 1]!)) return true;
@@ -172,18 +167,14 @@ export function pathSelfIntersects(path: GeoPath): boolean {
  * and logs nothing.
  */
 export function ringSelfIntersects(ring: GeoPath): boolean {
-  const r = openRing(ring);
-  const n = r.length;
+  const r = lapOf(ring);
+  const n = r.length - 1;
   if (n < 4) return false; // a triangle cannot self-intersect
   for (let i = 0; i < n; i++) {
-    const a1 = r[i]!;
-    const a2 = r[(i + 1) % n]!;
-    for (let j = i + 1; j < n; j++) {
+    for (let j = i + 2; j < n; j++) {
       // Adjacent segments share a vertex; so do the first and last.
-      if (j === i + 1 || (i === 0 && j === n - 1)) continue;
-      const b1 = r[j]!;
-      const b2 = r[(j + 1) % n]!;
-      if (segmentsIntersect(a1, a2, b1, b2)) return true;
+      if (i === 0 && j === n - 1) continue;
+      if (segmentsIntersect(r[i]!, r[i + 1]!, r[j]!, r[j + 1]!)) return true;
     }
   }
   return false;
@@ -215,15 +206,17 @@ export function pathLengthMeters(path: GeoPath): number {
  * is actually right for hand-drawn shapes.
  */
 export function ringAreaMeters(ring: GeoPath): number {
-  const r = openRing(ring);
-  if (r.length < 3) return 0;
+  const r = lapOf(ring);
+  if (r.length < 4) return 0;
   let total = 0;
-  for (let i = 0; i < r.length; i++) {
-    const a = r[i]!;
-    const b = r[(i + 1) % r.length]!;
+  for (let i = 1; i < r.length; i++) {
+    const a = r[i - 1]!;
+    const b = r[i]!;
     total += (rad(b.lon) - rad(a.lon)) * (2 + Math.sin(rad(a.lat)) + Math.sin(rad(b.lat)));
   }
-  return Math.abs((total * EARTH_RADIUS_M * EARTH_RADIUS_M) / 2);
+  const area = Math.abs((total * EARTH_RADIUS_M * EARTH_RADIUS_M) / 2);
+  // Around a pole the sum can be everything else.
+  return Math.min(area, 4 * Math.PI * EARTH_RADIUS_M * EARTH_RADIUS_M - area);
 }
 
 /**
@@ -236,7 +229,7 @@ export function ringAreaMeters(ring: GeoPath): number {
  * anchor, never a reported location.
  */
 export function centroid(path: GeoPath): GeoPoint | null {
-  const p = dedupePath(path);
+  const p = unbroken(dedupePath(path));
   if (p.length === 0) return null;
   let lon = 0;
   let lat = 0;
@@ -247,7 +240,7 @@ export function centroid(path: GeoPath): GeoPoint | null {
     lat += v.lat;
     if (v.height != null) { height += v.height; heights++; }
   }
-  const out: GeoPoint = { lon: lon / p.length, lat: lat / p.length };
+  const out: GeoPoint = { lon: wrapLon(lon / p.length), lat: lat / p.length };
   if (heights > 0) out.height = height / heights;
   return out;
 }
@@ -274,6 +267,18 @@ export function wrapLon(lon: number): number {
   if (Object.is(l, -0)) l = 0;
   return l;
 }
+
+/** The same path with longitudes that go on past 180, where the original jumps to -180. */
+function unbroken(path: GeoPath): GeoPath {
+  let lon = path[0]?.lon ?? 0;
+  return path.map((p) => {
+    lon = p.lon + 360 * Math.round((lon - p.lon) / 360);
+    return { ...p, lon };
+  });
+}
+
+/** A ring with the way back to its first point. Around a pole that one lies a lap further on. */
+const lapOf = (ring: GeoPath): GeoPath => unbroken(closeRing(openRing(ring)));
 
 /** Replace one vertex, leaving the rest of the path untouched. Out-of-range
  *  indices are a no-op rather than an append — a stale drag from a shape that

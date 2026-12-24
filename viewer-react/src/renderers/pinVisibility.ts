@@ -1,11 +1,62 @@
 import * as Cesium from 'cesium';
 import { aboveHorizon } from './horizon.js';
 
-type View = { mode: Cesium.SceneMode; camera: Pick<Cesium.Camera, 'positionWC' | 'positionCartographic'> };
+type View = {
+  mode: Cesium.SceneMode; camera: Pick<Cesium.Camera, 'positionWC' | 'positionCartographic'>;
+  globe?: Pick<Cesium.Globe, 'show' | 'terrainProvider'>;
+};
 
 export function pinVisible(scene: View, position: Cesium.Cartesian3): boolean {
   if (scene.mode === Cesium.SceneMode.MORPHING) return false;
   return scene.mode !== Cesium.SceneMode.SCENE3D || aboveHorizon(scene.camera.positionWC, position);
+}
+
+/** Whether the map has no mountains. The photorealistic tiles have some of their own, and hide the globe. */
+const isFlat = ({ globe }: Pick<View, 'globe'>) =>
+  !!globe?.show && globe.terrainProvider instanceof Cesium.EllipsoidTerrainProvider;
+
+/**
+ * Where a pin is drawn. A pin that stands on the ground keeps the elevation from its file, and on a map
+ * without mountains the ground is far below that.
+ */
+export function pinPosition(
+  pin: Cesium.Entity, scene: Pick<View, 'globe'>, time: Cesium.JulianDate, result: Cesium.Cartesian3,
+): Cesium.Cartesian3 | undefined {
+  const position = pin.position?.getValue(time, result);
+  if (!position || !isFlat(scene)) return position;
+  const standing = (pin.point ?? pin.billboard ?? pin.label)?.heightReference?.getValue(time);
+  return standing === Cesium.HeightReference.CLAMP_TO_GROUND
+    ? Cesium.Ellipsoid.WGS84.scaleToGeodeticSurface(position, result) : position;
+}
+
+/**
+ * Tells whether the pins can be at other places on the screen than when it was asked before.
+ *
+ * On the way from the globe to the flat map or back, Cesium goes on answering for the old one until it has
+ * drawn the new one. Everything worked out before that is wrong, so the time after a change counts as well.
+ */
+export function viewChanges(scene: Cesium.Scene): () => boolean {
+  const view = new Cesium.Matrix4();
+  const projection = new Cesium.Matrix4();
+  let mode: Cesium.SceneMode | undefined;
+  let width = 0, height = 0;
+  let flat = false, early = false;
+  return () => {
+    const { camera, canvas } = scene;
+    const matrix = camera.frustum.projectionMatrix;
+    const same = !early && mode === scene.mode && flat === isFlat(scene) &&
+      width === canvas.clientWidth && height === canvas.clientHeight &&
+      Cesium.Matrix4.equals(view, camera.viewMatrix) && Cesium.Matrix4.equals(projection, matrix);
+    if (same) return false;
+    early = mode !== undefined && mode !== scene.mode;
+    mode = scene.mode;
+    flat = isFlat(scene);
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    Cesium.Matrix4.clone(camera.viewMatrix, view);
+    Cesium.Matrix4.clone(matrix, projection);
+    return true;
+  };
 }
 
 /** Atlas draws markers above local terrain. Exclude hidden markers before
@@ -29,7 +80,7 @@ export function bindPinVisibility(
       Cesium.Cartesian3.clone(scene.camera.positionWC, eye);
       room?.clear();
       const show = (pin: Cesium.Entity) => {
-        const position = pin.position?.getValue(time, scratch);
+        const position = pinPosition(pin, scene, time, scratch);
         const visible = !!position && pinVisible(scene, position) && (!room || room.take(position));
         if (pin.show !== visible) pin.show = visible;
       };
@@ -62,8 +113,7 @@ const SQUARE = APART / Math.SQRT2;
  * each other's middles, and all that was left of them was a black spot.
  */
 export function pinRoom(scene: Cesium.Scene, first: () => string | null = () => null) {
-  const view = new Cesium.Matrix4();
-  const projection = new Cesium.Matrix4();
+  const moved = viewChanges(scene);
   const at = new Cesium.Cartesian2();
   let id: string | null | undefined;
   let width = 0, height = 0, columns = 0, rows = 0;
@@ -72,13 +122,9 @@ export function pinRoom(scene: Cesium.Scene, first: () => string | null = () => 
     first,
     /** Whether the pins are at other places on the screen than the last time. */
     changed(): boolean {
-      const { camera, canvas } = scene;
-      const matrix = camera.frustum.projectionMatrix;
-      if (id === first() && width === canvas.clientWidth && height === canvas.clientHeight &&
-        Cesium.Matrix4.equals(view, camera.viewMatrix) && Cesium.Matrix4.equals(projection, matrix)) return false;
+      const { canvas } = scene;
+      if (!moved() && id === first()) return false;
       id = first();
-      Cesium.Matrix4.clone(camera.viewMatrix, view);
-      Cesium.Matrix4.clone(matrix, projection);
       if (width !== canvas.clientWidth || height !== canvas.clientHeight) {
         width = canvas.clientWidth;
         height = canvas.clientHeight;
@@ -120,26 +166,20 @@ const labelOffsets = [-18, 42, -44, 68]; // Bottom-aligned, nearest above/below 
 export function memoryLabelLayout(
   source: Cesium.CustomDataSource, scene: Cesium.Scene, focusedId: () => string | null,
 ) {
-  const view = new Cesium.Matrix4();
-  const projection = new Cesium.Matrix4();
+  const moved = viewChanges(scene);
   const world = new Cesium.Cartesian3();
   const anchor = new Cesium.Cartesian2(), screen = new Cesium.Cartesian2();
   const hits = labelOffsets.map(() => 0);
   let previous: Cesium.Entity | undefined;
-  let width = 0, height = 0, halfWidth = 0;
+  let halfWidth = 0;
   let measure: CanvasRenderingContext2D | null = null;
   return (time: Cesium.JulianDate) => {
+    const changed = moved();
     const id = focusedId();
     const pin = id && source.entities.getById(`mem:${id}`);
     if (!pin || !pin.isShowing || !pin.label) { previous = undefined; return; }
-    const { camera, canvas } = scene;
-    const matrix = camera.frustum.projectionMatrix;
-    if (previous === pin && width === canvas.clientWidth && height === canvas.clientHeight &&
-      Cesium.Matrix4.equals(view, camera.viewMatrix) && Cesium.Matrix4.equals(projection, matrix)) return;
-    width = canvas.clientWidth;
-    height = canvas.clientHeight;
-    Cesium.Matrix4.clone(camera.viewMatrix, view);
-    Cesium.Matrix4.clone(matrix, projection);
+    if (!changed && previous === pin) return;
+    const { camera, canvas: { clientWidth: width, clientHeight: height } } = scene;
     if (previous !== pin) {
       measure ??= document.createElement('canvas').getContext('2d');
       if (!measure) return;

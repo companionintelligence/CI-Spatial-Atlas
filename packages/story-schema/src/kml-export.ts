@@ -17,7 +17,7 @@
  */
 import { hasHeights, liesOnGround } from './ground.js';
 import { cssToKmlColor } from './kml.js';
-import { storyEntities } from './normalize.js';
+import { dayOnly, instantMs, storyEntities } from './normalize.js';
 import type { GeoPath, GeoPoint, Item, Story, TimeSpec, TrackSample } from './schema.js';
 
 export interface KmlExportOptions {
@@ -168,25 +168,26 @@ const descriptionXml = (words: string): string =>
   /<[a-z/!?]|&#?\w+;/i.test(words) ? cdata(escapeHtml(words)) : escapeXml(words);
 
 /** Normalise to a full RFC-3339 instant, matching what the CZML converter does.
- *  KML's `<when>`/`<begin>` accept truncated forms, but emitting whatever the
- *  source happened to hold makes round-trip comparisons meaningless. */
-function iso(d: string): string {
-  const t = new Date(d);
-  return Number.isNaN(t.getTime()) ? d : t.toISOString();
+ *  A day, a month or a year stays one. KML knows them too, and an hour that
+ *  nobody wrote would come back as one that somebody did. A text without a date
+ *  gives '' and not itself: a story can come from anyone, and it can be markup. */
+function iso(d: string | undefined): string {
+  const ms = d ? instantMs(d) : NaN;
+  if (Number.isNaN(ms)) return '';
+  // XML has four digits for a year before 1, where `Date` has six.
+  return (dayOnly(d)?.text ?? new Date(ms).toISOString()).replace(/^-00(?=\d{4})/, '-');
 }
 
-/** `TimeSpec` → `<TimeStamp>` (an instant) or `<TimeSpan>` (an interval). */
+/** `TimeSpec` → `<TimeStamp>` (an instant) or `<TimeSpan>` (an interval, which may have only one end). */
 function timeXml(time: TimeSpec | undefined, indent: string): string {
   if (!time) return '';
-  if (typeof time === 'string') return `${indent}<TimeStamp><when>${iso(time)}</when></TimeStamp>\n`;
-  const start = time.start ?? time.at;
-  const end = time.end ?? time.stop;
-  if (start && end) {
-    return `${indent}<TimeSpan><begin>${iso(start)}</begin><end>${iso(end)}</end></TimeSpan>\n`;
-  }
-  const at = time.at ?? start;
-  if (!at) return '';
-  return `${indent}<TimeStamp><when>${iso(at)}</when></TimeStamp>\n`;
+  const span: Exclude<TimeSpec, string> = typeof time === 'string' ? { at: time } : time;
+  const at = iso(span.at);
+  const begin = iso(span.start) || at;
+  const end = iso(span.end ?? span.stop);
+  if (at && !end) return `${indent}<TimeStamp><when>${at}</when></TimeStamp>\n`;
+  if (!begin && !end) return '';
+  return `${indent}<TimeSpan>${begin && `<begin>${begin}</begin>`}${end && `<end>${end}</end>`}</TimeSpan>\n`;
 }
 
 /**
@@ -261,7 +262,7 @@ function polyStyleXml(item: Extract<Item, { type: 'polygon' }>): string {
   if (item.fillOpacity === 0) out += '      <fill>0</fill>\n';
   if (item.outlineWidth === 0) out += '      <outline>0</outline>\n';
   out += '    </PolyStyle>\n';
-  return lineStyleXml(item.outlineColor ?? item.fillColor, item.outlineWidth) + out;
+  return lineStyleXml(item.outlineColor ?? item.fillColor ?? '#ffffff', item.outlineWidth) + out;
 }
 
 function iconStyleXml(color: string | undefined): string {
@@ -451,7 +452,7 @@ function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString', 
     const last = path[path.length - 1]!;
     const coords = path.map((s) => (withHeight ? `${s.lon},${s.lat},${s.height ?? 0}` : `${s.lon},${s.lat}`)).join(' ');
     return (
-      `    <TimeSpan><begin>${iso(first.time)}</begin><end>${iso(last.time)}</end></TimeSpan>\n` +
+      timeXml({ start: first.time, end: last.time }, '    ') +
       '    <LineString>\n' +
       altitudeXml(onGround, true) +
       `      <coordinates>${coords}</coordinates>\n` +

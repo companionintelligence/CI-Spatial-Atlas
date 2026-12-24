@@ -117,12 +117,17 @@ function overFlatMap(
   const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
   const least = 0.6 * nearest(canvas) * Math.max(1, aspect);
   const { range: half, x, y } = fitSpots(spots, canvas, over, 1, 1 / aspect, least, edge);
-  // A tall window may show more than the map is high. Then the equator belongs in its middle, or as
-  // near to it as the places allow. Otherwise a large empty strip lies above the map.
-  const beyond = Math.max(0, pole - half / aspect);
+  // A window may show more than there is of the map. Then the middle of the map belongs in its middle, or
+  // as near to it as the places allow. Otherwise a large empty strip lies on one side.
   const { clamp } = Cesium.Math;
-  const north = clamp(clamp(middle(y), -beyond, beyond), Math.min(...y), Math.max(...y));
-  const centre = mapProjection.unproject(new Cesium.Cartesian3(middle(x), north, 0));
+  const near = (move: [number, number], end: number, shown: number) => {
+    const beyond = Math.max(0, end - shown);
+    return clamp(clamp(middle(move), -beyond, beyond), Math.min(...move), Math.max(...move));
+  };
+  const east = level ? middle(x) : near(x, edge, half);
+  // Beyond a pole, the camera would be over the other side of the Earth.
+  const north = clamp(near(y, pole, half / aspect), -pole, pole);
+  const centre = mapProjection.unproject(new Cesium.Cartesian3(east, north, 0));
   const { fovy, aspectRatio } = lens(camera, canvas);
   return {
     destination: Cesium.Cartesian3.fromRadians(Cesium.Math.negativePiToPi(centre.longitude), centre.latitude,
@@ -147,12 +152,12 @@ function overWorld(
   };
 }
 
-/** A part of the globe. The view looks north, straight down on an upright screen and at an angle on a wide one. */
+/** A part of the globe. The view looks north: straight down on an upright screen, and at an angle on a wide one. */
 function overRegion(
   { camera, scene }: Cesium.Viewer, positions: readonly Cesium.Cartesian3[], centre: Cesium.Cartesian3, over: readonly Box[],
 ): Flight {
   const { canvas, globe: { ellipsoid } } = scene;
-  const { add, dot, multiplyByScalar, subtract } = Cesium.Cartesian3;
+  const { add, distance, dot, multiplyByScalar, subtract } = Cesium.Cartesian3;
   const { fovy, aspectRatio } = lens(camera, canvas);
   const tanY = Math.tan(fovy / 2);
   const step = (from: Cesium.Cartesian3, way: Cesium.Cartesian3, metres: number) =>
@@ -177,18 +182,27 @@ function overRegion(
     return { seen, eye: step(seen, forward, -range), top, forward };
   };
 
-  if (canvas.clientHeight <= canvas.clientWidth) {
-    const { eye, forward, top } = lookOver(centre, Math.PI / 3);
-    return { destination: eye, orientation: { direction: forward, up: top } };
+  const inSight = (eye: Cesium.Cartesian3) => positions.every((place) => dot(place, eye) > dot(place, place));
+
+  if (canvas.clientHeight > canvas.clientWidth) {
+    // To look straight down, the camera has to be exactly over the middle of its view: near the vertical,
+    // Cesium keeps how far a direction leans, but not to which side. On a round Earth every step aside
+    // turns the vertical as well, so come nearer to that point a few times.
+    let point = centre, aside = 0;
+    for (let round = 0; round < 8; round += 1) {
+      const next = ellipsoid.scaleToGeodeticSurface(lookOver(point, Math.PI / 2).seen) ?? point;
+      aside = distance(point, next);
+      point = next;
+    }
+    const { eye } = lookOver(point, Math.PI / 2);
+    // Near a pole every step turns the view too, and that can go round in circles.
+    if (aside < 100_000 && inSight(eye)) return { destination: eye, orientation: STRAIGHT_DOWN };
   }
-  // To look straight down, the camera has to be exactly over the middle of its view: near the vertical,
-  // Cesium keeps how far a direction leans, but not to which side. On a round Earth every step aside
-  // turns the vertical as well, so come nearer to that point a few times.
-  let point = centre;
-  for (let round = 0; round < 8; round += 1) {
-    point = ellipsoid.scaleToGeodeticSurface(lookOver(point, Math.PI / 2).seen) ?? point;
+  // The lower the view, the sooner the far one of two continents lies over the horizon.
+  for (let down = 60; ; down += 5) {
+    const { eye, forward, top } = lookOver(centre, Cesium.Math.toRadians(down));
+    if (down === 85 || inSight(eye)) return { destination: eye, orientation: { direction: forward, up: top } };
   }
-  return { destination: lookOver(point, Math.PI / 2).eye, orientation: STRAIGHT_DOWN };
 }
 
 /** Fit the same located story in each projection, between the bars and beside the title. A 3D bounding

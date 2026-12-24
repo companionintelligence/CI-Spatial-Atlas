@@ -34,6 +34,7 @@
  *   were the most recent ones, i.e. the ones a person would notice last.
  */
 import {
+  instantMs,
   loadStory,
   memoryToStory,
   PLACE_EVENT,
@@ -464,9 +465,10 @@ function placesFromEvents(edges: unknown[], known: Set<string>): Place[] {
     cur.kind ??= node.location?.placeKind ?? undefined;
     cur.visits += 1;
     const p = readGeoJsonPoint(node.locationCoordinates);
-    if (p) { cur.lat += p.lat; cur.lon += p.lon; cur.n += 1; }
+    // On the side of the date line where the others are.
+    if (p) { cur.lat += p.lat; cur.lon += p.lon + 360 * Math.round((cur.lon / (cur.n || 1) - p.lon) / 360); cur.n += 1; }
     const t = node.startTime ?? undefined;
-    if (t && node.timeSource !== 'ingest') {
+    if (t && node.timeSource !== 'ingest' && !Number.isNaN(instantMs(t))) {
       if (!cur.first || t < cur.first) cur.first = t;
       if (!cur.last || t > cur.last) cur.last = t;
     }
@@ -477,7 +479,7 @@ function placesFromEvents(edges: unknown[], known: Set<string>): Place[] {
     name: v.name,
     placeKind: v.kind as Place['placeKind'],
     latitude: v.n ? v.lat / v.n : undefined,
-    longitude: v.n ? v.lon / v.n : undefined,
+    longitude: v.n ? v.lon / v.n - 360 * Math.round(v.lon / v.n / 360) : undefined,
     visitStats: { visitCount: v.visits, firstVisitAt: v.first, lastVisitAt: v.last },
   }));
 }

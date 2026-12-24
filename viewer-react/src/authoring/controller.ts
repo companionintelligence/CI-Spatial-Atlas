@@ -54,7 +54,7 @@ import {
   type HistorySummary,
 } from './history.js';
 import { DRAFT_VERTEX_PREFIX, MOVE_HANDLE_ID, VERTEX_PREFIX, parsePickedId } from './ids.js';
-import { pickEntityId, pickEntityPosition, pickGlobePoint, pressedEntity } from './pick.js';
+import { pickEntityPosition, pickGlobePoint, pressedEntity, screenPlace } from './pick.js';
 import {
   applyStyle,
   DEFAULT_STYLE,
@@ -362,7 +362,8 @@ export function createAuthoringController(
   let lastVertexWindow: Cesium.Cartesian2 | null = null;
   /** An in-progress drag of a handle. */
   let drag:
-    | { kind: 'vertex'; index: number }
+    /** `beside` is the way from the press to the point. A finger does not hit it exactly. */
+    | { kind: 'vertex'; index: number; beside: Cesium.Cartesian2 }
     | { kind: 'move'; last: GeoPoint }
     | null = null;
   /** The camera-controller flags a drag switches off, so they can be put back
@@ -820,7 +821,8 @@ export function createAuthoringController(
     if (inert()) return;
 
     if (drag) {
-      const hit = pickGlobePoint(viewer, e.endPosition);
+      const hit = pickGlobePoint(viewer, drag.kind === 'move'
+        ? e.endPosition : Cesium.Cartesian2.add(e.endPosition, drag.beside, new Cesium.Cartesian2()));
       if (!hit || selection?.kind !== 'item') return;
       const item = findItem(items, selection.id);
       if (!item) return;
@@ -849,11 +851,16 @@ export function createAuthoringController(
   handler.setInputAction((e: { position: Cesium.Cartesian2 }) => {
     if (inert() || isDrawingMode(draft.mode)) return;
     if (selection?.kind !== 'item') return;
-    const target = parsePickedId(pickEntityId(viewer, e.position));
-    if (!target) return;
+    const handle = pressedEntity(viewer, e.position);
+    const target = parsePickedId(handle?.id);
+    if (!handle || !target) return;
 
     if (target.kind === 'vertex') {
-      drag = { kind: 'vertex', index: target.index };
+      const beside = screenPlace(viewer, handle, new Cesium.Cartesian2());
+      drag = {
+        kind: 'vertex', index: target.index,
+        beside: beside ? Cesium.Cartesian2.subtract(beside, e.position, beside) : new Cesium.Cartesian2(),
+      };
     } else if (target.kind === 'move') {
       const hit = pickGlobePoint(viewer, e.position);
       if (!hit) return;

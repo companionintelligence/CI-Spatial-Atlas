@@ -9,12 +9,13 @@ import {
   kmlColorToCss,
   kmlToItems,
   kmlToStory,
+  loadStory,
   storyToKml,
   storyToCzml,
   timelineBounds,
   validateStory,
 } from '../src/index.js';
-import type { Item, Story } from '../src/index.js';
+import type { Item, Story, TimeSpec } from '../src/index.js';
 
 const kmlSource = readFileSync(new URL('./fixtures/lisbon-tour.kml', import.meta.url), 'utf8');
 
@@ -147,6 +148,95 @@ describe('kmlToItems', () => {
     expect(new Set(ids).size).toBe(20_000);
   });
 
+  /** A line and an area with the styles that `head` and `own` give them. */
+  const styled = (head: string, own: string) => kmlToItems(`<kml><Document>${head}<Placemark>${own}<MultiGeometry>
+    <LineString><coordinates>1,2 3,4</coordinates></LineString>
+    <Polygon><outerBoundaryIs><LinearRing><coordinates>1,2 3,4 5,6 1,2</coordinates></LinearRing></outerBoundaryIs></Polygon>
+  </MultiGeometry></Placemark></Document></kml>`);
+
+  it('reads the colors of a project from Google Earth on the web', () => {
+    const items = styled(`
+      <gx:CascadingStyle kml:id="__managed_style_1"><styleUrl>https://earth.google.com/balloon_components/base/1.0.26.0/card_template.kml#main</styleUrl>
+        <Style><LineStyle><color>ff2dc0fb</color><width>4</width></LineStyle><PolyStyle><color>40ffffff</color></PolyStyle></Style></gx:CascadingStyle>
+      <StyleMap id="__managed_style_0"><Pair><key>normal</key><styleUrl>#__managed_style_1</styleUrl></Pair></StyleMap>`,
+    '<styleUrl>#__managed_style_0</styleUrl>');
+    expect(items).toMatchObject([{ color: '#fbc02d', width: 4 }, { fillColor: '#ffffff', outlineColor: '#fbc02d', outlineWidth: 4 }]);
+  });
+
+  it('keeps the shared style where a place has a style of its own that says less', () => {
+    const shared = '<Style id="s"><LineStyle><color>ff0000ff</color><width>3</width></LineStyle><PolyStyle><color>ff00ff00</color></PolyStyle></Style>';
+    const own = '<styleUrl>#s</styleUrl><Style><LineStyle><width>8</width></LineStyle></Style>';
+    expect(styled(shared, own)).toMatchObject([{ color: '#ff0000', width: 8 }, { fillColor: '#00ff00', outlineColor: '#ff0000', outlineWidth: 8 }]);
+  });
+
+  it('hides the outline of an area, by its style or by a color that cannot be seen, and no line that can', () => {
+    expect(styled('', '<Style><LineStyle><color>ff0000ff</color><width>3</width></LineStyle><PolyStyle><outline>0</outline></PolyStyle></Style>'))
+      .toMatchObject([{ width: 3 }, { outlineWidth: 0 }]);
+    const hidden = '<LineStyle><color>00ffffff</color><width>3</width></LineStyle>';
+    expect(styled('', `<Style>${hidden}</Style>`)).toMatchObject([{ width: 0 }, { outlineWidth: 0 }]);
+    // A place that says more than the style that it shares is drawn as it says.
+    expect(styled(`<Style id="s">${hidden}</Style>`, '<styleUrl>#s</styleUrl><Style><LineStyle><color>ff0000ff</color></LineStyle></Style>'))
+      .toMatchObject([{ color: '#ff0000', width: 3 }, { outlineColor: '#ff0000', outlineWidth: 3 }]);
+  });
+
+  it.each<[string, string, string, number]>([
+    ['its own style says no', '', '<fill>0</fill>', 0],
+    ['its own style says no in a word', '', '<fill>false</fill>', 0],
+    ['the shared style says no', '<fill>0</fill>', '<color>80ff0000</color>', 0],
+    ['its own style says yes after all', '<fill>0</fill>', '<fill>1</fill>', 0x80 / 255],
+  ])('fills an area, or does not, where %s', (_, shared, own, fillOpacity) => {
+    const [, area] = styled(`<Style id="s"><PolyStyle><color>80ff0000</color>${shared}</PolyStyle></Style>`,
+      `<styleUrl>#s</styleUrl><Style><PolyStyle>${own}</PolyStyle></Style>`);
+    expect(area).toMatchObject({ fillColor: '#0000ff', fillOpacity });
+  });
+
+  it('draws a ring that is no area as a line', () => {
+    const items = kmlToItems('<kml><Placemark><LinearRing><coordinates>1,2 3,4 5,6 1,2</coordinates></LinearRing></Placemark></kml>');
+    expect(items).toMatchObject([{ type: 'line', positions: [{ lon: 1 }, { lon: 3 }, { lon: 5 }, { lon: 1 }] }]);
+  });
+
+  it.each<[string, string, [number, number, number?][]]>([
+    ['as Google Earth writes them', '\n\t\t179.8,-16.8,0 -179.9,-16.9,12.5 \n', [[179.8, -16.8, 0], [-179.9, -16.9, 12.5]]],
+    ['with a space after each comma', '-122.08, 37.42, 0\n-122.09, 37.43, 0', [[-122.08, 37.42, 0], [-122.09, 37.43, 0]]],
+    ['with a space before and after each comma', '10 , 20 , 5\n11 , 21 , 6', [[10, 20, 5], [11, 21, 6]]],
+    ['with a comma between two places', '10,20, 11,21, 12,22', [[10, 20], [11, 21], [12, 22]]],
+    ['with a comma after each place', '10,20,0, 11,21,0,', [[10, 20, 0], [11, 21, 0]]],
+    ['with an empty height', '10,20, 11,21,', [[10, 20], [11, 21]]],
+    ['with a comma before each place', '10,20 ,11,21 ,12,22', [[10, 20], [11, 21], [12, 22]]],
+    ['that were a list in GeoJSON', '\n  10, 20,\n  11, 21,\n  12, 22\n', [[10, 20], [11, 21], [12, 22]]],
+    ['that were a list with heights', '10, 20, 5,\n11, 21, 6,\n', [[10, 20, 5], [11, 21, 6]]],
+    ['beyond the date line', '179,-17 181,-16.5', [[179, -17], [-179, -16.5]]],
+    ['with some that are no places', '10,20 40 691607.9,5334760.4 abc,1 11,21,-32768', [[10, 20], [11, 21]]],
+  ])('reads coordinates %s', (_, coordinates, places) => {
+    const [line] = kmlToItems(`<kml><Placemark><LineString><coordinates>${coordinates}</coordinates></LineString></Placemark></kml>`);
+    expect((line as Extract<Item, { type: 'line' }>).positions).toEqual(
+      places.map(([lon, lat, height]) => (height === undefined ? { lat, lon } : { lat, lon, height })));
+  });
+
+  it('reads no date where a program knew none', () => {
+    const items = kmlToItems(`<kml><Document>
+      <Placemark><TimeStamp><when>0001-01-01T00:00:00Z</when></TimeStamp><Point><coordinates>8,47</coordinates></Point></Placemark>
+      <Placemark><TimeSpan><begin>0001-01-01</begin><end>0079-08-24</end></TimeSpan><Point><coordinates>8,47</coordinates></Point></Placemark>
+      <Placemark><TimeSpan><begin>1066</begin><end>9999-12-31</end></TimeSpan><Point><coordinates>8,47</coordinates></Point></Placemark>
+    </Document></kml>`);
+    expect(items.map((item) => item.time)).toEqual([undefined, { at: '0079-08-24' }, { start: '1066' }]);
+  });
+
+  it('draws a recording without a single time as a line', () => {
+    const track = (when: string) => kmlToItems(`<kml><Placemark><name>Hike</name><gx:Track>
+      <when>${when}</when><when>${when}</when><gx:coord>179.9 47 500</gx:coord><gx:coord>180.1 47.1 -99999999</gx:coord>
+    </gx:Track></Placemark></kml>`);
+    const positions = [{ lat: 47, lon: 179.9, height: 500 }, { lat: 47.1, lon: expect.closeTo(-179.9, 9) }];
+    expect(track('0001-01-01T00:00:00Z')).toEqual([expect.objectContaining({ type: 'line', title: 'Hike', positions, clampToGround: true })]);
+    expect(track('')).toEqual([expect.objectContaining({ type: 'line', positions })]);
+    expect(track('2024-05-01T10:00:00Z')).toEqual([expect.objectContaining({ type: 'track' })]);
+  });
+
+  it('reads the letters of old programs', () => {
+    const file = '<?xml version="1.0" encoding="windows-1252"?><kml><Placemark><name>São João</name><Point><coordinates>-8.6,41.1</coordinates></Point></Placemark></kml>';
+    expect(kmlToItems(Buffer.from(file, 'latin1'))[0]!.title).toBe('São João');
+  });
+
   it('says that a file is damaged when it is cut off or is not XML', () => {
     expect(() => kmlToItems('<kml><Document><Placemark><description><![CDATA[Tow')).toThrow(/damaged/);
     expect(() => kmlToItems('<kml><Placemark><description>height < 5 m</description></Placemark></kml>')).toThrow(/damaged/);
@@ -265,6 +355,28 @@ describe('storyToKml', () => {
     expect(flat).toContain('<TimeSpan><begin>2026-05-10T09:05:00.000Z</begin><end>2026-05-10T09:35:00.000Z</end></TimeSpan>');
   });
 
+  it('writes nothing for a time that is no date, and no tag that is in it', () => {
+    const at = { lat: 1, lon: 2 };
+    // Browsers ignore what is in brackets, so this is a date for them and for the schema.
+    const none = '9999-12-31 (</when></TimeStamp><NetworkLink/><TimeStamp><when>)';
+    const odd = loadStory({
+      ...story,
+      items: [
+        { id: 'a', type: 'marker', position: at, time: none },
+        { id: 'b', type: 'marker', position: at, time: { start: '2024-05-01', end: none } },
+        { id: 'c', type: 'marker', position: at, time: { start: '0001-01-01T00:00:00Z', end: '2024-05-01' } },
+        { id: 'd', type: 'track', path: [{ ...at, time: none }, { lat: 2, lon: 3, time: '2024-05-01T10:00:00.000Z' }] },
+      ],
+    });
+    for (const trackAs of ['gx:Track', 'LineString'] as const) {
+      const text = storyToKml(odd, { trackAs });
+      expect(text).not.toMatch(/NetworkLink|9999|0001/);
+      expect(kmlToItems(text).slice(0, 3).map((item) => item.time)).toEqual([undefined, { start: '2024-05-01' }, { at: '2024-05-01' }]);
+    }
+    // Each place of a recording stays beside its time.
+    expect(storyToKml(odd)).toMatch(/<when>2024-05-01T10:00:00.000Z<\/when>\s*<when><\/when>\s*<gx:coord>3 2<\/gx:coord>\s*<gx:coord>2 1<\/gx:coord>/);
+  });
+
   it('re-closes polygon rings that the model stores open', () => {
     const ring = /<outerBoundaryIs><LinearRing><coordinates>([^<]*)<\/coordinates>/.exec(out)?.[1] ?? '';
     const tuples = ring.split(' ');
@@ -368,6 +480,29 @@ describe('round trip: KML → Story → KML', () => {
 
     // Outline-only survives as a value, not as a "missing" fill.
     expect((byId(second.items!, 'pm_multi-2') as Extract<Item, { type: 'polygon' }>).fillOpacity).toBe(0);
+
+    // An area without any color has a white outline, also when its fill has a name again.
+    const plain: Item[] = [{ id: 'area', type: 'polygon', positions: [{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }, { lat: 1, lon: 1 }] }];
+    expect(kmlToItems(storyToKml({ ...first, items: plain }))).toMatchObject([{ fillColor: '#39c0ff', outlineColor: '#ffffff' }]);
+  });
+
+  it.each<TimeSpec>([
+    { at: '2024-05-01' }, { at: '2024-05' }, { at: '1066' }, { at: '0079-08-24' }, { at: '2024-05-01T10:00:00.000Z' },
+    { at: '-000044-03-15' }, { at: '-000043-03-15T10:00:00.000Z' },
+    { start: '2024-05-01', end: '2024-05-03' }, { start: '2024-05-01T10:00:00.000Z', end: '2024-05-01T11:00:00.000Z' },
+    { start: '2024-05-01' },
+  ])('gives the same time back, with no hour that nobody wrote: %j', (time) => {
+    const items: Item[] = [{ id: 'pin', type: 'marker', position: { lat: 1, lon: 2 }, time }];
+    expect(kmlToItems(storyToKml({ ...first, items }))[0]!.time).toEqual(time);
+  });
+
+  it('preserves shapes over the date line', () => {
+    const items: Item[] = [
+      { id: 'line', type: 'line', positions: [{ lat: -17, lon: 179 }, { lat: -16.5, lon: -179 }] },
+      { id: 'area', type: 'polygon', positions: [{ lat: -17, lon: 179 }, { lat: -17, lon: -179 }, { lat: -16, lon: 180 }, { lat: -16, lon: -180 }] },
+    ];
+    const again = kmlToItems(storyToKml({ ...first, items })) as Extract<Item, { positions: unknown }>[];
+    expect(again.map((item) => item.positions)).toEqual(items.map((item) => (item as Extract<Item, { positions: unknown }>).positions));
   });
 
   it('reaches a fixed point — a second lap changes nothing', () => {

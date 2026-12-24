@@ -20,10 +20,14 @@
  */
 import { XMLParser } from 'fast-xml-parser';
 import { hasHeights } from './ground.js';
+import { dateIn, decodeText, pointAt } from './mapFile.js';
 import { decodeEntities, plainText } from './plainText.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPath, GeoPoint, Item, Story as StoryT, TimeSpec, TrackSample } from './schema.js';
 import { uniqueIds } from './uniqueIds.js';
+
+/** For the bytes of a file that is not read here, such as the map inside a KMZ. */
+export { decodeText };
 
 export interface KmlImportOptions {
   /** Prefix for generated ids when a Placemark carries no `id` attribute. Default `kml`. */
@@ -75,7 +79,7 @@ function asText(input: string | Uint8Array | ArrayBuffer): string {
   }
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (isZip(bytes)) throw new KmzUnsupportedError();
-  return new TextDecoder('utf-8').decode(bytes);
+  return decodeText(bytes);
 }
 
 /**
@@ -244,9 +248,16 @@ interface KmlStyle {
   lineWidth?: number;
   fillColor?: string;
   fillOpacity?: number;
+  fill?: boolean;
+  /** For areas only. A line with the same style is still drawn. */
+  outline?: boolean;
   iconColor?: string;
 }
 
+/** XML has two ways to write no. */
+const NO = /^(?:0|false)$/i;
+
+/** What a style says, and nothing else: a width alone leaves the color to the shared style. */
 function readStyle(node: unknown): KmlStyle {
   if (!isNode(node)) return {};
   const out: KmlStyle = {};
@@ -254,28 +265,36 @@ function readStyle(node: unknown): KmlStyle {
   const lineStyle = first(node.LineStyle);
   if (isNode(lineStyle)) {
     const { color, opacity } = kmlColorToCss(text(lineStyle.color));
-    out.lineColor = color;
-    out.lineOpacity = opacity;
-    out.lineWidth = numText(lineStyle.width);
+    const width = numText(lineStyle.width);
+    if (color) {
+      out.lineColor = color;
+      out.lineOpacity = opacity;
+    }
+    if (width !== undefined) out.lineWidth = width;
   }
 
   const polyStyle = first(node.PolyStyle);
   if (isNode(polyStyle)) {
     const { color, opacity } = kmlColorToCss(text(polyStyle.color));
-    out.fillColor = color;
-    out.fillOpacity = opacity;
-    // `<fill>0</fill>` is KML's "outline only". There is no boolean for that in
-    // `Item`; opacity 0 says the same thing to every renderer and survives the
-    // round-trip back out to `<fill>0</fill>`.
-    if (text(polyStyle.fill) === '0') out.fillOpacity = 0;
-    if (text(polyStyle.outline) === '0') out.lineWidth = 0;
+    if (color) {
+      out.fillColor = color;
+      out.fillOpacity = opacity;
+    }
+    const fill = text(polyStyle.fill);
+    const outline = text(polyStyle.outline);
+    if (fill) out.fill = !NO.test(fill);
+    if (outline) out.outline = !NO.test(outline);
   }
 
   const iconStyle = first(node.IconStyle);
-  if (isNode(iconStyle)) out.iconColor = kmlColorToCss(text(iconStyle.color)).color;
+  const { color } = kmlColorToCss(isNode(iconStyle) ? text(iconStyle.color) : undefined);
+  if (color) out.iconColor = color;
 
   return out;
 }
+
+/** Many programs hide a line by its color. */
+const widthOf = (style: KmlStyle): number | undefined => (style.lineOpacity === 0 ? 0 : style.lineWidth);
 
 /**
  * Collect every `<Style id>` and `<StyleMap id>` in the document, wherever they
@@ -293,6 +312,11 @@ function collectStyles(node: unknown, styles: Map<string, KmlStyle>, maps: Map<s
   for (const s of asArray(node.Style)) {
     const id = text(isNode(s) ? s['@_id'] : undefined);
     if (id) styles.set(id, readStyle(s));
+  }
+  // Google Earth on the web has the id on an element around the style.
+  for (const c of asArray(node.CascadingStyle)) {
+    const id = text(isNode(c) ? c['@_id'] : undefined);
+    if (id) styles.set(id, readStyle(first((c as Node).Style)));
   }
   for (const m of asArray(node.StyleMap)) {
     if (!isNode(m)) continue;
@@ -347,46 +371,55 @@ function resolveStyle(
 function readTime(node: Node): TimeSpec | undefined {
   const stamp = first(node.TimeStamp);
   if (isNode(stamp)) {
-    const when = text(stamp.when);
-    if (when && !Number.isNaN(Date.parse(when))) return { at: when };
+    const when = dateIn(text(stamp.when));
+    if (when) return { at: when };
   }
   const span = first(node.TimeSpan);
   if (isNode(span)) {
-    const begin = text(span.begin);
-    const end = text(span.end);
-    const okBegin = begin && !Number.isNaN(Date.parse(begin)) ? begin : undefined;
-    const okEnd = end && !Number.isNaN(Date.parse(end)) ? end : undefined;
-    if (okBegin) return okEnd ? { start: okBegin, end: okEnd } : { start: okBegin };
+    const start = dateIn(text(span.begin));
+    const end = dateIn(text(span.end));
+    if (start) return end ? { start, end } : { start };
     // An open-start TimeSpan ("everything up to 1945") has no representation in
     // `TimeSpec`, which requires `at` or `start`. It collapses to the instant of
     // its end — LOSSY, and the only alternative was dropping the time entirely.
-    if (okEnd) return { at: okEnd };
+    if (end) return { at: end };
   }
   return undefined;
 }
 
 // ---- geometry -------------------------------------------------------------
 
+/** `Number('')` is 0, which would put a place on the equator. */
+const number = (part: string | undefined): number => (part ? Number(part) : NaN);
+
 /**
- * `<coordinates>` is `lon,lat[,alt]` tuples separated by ANY whitespace — and
- * real files put newlines and tabs between them, and sometimes a stray space
- * after a comma. Split on whitespace, then on commas, and drop anything that
- * doesn't yield two finite numbers rather than emitting NaN positions that
- * crash Cesium's bounding-sphere maths much later.
+ * `<coordinates>` is `lon,lat[,alt]` tuples separated by ANY whitespace. People
+ * and scripts write a space beside the commas as well, `-122.08, 37.42, 0`, or a
+ * comma between two tuples, `10,20, 11,21`. So at a comma the tuple goes on,
+ * unless it is full, the next word is a place of its own, or its line ends.
  */
 function parseCoordinates(raw: unknown): GeoPath {
-  const s = text(raw);
-  if (!s) return [];
   const out: GeoPath = [];
-  for (const tuple of s.split(/\s+/)) {
-    if (!tuple) continue;
-    const parts = tuple.split(',');
-    const lon = Number(parts[0]);
-    const lat = Number(parts[1]);
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-    const alt = parts.length > 2 ? Number(parts[2]) : NaN;
-    out.push(Number.isFinite(alt) ? { lat, lon, height: alt } : { lat, lon });
+  let tuple = '';
+  const end = (): void => {
+    const [lon, lat, alt] = tuple.split(',');
+    const p = pointAt(number(lat), number(lon), number(alt));
+    if (p) out.push(p);
+    tuple = '';
+  };
+  const all = text(raw) ?? '';
+  // Only behind a comma does it matter where a line ends.
+  for (const line of /,\s*\n/.test(all) ? all.split('\n') : [all]) {
+    if (tuple.endsWith(',') && tuple.split(',').length > 2) end();
+    for (const word of line.trim().split(/\s+/)) {
+      const comma = word.startsWith(',') ? 1 : 0;
+      // The third number of a tuple is its height, and two numbers are none.
+      const goesOn = (comma || tuple.endsWith(',')) && tuple.split(',').length + comma <= (/[^,],[^,]/.test(word) ? 2 : 3);
+      if (!goesOn) end();
+      tuple += goesOn ? word : word.slice(comma);
+    }
   }
+  end();
   return out;
 }
 
@@ -409,14 +442,8 @@ function openRing(ring: GeoPath): GeoPath {
  *  `<coordinates>`. Two different delimiters in the same document is exactly
  *  the sort of thing a shared parser gets wrong. */
 function parseGxCoord(raw: unknown): GeoPoint | undefined {
-  const s = text(raw);
-  if (!s) return undefined;
-  const parts = s.split(/\s+/);
-  const lon = Number(parts[0]);
-  const lat = Number(parts[1]);
-  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return undefined;
-  const alt = parts.length > 2 ? Number(parts[2]) : NaN;
-  return Number.isFinite(alt) ? { lat, lon, height: alt } : { lat, lon };
+  const [lon, lat, alt] = (text(raw) ?? '').split(/\s+/);
+  return pointAt(number(lat), number(lon), number(alt));
 }
 
 // ---- walk -----------------------------------------------------------------
@@ -459,7 +486,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
       part.i += 1;
     }
 
-    for (const ls of asArray(geom.LineString)) {
+    for (const ls of [...asArray(geom.LineString), ...asArray(geom.LinearRing)]) {
       if (!isNode(ls)) continue;
       const path = parseCoordinates(ls.coordinates);
       if (path.length < 2) continue;
@@ -469,7 +496,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
         type: 'line',
         positions: path,
         color: ctx.style.lineColor,
-        width: ctx.style.lineWidth,
+        width: widthOf(ctx.style),
         ...onGround(ls, path),
       });
       part.i += 1;
@@ -496,9 +523,12 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
         positions: outer,
         holes: holes.length ? holes : undefined,
         fillColor: ctx.style.fillColor,
-        fillOpacity: ctx.style.fillOpacity,
+        // `<fill>0</fill>` is KML's "outline only". There is no boolean for that in
+        // `Item`; opacity 0 says the same thing to every renderer and survives the
+        // round-trip back out to `<fill>0</fill>`.
+        fillOpacity: ctx.style.fill === false ? 0 : ctx.style.fillOpacity,
         outlineColor: ctx.style.lineColor,
-        outlineWidth: ctx.style.lineWidth,
+        outlineWidth: ctx.style.outline === false ? 0 : widthOf(ctx.style),
         ...onGround(poly, outer),
       });
       part.i += 1;
@@ -510,7 +540,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
     // plays back on the Atlas clock instead of sitting still.
     for (const trk of asArray(geom.Track)) {
       if (!isNode(trk)) continue;
-      const whens = asArray(trk.when).map((w) => text(w));
+      const whens = asArray(trk.when).map((w) => dateIn(text(w)));
       const coords = asArray(trk.coord).map((c) => parseGxCoord(c));
       const path: TrackSample[] = [];
       // The two lists are positional; a mismatched pair means a truncated file,
@@ -518,19 +548,24 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
       for (let i = 0; i < Math.min(whens.length, coords.length); i += 1) {
         const when = whens[i];
         const c = coords[i];
-        if (!when || !c || Number.isNaN(Date.parse(when))) continue;
+        if (!when || !c) continue;
         path.push({ lon: c.lon, lat: c.lat, height: c.height, time: when });
       }
-      if (!path.length) continue;
-      items.push({
-        title: ctx.title,
-        description: ctx.description,
-        tags: ctx.tags,
-        id: idFor(),
-        type: 'track',
-        path,
-        color: ctx.style.lineColor,
-      });
+      const way = path.length ? [] : coords.filter((c): c is GeoPoint => !!c);
+      if (path.length) {
+        items.push({
+          title: ctx.title,
+          description: ctx.description,
+          tags: ctx.tags,
+          id: idFor(),
+          type: 'track',
+          path,
+          color: ctx.style.lineColor,
+        });
+      } else if (way.length >= 2) {
+        // Without a single time it is still the way somebody took.
+        items.push({ ...base, id: idFor(), type: 'line', positions: way, color: ctx.style.lineColor, width: widthOf(ctx.style), ...onGround(trk, way) });
+      } else continue;
       part.i += 1;
     }
 

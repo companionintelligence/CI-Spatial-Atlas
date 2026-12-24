@@ -187,14 +187,16 @@ describe('the candidate pool', () => {
       items: [
         photo('p1', { url: 'https://cdn.example.com/a.jpg' }, { title: 'The harbour', placeName: 'Reykjavik', time: '2024-05-01T00:30:00Z' }),
         photo('p2', { url: 'https://cdn.example.com/b.jpg' }),
+        photo('p3', { url: 'https://cdn.example.com/c.jpg' }, { title: 'Spring', time: '2024-05' }),
       ],
     });
-    const [a, b] = sceneMediaCandidates(s);
+    const [a, b, c] = sceneMediaCandidates(s);
     expect(a!.label).toBe('The harbour');
     expect(a!.detail).toBe('Reykjavik · May 1, 2024');
     // No title, no place: the id is at least addressable. A blank tile is not.
     expect(b!.label).toBe('p2');
     expect(b!.detail).toBeUndefined();
+    expect(c!.detail).toBe('May 2024');
   });
 });
 

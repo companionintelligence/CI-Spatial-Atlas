@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { detectFormat } from '../src/interop/detectFormat.js';
-import { importText, safeIdPrefix } from '../src/interop/importFile.js';
+import { importFiles, importText, safeIdPrefix } from '../src/interop/importFile.js';
 import { resolveImportedStory, withImported, summarise } from '../src/interop/useImported.js';
 import { fileStem } from '../src/interop/exportFile.js';
 import { deriveModel } from '../src/model/atlasModel.js';
@@ -107,6 +107,33 @@ describe('importText', () => {
 
   it('gives a file opened again the ids it had', () => {
     expect(importText('trip.kml', KML)).toEqual(importText('trip.kml', KML));
+  });
+});
+
+describe('importFiles', () => {
+  const gpx = (encoding: string) => `<?xml version="1.0" encoding="${encoding}"?><gpx><wpt lat="48.1" lon="11.6"><name>Café München</name></wpt></gpx>`;
+  const kml = `<?xml version='1.0' encoding='windows-1252'?>
+<kml><Placemark><name>Café München</name><Point><coordinates>11.6,48.1</coordinates></Point></Placemark></kml>`;
+  const geojson = '{"type":"Feature","properties":{"name":"Café München"},"geometry":{"type":"Point","coordinates":[11.6,48.1]}}';
+
+  it.each<[string, Buffer]>([
+    ['iso-8859-1.gpx', Buffer.from(gpx('ISO-8859-1'), 'latin1')],
+    ['utf-16.gpx', Buffer.from(`\ufeff${gpx('UTF-16')}`, 'utf16le')],
+    ['windows-1252.kml', Buffer.from(kml, 'latin1')],
+    ['not-named.geojson', Buffer.from(geojson, 'latin1')],
+    ['utf-8.geojson', Buffer.from(`\ufeff${geojson}`)],
+  ])('reads the letters of %s', async (name, bytes) => {
+    const { files: [file] } = await importFiles([new File([new Uint8Array(bytes)], name)]);
+    expect([file!.error, file!.items.map((item) => item.title)]).toEqual([undefined, ['Café München']]);
+    // The text is what stays on the device, and what is read at the next start.
+    expect(importText(name, file!.text!)).toEqual({ ...file, text: undefined });
+  });
+
+  it('says what to do with a file that is not in degrees, and opens the others', async () => {
+    const metres = GEOJSON.replace(/-2[12](\.\d+)?,6[45](\.\d+)?/g, '691607.9,5334760.4');
+    const { files, items } = await importFiles([new File([metres], 'utm.geojson'), new File([KML], 'trip.kml')]);
+    expect(files.map((file) => file.error)).toEqual([expect.stringMatching(/WGS 84/), undefined]);
+    expect(items).toHaveLength(2);
   });
 });
 

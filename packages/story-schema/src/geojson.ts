@@ -13,6 +13,7 @@
  * Dependency-free: GeoJSON is already JSON, so there is nothing to parse.
  */
 import { groundLine } from './ground.js';
+import { dateIn, pointAt } from './mapFile.js';
 import { plainText } from './plainText.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPath, GeoPoint, Item, Story as StoryT, TimeSpec } from './schema.js';
@@ -56,10 +57,8 @@ type Props = Record<string, unknown> & SimpleStyle;
 function toPoint(pos: unknown): GeoPoint | undefined {
   if (!Array.isArray(pos) || pos.length < 2) return undefined;
   const [lon, lat, height] = pos as unknown[];
-  if (typeof lon !== 'number' || typeof lat !== 'number' || !Number.isFinite(lon) || !Number.isFinite(lat)) {
-    return undefined;
-  }
-  return typeof height === 'number' && Number.isFinite(height) ? { lat, lon, height } : { lat, lon };
+  if (typeof lon !== 'number' || typeof lat !== 'number') return undefined;
+  return pointAt(lat, lon, typeof height === 'number' ? height : undefined);
 }
 
 function toPath(coords: unknown): GeoPath {
@@ -83,7 +82,7 @@ function openRing(ring: GeoPath): GeoPath {
   return ring;
 }
 
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim()) || undefined;
 
 function num(v: unknown): number | undefined {
   if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
@@ -93,6 +92,12 @@ function num(v: unknown): number | undefined {
     return Number.isFinite(n) ? n : undefined;
   }
   return undefined;
+}
+
+/** From 0 to 1. A story with any other opacity, such as a percentage, cannot be opened again. */
+function opacity(v: unknown): number | undefined {
+  const n = num(v);
+  return n !== undefined && n >= 0 && n <= 1 ? n : undefined;
 }
 
 /** A colour from properties. simplestyle says "#ace" or "#aaccee"; plenty of
@@ -106,7 +111,7 @@ function color(v: unknown): string | undefined {
 
 /** Common title keys, in the order producers actually use them. `title` first
  *  because simplestyle names it; `name` is what everything else uses. */
-const TITLE_KEYS = ['title', 'name', 'Name', 'NAME', 'label'];
+const TITLE_KEYS = ['title', 'name', 'Name', 'NAME', 'label', 'Title'];
 const DESCRIPTION_KEYS = ['description', 'Description', 'desc', 'comment', 'note'];
 
 function pick(props: Props, keys: string[]): string | undefined {
@@ -116,6 +121,18 @@ function pick(props: Props, keys: string[]): string | undefined {
   }
   return undefined;
 }
+
+/** The name of a saved place from Google Takeout is one level down. Some have only an address. */
+function savedPlace(props: Props): string | undefined {
+  const place = props.location ?? props.Location;
+  return place && typeof place === 'object'
+    ? pick(place as Props, ['name', 'Business Name', 'address', 'Address'])
+    : undefined;
+}
+
+/** Google Takeout writes 0, 0 for a saved place without a location. That is in the sea. */
+const isNowhere = (geometry: unknown, props: Props): boolean =>
+  !!props.google_maps_url && String((geometry as { coordinates?: unknown } | null)?.coordinates) === '0,0';
 
 function tags(props: Props): string[] | undefined {
   const raw = props.tags ?? props.categories ?? props.keywords;
@@ -130,6 +147,10 @@ function tags(props: Props): string[] | undefined {
   return out.length ? out : undefined;
 }
 
+/** ArcGIS and lists of earthquakes have milliseconds since 1970. A year is far smaller, and 20240501100000 is larger. */
+const date = (v: unknown): string | undefined =>
+  typeof v === 'number' && Math.abs(v) > 1e10 && Math.abs(v) < 1e13 ? new Date(v).toISOString() : dateIn(str(v));
+
 /**
  * There is no time in RFC 7946 — the spec deliberately punted — so this reads
  * the conventions that grew in its absence: OGC Moving Features / the
@@ -138,19 +159,24 @@ function tags(props: Props): string[] | undefined {
  * feature with a junk date should still land on the globe.
  */
 function timeOf(props: Props, fallback: TimeSpec | undefined): TimeSpec | undefined {
-  const parseable = (v: unknown): string | undefined => {
-    const s = str(v);
-    return s && !Number.isNaN(Date.parse(s)) ? s : undefined;
-  };
-  const start = parseable(props.start ?? props.begin ?? props.startTime ?? props.start_time);
-  const end = parseable(props.end ?? props.stop ?? props.endTime ?? props.end_time);
+  const start = date(props.start) ?? date(props.begin) ?? date(props.startTime) ?? date(props.start_time);
+  const end = date(props.end) ?? date(props.stop) ?? date(props.endTime) ?? date(props.end_time);
   if (start) return end ? { start, end } : { start };
-  const at = parseable(props.time ?? props.timestamp ?? props.when ?? props.date ?? props.datetime);
+  // A table often has the day in `date` and the hour in `time`.
+  const at = date(props.time) ?? date(props.timestamp) ?? date(props.when) ?? date(props.date) ?? date(props.datetime);
   if (at) return { at };
   // An `end` with no `start` has no `TimeSpec` representation (the union needs
   // `at` or `start`), so it collapses to an instant. Lossy, and deliberately so.
   if (end) return { at: end };
   return fallback;
+}
+
+/** Whether a document has a position that is not on the globe: in metres, as GIS programs save it, or latitude first. */
+function missesGlobe(node: unknown): boolean {
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return typeof node[0] === 'number' ? node.length > 1 && !toPoint(node) : node.some(missesGlobe);
+  const { features, geometry, geometries, coordinates } = node as Record<string, unknown>;
+  return [features, geometry, geometries, coordinates].some(missesGlobe);
 }
 
 /** Every geometry from one feature shares the feature's non-spatial fields. */
@@ -173,6 +199,9 @@ interface FeatureContext {
  * and forces a label onto the globe, whereas a marker is the neutral "something
  * is here" primitive and carries the imported title/description in the fields
  * every renderer already reads.
+ *
+ * Throws a message for the person who opened the file when none of its places
+ * is on the globe.
  */
 export function geoJsonToItems(doc: unknown, opts: GeoJsonImportOptions = {}): Item[] {
   const prefix = opts.idPrefix ?? 'gj';
@@ -261,7 +290,7 @@ export function geoJsonToItems(doc: unknown, opts: GeoJsonImportOptions = {}): I
     const ctx: FeatureContext = {
       id: str(f.id) ?? (typeof f.id === 'number' ? `${prefix}_${f.id}` : undefined) ?? str(props.id),
       index: n,
-      title: pick(props, TITLE_KEYS),
+      title: pick(props, TITLE_KEYS) ?? savedPlace(props),
       // Google Earth and most map software write HTML into it.
       description: plainText(pick(props, DESCRIPTION_KEYS) ?? '') || undefined,
       tags: tags(props),
@@ -269,7 +298,7 @@ export function geoJsonToItems(doc: unknown, opts: GeoJsonImportOptions = {}): I
       props,
     };
     n += 1;
-    emitGeometry(f.geometry, ctx, 0);
+    if (!isNowhere(f.geometry, props)) emitGeometry(f.geometry, ctx, 0);
   };
 
   const walk = (node: unknown): void => {
@@ -290,6 +319,11 @@ export function geoJsonToItems(doc: unknown, opts: GeoJsonImportOptions = {}): I
   };
 
   walk(doc);
+  if (!items.length && missesGlobe(doc)) {
+    throw new Error(
+      'None of the places in this file are on the globe. Export it again in degrees (WGS 84), with longitude first, then import it.',
+    );
+  }
   return items;
 }
 
@@ -320,9 +354,10 @@ function polygonFromRings(
     positions: outer,
     holes: holes.length ? holes : undefined,
     fillColor: color(props.fill),
-    fillOpacity: num(props['fill-opacity']),
+    fillOpacity: opacity(props['fill-opacity']),
     outlineColor: color(props.stroke),
     outlineWidth: num(props['stroke-width']),
+    ...groundLine(outer),
   };
 }
 

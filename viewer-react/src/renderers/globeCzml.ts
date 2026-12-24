@@ -9,6 +9,7 @@
  * every other layer — the features were parsed, merged into the story, and
  * exported back to KML faithfully. They were simply never rendered.
  */
+import type * as Cesium from 'cesium';
 
 /** The subset of a CZML packet this decision reads. */
 export interface CzmlLike {
@@ -21,8 +22,9 @@ export interface CzmlLike {
   billboard?: unknown;
 }
 
-/** The item that a packet belongs to: a track is drawn in pieces, `<id>#way` and `<id>#<first point>`. */
-export const itemOfPacket = (id: string): string => id.replace(/#(?:way|\d+)$/, '');
+/** The item that a packet belongs to. A track is drawn as `<id>#way` and in pieces, `<id>#piece0` and so on,
+ * and the holes in an area have an outline of their own, `<id>#hole0`. Files have ids such as `trail#2`. */
+export const itemOfPacket = (id: string): string => id.replace(/#(?:way|(?:piece|hole)\d+)$/, '');
 
 /**
  * `leftOut` are items that something else on the globe draws, or that are switched
@@ -64,4 +66,34 @@ export function keepForGlobe(
   // Anything else — points, billboards, labels — is a located memory the pin
   // layer redraws interactively, unless it is one of the sceneless items above.
   return packet.id !== undefined && passthroughIds.has(id);
+}
+
+/** Whether two parts of a document say the same. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((part, i) => same(part, b[i]));
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const parts = Object.entries(a);
+  return parts.length === Object.keys(b).length && parts.every(([key, part]) => same(part, (b as Record<string, unknown>)[key]));
+}
+
+/**
+ * Cesium makes all entities anew when it loads a document, but its visualizers only hear of the ids that came
+ * or went. For an id that stayed they would go on with the old entity, in its old place and at its old time.
+ * So whatever differs from the document before is taken away and put back.
+ */
+export function redrawChanged(
+  entities: Cesium.EntityCollection, before: readonly CzmlLike[], now: readonly CzmlLike[],
+): void {
+  const old = new Map(before.map((packet) => [packet.id, packet]));
+  const changed = new Set(now
+    .filter((packet) => old.has(packet.id) && !same(old.get(packet.id), packet))
+    .flatMap(({ id }) => entities.getById(String(id)) ?? []));
+  const forAll = (change: (entity: Cesium.Entity) => void) => {
+    entities.suspendEvents();
+    changed.forEach(change);
+    entities.resumeEvents();
+  };
+  forAll((entity) => entities.remove(entity));
+  forAll((entity) => entities.add(entity));
 }

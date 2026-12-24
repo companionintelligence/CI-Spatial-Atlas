@@ -99,6 +99,22 @@ describe('fit all places', () => {
     expect(Math.max(spread(0) / width, spread(1) / height)).toBeGreaterThan(places === routes['in one city'] ? 0.2 : 0.4);
   });
 
+  it.each([
+    ['on both sides of the date line, where the map with height ends', COLUMBUS_VIEW, routes['over the date line']],
+    ['at a pole, on the flat map', SCENE2D, [at(0, -90), at(166.7, -77.8)]],
+    ['at a pole, on the map with height', COLUMBUS_VIEW, [at(0, -90), at(166.7, -77.8)]],
+  ] as const)('keeps places in the window that lie %s', (_, mode, places) => {
+    // A map with a long title has its room in the upper half of a wide window.
+    const title = { ...screens['a laptop'], over: [...screens['a laptop'].over, box(38, 405, 403, 656)] };
+    for (const { width, height, over } of [title, ...Object.values(screens)]) {
+      const map = windowOf(mode, width, height);
+      fitAllCamera(map.viewer, [...places], true, over);
+      for (const [x, y] of places.map((place) => pixel(map, place))) {
+        expect(x > 0 && x < width && y > 0 && y < height, `${x}, ${y}`).toBe(true);
+      }
+    }
+  });
+
   it('looks north, straight down on an upright screen and at an angle on a wide one', () => {
     const upright = windowOf(SCENE3D, 411, 731), wide = windowOf(SCENE3D, 1280, 800);
     for (const { viewer } of [upright, wide]) fitAllCamera(viewer, routes.southward, true, []);
@@ -108,6 +124,26 @@ describe('fit all places', () => {
     expect(Cesium.Math.toDegrees(Math.asin(-Cesium.Cartesian3.dot(wide.camera.directionWC, up)))).toBeCloseTo(60, 0);
     // On the northern half of Earth, somebody who looks north has the pole at the upper side.
     for (const { camera } of [upright, wide]) expect(camera.upWC.z).toBeGreaterThan(0.5);
+  });
+
+  it('has both of two far places in the window, and none behind the Earth', () => {
+    const reykjavik = at(-21.9, 64.1), tokyo = at(139.7, 35.7), anchorage = at(-149.9, 61.2), london = at(-0.1, 51.5), rome = at(12.5, 41.9);
+    const windows = [
+      { width: 1180, height: 820, over: [] }, { width: 620, height: 600, over: [] }, screens['a phone'],
+      // Embedded maps, with the bars of the map and of the time.
+      { width: 800, height: 600, over: [box(493, 430, 790, 480), box(26, 494, 774, 574)] },
+      { width: 360, height: 640, over: [box(53, 470, 350, 520), box(12, 534, 348, 614)] },
+    ];
+    for (const { width, height, over } of windows) for (const places of [[reykjavik, tokyo], [anchorage, london], [anchorage, rome]]) {
+      const map = windowOf(SCENE3D, width, height);
+      fitAllCamera(map.viewer, places, true, over);
+      for (const place of places) {
+        expect(Cesium.Cartesian3.dot(place, map.camera.positionWC)).toBeGreaterThan(Cesium.Cartesian3.magnitudeSquared(place));
+        const [x, y] = pixel(map, place);
+        expect(over.filter((b) => x > b.left && x < b.right && y > b.top && y < b.bottom)).toEqual([]);
+        expect(x > 20 && x < width - 20 && y > 20 && y < height - 20, `${x}, ${y} in ${width} x ${height}`).toBe(true);
+      }
+    }
   });
 
   it('stays near a single place and a short walk, as far as the map has to be from a wide screen', () => {

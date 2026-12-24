@@ -88,7 +88,7 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
 
     // Read when one of them or the globe changes size, or the bars below move, because measuring in
     // every frame costs a layout.
-    const parts = [title, buttons].filter((part) => part != null);
+    const parts = [title, buttons, buttons?.closest('.atlas-app')?.querySelector('.atlas-projection')].filter((part) => part != null);
     let boxes: Box[] = [];
     let floor: number | undefined;
     const measure = () => {

@@ -50,6 +50,20 @@ describe('offline caption editing', () => {
   });
 });
 
+describe('the date of a caption', () => {
+  it('is no estimate where the source has the day, and only the hour is unknown', () => {
+    const day = { ...visit, timeEstimated: true, day: '2026-03-05', whenTime: 'Time estimated' };
+    expect(captionSeed(day).split('\n')).toContain('Mar 5, 2026');
+    expect(captionSeed({ ...day, day: undefined }).split('\n')).toContain('Mar 5, 2026 (estimated)');
+  });
+
+  it('is never rewritten, in whatever way it is known', () => {
+    for (const date of ['Mar 5, 2026 · 9:09 AM EST', 'Mar 5, 2026 (estimated)', 'Mar 5, 2026', 'Mar 2026', '2026', 'Aug 24, 79', 'Mar 15, 45 BC', '79', '45 BC']) {
+      expect(appendPhotoDescription(`Day 2 · Kyoto\n${date}`, 'A boat.')).toBe(`Day 2 · Kyoto\nA boat.\n${date}`);
+    }
+  });
+});
+
 describe('explicit loopback inference', () => {
   it('names the page that Ollama has to allow, where it does not by default', () => {
     const from = (protocol: string, hostname: string, port = '') =>

@@ -23,8 +23,7 @@
  * document happens once, on the way out. `mergeAuthoredItems` is the precedent
  * to follow, not a second pattern to invent.
  */
-import type { Scene, Story, Timeline } from '@companion-atlas/story';
-import { sceneTimeMs } from '../ui/sceneDeck.js';
+import { dayOnly, instantMs, sceneInstant, type Scene, type Story, type Timeline } from '@companion-atlas/story';
 import { exportableScenes } from './model.js';
 
 /** How the deck relates to the document it is being merged into. */
@@ -166,13 +165,13 @@ function sameScenes(a: readonly Scene[], b: readonly Scene[]): boolean {
  */
 function withRoomFor(timeline: Timeline | undefined, scenes: readonly Scene[]): { timeline?: Timeline } {
   if (!timeline) return {};
-  const times = scenes.map((s) => sceneTimeMs(s.time)).filter((t): t is number => t != null);
+  const times = scenes.map(sceneInstant).filter(Number.isFinite);
   if (times.length === 0) return {};
 
-  const startMs = Date.parse(timeline.start);
+  const startMs = instantMs(timeline.start);
   const closeKey = timeline.stop != null ? 'stop' : 'end';
-  const closeIso = timeline.stop ?? timeline.end;
-  const stopMs = closeIso ? Date.parse(closeIso) : NaN;
+  const closeIso = timeline.stop ?? timeline.end ?? '';
+  const stopMs = instantMs(closeIso);
 
   const min = times.reduce((a, b) => Math.min(a, b));
   const max = times.reduce((a, b) => Math.max(a, b));
@@ -183,10 +182,17 @@ function withRoomFor(timeline: Timeline | undefined, scenes: readonly Scene[]): 
   return {
     timeline: {
       ...timeline,
-      ...(widenStart ? { start: new Date(min).toISOString() } : {}),
-      ...(widenStop ? { [closeKey]: new Date(max).toISOString() } : {}),
+      ...(widenStart ? { start: writtenLike(timeline.start, min) } : {}),
+      ...(widenStop ? { [closeKey]: writtenLike(closeIso, max) } : {}),
     } as Timeline,
   };
+}
+
+/** A story whose clock ends on a day has all of that day. An hour in its place would cut the evening off. */
+function writtenLike(text: string, ms: number): string {
+  const iso = new Date(ms).toISOString();
+  const day = dayOnly(text);
+  return day ? iso.slice(0, iso.indexOf('T') - { day: 0, month: 3, year: 6 }[day.unit]) : iso;
 }
 
 /**

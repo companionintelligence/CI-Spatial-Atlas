@@ -1,7 +1,8 @@
 /** A walk at 2,500 m belongs on the map, not 2,500 m above it. Only what flies keeps its height. */
 import { describe, expect, it } from 'vitest';
 import { geoJsonToItems, gpxToItems, kmlToItems, liesOnGround, storyToCzml, storyToKml } from '../src/index.js';
-import type { Item, Story } from '../src/index.js';
+import type { GeoPoint, Item, Story } from '../src/index.js';
+import { simplified } from '../src/ground.js';
 
 type LineItem = Extract<Item, { type: 'line' }>;
 const line = (items: Item[]) => items.find((item) => item.type === 'line') as LineItem;
@@ -40,6 +41,58 @@ describe('lines from files', () => {
     const flat = line(geoJsonToItems({ type: 'LineString', coordinates: [[7.7, 46], [7.8, 46.1]] }));
     expect(flat).not.toHaveProperty('clampToGround');
     expect(liesOnGround(flat)).toBe(true);
+  });
+});
+
+describe('a way with only the points that it needs', () => {
+  const at = (lat: number, lon: number, height?: number): GeoPoint => ({ lat, lon, height });
+  const every = (count: number, place: (i: number) => GeoPoint) => Array.from({ length: count }, (_, i) => place(i));
+
+  it('keeps its ends and its corners', () => {
+    const corner = every(21, (i) => (i < 10 ? at(46, 7.7 + i / 10_000) : at(46 + (i - 10) / 10_000, 7.701)));
+    expect(simplified(corner, 1)).toEqual([corner[0], corner[10], corner[20]]);
+    expect(simplified(corner.slice(0, 1), 1)).toEqual(corner.slice(0, 1));
+    expect(simplified(corner.slice(0, 2), 1)).toEqual(corner.slice(0, 2));
+  });
+
+  it('leaves nothing out that is farther beside it than allowed', () => {
+    const flat = ({ lat, lon }: GeoPoint) => [lon * 111_320 * Math.cos(46 * Math.PI / 180), lat * 111_320] as const;
+    const beside = (place: GeoPoint, from: GeoPoint, to: GeoPoint) => {
+      const [[x, y], [ax, ay], [bx, by]] = [flat(place), flat(from), flat(to)];
+      const along = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+      return Math.hypot(x - ax - along * (bx - ax), y - ay - along * (by - ay));
+    };
+    const winding = every(2_000, (i) => at(46 + i * 0.00005, 7.7 + Math.sin(i / 40) * 0.001 + Math.sin(i * 1.7) * 0.000005));
+    for (const metres of [1, 4, 30]) {
+      const line = simplified(winding, metres);
+      expect(line.length).toBeLessThan(winding.length / 2);
+      let leg = 1;
+      for (const place of winding) {
+        expect(beside(place, line[leg - 1]!, line[leg]!)).toBeLessThan(metres * 1.05);
+        if (place === line[leg] && leg < line.length - 1) leg += 1;
+      }
+    }
+  });
+
+  it('comes back the way it went, and crosses the date line and a pole', () => {
+    const back = every(101, (i) => at(46, 7.7 + (i < 50 ? i : 100 - i) / 10_000));
+    expect(simplified(back, 1)).toEqual([back[0], back[50], back[100]]);
+    const west = every(101, (i) => at(10, i < 50 ? 179.995 + i / 10_000 : -180 + (i - 50) / 10_000));
+    expect(simplified(west, 1)).toEqual([west[0], west[100]]);
+    const north = every(101, (i) => (i < 50 ? at(89.995 + i / 10_000, 10) : at(90 - (i - 50) / 10_000, -170)));
+    expect(simplified(north, 1)).toEqual([north[0], north[100]]);
+  });
+
+  it('follows the Earth along a parallel, and a flight up and down', () => {
+    const parallel = simplified(every(901, (i) => at(49, i / 10)), 1);
+    expect(parallel.length).toBeGreaterThan(600);
+    const flight = every(201, (i) => at(46, 7 + i / 10_000, Math.min(i, 200 - i) * 10));
+    expect(simplified(flight, 1)).toEqual([flight[0], flight[100], flight[200]]);
+  });
+
+  it('is found at once when there is a corner at every point', () => {
+    const saw = every(100_000, (i) => at(40 + i / 10_000, i % 2 ? 7.0001 : 7));
+    expect(simplified(saw, 1)).toHaveLength(saw.length);
   });
 });
 

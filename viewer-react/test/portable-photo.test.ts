@@ -40,18 +40,19 @@ describe('portable scrapbook copies', () => {
   const visit = { id: 'first', lat: 20, lon: 10, title: 'First visit', timeMs: Date.UTC(2024, 0, 1) };
   const story = buildScrapbookStory([
     { ...visit, media: { url: jpg } },
-    { ...visit, id: 'later', title: 'Return', timeMs: Date.UTC(2025, 0, 1), media: { thumbnailUrl: png } },
+    { ...visit, id: 'later', title: 'Return', timeMs: Date.UTC(2025, 0, 1, 11), timeEstimated: true, day: '2025-01-01', media: { thumbnailUrl: png } },
     { ...visit, id: 'note', title: 'Note', timeMs: Date.UTC(2026, 0, 1) },
   ]);
 
-  it('copies only the selected stills for flat and XR readers, leaving the server document untouched', () => {
+  it('copies only the selected stills for flat and XR readers, leaving the original untouched', () => {
     const photos = new Map([
       ['sb-first', { url: jpg }], ['sb-later', { thumbnailUrl: png }], ['sb-other', { url: jpg }],
     ]);
     const copy = withLocalScrapbookPhotos(story, photos);
     const reopened = loadStory(JSON.parse(JSON.stringify(copy)));
     const { memories } = deriveModel(reopened);
-    expect(reopened.media?.map(m => m.id)).toEqual(['sb-media-first', 'sb-media-later']);
+    expect(reopened.media?.map(m => [m.id, m.capturedAt])).toEqual(
+      [['sb-media-first', '2024-01-01T00:00:00.000Z'], ['sb-media-later', '2025-01-01']]);
     expect(memories.map(mediaFull)).toEqual([jpg, png, undefined]);
     expect(memories.map(m => photoSource(m, 'https://example.test'))).toEqual([jpg, png, null]);
     expect(sceneBackground(reopened, reopened.scenes[1]!)).toBe(png);

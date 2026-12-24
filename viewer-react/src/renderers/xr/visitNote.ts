@@ -39,12 +39,11 @@ export function visitNote(
   const suggestion = nearby?.[0];
   if (suggestion && !description?.trim() && context?.scope !== 'landmark') {
     const distance = suggestion.distanceM >= 1000 ? (suggestion.distanceM / 1000).toFixed(1) + ' km' : '';
-    // A long name and a distance compete for the same line. The first
-    // sentence generally starts with the full name, so use it there once.
+    // A long name and a distance compete for the same line, so such a name goes
+    // before the description. Some articles have none.
     const long = suggestion.title.length > 19 - (distance ? distance.length + 3 : 0);
     const heading = long ? 'Nearby' : 'Nearby · ' + suggestion.title;
-    const detail = long && !suggestion.excerpt.startsWith(suggestion.title)
-      ? suggestion.title + ' — ' + suggestion.excerpt : suggestion.excerpt;
+    const detail = [long && suggestion.title, suggestion.excerpt].filter(Boolean).join(': ');
     return {
       heading: heading + (distance ? ' · ' + distance : ''),
       lines: [...excerpt(detail, 32, 3), 'Wikipedia · CC BY-SA 4.0'],
@@ -65,7 +64,7 @@ export function captionExcerpt(caption: string, title: string, whenDate: string)
     if (i === 0 && (line === title || (line.startsWith(title + ' · ') && lines[1]?.startsWith(whenDate)))) return false;
     if (i === 0 && /^A (photo|photograph|video|recording) (taken in|from) /.test(line) &&
         lines[1] && !lines[1].startsWith(whenDate) && lines[2]?.startsWith(whenDate)) return false;
-    if (line.startsWith(whenDate + ' · ') || line === whenDate + ' (estimated)') return false;
+    if (line.startsWith(whenDate + ' · ') || line === whenDate || line === whenDate + ' (estimated)') return false;
     return !/^(?:Weather|Nearby|Wikipedia contributors) · /.test(line);
   }).join(' ') || undefined;
 }

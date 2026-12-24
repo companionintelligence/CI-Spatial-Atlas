@@ -1,5 +1,6 @@
 import { photoTimeLabel, type PhotoClock } from '../model/photoClock.js';
 import { displayPlaceName } from '../model/browse.js';
+import { clockFace } from '../model/clockPicker.js';
 import { useNearbyPlaces } from '../memory/nearbyPlaces.js';
 import { DayWeather } from './DayWeather.js';
 import { PlaceContext } from './PlaceContext.js';
@@ -15,7 +16,7 @@ import { streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/stree
 import './MemoryInspector.css';
 
 const fmtDate = (ms: number, timeZone?: string) =>
-  new Date(ms).toLocaleDateString(undefined, { timeZone, month: 'short', day: 'numeric', year: 'numeric' });
+  clockFace(ms, timeZone ?? 0).whenDate;
 
 function formatDuration(mins: number): string {
   if (mins < 60) return `${Math.round(mins)} min`;
@@ -165,6 +166,7 @@ export function MemoryInspector(props: InspectorProps) {
   const [browsing, setBrowsing] = useState(false);
   const [failedImage, setFailedImage] = useState<string>();
   const scroll = useRef<HTMLDivElement>(null);
+  const peek = useRef<HTMLButtonElement>(null);
   const comingFromList = useRef(false);
   const previous = useRef(memory?.id);
   // Reading a visit list shouldn't move the map or leave the next title
@@ -212,7 +214,13 @@ export function MemoryInspector(props: InspectorProps) {
     onFly(m);
     scroll.current?.focus({ preventScroll: true });
   };
-  const closeMobile = () => { setExpanded(false); setBrowsing(false); };
+  // The pressed button goes away with its size of the card, so the keyboard goes on from what takes its place.
+  const resize = (full: boolean) => {
+    setExpanded(full);
+    if (!full) setBrowsing(false);
+    requestAnimationFrame(() => (full ? scroll : peek).current?.focus({ preventScroll: true }));
+  };
+  const closeMobile = () => resize(false);
   return <aside className={'atlas-inspector memory-detail ' + (expanded ? 'mobile-expanded' : 'mobile-peek')}
     aria-label="Memory detail" onPointerDown={onRead} onWheel={onRead} onKeyDown={event => {
       if (event.key === 'Escape' && event.target instanceof HTMLTextAreaElement) {
@@ -222,14 +230,14 @@ export function MemoryInspector(props: InspectorProps) {
       }
       if (event.key === 'Escape' && (browsing || expanded)) {
         event.stopPropagation();
-        if (browsing) setBrowsing(false);
+        if (browsing) { setBrowsing(false); scroll.current?.focus({ preventScroll: true }); }
         else closeMobile();
       }
       onRead?.();
     }}>
     <div className="memory-head">
-      <button type="button" className="atlas-insp-peek" aria-expanded={expanded}
-        aria-label={'Expand details for ' + memory.title} onClick={() => setExpanded(true)}>
+      <button type="button" className="atlas-insp-peek" ref={peek} aria-expanded={expanded}
+        aria-label={'Expand details for ' + memory.title} onClick={() => resize(true)}>
         {hero && <img key={hero} className="peek-thumbnail" src={hero} alt="" referrerPolicy="no-referrer"
           onError={() => setFailedImage(hero)}/>}
         <span className="atlas-insp-peek-main">

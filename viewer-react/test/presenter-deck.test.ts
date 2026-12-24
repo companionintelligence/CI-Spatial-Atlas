@@ -271,6 +271,12 @@ describe('sceneTimeMs / slideCamera', () => {
     expect(sceneTimeMs('one afternoon in March')).toBeNull();
   });
 
+  it('leaves out a camera distance from which the globe is out of sight', () => {
+    expect(slideCamera({ lon: 9, lat: 45, height: 1e300 })!.height).toBeUndefined();
+    expect(slideCamera({ lon: 9, lat: 45, range: 1e300 })!.range).toBeUndefined();
+    expect(slideCamera({ lon: 9, lat: 45, height: 20_000 })!.height).toBe(20_000);
+  });
+
   it('collapses both camera forms into one pose the caller can fly to', () => {
     // Atlas orbit form.
     expect(deck[1]!.camera).toEqual({

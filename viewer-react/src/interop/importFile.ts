@@ -14,6 +14,7 @@
  * the files that worked.
  */
 import {
+  decodeText,
   geoJsonToItems,
   gpxToItems,
   kmlToItems,
@@ -126,12 +127,11 @@ export async function importFiles(files: readonly File[]): Promise<ImportResult>
   const results = await Promise.all(
     files.map(async (file): Promise<ImportedFile> => {
       try {
-        // Read the head as bytes first: a ZIP has to be caught before we try to
-        // decode it as UTF-8, where the magic bytes turn into replacement
-        // characters and the sniff fails.
-        const headBytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-        let text = await file.text();
-        if (detectFormat(file.name, text.slice(0, SNIFF_BYTES), headBytes) === 'kmz') text = await kmlFromKmz(file);
+        // A ZIP has to be caught by its bytes. Text would spoil the first of them,
+        // and an archive with its pictures is long.
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const isKmz = detectFormat(file.name, decodeText(bytes.subarray(0, SNIFF_BYTES)), bytes) === 'kmz';
+        const text = isKmz ? await kmlFromKmz(bytes) : decodeText(bytes);
         return { ...importText(file.name, text), text };
       } catch (err) {
         return { fileName: file.name, format: 'unknown', items: [], error: describe(err) };

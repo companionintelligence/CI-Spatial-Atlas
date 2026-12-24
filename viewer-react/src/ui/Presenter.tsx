@@ -154,8 +154,8 @@ export function Presenter({
   authoredScenes,
 }: PresenterProps) {
   const deck = useMemo(
-    () => buildDeck(story, { reduceMotion, memories, authored: authoredScenes }),
-    [story, reduceMotion, memories, authoredScenes],
+    () => (open ? buildDeck(story, { reduceMotion, memories, authored: authoredScenes }) : []),
+    [open, story, reduceMotion, memories, authoredScenes],
   );
   const count = deck.length;
   /** Which scenes, in which order — the deck's identity for the reconciliation

@@ -48,6 +48,26 @@ describe('calendar navigation', () => {
   });
 });
 
+describe('the day picker in the years of long ago and far ahead', () => {
+  const pompeii = Date.parse('0079-08-24T12:00:00Z');
+  const today = Date.parse('2024-05-01T12:00:00Z');
+  it.each([['Europe/Rome', '0079-08-24T12:49'], [solarShift(15), '0079-08-24T13:00']])('goes there and back in %s', (shift, stamp) => {
+    expect(clockStamp(pompeii, shift)).toBe(stamp);
+    expect(clockTarget(stamp, shift, pompeii, today)).toBe(pompeii);
+    expect(clockTarget('0079-08-23T12:00', shift, pompeii, today)).toBeNull();
+    expect([...daysWithMemories([{ ...memory, timeMs: pompeii }], shift).keys()]).toEqual(['0079-08-24']);
+  });
+
+  it('also goes with the years that need a sign', () => {
+    const [caesar, clock] = [Date.parse('-000044-03-15T12:00:00Z'), Date.parse('+012024-01-01T12:00:00Z')];
+    const days = [caesar, today, clock].map((timeMs) => ({ ...memory, timeMs }));
+    expect([...daysWithMemories(days, 0).keys()]).toEqual(['-000044-03-15', '2024-05-01', '+012024-01-01']);
+    for (const time of ['0079-08-24T13:00', '2024-05-01T12:00', '2030-01-01T12:00']) {
+      expect(clockTarget(time, 0, caesar, clock)).toBe(Date.parse(time + 'Z'));
+    }
+  });
+});
+
 describe('weather in the map and immersive views', () => {
   it('keeps illustrative weather identifiable and precipitation bounded and repeatable', () => {
     const weather = weatherFromMetadata({ code: 61, tempC: 5, illustrative: true, precipitationMm: 24, windSpeedKmh: 38 });

@@ -58,8 +58,10 @@
  * Presentational and fully controlled otherwise, like `authoring/Toolbar.tsx`.
  */
 import { useEffect, useId, useMemo, useRef, useState, type SVGProps } from 'react';
-import type { Camera, Scene, Story } from '@companion-atlas/story';
-import { SCENE_LAYOUTS, sceneLayout, type SceneLayout } from '../ui/sceneDeck.js';
+import { dayOnly, resolveInstant, type Camera, type Scene, type Story } from '@companion-atlas/story';
+import { civilTime, photoZone, typedInstant } from '../model/civilTime.js';
+import { clockStamp, solarShift } from '../model/clockPicker.js';
+import { SCENE_LAYOUTS, sceneLayout, sceneTimeMs, slideCamera, whenLabel, type SceneLayout } from '../ui/sceneDeck.js';
 import { hasUsableLocation, type SceneProblem, type ScenePatch } from './index.js';
 import { MediaUploadSection } from '../interop/MediaUploadSection.js';
 import type { ImportedFile } from '../interop/importFile.js';
@@ -183,39 +185,44 @@ export function narrativeText(scene: Pick<Scene, 'narrative' | 'caption'> | null
   return scene?.narrative ?? scene?.caption ?? '';
 }
 
+type Clock = number | string;
+
+/**
+ * The clock that the moment of a scene is typed in: the one its slide is dated
+ * with. That is the clock at the place in view, and UTC without a view. By the
+ * clock of the author's own device, nine o'clock at a market in Tokyo became
+ * one in the night on the slide.
+ */
+export function momentClock(at: { lat: number; lon: number } | null): Clock {
+  return photoZone(at?.lat, at?.lon) ?? solarShift(at?.lon);
+}
+
 /**
  * A scene's instant as a `<input type="datetime-local">` value, or `''`.
  *
  * `Scene.time` is a `TimeSpec`: either an ISO instant or a span. A span is read
  * at its `at`/`start`, the same field `sceneTimeMs` steps the clock from, so
- * the control shows the moment the presenter will actually fly to.
- *
- * Formatted from the local-time getters rather than by slicing `toISOString()`,
- * because that string is UTC — slicing it shows a Sydney author a time eleven
- * hours off and, worse, saves that shifted value back on the next edit.
+ * the control shows the moment the presenter will actually fly to. The control
+ * has no way to show a date without an hour, or one before the year 1.
  */
-export function toDateTimeLocal(time: Scene['time'] | undefined): string {
-  const iso = typeof time === 'string' ? time : (time?.at ?? time?.start);
-  if (!iso) return '';
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return '';
-  const d = new Date(ms);
-  const p = (n: number, w = 2) => String(n).padStart(w, '0');
-  return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+export function toDateTimeLocal(time: Scene['time'] | undefined, clock: Clock): string {
+  const ms = dayOnly(time) ? Infinity : resolveInstant(time);
+  if (!Number.isFinite(ms)) return '';
+  const stamp = clockStamp(ms, clock);
+  return /^\d{4}-/.test(stamp) && stamp >= '0001' ? stamp : '';
 }
 
 /**
  * A `datetime-local` value back to the ISO instant `ScenePatch.time` wants.
  *
- * `''` — which is also what the control reports for a half-typed or invalid
- * date — becomes `null`, i.e. *clear the field*. That is the honest reading:
+ * `''` becomes `null`, i.e. *clear the field*. That is the honest reading:
  * an untimed scene is legitimate (`buildDeck` renders it with no eyebrow),
  * whereas storing a garbage string would fail `Iso8601` at export.
  */
-export function fromDateTimeLocal(value: string): string | null {
-  const ms = Date.parse(value);
-  if (!value.trim() || Number.isNaN(ms)) return null;
-  return new Date(ms).toISOString();
+export function fromDateTimeLocal(value: string, clock: Clock): string | null {
+  const wall = value.trim() ? Date.parse(value + 'Z') : NaN;
+  if (Number.isNaN(wall)) return null;
+  return new Date(typeof clock === 'string' ? typedInstant(wall, clock) : wall - clock).toISOString();
 }
 
 /** True when the scene's time is a span rather than an instant — which this
@@ -321,6 +328,8 @@ export function SceneEditor({
   // scene's boxes (which, with a keystroke landing in between, would write it).
   const [draft, setDraft] = useState({ id: '', title: '', narrative: '', audio: '' });
   const [captureError, setCaptureError] = useState<string | null>(null);
+  // What the moment field holds while somebody types in it.
+  const [typedMoment, setTypedMoment] = useState<string | null>(null);
 
   if (scene && draft.id !== scene.id) {
     setDraft({
@@ -330,6 +339,7 @@ export function SceneEditor({
       audio: scene.audioUrl ?? '',
     });
     if (captureError) setCaptureError(null);
+    if (typedMoment !== null) setTypedMoment(null);
   }
 
   // Keyed on the story alone: resolving a background walks every item and every
@@ -376,6 +386,12 @@ export function SceneEditor({
     const patch = scenePhotoPatch(file, attached);
     if (patch) onPatch(patch);
   };
+
+  const place = slideCamera(scene.camera);
+  const clock = momentClock(place);
+  const instant = sceneTimeMs(scene.time, place?.lon);
+  const moment = scene.timeEstimated ? '' : toDateTimeLocal(scene.time, clock);
+  const zone = typeof clock === 'string' ? civilTime(instant ?? Date.now(), clock).zoneLabel : place ? 'solar' : 'UTC';
 
   const audio = draft.id === scene.id ? draft.audio : (scene.audioUrl ?? '');
   const audioCheck = checkAudioUrl(audio);
@@ -671,18 +687,35 @@ export function SceneEditor({
       </div>
 
       <div className="sc-field">
-        <label htmlFor={`${ids}-time`}>Moment</label>
+        <label htmlFor={`${ids}-time`}>Moment<span>{` · ${zone}`}</span></label>
         <input
           id={`${ids}-time`}
           className="sc-input"
           type="datetime-local"
-          value={toDateTimeLocal(scene.time)}
-          onChange={(e) => onPatch({ time: fromDateTimeLocal(e.target.value) })}
+          // Without it the browser waits for six digits of a year.
+          max="9999-12-31T23:59"
+          value={typedMoment ?? moment}
+          onChange={(e) => {
+            const { value, validity } = e.target;
+            setTypedMoment(value);
+            // On the way to 2024 the field says the years 2, 20 and 202, and nothing while a part is missing.
+            // Both wait until the author leaves it.
+            if (value ? value >= '1000' : !validity.badInput) onPatch({ time: fromDateTimeLocal(value, clock) });
+          }}
+          onBlur={(e) => {
+            if (typedMoment !== null && !e.target.validity.badInput) onPatch({ time: fromDateTimeLocal(e.target.value, clock) });
+            setTypedMoment(null);
+          }}
         />
         {isTimeSpan(scene.time) ? (
           <p className="sc-note">This scene covers a span. Setting a moment here replaces it with that instant.</p>
+        ) : instant != null && !moment ? (
+          <p className="sc-note">Dated {whenLabel(scene, instant, place).date}. Setting a moment here replaces that.</p>
         ) : (
-          <p className="sc-note">Optional. A scene with a moment carries the time machine with it.</p>
+          <p className="sc-note">
+            Optional. {place ? 'The local time at the place in view.' : 'This scene has no view, so the time is UTC.'} A scene with a moment
+            carries the time machine with it.
+          </p>
         )}
         {timeProblem ? (
           <p className="sc-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{timeProblem.message}</span></p>

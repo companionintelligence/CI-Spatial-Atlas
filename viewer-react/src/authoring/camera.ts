@@ -137,11 +137,10 @@ export function poseFromCamera(camera: Camera | null | undefined): CameraPose | 
   const lon = loc?.lon ?? camera.lon;
   const lat = loc?.lat ?? camera.lat;
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
-  const height = loc?.height ?? camera.height ?? camera.range ?? DEFAULT_HEIGHT_M;
   return {
     longitude: (lon as number) / DEG,
     latitude: (lat as number) / DEG,
-    height: Number.isFinite(height) ? (height as number) : DEFAULT_HEIGHT_M,
+    height: reachable(loc?.height ?? camera.height ?? camera.range) ?? DEFAULT_HEIGHT_M,
     heading: normalizeHeadingDeg(camera.heading ?? 0) / DEG,
     pitch: clampPitchDeg(camera.pitch ?? -90) / DEG,
     roll: (camera.roll ?? 0) / DEG,
@@ -151,6 +150,10 @@ export function poseFromCamera(camera: Camera | null | undefined): CameraPose | 
 /** The framing `AtlasApp.flyTo` uses for a memory, reused so a story with no
  *  camera height does not put the viewer underground. */
 export const DEFAULT_HEIGHT_M = 1_800_000;
+
+/** How many metres away a camera is, or nothing where the globe is out of sight. An absurd height stops Cesium. */
+export const reachable = (metres: number | undefined): number | undefined =>
+  (metres != null && Math.abs(metres) < 1e9 ? metres : undefined);
 
 const EARTH_RADIUS_M = 6_371_000;
 

@@ -125,6 +125,14 @@ describe('canonical Camera → Cesium pose', () => {
     expect(poseFromCamera({ lon: 0, lat: 0, range: 4200 })!.height).toBe(4200);
   });
 
+  it('stays where the globe can be seen, whatever number a story or a link has', () => {
+    for (const height of [1e300, -1e300, 1e12, NaN]) {
+      expect(poseFromCamera({ lon: 0, lat: 0, height })!.height).toBe(DEFAULT_HEIGHT_M);
+    }
+    expect(poseFromCamera({ location: { lat: 0, lon: 0, height: -420 } })!.height).toBe(-420);
+    expect(poseFromCamera({ lon: 0, lat: 0, range: 380_000_000 })!.height).toBe(380_000_000);
+  });
+
   it('refuses a camera with no location at all', () => {
     expect(poseFromCamera(null)).toBeNull();
     expect(poseFromCamera({ heading: 90 })).toBeNull();

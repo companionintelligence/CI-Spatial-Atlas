@@ -8,11 +8,13 @@ import {
   createAuthoringDataSource,
   removeByPrefix,
   updateDraftEntities,
+  updateMeasureEntities,
 } from '../src/authoring/entities.js';
 import {
   addVertex, createDraft, cropNoteLabel, NOTE_LABEL_MAX_CHARS, setHover, type DraftState,
 } from '../src/authoring/draft.js';
-import { MOVE_HANDLE_ID, itemEntityId, outlineEntityId, vertexEntityId } from '../src/authoring/ids.js';
+import { MEASURE_LABEL_ID, MOVE_HANDLE_ID, itemEntityId, outlineEntityId, vertexEntityId } from '../src/authoring/ids.js';
+import { measurementOf } from '../src/authoring/measure.js';
 
 /**
  * `Item` → Cesium entities.
@@ -223,10 +225,10 @@ describe('removeByPrefix', () => {
   });
 });
 
-describe('the draft preview', () => {
-  const draw = (mode: 'line' | 'polygon', ...pts: { lon: number; lat: number }[]): DraftState =>
-    pts.reduce(addVertex, createDraft(mode));
+const draw = (mode: 'line' | 'polygon', ...pts: { lon: number; lat: number }[]): DraftState =>
+  pts.reduce(addVertex, createDraft(mode));
 
+describe('the draft preview', () => {
   it('draws the rubber band through the cursor without making it a vertex', () => {
     const ds = createAuthoringDataSource();
     const entities = addDraftEntities(ds, '#72ddd4', 0.35);
@@ -270,5 +272,34 @@ describe('the draft preview', () => {
     const entities = addDraftEntities(ds, '#72ddd4', 0.35);
     updateDraftEntities(ds, entities, draw('line', p(0, 0)));
     expect(at(entities.line.polyline!.positions)).toHaveLength(0);
+  });
+});
+
+describe('a line to the other side of the Earth', () => {
+  const berlin = p(13.4, 52.5), ronda = p(-5.1671, 36.7423), auckland = p(174.7633, -36.8485);
+
+  it('is one that Cesium can draw, also as an edge, while it is drawn, and measured', () => {
+    const ds = createAuthoringDataSource();
+    addItemEntities(ds, line({ positions: [berlin, ronda, auckland] }), false);
+    addItemEntities(ds, polygon({ positions: [auckland, berlin, ronda] }), false);
+    updateDraftEntities(ds, addDraftEntities(ds, '#72ddd4', 0.35), setHover(draw('line', ronda), auckland));
+    updateMeasureEntities(ds, measurementOf([auckland, ronda, berlin]), 'metric');
+    const lines = ds.entities.values.flatMap((e) => (e.polyline ? [at(e.polyline.positions) as Cesium.Cartesian3[]] : []));
+    expect(lines.map((positions) => positions.length)).toEqual([4, 6, 3, 6]);
+    for (const positions of lines) {
+      const way = positions.map((v) => Cesium.Cartographic.fromCartesian(v));
+      // The development build of Cesium refuses a leg for which the one in the app would look forever.
+      way.slice(1).forEach((end, i) => expect(() => new Cesium.EllipsoidGeodesic(way[i]!, end)).not.toThrow());
+    }
+  });
+
+  it('has the reading of its length on it, halfway', () => {
+    const ds = createAuthoringDataSource();
+    const madrid = p(-3.7, 40.4), tokyo = p(139.7, 35.7);
+    updateMeasureEntities(ds, measurementOf([madrid, tokyo]), 'metric');
+    const reading = at(ds.entities.getById(MEASURE_LABEL_ID)!.position)!;
+    const [from, to] = [madrid, tokyo].map((v) => Cesium.Cartesian3.fromDegrees(v.lon, v.lat));
+    const whole = Cesium.Cartesian3.angleBetween(from!, to!);
+    for (const end of [from!, to!]) expect(Cesium.Cartesian3.angleBetween(end, reading) / whole).toBeCloseTo(0.5, 2);
   });
 });

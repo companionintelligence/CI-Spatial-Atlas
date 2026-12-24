@@ -1,4 +1,4 @@
-import { bindPinVisibility, pinRoom, pinVisible, memoryLabelLayout, MEMORY_LABEL_FONT } from './pinVisibility.js';
+import { bindPinVisibility, pinPosition, pinRoom, pinVisible, memoryLabelLayout, MEMORY_LABEL_FONT } from './pinVisibility.js';
 import { addTravelLayer } from './journeyTravel.js';
 import type { TravelLeg } from '../story/travel.js';
 import { isScrapbook } from '../story/travelDisplay.js';
@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import * as Cesium from 'cesium';
 import { Viewer, CzmlDataSource, Cesium3DTileset, type CesiumComponentRef } from 'resium';
 import { storyToCzml, timelineBounds, type Story, type Place } from '@companion-atlas/story';
+import { clockMs } from '../model/cesiumClock.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { weatherScenePreset } from './historicalAtmosphere.js';
@@ -27,13 +28,13 @@ import { recordedWays } from '../story/recordedWays.js';
 import { routeLines } from '../story/routeLines.js';
 import { buildPinLayer, choosePin, pinNames } from './filePins.js';
 import { MEMORY_PREFIX, PIN_PREFIX, PLACE_PREFIX } from '../authoring/ids.js';
-import { notePointer, pressedEntity } from '../authoring/pick.js';
+import { notePointer, pressedEntity, toCartesians } from '../authoring/pick.js';
 import { GOOGLE_ION_ASSET_ID, requestGoogleTiles } from './googleTiles.js';
 import { createStorySky } from './storySky.js';
 import { markBuildingFailure, mountAltitudeDetail, registerBuildingSurface, registerPhotorealisticSurface } from './rooftop.js';
 import { createLayerScene, type LayerScene } from '../layers/cesium.js';
 import type { AtlasLayer } from '../layers/model.js';
-import { itemOfPacket, keepForGlobe, type CzmlLike } from './globeCzml.js';
+import { itemOfPacket, keepForGlobe, redrawChanged, type CzmlLike } from './globeCzml.js';
 import { AppStopped } from '../ui/AppStopped.js';
 
 keepCreditsPlain();
@@ -475,6 +476,7 @@ export function CesiumStoryViewer({
     () => czml.filter((p) => keepForGlobe(p as CzmlLike, passthroughIds, { showImages, leftOut })),
     [czml, passthroughIds, showImages, leftOut],
   );
+  const drawnRef = useRef(globeCzml);
 
   const ref = useRef<CesiumComponentRef<Cesium.Viewer>>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -666,7 +668,7 @@ export function CesiumStoryViewer({
         const id = pin?.id;
         if (typeof id !== 'string' || !pin?.isShowing) return null;
         // An input event can arrive between a camera move and the next tick. Lines and areas have no one position.
-        const position = pin.position?.getValue(v.clock.currentTime);
+        const position = pinPosition(pin, v.scene, v.clock.currentTime, new Cesium.Cartesian3());
         if (position ? !pinVisible(v.scene, position) : !pin.polyline && !pin.polygon) return null;
         if (id.startsWith(MEMORY_PREFIX)) return { kind: 'mem', id: id.slice(MEMORY_PREFIX.length) };
         if (placeMapRef.current.has(id)) return { kind: 'place', id };
@@ -1157,7 +1159,13 @@ export function CesiumStoryViewer({
         // story's clock explicitly instead.
         automaticallyTrackDataSourceClocks={false}
       >
-        <CzmlDataSource data={globeCzml} />
+        <CzmlDataSource
+          data={globeCzml}
+          onLoad={({ entities }) => {
+            redrawChanged(entities, drawnRef.current, globeCzml);
+            drawnRef.current = globeCzml;
+          }}
+        />
         {ownTilesets.map((t) => (
           <Cesium3DTileset key={t.id} url={t.url} />
         ))}
@@ -1276,7 +1284,8 @@ export function buildMemoryLayer(
     if (showRoute) addTravelLayer(ds, journeyLegs, scrapbook);
     return ds;
   }
-  const route = [...located].sort((a, b) => a.timeMs - b.timeMs);
+  // Nobody knows when a photo without a date was on the way.
+  const route = located.filter((m) => !(m.itemType && m.timeEstimated && !m.day)).sort((a, b) => a.timeMs - b.timeMs);
   if (showRoute && route.length > 1) {
     // Its lines are its children, so that they all come and go with it.
     const parent = ds.entities.add({ id: 'atlas-route' });
@@ -1294,7 +1303,7 @@ export function buildMemoryLayer(
           // At orbital scale the ground-polyline shader breaks short dashes
           // across terrain tile boundaries. Lift the geodesic clear of the
           // ellipsoid's chord sag and use one continuous line strip.
-          positions: line.map((m) => Cesium.Cartesian3.fromDegrees(m.lon, m.lat, 30)),
+          positions: toCartesians(line, 30),
           granularity: Cesium.Math.toRadians(0.25),
           width: 2.6,
           material,
@@ -1306,7 +1315,7 @@ export function buildMemoryLayer(
     ds.entities.add({
       id: 'atlas-traveler',
       position: new Cesium.CallbackPositionProperty((time, result) => {
-        const ms = time ? Cesium.JulianDate.toDate(time).getTime() : route[0]!.timeMs;
+        const ms = time ? clockMs(time) : route[0]!.timeMs;
         return travel(ms, result);
       }, false),
       point: { pixelSize: 7, color: PIN_AMBER, outlineColor: dark, outlineWidth: 1.5, disableDepthTestDistance: onTop },
@@ -1363,13 +1372,12 @@ function buildPlacesLayer(places: Place[]): Cesium.CustomDataSource {
 }
 
 /** Follow the same geodesic as Cesium's route line, including crossings
- * of the date line. Cache one active leg and seek by time on large imports.
+ * of the date line. Cache one active way and seek by time on large imports.
  * A recording has a dot of its own, so there is no second one beside it. */
 function routeSampler(route: Located[], recorded: (from: Located, to: Located) => boolean) {
-  const from = (m: Located) => Cesium.Cartographic.fromDegrees(m.lon, m.lat);
   const position = new Cesium.Cartographic();
   let index = -1;
-  let path: Cesium.EllipsoidGeodesic | undefined;
+  let legs: Cesium.EllipsoidGeodesic[] = [];
   let hidden = false;
   return (ms: number, result?: Cesium.Cartesian3) => {
     let lo = 0, hi = route.length - 1;
@@ -1382,17 +1390,13 @@ function routeSampler(route: Located[], recorded: (from: Located, to: Located) =
     if (lo !== index) {
       index = lo;
       hidden = recorded(a, b);
-      // Cesium's inverse geodesic is undefined for nearly antipodal points.
-      const angle = Cesium.Cartesian3.angleBetween(
-        Cesium.Cartesian3.fromDegrees(a.lon, a.lat), Cesium.Cartesian3.fromDegrees(b.lon, b.lat));
-      path = angle > 1e-9 && angle < Math.PI - 0.0125
-        ? new Cesium.EllipsoidGeodesic(from(a), from(b)) : undefined;
+      // Not straight from the degrees: with a longitude in the millions, Cesium looks for the way forever.
+      const way = toCartesians([a, b]).map((p) => Cesium.Cartographic.fromCartesian(p));
+      legs = way.slice(1).map((end, i) => new Cesium.EllipsoidGeodesic(way[i]!, end));
     }
     if (hidden) return undefined;
-    if (!path || fraction === 0 || fraction === 1) {
-      const p = fraction < 0.5 ? a : b;
-      return Cesium.Cartesian3.fromDegrees(p.lon, p.lat, 0, undefined, result);
-    }
-    return Cesium.Cartographic.toCartesian(path.interpolateUsingFraction(fraction, position), undefined, result);
+    const leg = Math.min(Math.floor(fraction * legs.length), legs.length - 1);
+    legs[leg]!.interpolateUsingFraction(fraction * legs.length - leg, position);
+    return Cesium.Cartographic.toCartesian(position, undefined, result);
   };
 }

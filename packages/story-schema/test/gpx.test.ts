@@ -51,7 +51,7 @@ describe('gpxToItems', () => {
   });
 
   it('rejects invalid coordinates and impossible dates while retaining valid geometry', () => {
-    const xml = `<gpx><wpt lat="NaN" lon="10"/><wpt lat="0" lon="181"/>
+    const xml = `<gpx><wpt lat="NaN" lon="10"/><wpt lat="0" lon="5000"/><wpt lat="" lon="10"/>
       <wpt lat="0" lon="0"><time>2026-13-01T00:00:00Z</time></wpt>
       <rte><rtept lat="1" lon="2"/><rtept lat="bogus" lon="3"/><rtept lat="4" lon="5"/></rte>
     </gpx>`;
@@ -60,6 +60,33 @@ describe('gpxToItems', () => {
     expect(items[0]).toMatchObject({ type: 'marker', position: { lat: 0, lon: 0 } });
     expect(items[0]!.time).toBeUndefined();
     expect(items[1]).toMatchObject({ type: 'line', positions: [{ lat: 1, lon: 2 }, { lat: 4, lon: 5 }] });
+  });
+
+  it('puts a longitude of more than 180 degrees where it is, and reads no height or date that is none', () => {
+    const items = gpxToItems(`<gpx>
+      <wpt lat="21.3" lon="202.14"><ele>1.0E25</ele><time>0001-01-01T00:00:00Z</time></wpt>
+      <trk><trkseg>
+        <trkpt lat="1" lon="179"><ele>-32768</ele><time>0001-01-01T00:00:00Z</time></trkpt>
+        <trkpt lat="2" lon="181"><ele>20</ele><time>2026-02-30T00:00:00Z</time></trkpt>
+      </trkseg></trk>
+    </gpx>`);
+    expect(items[0]).toMatchObject({ type: 'marker', position: { lat: 21.3, lon: expect.closeTo(-157.86, 9) } });
+    expect(items[0]!.time).toBeUndefined();
+    expect(items[1]).toMatchObject({ type: 'line', positions: [{ lat: 1, lon: 179 }, { lat: 2, lon: -179, height: 20 }] });
+    expect(JSON.stringify(items)).not.toMatch(/e\+25|32768/);
+  });
+
+  it('reads times without a zone, which are in UTC', () => {
+    const items = gpxToItems(`<gpx><trk><trkseg>
+      <trkpt lat="1" lon="2"><time>2023-05-01T10:00:00</time></trkpt>
+      <trkpt lat="1" lon="3"><time>2023-05-01T10:00:05.5</time></trkpt>
+    </trkseg></trk></gpx>`);
+    expect(items).toMatchObject([{ type: 'track', path: [{ time: '2023-05-01T10:00:00.000Z' }, { time: '2023-05-01T10:00:05.500Z' }] }]);
+  });
+
+  it('reads the letters of old GPS programs', () => {
+    const file = `<?xml version="1.0" encoding="ISO-8859-1"?><gpx><wpt lat="48" lon="11"><name>München</name></wpt></gpx>`;
+    expect(gpxToItems(Buffer.from(file, 'latin1'))[0]!.title).toBe('München');
   });
 
   it('shows the words of a description that is HTML, and leaves other text alone', () => {

@@ -8,14 +8,14 @@ const kml = (name: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>${name}</name>
 <Point><coordinates>18.96,69.65,0</coordinates></Point></Placemark></kml>`;
 
-interface Entry { name: string; content: string; stored?: boolean }
+interface Entry { name: string; content: string | Buffer; stored?: boolean }
 
 function zip(entries: Entry[], comment = ''): Buffer {
   const files: Buffer[] = [];
   const directory: Buffer[] = [];
   let at = 0;
   for (const { name, content, stored } of entries) {
-    const raw = Buffer.from(content);
+    const raw = typeof content === 'string' ? Buffer.from(content) : content;
     const data = stored ? raw : deflateRawSync(raw);
     const fields = Buffer.alloc(26); // version, flags, method, time, date, crc, sizes, name and extra lengths
     fields.writeUInt16LE(20, 0);
@@ -61,6 +61,12 @@ describe('a KMZ file', () => {
     expect(nested.items.map((item) => item.title)).toEqual(['Other']);
   });
 
+  it('reads the letters of old programs', async () => {
+    const content = Buffer.from(kml('São João').replace('UTF-8', 'windows-1252'), 'latin1');
+    const file = await open('tour.kmz', zip([{ name: 'doc.kml', content }]));
+    expect(file.items.map((item) => item.title)).toEqual(['São João']);
+  });
+
   it('says so when it has no map, was cut short or is corrupt', async () => {
     const whole = zip([{ name: 'doc.kml', content: kml('Tromsø') }]);
     expect((await open('photos.zip', zip([{ name: 'a.jpg', content: 'x' }]))).error).toMatch(/no map in it/);
@@ -72,8 +78,8 @@ describe('a KMZ file', () => {
   });
 
   it('stops unpacking a map that is far larger than its file', async () => {
-    const bomb = new Blob([new Uint8Array(zip([{ name: 'doc.kml', content: ' '.repeat(300_000) }]))]);
-    expect(bomb.size).toBeLessThan(1000);
+    const bomb = new Uint8Array(zip([{ name: 'doc.kml', content: ' '.repeat(300_000) }]));
+    expect(bomb.length).toBeLessThan(1000);
     await expect(kmlFromKmz(bomb, 100_000)).rejects.toThrow(/too large/);
     await expect(kmlFromKmz(bomb)).resolves.toHaveLength(300_000);
   });

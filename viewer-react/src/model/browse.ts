@@ -1,4 +1,5 @@
 import type { AtlasMemory } from './atlasModel.js';
+import { wallClock } from './civilTime.js';
 import type { GeoPlace } from '../memory/geocode.js';
 import type { FilePlace } from '../story/filePlaces.js';
 
@@ -15,7 +16,7 @@ const holds = (texts: (string | undefined)[], words: string[]): boolean => {
 
 export function matchesMemory(m: AtlasMemory, words: string[]): boolean {
   if (!words.length) return true;
-  const day = Number.isFinite(m.timeMs) ? new Date(m.timeMs).toISOString().slice(0, 10) : '';
+  const day = m.day ?? (Number.isFinite(m.timeMs) ? wallClock(m.timeMs).stamp.split('T')[0] : '');
   return holds([m.title, m.place, m.narrative, m.whenDate, day, m.category, m.tags?.join(' ')], words);
 }
 

@@ -6,6 +6,7 @@ import { isGalleryIcon } from '../authoring/icons.js';
 import { PIN_PREFIX } from '../authoring/ids.js';
 import { toCartesian } from '../authoring/pick.js';
 import type { FilePlace } from '../story/filePlaces.js';
+import { pinPosition, viewChanges } from './pinVisibility.js';
 
 /**
  * The pins and notes of opened files and of somebody's story (see `story/filePlaces.ts`). They look like
@@ -68,14 +69,12 @@ const LABEL_HEIGHT = 26;
  * first, then in the order of the file. The rest is a press away, in the card of the pin.
  */
 export function pinNames(source: Cesium.CustomDataSource, scene: Cesium.Scene, chosen: () => string | null) {
-  const view = new Cesium.Matrix4();
-  const projection = new Cesium.Matrix4();
+  const moved = viewChanges(scene);
   const world = new Cesium.Cartesian3();
   const halves = new Map<string, number>();
   const placed = new WeakMap<Cesium.Entity, string>();
   let measure: CanvasRenderingContext2D | null = null;
   let last: string | null | undefined;
-  let width = 0, height = 0;
 
   const halfWidth = (text: string): number => {
     let half = halves.get(text);
@@ -97,22 +96,16 @@ export function pinNames(source: Cesium.CustomDataSource, scene: Cesium.Scene, c
   };
 
   return (time: Cesium.JulianDate) => {
-    const { camera, canvas } = scene;
     const id = chosen();
-    const matrix = camera.frustum.projectionMatrix;
-    if (last === id && width === canvas.clientWidth && height === canvas.clientHeight &&
-      Cesium.Matrix4.equals(view, camera.viewMatrix) && Cesium.Matrix4.equals(projection, matrix)) return;
+    if (!moved() && last === id) return;
     last = id;
-    width = canvas.clientWidth;
-    height = canvas.clientHeight;
-    Cesium.Matrix4.clone(camera.viewMatrix, view);
-    Cesium.Matrix4.clone(matrix, projection);
+    const { clientWidth: width, clientHeight: height } = scene.canvas;
 
     const spots: { pin: Cesium.Entity; x: number; y: number; body: Box }[] = [];
     for (const pin of source.entities.values) {
       if (!pin.label) continue;
-      const at = pin.isShowing && pin.position?.getValue(time, world)
-        && scene.cartesianToCanvasCoordinates(world, new Cesium.Cartesian2());
+      const position = pin.isShowing && pinPosition(pin, scene, time, world);
+      const at = position && scene.cartesianToCanvasCoordinates(position, new Cesium.Cartesian2());
       if (!at || at.x < 0 || at.x > width || at.y < 0 || at.y > height) { put(pin, 0, undefined); continue; }
       const { x, y } = at;
       const body = pin.billboard

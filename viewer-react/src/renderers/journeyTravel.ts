@@ -1,6 +1,8 @@
 import * as Cesium from 'cesium';
 import type { Story } from '@companion-atlas/story';
+import { toCartesians } from '../authoring/pick.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
+import { clockMs } from '../model/cesiumClock.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../story/travel.js';
 import { routeLines } from '../story/routeLines.js';
 import { canTrace, estimatedPosition, isScrapbook } from '../story/travelDisplay.js';
@@ -32,7 +34,7 @@ export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[], e
     id: `atlas-estimate-${i}`,
     name: 'Estimated connection',
     polyline: {
-      positions: run.map((m) => Cesium.Cartesian3.fromDegrees(m.lon, m.lat, TRACE_HEIGHT)),
+      positions: toCartesians(run, TRACE_HEIGHT),
       width: 3, arcType: Cesium.ArcType.GEODESIC,
       granularity: Cesium.Math.toRadians(0.15),
       material,
@@ -43,7 +45,7 @@ export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[], e
     id: 'atlas-traveler', name: 'Estimated position',
     position: new Cesium.CallbackPositionProperty((time, result) => {
       if (!time) return;
-      const ms = Cesium.JulianDate.toDate(time).getTime();
+      const ms = clockMs(time);
       const leg = activeLeg(legs, ms);
       const p = estimatedPosition(leg, ms);
       if (!p || !leg) return;

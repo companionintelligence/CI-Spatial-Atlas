@@ -1,9 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Box } from '../src/ui/cardPlace.js';
-import { freeRooms } from '../src/ui/mapRooms.js';
+import { boxesOver, freeRooms } from '../src/ui/mapRooms.js';
 
 const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom });
 const corners = (rooms: Box[]) => rooms.map((room) => [room.left, room.top, room.right, room.bottom].join(' ')).sort();
+
+describe('what lies over the globe', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('is the header too when the map is embedded', () => {
+    vi.stubGlobal('getComputedStyle', () => ({ visibility: 'visible' }));
+    const rect = (b: Box) => ({ getBoundingClientRect: () => b });
+    const header = box(14, 12, 786, 57);
+    const app = { querySelectorAll: (parts: string) => (parts.split(', ').includes('.atlas-embedbar') ? [rect(header)] : []) };
+    const globe = { ...rect(box(0, 0, 800, 600)), closest: () => app } as unknown as Element;
+    expect(boxesOver(globe)).toEqual([header]);
+  });
+});
 
 describe('the free parts of the map', () => {
   it('is the whole window where nothing lies over it', () => {

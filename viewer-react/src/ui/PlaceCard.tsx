@@ -1,6 +1,7 @@
 import { photoZone } from '../model/civilTime.js';
+import { clockFace } from '../model/clockPicker.js';
 import { FlagIcon, ClockIcon, PlaneIcon } from './icons.js';
-import type { Place } from '@companion-atlas/story';
+import { dayOnly, dayOnlyName, resolveInstant, type Place } from '@companion-atlas/story';
 import { isFilePlace, kindOfPlace } from '../story/filePlaces.js';
 import './PlaceCard.css';
 
@@ -10,10 +11,12 @@ const KIND_LABEL: Record<string, string> = {
   continent: 'Continent', planet: 'Planet', other: 'Place',
 };
 
-function formatVisit(iso?: string, timeZone = 'UTC'): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { timeZone, year: 'numeric', month: 'short', day: 'numeric' });
+/** The date as the card of a memory has it. */
+function formatVisit(iso?: string, timeZone?: string): string | null {
+  const day = dayOnly(iso);
+  if (day) return dayOnlyName(day);
+  const ms = resolveInstant(iso);
+  return Number.isFinite(ms) ? clockFace(ms, timeZone ?? 0).whenDate : null;
 }
 
 /**

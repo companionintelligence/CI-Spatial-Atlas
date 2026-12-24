@@ -94,6 +94,7 @@ export function MemoryImportSection({ transfer, onConnect, onOpenStory }: {
               <input
                 id="io-mem-start"
                 type="date"
+                max="9999-12-31"
                 className="io-input"
                 value={filter.start}
                 disabled={importing}
@@ -105,6 +106,7 @@ export function MemoryImportSection({ transfer, onConnect, onOpenStory }: {
               <input
                 id="io-mem-end"
                 type="date"
+                max="9999-12-31"
                 className="io-input"
                 value={filter.end}
                 disabled={importing}

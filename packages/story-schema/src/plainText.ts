@@ -31,22 +31,54 @@ const LINES = names(`address article aside blockquote br caption center dd detai
   figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr legend li main menu nav ol option p pre section summary
   table tbody tfoot thead tr ul xmp`);
 
-/** The names of U+00A0 to U+00FF, in that order. */
-const LATIN_1 = `nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3
-  acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig
-  Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash
-  Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc
-  euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml
-  yacute thorn yuml`;
+/** The names of HTML 4, which is what editors write, and of the letters of Central and Eastern Europe. Each list
+ * goes on from the number of its first character. */
+const NAMES: [first: number, list: string][] = [
+  [0xa0, `nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3
+    acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig
+    Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash
+    Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc
+    euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml
+    yacute thorn yuml`],
+  // A few of these have no name.
+  [0x100, `Amacr amacr Abreve abreve Aogon aogon Cacute cacute Ccirc ccirc Cdot cdot Ccaron ccaron Dcaron dcaron
+    Dstrok dstrok Emacr emacr - - Edot edot Eogon eogon Ecaron ecaron Gcirc gcirc Gbreve gbreve Gdot gdot Gcedil -
+    Hcirc hcirc Hstrok hstrok Itilde itilde Imacr imacr - - Iogon iogon Idot imath IJlig ijlig Jcirc jcirc Kcedil
+    kcedil kgreen Lacute lacute Lcedil lcedil Lcaron lcaron Lmidot lmidot Lstrok lstrok Nacute nacute Ncedil ncedil
+    Ncaron ncaron napos ENG eng Omacr omacr - - Odblac odblac OElig oelig Racute racute Rcedil rcedil Rcaron rcaron
+    Sacute sacute Scirc scirc Scedil scedil Scaron scaron Tcedil tcedil Tcaron tcaron Tstrok tstrok Utilde utilde
+    Umacr umacr Ubreve ubreve Uring uring Udblac udblac Uogon uogon Wcirc wcirc Ycirc ycirc Yuml Zacute zacute Zdot
+    zdot Zcaron zcaron`],
+  [0x391, 'Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda Mu Nu Xi Omicron Pi Rho'],
+  [0x3a3, 'Sigma Tau Upsilon Phi Chi Psi Omega'],
+  [0x3b1, `alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigmaf sigma tau
+    upsilon phi chi psi omega`],
+  [0x200c, 'zwnj zwj lrm rlm'],
+  [0x2190, 'larr uarr rarr darr harr'],
+  [0x21d0, 'lArr uArr rArr dArr hArr'],
+  [0x2227, 'and or cap cup int'],
+  [0x2308, 'lceil rceil lfloor rfloor'],
+];
 
 const ENTITIES = new Map([
-  ...LATIN_1.split(/\s+/).map((name, i): [string, string] => [name, String.fromCharCode(0xa0 + i)]),
+  ...NAMES.flatMap(([first, list]) =>
+    list.split(/\s+/).map((name, i): [string, string] => [name, String.fromCharCode(first + i)])),
   ...Object.entries({
     amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
     ndash: '\u2013', mdash: '\u2014', hellip: '\u2026', bull: '\u2022', euro: '\u20ac', trade: '\u2122',
     lsquo: '\u2018', rsquo: '\u2019', sbquo: '\u201a', ldquo: '\u201c', rdquo: '\u201d', bdquo: '\u201e',
-    prime: '\u2032', Prime: '\u2033', minus: '\u2212', le: '\u2264', ge: '\u2265',
-    larr: '\u2190', uarr: '\u2191', rarr: '\u2192', darr: '\u2193', ensp: ' ', emsp: ' ', thinsp: ' ',
+    lsaquo: '\u2039', rsaquo: '\u203a', dagger: '\u2020', Dagger: '\u2021', permil: '\u2030',
+    fnof: '\u0192', circ: '\u02c6', tilde: '\u02dc', thetasym: '\u03d1', upsih: '\u03d2', piv: '\u03d6',
+    prime: '\u2032', Prime: '\u2033', oline: '\u203e', frasl: '\u2044',
+    image: '\u2111', weierp: '\u2118', real: '\u211c', alefsym: '\u2135', crarr: '\u21b5',
+    forall: '\u2200', part: '\u2202', exist: '\u2203', empty: '\u2205', nabla: '\u2207', isin: '\u2208',
+    notin: '\u2209', ni: '\u220b', prod: '\u220f', sum: '\u2211', minus: '\u2212', lowast: '\u2217',
+    radic: '\u221a', prop: '\u221d', infin: '\u221e', ang: '\u2220', there4: '\u2234', sim: '\u223c',
+    cong: '\u2245', asymp: '\u2248', ne: '\u2260', equiv: '\u2261', le: '\u2264', ge: '\u2265',
+    sub: '\u2282', sup: '\u2283', nsub: '\u2284', sube: '\u2286', supe: '\u2287', oplus: '\u2295',
+    otimes: '\u2297', perp: '\u22a5', sdot: '\u22c5', lang: '\u2329', rang: '\u232a',
+    loz: '\u25ca', spades: '\u2660', clubs: '\u2663', hearts: '\u2665', diams: '\u2666',
+    ensp: ' ', emsp: ' ', thinsp: ' ',
   }),
 ]);
 
@@ -55,14 +87,21 @@ const WINDOWS = '\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u016
   '\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178';
 
 function character(code: number): string {
-  if (!code || code > 0x10ffff || (code >= 0xd800 && code < 0xe000)) return '\ufffd';
+  if (!code || code > 0x10ffff) return '\ufffd';
   return WINDOWS.charAt(code - 128) || String.fromCodePoint(code);
 }
 
 /** `&amp;` and its kind as the characters that they stand for, once: `&amp;lt;` is `&lt;`. */
 export function decodeEntities(text: string): string {
-  return text.replace(/&(?:#x([0-9a-f]{1,8})|#(\d{1,8})|([a-z][a-z0-9]{1,9}));/gi, (entity, hex, decimal, name) =>
-    name ? ENTITIES.get(name) ?? entity : character(hex ? parseInt(hex, 16) : Number(decimal)));
+  let halves = false;
+  const decoded = text.replace(/&(?:#x([0-9a-f]{1,8})|#(\d{1,8})|([a-z][a-z0-9]{1,9}));/gi, (entity, hex, decimal, name) => {
+    if (name) return ENTITIES.get(name) ?? entity;
+    const code = hex ? parseInt(hex, 16) : Number(decimal);
+    halves ||= code >= 0xd800 && code < 0xe000;
+    return character(code);
+  });
+  // Some programs write an emoji as two numbers. This finds a half without the other one, which is no character.
+  return halves ? decoded.replace(/[\ud800-\udfff]/gu, '\ufffd') : decoded;
 }
 
 interface Tag {
@@ -184,15 +223,17 @@ function wordsOf(html: string): string {
   const write = (text: string): void => {
     // A single space stays: to replace every one took longer than all the rest.
     const line = text.replace(/[ \t\r\n\f\u00a0]{2,}|[\t\r\n\f\u00a0]/g, ' ');
-    const words = line.trim();
-    if (line.startsWith(' ')) space = true;
+    // The narrow and the wide spaces of other languages are spaces too.
+    const rest = line.trimStart();
+    const words = rest.trimEnd();
+    if (rest.length < line.length) space = true;
     if (!words) return;
     const before = !out.length ? '' : breaks ? '\n'.repeat(breaks) : space ? ' ' : '';
     out.push(before + words);
     if (link) link.words += link.words ? before + words : words;
     if (cell) cell = 'filled';
     breaks = 0;
-    space = line.endsWith(' ');
+    space = words.length < rest.length;
   };
   /** One empty line at the most. */
   const breakLine = (lines: number): void => {

@@ -58,16 +58,25 @@ describe('place details and discovery', () => {
   });
 
   it('orders nearby pages across the date line and excludes ambiguous or distant results', () => {
-    const article = { pageid: 123, title: 'Harbour', extract: 'The harbour opened in 1900. Other text.',
+    const article = { pageid: 123, title: 'Harbour', description: 'Harbour  in Fiji',
       coordinates: [{ lat: 0, lon: -179.999 }] };
     const items = nearbyPages([
       article, { ...article, title: 'Pier', pageid: 23, coordinates: [{ lat: 0, lon: 179.999 }] },
-      { ...article, pageprops: { disambiguation: '' } }, { ...article, extract: '' },
-      { ...article, coordinates: [{ lat: 0, lon: 0 }] },
+      { ...article, pageprops: { disambiguation: '' } }, { ...article, coordinates: [{ lat: 0, lon: 0 }] },
     ], 0, 179.999);
     expect(items.map(item => item.title)).toEqual(['Pier', 'Harbour']);
-    expect(items[1]).toMatchObject({ distanceM: 222, excerpt: 'The harbour opened in 1900.',
+    expect(items[1]).toMatchObject({ distanceM: 222, excerpt: 'Harbour in Fiji',
       url: 'https://en.wikipedia.org/?curid=123' });
+  });
+
+  it('names the nearest sight although its article does not say what it is', () => {
+    const at = (lat: number) => ({ pageid: 1, coordinates: [{ lat, lon: 0 }] });
+    const items = nearbyPages([
+      { ...at(0.02), title: 'Museum', description: 'Museum in the old town' },
+      { ...at(0.01), title: 'Parliament', description: '' }, { ...at(0), title: 'City gate' },
+    ], 0, 0);
+    expect(items.map(({ title, excerpt }) => [title, excerpt]))
+      .toEqual([['City gate', ''], ['Parliament', ''], ['Museum', 'Museum in the old town']]);
   });
 });
 

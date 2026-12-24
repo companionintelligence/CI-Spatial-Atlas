@@ -13,7 +13,8 @@
  * that are actually easy to get wrong — the end-of-day boundary, a half-typed
  * bounding box — are exactly the parts worth a test.
  */
-import type { Story } from '@companion-atlas/story';
+import { dayOnly, resolveInstant, storyEntities, type Item, type Story } from '@companion-atlas/story';
+import { placeInView } from '../authoring/camera.js';
 import type { MemorySource } from '../memory/client.js';
 import {
   importFromMemory,
@@ -27,6 +28,8 @@ import {
   type MemoryExportProgress,
   type MemoryExportResult,
 } from '../memory/export.js';
+import { photoZone } from '../model/civilTime.js';
+import { clockStamp, solarShift } from '../model/clockPicker.js';
 
 // ---------------------------------------------------------------------------
 // The form's own state
@@ -64,20 +67,20 @@ export interface ParsedMemoryFilter {
 }
 
 const DEGREES = /^[-+]?\d+(\.\d+)?$/;
+const HOUR = 3_600_000;
 
 /**
  * Turn the draft into a `MemoryImportFilter`, or into the reasons it isn't one.
  *
  * Two decisions here are load-bearing:
  *
- * 1. **A day is inclusive at both ends, in UTC.** `<input type="date">` yields a
- *    bare date; sending it as `2019-06-30` makes CI-Server's `endTime` compare
- *    against midnight, so every memory on the last day of a trip falls outside
- *    the window the user just typed. Widening to `23:59:59.999` fixes that. UTC
- *    rather than the browser's zone because the server compares ISO strings on a
- *    column stored in UTC — converting through local time would silently shift
- *    the window by the viewer's offset, differently for every user, which is the
- *    kind of wrong nobody ever sees.
+ * 1. **A day is inclusive at both ends, wherever on Earth it was.** The server
+ *    knows instants and no days: June 30 begins fourteen hours before it does in
+ *    UTC on the first islands, and ends twelve hours after it on the last. So
+ *    the question covers all of that, and `withinDays` drops what has another
+ *    date on its card. Asking for the UTC day alone left out the last dinner of
+ *    a trip in California, and the browser's own zone would give a different
+ *    window to everybody.
  * 2. **A partial box is an error, not a hint.** `validBbox()` in the importer
  *    drops a malformed box and carries on, and a server handed no box returns
  *    *everything* — so three-quarters of a bounding box reads to the user as
@@ -89,8 +92,13 @@ export function parseMemoryFilter(draft: MemoryFilterDraft): ParsedMemoryFilter 
 
   const start = draft.start.trim();
   const end = draft.end.trim();
-  if (start) filter.start = `${start}T00:00:00.000Z`;
-  if (end) filter.end = `${end}T23:59:59.999Z`;
+  const instant = (which: string, day: string, ms: number) => {
+    const at = new Date(Date.parse(`${day}T00:00:00Z`) + ms);
+    if (!Number.isNaN(at.getTime())) return at.toISOString();
+    problems.push(`The ${which} date is not a date.`);
+  };
+  if (start) filter.start = instant('start', start, -14 * HOUR);
+  if (end) filter.end = instant('end', end, 36 * HOUR - 1);
   if (start && end && start > end) {
     // Lexical comparison is exact for `YYYY-MM-DD`, and cheaper than two Dates.
     problems.push('The start date is after the end date.');
@@ -225,6 +233,40 @@ export interface RunImportOptions {
   onProgress?: (p: MemoryImportProgress) => void;
 }
 
+/** The date as a card has it, or "2019-06" where nobody knows the day. Something without a date has none. */
+function dayAt(time: unknown, at?: { lat?: number; lon?: number } | null): string[] {
+  const ms = resolveInstant(time);
+  if (!Number.isFinite(ms)) return [];
+  return [dayOnly(time)?.text ?? clockStamp(ms, photoZone(at?.lat, at?.lon) ?? solarShift(at?.lon)).split('T')[0]!];
+}
+
+const dayOf = (item: Item): string[] =>
+  item.type === 'track' ? dayAt(item.path[0]!.time, item.path[0])
+    : dayAt(item.time, 'positions' in item ? item.positions[0] : item.position);
+
+/** Leaves out what has another day than the ones that were asked for. */
+function withinDays(result: MemoryImport, draft: MemoryFilterDraft): MemoryImport {
+  const start = draft.start.trim();
+  const end = draft.end.trim();
+  if (!start && !end) return result;
+  const outside = (days: string[]): boolean => days.length > 0 && days.every((day) =>
+    (!!start && day < start.slice(0, day.length)) || (!!end && day > end));
+
+  const others = new Set(storyEntities(result.story).filter((item) => outside(dayOf(item))).map((item) => item.id));
+  const media = result.story.media?.filter((m) => !others.has(m.id));
+  const items = result.story.items?.filter((i) => !others.has(i.id));
+  const stories = result.stories.filter((saved) => !outside([
+    ...saved.scenes.flatMap((scene) => dayAt(scene.time, placeInView(scene.camera))),
+    ...storyEntities(saved).flatMap(dayOf),
+  ]));
+  return {
+    ...result,
+    story: { ...result.story, media, items },
+    stories,
+    stats: { ...result.stats, media: media?.length ?? 0, markers: items?.length ?? 0, stories: stories.length },
+  };
+}
+
 /**
  * Validate the form, then import. Resolves — never rejects — because
  * `importFromMemory` doesn't either, and a click handler that can reject is an
@@ -242,7 +284,7 @@ export async function importFilteredMemory(
     signal: opts.signal,
     onProgress: opts.onProgress,
   });
-  return { ok: true, result };
+  return { ok: true, result: withinDays(result, draft) };
 }
 
 export interface RunExportOptions {

@@ -58,7 +58,9 @@
  */
 import {
   createEventInputFromStory,
+  dayOnly,
   PLACE_EVENT,
+  resolveInstant,
   storyEntities,
   type CreateEventInput,
   type Item,
@@ -179,6 +181,12 @@ function timeOf(item: Item): string | undefined {
   return undefined;
 }
 
+/** A date as Memory has it: an instant. For a day without an hour, midnight in UTC is the day before in the Americas. */
+function momentOf(time: string | undefined, lon: number): string | undefined {
+  const ms = resolveInstant(time, lon);
+  return dayOnly(time) ? new Date(ms).toISOString() : Number.isFinite(ms) ? time : undefined;
+}
+
 /** When something without a date of its own was drawn, if that is known. */
 function drawnAt(item: Item): string | undefined {
   const at = item.source?.drawnAt;
@@ -227,13 +235,13 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
       }
       const position = positionOf(item);
       if (!position) { skipped.push({ id: item.id, reason: 'it has no place on the map' }); continue; }
-      const time = timeOf(item);
+      const time = momentOf(timeOf(item), position.lon);
 
       events.push({
         ...wordsOf(item, source),
         eventType: time ? 'atlas-media' : PLACE_EVENT,
         startTime: time ?? drawnAt(item) ?? now,
-        endTime: typeof item.time === 'object' ? item.time?.end ?? item.time?.stop : undefined,
+        endTime: typeof item.time === 'object' ? momentOf(item.time?.end ?? item.time?.stop, position.lon) : undefined,
         locationName: item.placeName ?? source?.locationName ?? undefined,
         locationCoordinates: { type: 'Point', coordinates: [position.lon, position.lat] },
         sourceType: 'media',
@@ -306,14 +314,15 @@ export function placesFromStory(story: Story): Place[] {
     cur.name ??= item.placeName;
     cur.visits += 1;
     const p = positionOf(item);
-    if (p) { cur.lat += p.lat; cur.lon += p.lon; cur.n += 1; }
+    // On the side of the date line where the others are.
+    if (p) { cur.lat += p.lat; cur.lon += p.lon + 360 * Math.round((cur.lon / (cur.n || 1) - p.lon) / 360); cur.n += 1; }
     acc.set(id, cur);
   }
   return [...acc.entries()].map(([id, v]) => ({
     id,
     name: v.name,
     latitude: v.n ? v.lat / v.n : undefined,
-    longitude: v.n ? v.lon / v.n : undefined,
+    longitude: v.n ? v.lon / v.n - 360 * Math.round(v.lon / v.n / 360) : undefined,
     visitStats: { visitCount: v.visits },
   }));
 }

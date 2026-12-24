@@ -144,6 +144,15 @@ describe('the card of a place', () => {
     expect(card(walk!)).toMatch(/May 4, 2026/);
   });
 
+  it('has the date of the file, also without an hour or from long ago', () => {
+    const dated = (time: string) => card(places({ ...cafe, time })[0]!);
+    expect(dated('2024-05-01')).toContain('May 1, 2024');
+    expect(dated('2024-05')).toContain('May 2024');
+    expect(dated('2024-05-02T03:00:00Z')).toContain('May 1, 2024');
+    expect(dated('0079-08-24')).toContain('Aug 24, 79');
+    expect(dated('0001-01-01T00:00:00Z')).toBe(card(places(cafe)[0]!));
+  });
+
   it('still counts the visits to a place of a Memory', () => {
     const home = { id: 'home', name: 'Home', placeKind: 'address', latitude: 1, longitude: 2, visitStats: { visitCount: 3, lastVisitAt: null } };
     expect(card(home as unknown as Place)).toContain('3 visits');

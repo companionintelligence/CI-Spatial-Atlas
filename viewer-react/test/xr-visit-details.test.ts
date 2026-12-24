@@ -76,6 +76,11 @@ describe('XR visit details', () => {
     expect(note?.lines).toHaveLength(4);
     expect(note?.lines.at(-1)).toBe('Wikipedia · CC BY-SA 4.0');
     expect(note?.lines[2]).toMatch(/…$/);
+    // A long name takes the line below, also where the article has no description.
+    const long = { ...suggestion, title: 'Parliament of the United Kingdom', excerpt: '' };
+    expect(visitNote(undefined, undefined, [long])).toEqual({ heading: 'Nearby', lines: ['Parliament of the United Kingdom', 'Wikipedia · CC BY-SA 4.0'] });
+    expect(visitNote(undefined, undefined, [{ ...long, excerpt: 'Supreme legislative body' }])?.lines.slice(0, -1).join(' '))
+      .toBe('Parliament of the United Kingdom: Supreme legislative body');
     const short = 'The first building opened in 1900.';
     expect(visitNote(undefined, short + ' The next year brought more visitors.'.repeat(4))?.lines.join(' ')).toBe(short);
     expect(visitNote()).toBeNull();
@@ -83,6 +88,7 @@ describe('XR visit details', () => {
   it('preserves the edited words without repeating the generated title, date or credit lines', () => {
     const caption = 'First day · New York\nMay 5, 2025 · 9 AM solar\nA postcard.\nWeather · Meteostat · CC BY 4.0';
     expect(captionExcerpt(caption, memory.title, memory.whenDate)).toBe('A postcard.');
+    expect(captionExcerpt('First day · New York\nMay 5, 2025\nA postcard.', memory.title, memory.whenDate)).toBe('A postcard.');
     expect(captionExcerpt('I remember this walk.', memory.title, memory.whenDate)).toBe('I remember this walk.');
   });
   it('displays complete daily extrema with station attribution and omits unreported conditions', () => {

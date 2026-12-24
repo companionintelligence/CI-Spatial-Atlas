@@ -9,7 +9,7 @@ import { coversPlace, savedMap, serverMaps, rememberMap, type MapPack } from './
 import { BootScreen } from './ui/BootScreen.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
-import { buildScrapbookStory, curateJourney, scrapbookId, storyEntities, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
+import { buildScrapbookStory, curateJourney, instantMs, scrapbookId, storyEntities, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
 import { useStory } from './story/useStory.js';
 import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
@@ -18,6 +18,7 @@ import { isPin } from './renderers/filePins.js';
 import { northUp, tiltView } from './renderers/turnView.js';
 import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera } from './renderers/fitAllCamera.js';
+import { clockMs } from './model/cesiumClock.js';
 import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
 import { Rail, TopBar } from './ui/Shell.js';
 import { MapLayers } from './ui/MapLayers.js';
@@ -130,6 +131,7 @@ const toEntry = (m: AtlasMemory): ScrapbookEntry => ({
   timeMs: m.timeMs,
   durationMinutes: m.durationMinutes,
   timeEstimated: m.timeEstimated,
+  day: m.day,
   travelFromPrevious: m.travelFromPrevious,
   lat: m.lat,
   lon: m.lon,
@@ -370,8 +372,8 @@ export function AtlasApp() {
       const server = byId.get(s.id);
       if (!server) continue;
       if (server.visitStats?.visitCount) s.visits = server.visitStats.visitCount;
-      const first = server.visitStats?.firstVisitAt ? Date.parse(server.visitStats.firstVisitAt) : NaN;
-      const last = server.visitStats?.lastVisitAt ? Date.parse(server.visitStats.lastVisitAt) : NaN;
+      const first = instantMs(server.visitStats?.firstVisitAt ?? '');
+      const last = instantMs(server.visitStats?.lastVisitAt ?? '');
       if (Number.isFinite(first)) s.firstMs = Math.min(s.firstMs, first);
       if (Number.isFinite(last)) s.lastMs = Math.max(s.lastMs, last);
       if (server.name) s.name = server.name;
@@ -603,7 +605,7 @@ export function AtlasApp() {
     if (!viewer || viewer.isDestroyed()) return;
     const clock = viewer.clock;
     if (reduceMotion) clock.shouldAnimate = false;
-    setCurrentMs(Cesium.JulianDate.toDate(clock.currentTime).getTime());
+    setCurrentMs(clockMs(clock.currentTime));
     setPlaying(clock.shouldAnimate);
     let previousTick = performance.now();
     const onTick = () => {
@@ -611,7 +613,7 @@ export function AtlasApp() {
       if (beats && clock.shouldAnimate && clock.canAnimate) {
         // Don't race across stops after a suspended tab or a stalled tile load.
         const elapsed = Math.max(0, Math.min(250, now - previousTick));
-        const ms = Cesium.JulianDate.toDate(clock.currentTime).getTime();
+        const ms = clockMs(clock.currentTime);
         const next = advanceStoryTime(beats, ms, playbackRate * elapsed / storyPlaybackDuration(beats.length));
         clock.currentTime = Cesium.JulianDate.fromDate(new Date(Math.round(next)));
       }
@@ -630,7 +632,7 @@ export function AtlasApp() {
       }
       if (!reachedEnd.current && now - lastSync.current < 100) return;
       lastSync.current = now;
-      setCurrentMs(Cesium.JulianDate.toDate(clock.currentTime).getTime());
+      setCurrentMs(clockMs(clock.currentTime));
       setPlaying(clock.shouldAnimate);
     };
     clock.onTick.addEventListener(onTick);
@@ -1053,7 +1055,7 @@ export function AtlasApp() {
         : Cesium.JulianDate.greaterThanOrEquals(clock.currentTime, clock.stopTime);
       if (atEnd) {
         clock.currentTime = Cesium.JulianDate.clone(reverse ? clock.stopTime : clock.startTime);
-        setCurrentMs(Cesium.JulianDate.toDate(clock.currentTime).getTime());
+        setCurrentMs(clockMs(clock.currentTime));
       }
       setJournalOpen(false);
       setOpenDrawer(null);
@@ -1084,7 +1086,7 @@ export function AtlasApp() {
     let moving = false;
     return viewer.clock.onTick.addEventListener((clock: Cesium.Clock) => {
       if (!clock.shouldAnimate || viewer.isDestroyed()) { moving = false; return; }
-      const ms = Cesium.JulianDate.toDate(clock.currentTime).getTime();
+      const ms = clockMs(clock.currentTime);
       const current = activeLeg(travel, ms);
       if (!current || !canTrace(current)) { moving = false; return; }
       if (!moving) viewer.camera.cancelFlight();

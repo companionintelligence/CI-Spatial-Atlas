@@ -54,7 +54,8 @@ export function captionSeed(memory: AtlasMemory, weather?: MemoryWeather | null,
     parts.push(brief ? town : site);
   }
   const subject = parts.join(' · ');
-  const when = memory.timeEstimated ? memory.whenDate + ' (estimated)' :
+  // Of a day that the source wrote, only the hour is unknown.
+  const when = memory.timeEstimated ? memory.whenDate + (memory.day ? '' : ' (estimated)') :
     memory.whenDate + ' · ' + memory.whenTime + ' ' + (memory.zoneLabel ?? (memory.lon == null ? 'UTC' : 'solar'));
   const conditions = !weather || weather.illustrative ? '' :
     ' · ' + (weather.overrideClock ? 'weather at ' + weather.overrideClock + ' · ' : '') +
@@ -97,7 +98,7 @@ function separateFacts(text: string) {
   const notes: string[] = [], facts: string[] = [];
   for (const line of lines) {
     // Protect date, local time, estimates and nearby credits from inference.
-    if (/^(?:Nearby|Weather|Wikipedia contributors) · |^[A-Z][a-z]{2} \d{1,2}, \d{4} (?:· |\()/.test(line)) facts.push(line);
+    if (/^(?:Nearby|Weather|Wikipedia contributors) · |^[A-Z][a-z]{2} (?:\d{1,2}, \d{1,6}|\d{4})(?: BC)?(?:$| · | \()|^\d{1,6}(?: BC)?$/.test(line)) facts.push(line);
     else notes.push(line);
   }
   return { body: notes.join('\n').trim(), footer: facts.length ? '\n' + facts.join('\n') : '' };

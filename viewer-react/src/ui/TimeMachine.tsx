@@ -3,7 +3,7 @@ import { clockFace, clockStamp, clockTarget, daysWithMemories, solarShift } from
 import { storyFraction, storyTimeAt } from '../model/storyClock.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
-import { solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
+import { activeMemoryAt, solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
 import { canLocate } from '../story/resume.js';
 import { usePressOutside } from './pressOutside.js';
 import { groupStops, nearestStop, rulerLabels, seekAt, stepTime, timeStops } from './timeScale.js';
@@ -40,7 +40,8 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
   onChoose: (ms: number, memory?: AtlasMemory) => void;
   onClose: () => void;
 }) {
-  const [offset] = useState(() => timeZone ?? solarShift(lon));
+  // A map of days has them all right in UTC, whichever place is open.
+  const [offset] = useState(() => (stops.length > 0 && stops.every((m) => m.timeEstimated && m.day) ? 0 : timeZone ?? solarShift(lon)));
   const [shift, setShift] = useState(offset);
   const [value, setValue] = useState(() => clockStamp(ms, offset));
   const date = value.split('T')[0] ?? '';
@@ -111,7 +112,7 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
             <button key={memory.id} type="button" aria-current={i === closest}
               onClick={() => onChoose(memory.timeMs, memory)}>
               <span>{memory.title}</span>
-              <time dateTime={new Date(memory.timeMs).toISOString()}>{clockFace(memory.timeMs, shift).whenTime} · {memory.place || memory.whenDate}</time>
+              <time dateTime={new Date(memory.timeMs).toISOString()}>{memory.timeEstimated ? memory.whenTime : clockFace(memory.timeMs, shift).whenTime} · {memory.place || memory.whenDate}</time>
             </button>
           ))}
         </div>
@@ -130,27 +131,54 @@ export function TimeMachine({
   const ms = Number.isFinite(currentMs) ? Math.max(start, Math.min(stop, currentMs)) : start;
   const fractionAt = (value: number) => beats ? storyFraction(beats, value) : canPlay ? (value - start) / span : 0;
   const progress = fractionAt(ms);
+  const deck = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const pickerId = useId();
   const [jumpOpen, setJumpOpen] = useState(false);
   const [width, setWidth] = useState(620);
+  /** The same width, counted in text of the usual size. */
+  const [room, setRoom] = useState(620);
   const [hover, setHover] = useState<{ ms: number; index: number } | null>(null);
   const drag = useRef<{ pointer: number; origin: number; last: number } | null>(null);
   const stops = useMemo(() => timeStops(model.memories.filter(canLocate), start, stop), [model.memories, start, stop]);
   const timeZone = searchedPlace ? photoZone(searchedPlace.lat, searchedPlace.lon) : activeMemory?.timeZone ?? model.timeline.timeZone;
-  const marks = useMemo(() => rulerLabels(stops, start, stop, width, beats, timeZone), [stops, start, stop, width, beats, timeZone]);
+  const marks = useMemo(() => rulerLabels(stops, start, stop, room, beats, timeZone), [stops, start, stop, room, beats, timeZone]);
   const dots = useMemo(() => groupStops(stops, start, stop, width, beats), [stops, start, stop, width, beats]);
 
   useEffect(() => {
     const el = ruler.current;
     if (!el) return;
-    const observer = new ResizeObserver(([area]) => {
-      if (area.contentRect.width > 0) setWidth(Math.round(area.contentRect.width));
+    const tick = el.querySelector('.time-tick');
+    const observer = new ResizeObserver(() => {
+      const wide = el.getBoundingClientRect().width;
+      if (!wide) return;
+      // The labels are chosen for text of 11.5 px. A phone can draw it twice as large.
+      const larger = tick ? Math.max(1, tick.getBoundingClientRect().height / 11.5) : 1;
+      setWidth(Math.round(wide));
+      setRoom(Math.round(wide / larger));
     });
     observer.observe(el);
+    if (tick) observer.observe(tick);
     return () => observer.disconnect();
   }, [canPlay]);
+
+  // Large text makes the bar taller. What stands above it ends where it begins.
+  const shown = Number.isFinite(ms);
+  useEffect(() => {
+    const bar = deck.current;
+    const app = bar?.closest<HTMLElement>('.atlas-app');
+    if (!bar || !app) return;
+    const observer = new ResizeObserver(() => {
+      const { height } = bar.getBoundingClientRect();
+      if (height) app.style.setProperty('--atlas-deck-height', `${Math.ceil(height)}px`);
+    });
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      app.style.removeProperty('--atlas-deck-height');
+    };
+  }, [shown]);
 
   useEffect(() => {
     setHover(null);
@@ -168,10 +196,14 @@ export function TimeMachine({
     return () => document.removeEventListener('focusin', dismiss);
   }, [jumpOpen]);
 
-  if (!Number.isFinite(ms)) return null;
+  if (!shown) return null;
   const lon = searchedPlace?.lon ?? activeMemory?.lon;
   const sun = solarLocal(ms, lon);
-  const when = timeZone ? civilTime(ms, timeZone) : { ...sun, zoneLabel: lon != null ? 'solar' : 'UTC' };
+  // The clock has to stand at some hour of a day without one. That hour is not the place's own.
+  const here = activeMemory ?? activeMemoryAt(model.memories, ms);
+  const guess = !searchedPlace && here?.timeEstimated && here.timeMs === ms ? here : null;
+  const when = guess ? { whenDate: guess.whenDate, whenTime: guess.whenTime, zoneLabel: '' }
+    : timeZone ? civilTime(ms, timeZone) : { ...sun, zoneLabel: lon != null ? 'solar' : 'UTC' };
   const place = searchedPlace?.label || activeMemory?.place;
   const zone = when.zoneLabel;
   const valueText = [when.whenDate, when.whenTime, zone, place].filter(Boolean).join(' ');
@@ -250,11 +282,12 @@ export function TimeMachine({
     onScrubEnd(target);
   };
 
-  const preview = hover && (timeZone ? civilTime(hover.ms, timeZone) : { ...solarLocal(hover.ms), zoneLabel: 'UTC' });
   const marker = hover && stops[hover.index];
+  const preview = hover && (marker?.timeEstimated ? { ...marker, zoneLabel: '' }
+    : timeZone ? civilTime(hover.ms, timeZone) : { ...solarLocal(hover.ms), zoneLabel: 'UTC' });
 
   return (
-    <div className="atlas-timemachine time-deck" role="group" aria-label="Time machine"
+    <div className="atlas-timemachine time-deck" ref={deck} role="group" aria-label="Time machine"
       onKeyDown={event => {
         if (jumpOpen && event.key === 'Escape') {
           event.preventDefault();

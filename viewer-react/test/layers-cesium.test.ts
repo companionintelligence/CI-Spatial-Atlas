@@ -296,6 +296,58 @@ describe('a layer whose source does not answer', () => {
   });
 });
 
+describe('the lines of a web map', () => {
+  const ronda = Cesium.Cartesian3.fromDegrees(-5.1671, 36.7423), auckland = Cesium.Cartesian3.fromDegrees(174.7633, -36.8485);
+  const berlin = Cesium.Cartesian3.fromDegrees(13.4, 52.5);
+  const now = Cesium.JulianDate.now();
+  /** Mounts a map with these shapes, and gives back a look at the points that Cesium gets for them. */
+  async function mount(...shapes: Cesium.Entity.ConstructorOptions[]) {
+    const ds = new Cesium.KmlDataSource();
+    for (const shape of shapes) ds.entities.add(shape);
+    vi.spyOn(Cesium.KmlDataSource, 'load').mockResolvedValue(ds);
+    const add = vi.fn(async () => {});
+    const viewer = {
+      scene: { requestRender: vi.fn() }, imageryLayers: new Cesium.ImageryLayerCollection(), dataSources: { add, remove: vi.fn() },
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(), isDestroyed: () => false,
+    };
+    const scene = createLayerScene(viewer as unknown as Cesium.Viewer);
+    scene.sync([layer({ format: 'kml', url: 'https://example.test/routes.kml' })]);
+    await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+    return { ds, lines: () => ds.entities.values.map((e) => (e.polyline ?? e.wall)!.positions!.getValue(now) as Cesium.Cartesian3[]) };
+  }
+  const degreesApart = (path: Cesium.Cartesian3[]) =>
+    path.slice(1).map((p, i) => Cesium.Math.toDegrees(Cesium.Cartesian3.angleBetween(path[i]!, p)));
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('to the other side of the Earth have a point halfway, for which Cesium would look forever', async () => {
+    const { ds, lines } = await mount(
+      { polyline: { positions: [berlin, ronda, auckland] } }, { wall: { positions: [ronda, auckland] } },
+      { polyline: { positions: new Cesium.CallbackProperty(() => [ronda, auckland], false) } },
+    );
+    // What a KML file links to comes later.
+    ds.entities.add({ polyline: { positions: [auckland, ronda] } });
+    expect(lines().map((path) => path.length)).toEqual([4, 3, 3, 3]);
+    for (const path of lines()) expect(Math.max(...degreesApart(path))).toBeLessThan(91);
+    expect(Cesium.Cartesian3.distance(lines()[1]!.at(-1)!, auckland)).toBeLessThan(0.001);
+  });
+
+  it('leave out a point at a height that no place has, which would stop the map', async () => {
+    const broken = [1e20, -3.4e38, 1e308].map((height) => Cesium.Cartesian3.fromDegrees(10, 40, height));
+    const { lines } = await mount({ polyline: { positions: [berlin, ...broken, ronda] } }, { wall: { positions: broken } });
+    expect(lines()).toEqual([[berlin, ronda], []]);
+  });
+
+  it('are otherwise as the file has them, and so is a line that does not follow the shortest way', async () => {
+    const near = [berlin, ronda], far = [ronda, auckland];
+    const { lines } = await mount(
+      { polyline: { positions: near } }, { wall: { positions: near } },
+      { polyline: { positions: far, arcType: Cesium.ArcType.NONE } }, { polyline: { positions: far, arcType: Cesium.ArcType.RHUMB } },
+      { wall: { positions: far, maximumHeights: [1000, 1000] } },
+    );
+    expect(lines()).toEqual([near, near, far, far, far]);
+  });
+});
+
 describe('theme colours and the imagery tag', () => {
   it('falls back when a CSS custom property cannot be resolved', () => {
     // No document in Node — and the same path runs in a browser where the

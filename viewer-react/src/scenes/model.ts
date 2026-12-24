@@ -161,6 +161,9 @@ export interface SceneSourceMemory {
   narrative?: string;
   /** Epoch ms. */
   timeMs?: number;
+  /** Nobody knows the hour, and without `day` not even the date. */
+  timeEstimated?: boolean;
+  day?: string;
   lat?: number;
   lon?: number;
   place?: string;
@@ -199,7 +202,8 @@ export function sceneFromMemory(memory: SceneSourceMemory, init: SceneInit = {},
   const camera = init.camera !== undefined ? init.camera : derived;
   const time =
     init.time ??
-    (memory.timeMs != null && Number.isFinite(memory.timeMs) ? new Date(memory.timeMs).toISOString() : undefined);
+    (memory.timeEstimated ? memory.day
+      : memory.timeMs != null && Number.isFinite(memory.timeMs) ? new Date(memory.timeMs).toISOString() : undefined);
 
   return createScene(
     {
@@ -282,7 +286,11 @@ export function patchScene(scene: Scene, patch: ScenePatch): Scene {
     // field would look uneditable, with nothing to explain it.
     if ('caption' in next) { delete next.caption; changed = true; }
   }
-  if ('time' in patch) set('time', text(patch.time));
+  if ('time' in patch) {
+    set('time', text(patch.time));
+    // What somebody sets is no longer a guess.
+    set('timeEstimated', undefined);
+  }
   if ('camera' in patch) set('camera', patch.camera ?? undefined);
   if ('audioUrl' in patch) set('audioUrl', text(patch.audioUrl));
   if ('transition' in patch) set('transition', patch.transition ?? undefined);

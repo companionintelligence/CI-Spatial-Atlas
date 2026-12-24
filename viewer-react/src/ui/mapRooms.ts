@@ -1,8 +1,9 @@
 import type { Box } from './cardPlace.js';
 
-/** The menu, the title with its button on a phone, an open card, the bars of the map and of the time. */
-const OVER_THE_MAP = '.atlas-mast, .route-intro, .start-journey, .atlas-inspector, .atlas-globe-controls, ' +
-  '.globe-views, .atlas-projection, .atlas-timemachine';
+/** The menu or the header of an embedded map, the title with its button on a phone, an open card, the bars of
+ * the map and of the time. */
+const OVER_THE_MAP = '.atlas-mast, .atlas-embedbar, .route-intro, .start-journey, .atlas-inspector, ' +
+  '.atlas-globe-controls, .globe-views, .atlas-projection, .atlas-timemachine';
 
 /** A part of the app, in pixels from the globe's top left corner. */
 export function boxOf(part: Element, globe: Element): Box {

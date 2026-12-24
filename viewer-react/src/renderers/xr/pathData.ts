@@ -98,7 +98,9 @@ function* connections(memories: readonly AtlasMemory[], scrapbook: boolean, legs
     }
     return;
   }
-  const places = memories.filter((m): m is AtlasMemory & Stop => m.lat != null && m.lon != null)
+  // Nobody knows when a photo without a date was on the way.
+  const places = memories.filter((m): m is AtlasMemory & Stop => m.lat != null && m.lon != null
+    && !(m.itemType && m.timeEstimated && !m.day))
     .sort((a, b) => a.timeMs - b.timeMs);
   const line = lineBetween(places);
   // From the newest one back, so that a way taken often is there for its last time.

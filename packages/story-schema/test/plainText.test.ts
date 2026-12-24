@@ -32,6 +32,17 @@ describe('the words of HTML', () => {
   it('knows the letters and signs of old map software, and leaves the rest', () => {
     expect(words('Caf&eacute; &#201;t&#xE9; 5&deg; it&#146;s &euro;3')).toBe('Café Été 5° it’s €3');
     expect(words('&unknown; &constructor; AT&T; &#55555555;')).toBe('&unknown; &constructor; AT&T; \ufffd');
+    expect(words('5 &times; 4 &ne; 9 &frac12; &Omega;&alpha; &there4; &hearts; &rArr; &infin;')).toBe('5 × 4 ≠ 9 ½ Ωα ∴ ♥ ⇒ ∞');
+    expect(words('&Scaron;koda, &oelig;uvre, &Lstrok;&oacute;d&zacute;, Gy&odblac;r, &Zcaron;i&zcaron;ka')).toBe('Škoda, œuvre, Łódź, Győr, Žižka');
+  });
+
+  it('reads an emoji that is written as one number or as two', () => {
+    expect(words('Beach &#128512; &#x1F600; &#55357;&#56832; &#xD83D;&#xDE00;')).toBe('Beach 😀 😀 😀 😀');
+    expect(words('Beach &#55357; &#56832;&#55357;!')).toBe('Beach \ufffd \ufffd\ufffd!');
+  });
+
+  it('keeps words apart that only a narrow or a wide space keeps apart', () => {
+    expect(words('27<b>&#8239;m</b>, <i>5&emsp;</i>km, <u>東京\u3000</u>駅')).toBe('27 m, 5 km, 東京 駅');
   });
 
   it('leaves out scripts, styles and comments, closed or not', () => {

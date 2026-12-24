@@ -132,6 +132,23 @@ describe('export: the plan (pure, no network)', () => {
     expect(long).toEqual({ title: `${'🍜'.repeat(79)}…`, description: '🍜'.repeat(200) });
   });
 
+  it('sends a day without an hour as that day at its place, and no date where nobody knows one', () => {
+    const pin = (id: string, time: Item['time'], lon = -122.4): Item => ({ id, type: 'marker', title: id, time, position: { lat: 37.8, lon } });
+    const { media } = planExport({ ...sampleStory(), media: [], scenes: [], items: [
+      pin('bridge', '2024-05-01'), pin('tower', '2024-05-01', 139.7), pin('noon', '2024-05-01T12:00:00Z'),
+      pin('one day', { start: '2024-05-01', end: '2024-05-01' }), pin('open end', { start: '2024-05-01T10:00:00Z', end: '9999-12-31T23:59:59Z' }),
+      pin('zero', '0001-01-01T00:00:00Z'),
+    ] });
+    expect(media.map((event) => [event.title, event.startTime, event.endTime]).slice(0, 5)).toEqual([
+      ['bridge', '2024-05-01T18:00:00.000Z', undefined], ['tower', '2024-05-01T04:00:00.000Z', undefined],
+      ['noon', '2024-05-01T12:00:00Z', undefined], ['one day', '2024-05-01T18:00:00.000Z', '2024-05-01T18:00:00.000Z'],
+      ['open end', '2024-05-01T10:00:00Z', undefined],
+    ]);
+    // Atlas itself reads the day from the item, and has no hour for it either.
+    expect((media[0]!.metadata as { item: Item }).item.time).toBe('2024-05-01');
+    expect(media.map((event) => event.eventType)).toEqual([...Array(5).fill('atlas-media'), 'atlas-place']);
+  });
+
   it('is private to its owner, whatever the story itself says', () => {
     const plan = planExport({ ...sampleStory(), visibility: 'public', access: { visibility: 'public' } });
     expect([...plan.media, plan.story].map((event) => event.sharingLevel)).toEqual(['private', 'private', 'private']);
@@ -152,6 +169,15 @@ describe('export: the plan (pure, no network)', () => {
     expect(places[0]).toMatchObject({ id: 'p-adler', name: 'Adler Theater' });
     expect(places[0]!.visitStats.visitCount).toBe(2);
     expect(places[0]!.latitude).toBeCloseTo(37.7952, 3);
+  });
+
+  it('has a place on the date line there, and not on the other side of the Earth', () => {
+    const middle = (...lons: number[]) => placesFromStory({ ...sampleStory(), scenes: [], items: lons.map((lon, i) => (
+      { id: `f${i}`, type: 'marker' as const, placeName: 'Taveuni', position: { lat: -16.8, lon } })), media: [] })[0]!.longitude!;
+    expect(Math.abs(middle(179.9, -179.9))).toBeCloseTo(180, 6);
+    expect(middle(-179.9, -179.9, 179.8)).toBeCloseTo(-180, 6);
+    expect(middle(8.5, 8.7)).toBeCloseTo(8.6, 6);
+    expect(middle(-0.1, 0.3)).toBeCloseTo(0.1, 6);
   });
 });
 
