@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import {
-  adjacentMemory, latestLocated, readView, rememberView, resumeKey, setXRVisit, xrVisit, type ResumePoint,
+  adjacentMemory, awayFrom, latestLocated, linkedMoment, readView, rememberView, resumeKey, setXRVisit, xrVisit, type ResumePoint,
 } from '../src/story/resume.js';
 
 function memory(id: string, timeMs: number, lat = 35.6895, lon = 139.6917): AtlasMemory {
@@ -40,6 +40,18 @@ describe('navigating located history', () => {
     expect(latestLocated(broken)).toBeNull();
   });
 
+  it('finds the stop of a link from before 1.0, where a day without an hour began at midnight in UTC', () => {
+    const midnight = Date.UTC(2026, 2, 14);
+    const dated: AtlasMemory = { ...memory('dated', midnight + 4 * 3_600_000), day: '2026-03-14', timeEstimated: true };
+    const timed: AtlasMemory = { ...memory('timed', midnight + 9 * 3_600_000), day: '2026-03-14' };
+    expect(linkedMoment([timed, dated], midnight)).toBe(dated.timeMs);
+    expect([linkedMoment([timed], midnight), linkedMoment([dated], midnight + 1), linkedMoment([dated], midnight - 86_400_000)])
+      .toEqual([midnight, midnight + 1, midnight - 86_400_000]);
+    // Five in the afternoon in Los Angeles is midnight in UTC. A link to that stop is not one to the day.
+    const five = memory('five', midnight);
+    expect(linkedMoment([dated, five], midnight)).toBe(midnight);
+  });
+
   it('steps through simultaneous memories by selection and stops at both ends', () => {
     const visits = [last, outside, duplicate, first];
     expect(adjacentMemory(visits, 3000, last.id, 1)).toBe(duplicate);
@@ -53,6 +65,21 @@ describe('navigating located history', () => {
     expect(adjacentMemory(visits, 2000, first.id, -1)).toBe(first);
     expect(adjacentMemory(visits, 2000, first.id, 1)).toBe(last);
     expect(adjacentMemory([outside], 2000, null, 1)).toBeUndefined();
+  });
+});
+
+describe('a view that says where this device is', () => {
+  const device = { lat: 48.85837, lon: 2.294481 };
+
+  it('is any view near a place where the map has shown it, from whatever height', () => {
+    expect(awayFrom({ ...device, height: 5_000 }, [device])).toBe(false);
+    expect(awayFrom({ ...device, height: 20_000_000 }, [device])).toBe(false);
+    expect(awayFrom({ lat: 48.9, lon: 2.35, height: 5_000 }, [{ lat: 38.7, lon: -9.1 }, device])).toBe(false);
+  });
+
+  it('is no view elsewhere, and none at all before the map has shown it', () => {
+    expect(awayFrom({ lat: 38.7, lon: -9.1, height: 5_000 }, [device])).toBe(true);
+    expect(awayFrom({ ...device, height: 5_000 }, [])).toBe(true);
   });
 });
 
@@ -98,6 +125,14 @@ describe('returning to a saved view', () => {
     }
     expect(readView(key, [first], 1800, 3000)).toBeNull();
     expect(readView(key, [first], 1000, 1600)).toBeNull();
+  });
+
+  it('comes back to a place with a date after the end of its story\'s own clock', () => {
+    rememberView(key, { ...point, timeMs: last.timeMs, focus: last.id }, last);
+    expect(readView(key, [first, last], 1000, 2000)).toMatchObject({ timeMs: 3000, focus: last.id });
+    // At no other moment out there.
+    rememberView(key, { ...point, timeMs: 2500, focus: last.id }, last);
+    expect(readView(key, [first, last], 1000, 2000)).toBeNull();
   });
 
   it('rejects invalid poses and falls back to safe playback settings for unknown values', () => {

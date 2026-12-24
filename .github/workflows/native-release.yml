@@ -1,29 +1,39 @@
 name: Native Release
 
 # Builds the Companion Atlas desktop installers and the Android APK from one commit and can
-# publish them, with the licence files and checksums, as a GitHub pre-release.
+# publish them, with the licence files and checksums, as a GitHub pre-release. It also makes the
+# packages for the Mac App Store and the Microsoft Store.
 #
 # Manual dispatch only (org CI policy: no push, pull_request or schedule triggers):
-#   gh workflow run native-release.yml --ref main -f tag=v0.2.2
-#   gh workflow run native-release.yml --ref main -f tag=v0.2.2 -f sign=true -f publish=true
+#   gh workflow run native-release.yml --ref main -f tag=v1.0.0
+#   gh workflow run native-release.yml --ref main -f tag=v1.0.0 -f sign=true -f publish=true -f android_signing=skip
+#   gh workflow run native-release.yml --ref main -f tag=v1.0.0 -f sign=true -f mac_app_store=true -f mac_app_store_upload=true
 # The container images need not wait for this run: README, "CI and releases".
 #
-# Two switches, both off by default:
+# Five switches, all off by default:
 #   sign      signs the Windows app and installers with Azure Artifact Signing, signs and
 #             notarizes the macOS .dmg with Developer ID, and signs the APK with the upload key.
 #   publish   creates the tag and the pre-release on the commit that was built.
-# With both off, the run builds everything, reads no signing secret and creates nothing: the
-# release files and notes stay on the run (the release-bundle artifact) for a week.
+#   mac_app_store         also builds the sandboxed app for the Mac App Store. With sign, it
+#                         becomes the signed .pkg that App Store Connect takes.
+#   mac_app_store_upload  also sends that .pkg to App Store Connect. Choosing the build and
+#                         sending it to review stay manual.
+#   microsoft_store       also makes the MSIX packages for Partner Center, installs each on the
+#                         runner and starts it. The Microsoft Store signs them itself.
+# With all of them off, the run builds everything, reads no signing secret and creates nothing:
+# the release files and notes stay on the run (the release-bundle artifact) for a week. The store
+# packages never go into a GitHub release. sign, publish and mac_app_store_upload run only from
+# main; the first step refuses them on any other branch.
 #
 # What a release contains:
-#   Windows  NSIS installer (.exe) and .msi. Signed: the app and both installers carry an
-#            Authenticode signature (the uninstaller NSIS writes does not). Unsigned: the
+#   Windows  NSIS installer (.exe) and .msi, for x64 and ARM64. Signed: the app and the installers
+#            carry an Authenticode signature (the uninstaller NSIS writes does not). Unsigned: the
 #            names end in _unsigned.
 #   macOS    one universal .dmg (Apple silicon and Intel). Signed: Developer ID with the
 #            hardened runtime, notarized and stapled. Unsigned: ad-hoc signed by
 #            bundle.macOS.signingIdentity "-", and the name ends in _unsigned.
-#   Linux    .deb and .rpm, built on Ubuntu 22.04. No AppImage: it would bundle the LGPL
-#            WebKitGTK and GTK libraries. These packages are not signed.
+#   Linux    .deb and .rpm, for x86_64 and ARM64, built inside Ubuntu 22.04. No AppImage: it would
+#            bundle the LGPL WebKitGTK and GTK libraries. These packages are not signed.
 #   Android  a release APK (not debuggable; R8-minified). android_signing picks its key:
 #              auto       the upload keystore when sign is on and its secrets are set, else a
 #                         throwaway key
@@ -31,20 +41,25 @@ name: Native Release
 #                         missing
 #              throwaway  a key generated in the job with keytool and never stored
 #              skip       no Android build in this release
-#            The file name says which key signed it, and the notes give its certificate.
+#            The file name says which key signed it, and the notes give its certificate. An APK
+#            with a throwaway key is for trying a build: publish refuses it, because no later
+#            version could install over it. Until there is an upload key, publish with skip.
 #            Store builds (App Store IPA, Google Play app bundle) come from mobile-release.yml.
 #   Always   LICENSE.md, THIRD-PARTY-NOTICES.txt (merged from the builds) and SHA256SUMS.txt.
 #
 # The tag's X.Y.Z must equal the desktop version (tauri.conf.json) and the Android versionName
-# (viewer-react/mobile/ios/version.xcconfig). With publish, the run must be on main and the tag
-# must not exist yet: the release creates it on the commit that was built, and the publish job
-# checks again right before it does.
+# (viewer-react/mobile/ios/version.xcconfig). `npm run test:ci`, which the first job runs, checks
+# that every other place with a version agrees with them. With publish, the tag must not exist yet:
+# the release creates it on the commit that was built, and the publish job checks again right
+# before it does.
 #
 # The repository is public and anyone can unpack these binaries, so the builds are keyless:
 # no VITE_* value at all (no Cesium ion token, no Google Maps key, no Memory URL or token,
 # no VITE_OIDC_*). The apps open the bundled sample journey on maps that need no key.
 #
-# With sign (as repository secrets or in the "production" environment, which signing jobs use):
+# Secrets go in the "production" environment, where the signing jobs run, and never among the
+# repository secrets, which a workflow on any branch can read. The environment has to be set to
+# accept main only and to ask a reviewer (Settings > Environments):
 #   Android  ATLAS_UPLOAD_STORE_FILE (the upload keystore, base64),
 #            ATLAS_UPLOAD_STORE_PASSWORD, ATLAS_UPLOAD_KEY_ALIAS and ATLAS_UPLOAD_KEY_PASSWORD
 #   macOS    APPLE_CERTIFICATE (a Developer ID Application certificate with its key and
@@ -54,16 +69,26 @@ name: Native Release
 #            AZURE_SIGNING_ACCOUNT and AZURE_CERTIFICATE_PROFILE. The app registration needs a
 #            federated credential for this repository's "production" environment and the signer
 #            role on the certificate profile.
+#   Mac App Store  APPLE_TEAM_ID, IOS_DIST_CERT_P12_BASE64 and IOS_DIST_CERT_PASSWORD (the Apple
+#            Distribution certificate that mobile-release.yml uses too),
+#            MACOS_INSTALLER_CERT_P12_BASE64 and MACOS_INSTALLER_CERT_PASSWORD (a Mac Installer
+#            Distribution certificate), and MACOS_PROVISIONING_PROFILE_BASE64 (a Mac App Store
+#            profile for com.companionintelligence.atlas). The upload also needs APPSTORE_KEY_ID,
+#            APPSTORE_ISSUER_ID and APPSTORE_PRIVATE_KEY (the text of the .p8).
 # A platform with none of its secrets stays unsigned (the APK gets a throwaway key) and the run
-# summary says why; a partly configured platform fails and names what is missing. Builds and
-# packaging run without signing secrets, and only the two Windows signing jobs can request an
-# Azure token.
+# summary says why; a partly configured platform fails and names what is missing, and so does the
+# Mac App Store package without all of its own. Builds and packaging run without signing secrets,
+# and only the two Windows signing jobs can request an Azure token.
+#
+# The Microsoft Store package needs no secret. The app's "Product identity" page in Partner Center
+# gives its three names, which go into the repository variables MSIX_IDENTITY_NAME, MSIX_PUBLISHER
+# and MSIX_PUBLISHER_DISPLAY_NAME. The Store takes versions from 1.0.0.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag, e.g. v0.2.2 (v and the app version)
+        description: Release tag, e.g. v1.0.0 (v and the app version)
         required: true
         type: string
       android_signing:
@@ -84,6 +109,18 @@ on:
         description: Create the tag and the pre-release (main only). Off is a dry run.
         type: boolean
         default: false
+      mac_app_store:
+        description: Also build for the Mac App Store. With sign, a signed .pkg.
+        type: boolean
+        default: false
+      mac_app_store_upload:
+        description: Send the signed .pkg to App Store Connect (main only)
+        type: boolean
+        default: false
+      microsoft_store:
+        description: Also make the Microsoft Store packages (MSIX)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,6 +131,8 @@ concurrency:
 
 env:
   NODE_VERSION: '26'
+  # The same as in viewer-react/desktop/src-tauri/rust-toolchain.toml.
+  RUST_VERSION: '1.99.1'
 
 jobs:
   preflight:
@@ -103,22 +142,31 @@ jobs:
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
-      # A release is built from main, and its tag is created on the commit built.
-      - name: Check the branch
-        if: inputs.publish
+      # A branch can change its own copy of this step, so what protects the secrets is the
+      # environment's rule that only main may use it. This stops a run started by mistake.
+      - name: Sign and publish only from main
         env:
-          REF: ${{ github.ref }}
+          FROM_MAIN: ${{ inputs.sign || inputs.publish || inputs.mac_app_store_upload }}
         run: |
-          if [ "$REF" != refs/heads/main ]; then
-            echo "::error::A release is published from main (gh workflow run native-release.yml --ref main), not from $REF."
+          if [ "$FROM_MAIN" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::sign, publish and mac_app_store_upload run only from main, not from $GITHUB_REF. Leave them off on other branches."
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - name: Check the switches
+        env:
+          READY: ${{ !inputs.mac_app_store_upload || (inputs.mac_app_store && inputs.sign) }}
+        run: |
+          if [ "$READY" != true ]; then
+            echo "::error::mac_app_store_upload also needs mac_app_store and sign."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -134,7 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::The tag must look like v0.2.0 or v0.2.0-rc.1, not '$TAG'."
+            echo "::error::The tag must look like v1.0.0 or v1.0.0-rc.1, not '$TAG'."
             exit 1
           fi
           version="${TAG#v}"
@@ -173,10 +221,20 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # Before the builds, because they take most of an hour.
+      - name: Check the Microsoft Store identity and version
+        if: inputs.microsoft_store
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: node viewer-react/desktop/packaging/msix/layout.mjs x64 > /dev/null
+
   desktop:
-    name: Desktop (${{ matrix.platform }})
+    name: Desktop (${{ matrix.name }})
     needs: preflight
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -186,68 +244,79 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: windows
+          - name: windows-x64
             os: windows-latest
-            bundle-dir: viewer-react/desktop/src-tauri/target/release/bundle
-          - platform: macos
+            arch: x64
+          - name: windows-arm64
+            os: windows-11-arm
+            arch: arm64
+          - name: macos-universal
             os: macos-latest
             target: universal-apple-darwin
-            rust-targets: aarch64-apple-darwin x86_64-apple-darwin
-            bundle-dir: viewer-react/desktop/src-tauri/target/universal-apple-darwin/release/bundle
-          - platform: linux
-            os: ubuntu-22.04
-            bundle-dir: viewer-react/desktop/src-tauri/target/release/bundle
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+          # Built against Ubuntu 22.04's libraries, so that the packages install there and on
+          # Debian 12 as well (glibc 2.35).
+          - name: linux-x64
+            os: ubuntu-24.04
+            container: ubuntu:22.04
+            deb-arch: amd64
+            rpm-arch: x86_64
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            container: ubuntu:22.04
+            deb-arch: arm64
+            rpm-arch: aarch64
     defaults:
       run:
         shell: bash
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
-      BUNDLE: ${{ matrix.bundle-dir }}
+      BUILT: viewer-react/desktop/src-tauri/target/${{ matrix.target && format('{0}/', matrix.target) || '' }}release
       # `npm run notices` (part of the desktop build) fails on any licence it cannot account for.
       ATLAS_NOTICES_STRICT: '1'
     steps:
-      - uses: actions/checkout@v4
+      # The container is bare: the checkout needs git, and the checks below the last two packages.
+      - name: Install the Linux build packages
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl file git \
+            libwebkit2gtk-4.1-dev librsvg2-dev desktop-file-utils rpm
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Keyless build
         run: |
-          if [ -n "$(env | grep '^VITE_' || true)" ]; then
+          if [ -n "$(env | grep '^VITE_' | grep -vE '^VITE_ATLAS_(NEARBY|CONNECT)=off$' || true)" ]; then
             echo "::error::A VITE_ variable is set. Release builds must not carry keys or tokens."
             exit 1
           fi
 
-      - name: Install WebKitGTK build packages
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-
-      # rustup is on every hosted runner image.
       - name: Rust toolchain
-        env:
-          RUST_TARGETS: ${{ matrix.rust-targets }}
-        run: |
-          set -euo pipefail
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          if [ -n "$RUST_TARGETS" ]; then
-            read -ra targets <<< "$RUST_TARGETS"
-            rustup target add "${targets[@]}"
-          fi
-          rustc --version
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.rust-targets }}
 
+      # The build needs no package's own install script, and one of them (workerd) has no program
+      # for Windows on ARM.
       - name: Install workspace dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install desktop shell dependencies
-        run: npm install --prefix viewer-react/desktop --no-audit --no-fund
+        working-directory: viewer-react/desktop
+        run: npm ci --no-audit --no-fund
 
       - name: Check shell config
         run: npm run test:native --prefix viewer-react/desktop
@@ -268,7 +337,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
-          app="$BUNDLE/macos/Companion Atlas.app"
+          app="$BUILT/bundle/macos/Companion Atlas.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
           grep -q 'Signature=adhoc' "$RUNNER_TEMP/codesign.txt"
@@ -284,22 +353,36 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          deb="$(ls "$BUNDLE"/deb/*.deb)"
-          dpkg-deb --field "$deb" Package Version Depends
-          contents="$(dpkg-deb --contents "$deb")"
-          grep -q 'licenses/THIRD-PARTY-NOTICES.txt' <<< "$contents"
-          grep -q 'licenses/LICENSE.md' <<< "$contents"
+          deb="$(ls "$BUILT"/bundle/deb/*.deb)"
+          rpm="$(ls "$BUILT"/bundle/rpm/*.rpm)"
+          dpkg-deb --field "$deb" Package Version Architecture Depends
+          rpm -qp --info "$rpm"
+          rpm -qp --requires "$rpm"
+          dpkg-deb --extract "$deb" "$RUNNER_TEMP/deb"
+          (cd "$RUNNER_TEMP/deb" && find . -type f | sed 's/^\.//') > "$RUNNER_TEMP/deb.txt"
+          rpm -qpl "$rpm" > "$RUNNER_TEMP/rpm.txt"
+          for listing in "$RUNNER_TEMP/deb.txt" "$RUNNER_TEMP/rpm.txt"; do
+            for file in licenses/THIRD-PARTY-NOTICES.txt licenses/LICENSE.md applications/companion-atlas.desktop \
+              metainfo/com.companionintelligence.atlas.metainfo.xml scalable/apps/companion-atlas-desktop.svg; do
+              grep -q "/$file\$" "$listing" || { echo "::error::${listing##*/} has no $file."; exit 1; }
+            done
+          done
+          entry="$RUNNER_TEMP/deb/usr/share/applications/companion-atlas.desktop"
+          cat "$entry"
+          desktop-file-validate "$entry"
 
       - name: Check the Windows installers' inputs
         if: runner.os == 'Windows'
         run: |
           set -euo pipefail
-          test -f viewer-react/desktop/src-tauri/target/release/licenses/THIRD-PARTY-NOTICES.txt
-          test -f viewer-react/desktop/src-tauri/target/release/licenses/LICENSE.md
+          test -f "$BUILT/licenses/THIRD-PARTY-NOTICES.txt"
+          test -f "$BUILT/licenses/LICENSE.md"
 
       - name: Collect the release files
         env:
-          PLATFORM: ${{ matrix.platform }}
+          NAME: ${{ matrix.name }}
+          DEB_ARCH: ${{ matrix.deb-arch }}
+          RPM_ARCH: ${{ matrix.rpm-arch }}
         run: |
           set -euo pipefail
           mkdir -p release
@@ -314,26 +397,27 @@ jobs:
             cp "$1" "release/$name"
           }
           base="Companion-Atlas_${VERSION}"
-          case "$PLATFORM" in
-            windows)
-              copy_one "${base}_windows_x64-setup_unsigned.exe" "$BUNDLE"/nsis/*-setup.exe
-              copy_one "${base}_windows_x64_unsigned.msi" "$BUNDLE"/msi/*.msi
+          bundle="$BUILT/bundle"
+          case "$NAME" in
+            windows-*)
+              copy_one "${base}_windows_${NAME#windows-}-setup_unsigned.exe" "$bundle"/nsis/*-setup.exe
+              copy_one "${base}_windows_${NAME#windows-}_unsigned.msi" "$bundle"/msi/*.msi
               ;;
-            macos)
-              copy_one "${base}_macos_universal_unsigned.dmg" "$BUNDLE"/dmg/*.dmg
+            macos-*)
+              copy_one "${base}_macos_universal_unsigned.dmg" "$bundle"/dmg/*.dmg
               ;;
-            linux)
-              copy_one "${base}_linux_amd64.deb" "$BUNDLE"/deb/*.deb
-              copy_one "${base}_linux_x86_64.rpm" "$BUNDLE"/rpm/*.rpm
+            linux-*)
+              copy_one "${base}_linux_${DEB_ARCH}.deb" "$bundle"/deb/*.deb
+              copy_one "${base}_linux_${RPM_ARCH}.rpm" "$bundle"/rpm/*.rpm
               ;;
           esac
-          # The licence data the publish job merges into the release's THIRD-PARTY-NOTICES.txt.
-          node scripts/third-party-notices.mjs --scope web,desktop --strict --json "release/third-party-$PLATFORM.json"
+          # The licence data the assemble job merges into the release's THIRD-PARTY-NOTICES.txt.
+          node scripts/third-party-notices.mjs --scope web,desktop --strict --json "release/third-party-$NAME.json"
           ls -la release
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-desktop-${{ matrix.platform }}
+          name: release-desktop-${{ matrix.name }}
           path: release/
           if-no-files-found: error
           overwrite: true
@@ -346,7 +430,7 @@ jobs:
         run: |
           set -euo pipefail
           tauri=viewer-react/desktop/src-tauri
-          exes=("$tauri"/target/release/*.exe)
+          exes=("$BUILT"/*.exe)
           if [ "${#exes[@]}" -ne 1 ] || [ ! -f "${exes[0]}" ]; then
             echo "::error::Expected one app executable, found: ${exes[*]}"
             exit 1
@@ -355,10 +439,10 @@ jobs:
           cp "${exes[0]}" to-sign/
           cp -R "$tauri/icons" "$tauri/notices" to-sign/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.sign && runner.os == 'Windows'
         with:
-          name: windows-app-unsigned
+          name: windows-app-unsigned-${{ matrix.arch }}
           path: to-sign/
           if-no-files-found: error
           overwrite: true
@@ -369,9 +453,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p to-sign
-          ditto -c -k --keepParent --sequesterRsrc "$BUNDLE/macos/Companion Atlas.app" to-sign/Companion-Atlas.app.zip
+          ditto -c -k --keepParent --sequesterRsrc "$BUILT/bundle/macos/Companion Atlas.app" to-sign/Companion-Atlas.app.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.sign && runner.os == 'macOS'
         with:
           name: macos-app-unsigned
@@ -379,6 +463,111 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+
+      # The store builds take the place of the app above, whose files are safe by now. They leave
+      # out the menu item that opens the releases on GitHub, because a store brings the updates.
+      - name: Build for the Mac App Store
+        if: inputs.mac_app_store && runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          npm run build:appstore --prefix viewer-react/desktop -- --target "${{ matrix.target }}"
+          app="$BUILT/bundle/macos/Companion Atlas.app"
+          codesign --verify --deep --strict "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
+          if [ "$(plutil -extract 'com\.apple\.security\.app-sandbox' raw -o - "$RUNNER_TEMP/entitlements.plist")" != true ]; then
+            echo "::error::The Mac App Store app is not sandboxed."
+            exit 1
+          fi
+          for key in LSApplicationCategoryType LSMinimumSystemVersion ITSAppUsesNonExemptEncryption; do
+            value="$(plutil -extract "$key" raw -o - "$app/Contents/Info.plist")"
+            echo "$key: $value"
+          done
+          mkdir -p store
+          ditto -c -k --keepParent --sequesterRsrc "$app" store/Companion-Atlas.app.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.mac_app_store && runner.os == 'macOS'
+        with:
+          name: mac-app-store-unsigned
+          path: store/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      - name: Build for the Microsoft Store
+        if: inputs.microsoft_store && runner.os == 'Windows'
+        env:
+          ARCH: ${{ matrix.arch }}
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          set -euo pipefail
+          npm run tauri --prefix viewer-react/desktop -- build --no-bundle --features store
+          node viewer-react/desktop/packaging/msix/layout.mjs "$ARCH" "$BUILT/companion-atlas-desktop.exe" package
+
+      # Windows PowerShell, for the Appx commands of the next step. It does not stop at a tool that
+      # fails, so each one is checked.
+      - name: Pack for the Microsoft Store
+        if: inputs.microsoft_store && runner.os == 'Windows'
+        shell: powershell
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          "WINDOWS_SDK=$($sdk.DirectoryName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          $makepri = Join-Path $sdk.DirectoryName makepri.exe
+          # The index of the icons in their sizes. Left as it is, the config would move most of them
+          # to extra packages of their own.
+          & $makepri createconfig /cf priconfig.xml /dq en-US /o
+          if ($LASTEXITCODE) { throw "makepri createconfig exited with $LASTEXITCODE" }
+          $config = [xml](Get-Content priconfig.xml)
+          [void]$config.resources.RemoveChild($config.resources.packaging)
+          $config.Save((Join-Path $PWD priconfig.xml))
+          & $makepri new /pr package /cf priconfig.xml /mn package\AppxManifest.xml /of package\resources.pri /o
+          if ($LASTEXITCODE) { throw "makepri new exited with $LASTEXITCODE" }
+          [void](New-Item -ItemType Directory store)
+          & $sdk.FullName pack /d package /p "store\Companion-Atlas_$($env:VERSION)_microsoft-store_$($env:ARCH).msix" /o
+          if ($LASTEXITCODE) { throw "makeappx exited with $LASTEXITCODE" }
+
+      # Unsigned: Partner Center takes it like this, and the Store signs it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.microsoft_store && runner.os == 'Windows'
+        with:
+          name: microsoft-store-${{ matrix.arch }}
+          path: store/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      # Windows installs only signed packages, so a copy gets a certificate made here for this step.
+      - name: Install the Microsoft Store package and start it once
+        if: inputs.microsoft_store && runner.os == 'Windows'
+        shell: powershell
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $copy = Join-Path $env:RUNNER_TEMP atlas-test.msix
+          Copy-Item store\*.msix $copy
+          $certificate = New-SelfSignedCertificate -Type Custom -Subject $env:MSIX_PUBLISHER -KeyUsage DigitalSignature `
+            -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
+          $public = Join-Path $env:RUNNER_TEMP atlas-test.cer
+          [void](Export-Certificate -Cert $certificate -FilePath $public)
+          [void](Import-Certificate -FilePath $public -CertStoreLocation Cert:\LocalMachine\TrustedPeople)
+          & (Join-Path $env:WINDOWS_SDK signtool.exe) sign /fd SHA256 /sha1 $certificate.Thumbprint $copy
+          if ($LASTEXITCODE) { throw "signtool exited with $LASTEXITCODE" }
+          Add-AppxPackage -Path $copy
+          $installed = Get-AppxPackage -Name $env:MSIX_IDENTITY_NAME
+          Start-Process "shell:AppsFolder\$($installed.PackageFamilyName)!Atlas"
+          Start-Sleep -Seconds 20
+          $running = @(Get-Process companion-atlas-desktop -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -like "$($installed.InstallLocation)*" })
+          if ($running.Count -ne 1) { throw "expected the app to be running, found $($running.Count) of it" }
+          Write-Host "$($installed.PackageFullName) installed, started and stayed open."
 
   # The signing jobs below check nothing out and run no project code: the signing secrets, and
   # the right to request an Azure token, never reach a build, an install or the packaging step.
@@ -430,7 +619,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.signing.outputs.ready == 'true'
         with:
           name: macos-app-unsigned
@@ -562,7 +751,7 @@ jobs:
           gatekeeper "$dmg" --type open --context context:primary-signature
           echo "- macOS: signed with Developer ID, notarized and stapled." >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.signing.outputs.ready == 'true'
         with:
           name: release-desktop-macos-signed
@@ -576,6 +765,189 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/developer-id.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/developer-id.p12"
+
+  mac-app-store:
+    name: Sign the Mac App Store package
+    needs: [preflight, desktop]
+    if: inputs.mac_app_store && inputs.sign
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: production
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      IDENTIFIER: com.companionintelligence.atlas
+    steps:
+      # Sees only whether each secret is set. This package was asked for by name, so it does not
+      # do without.
+      - name: Check the signing secrets
+        env:
+          UPLOAD: ${{ inputs.mac_app_store_upload }}
+          HAS_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+          HAS_IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 != '' }}
+          HAS_IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD != '' }}
+          HAS_MACOS_INSTALLER_CERT_P12_BASE64: ${{ secrets.MACOS_INSTALLER_CERT_P12_BASE64 != '' }}
+          HAS_MACOS_INSTALLER_CERT_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERT_PASSWORD != '' }}
+          HAS_MACOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 != '' }}
+          HAS_APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID != '' }}
+          HAS_APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID != '' }}
+          HAS_APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          names=(APPLE_TEAM_ID IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD MACOS_INSTALLER_CERT_P12_BASE64
+            MACOS_INSTALLER_CERT_PASSWORD MACOS_PROVISIONING_PROFILE_BASE64)
+          if [ "$UPLOAD" = true ]; then names+=(APPSTORE_KEY_ID APPSTORE_ISSUER_ID APPSTORE_PRIVATE_KEY); fi
+          missing=""
+          for name in "${names[@]}"; do
+            has="HAS_$name"
+            if [ "${!has}" != true ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::The Mac App Store package cannot be signed. Missing:$missing"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-app-store-unsigned
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Set up the App Store keychain
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_CERTIFICATE: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          APP_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          INSTALLER_CERTIFICATE: ${{ secrets.MACOS_INSTALLER_CERT_P12_BASE64 }}
+          INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERT_PASSWORD }}
+          PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # The secrets leave the environment before any tool starts, so only a command that is
+          # given a value below ever sees it.
+          team_id="$APPLE_TEAM_ID" profile_data="$PROVISIONING_PROFILE"
+          app_certificate="$APP_CERTIFICATE" app_password="$APP_CERTIFICATE_PASSWORD"
+          installer_certificate="$INSTALLER_CERTIFICATE" installer_password="$INSTALLER_CERTIFICATE_PASSWORD"
+          unset APPLE_TEAM_ID PROVISIONING_PROFILE APP_CERTIFICATE APP_CERTIFICATE_PASSWORD
+          unset INSTALLER_CERTIFICATE INSTALLER_CERTIFICATE_PASSWORD
+          keychain="$RUNNER_TEMP/app-store.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          # add_identity <certificate> <its password> <the tool that uses it>
+          add_identity() {
+            printf '%s' "$1" | base64 --decode > "$RUNNER_TEMP/app-store.p12"
+            security import "$RUNNER_TEMP/app-store.p12" -k "$keychain" -P "$2" -T "$3"
+            rm -f "$RUNNER_TEMP/app-store.p12"
+          }
+          add_identity "$app_certificate" "$app_password" /usr/bin/codesign
+          add_identity "$installer_certificate" "$installer_password" /usr/bin/productbuild
+          unset app_certificate app_password installer_certificate installer_password
+          security set-key-partition-list -S apple-tool:,apple:,codesign:,productbuild: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+          identities="$(security find-identity -v "$keychain")"
+          # This log is public and an identity's name carries the certificate holder's: mask each
+          # name, whole and without its team ID, before anything can print it.
+          printf '%s\n' "$identities" | awk -F'"' 'NF > 2 { print $2 }' |
+            while IFS= read -r name; do
+              holder="${name#*: }"
+              echo "::add-mask::$name"
+              echo "::add-mask::${holder% (*)}"
+            done
+          # The two certificates by the names Apple gives them. The hash is enough for codesign, and
+          # productbuild wants the name.
+          app_line="$(printf '%s\n' "$identities" | awk '/"Apple Distribution: / && !found { print; found = 1 }')"
+          installer_line="$(printf '%s\n' "$identities" | awk '/"(3rd Party Mac Developer Installer|Mac Installer Distribution): / && !found { print; found = 1 }')"
+          if [ -z "$app_line" ]; then
+            echo "::error::IOS_DIST_CERT_P12_BASE64 holds no valid Apple Distribution identity."
+            exit 1
+          fi
+          if [ -z "$installer_line" ]; then
+            echo "::error::MACOS_INSTALLER_CERT_P12_BASE64 holds no valid Mac Installer Distribution identity."
+            exit 1
+          fi
+
+          profile="$RUNNER_TEMP/app-store.provisionprofile"
+          printf '%s' "$profile_data" | base64 --decode > "$profile"
+          unset profile_data
+          security cms -D -i "$profile" > "$RUNNER_TEMP/app-store-profile.plist"
+          found="$(plutil -extract 'Entitlements.com\.apple\.application-identifier' raw -o - "$RUNNER_TEMP/app-store-profile.plist")"
+          rm -f "$RUNNER_TEMP/app-store-profile.plist"
+          if [ "$found" != "$team_id.$IDENTIFIER" ]; then
+            echo "::error::MACOS_PROVISIONING_PROFILE_BASE64 is not a Mac profile for $IDENTIFIER in the team in APPLE_TEAM_ID."
+            exit 1
+          fi
+          {
+            echo "TEAM_ID=$team_id"
+            echo "APP_IDENTITY=$(awk '{ print toupper($2) }' <<< "$app_line")"
+            echo "INSTALLER_IDENTITY=$(awk -F'"' '{ print $2 }' <<< "$installer_line")"
+            echo "SIGNING_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+
+      - name: Sign the app and make the package
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/app" "$RUNNER_TEMP/release"
+          ditto -x -k "$RUNNER_TEMP/unsigned/Companion-Atlas.app.zip" "$RUNNER_TEMP/app"
+          app="$RUNNER_TEMP/app/Companion Atlas.app"
+          # App Store Connect wants a higher build number with every upload.
+          plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" "$app/Contents/Info.plist"
+          # What the build asked for, and the two names that tie the app to its profile.
+          entitlements="$RUNNER_TEMP/app-store.entitlements"
+          codesign --display --entitlements - --xml "$app" > "$entitlements"
+          plutil -insert 'com\.apple\.application-identifier' -string "$TEAM_ID.$IDENTIFIER" "$entitlements"
+          plutil -insert 'com\.apple\.developer\.team-identifier' -string "$TEAM_ID" "$entitlements"
+          cp "$RUNNER_TEMP/app-store.provisionprofile" "$app/Contents/embedded.provisionprofile"
+          # App Store Connect refuses files that only their owner can read, and quarantined ones.
+          chmod -R a+rX "$app"
+          xattr -cr "$app"
+          codesign --force --keychain "$SIGNING_KEYCHAIN" --sign "$APP_IDENTITY" --entitlements "$entitlements" "$app"
+          codesign --verify --deep --strict "$app"
+          pkg="$RUNNER_TEMP/release/Companion-Atlas_${VERSION}_mac-app-store.pkg"
+          xcrun productbuild --component "$app" /Applications \
+            --sign "$INSTALLER_IDENTITY" --keychain "$SIGNING_KEYCHAIN" "$pkg"
+          pkgutil --check-signature "$pkg" > /dev/null
+          echo "- Mac App Store: $VERSION, build $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT, is signed." >> "$GITHUB_STEP_SUMMARY"
+
+      # Kept before the upload, so that a failed upload loses nothing.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-app-store
+          path: ${{ runner.temp }}/release/*.pkg
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      - name: Send the package to App Store Connect
+        if: inputs.mac_app_store_upload
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key_id="$APPSTORE_KEY_ID" issuer_id="$APPSTORE_ISSUER_ID" private_key="$APPSTORE_PRIVATE_KEY"
+          unset APPSTORE_KEY_ID APPSTORE_ISSUER_ID APPSTORE_PRIVATE_KEY
+          mkdir -p "$RUNNER_TEMP/app-store-key"
+          printf '%s\n' "$private_key" > "$RUNNER_TEMP/app-store-key/AuthKey_$key_id.p8"
+          unset private_key
+          API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/app-store-key" xcrun altool --upload-app -t macos \
+            -f "$RUNNER_TEMP/release/Companion-Atlas_${VERSION}_mac-app-store.pkg" \
+            --apiKey "$key_id" --apiIssuer "$issuer_id"
+          echo "- Mac App Store: sent to App Store Connect. Choosing the build and sending it to review stay manual." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/app-store.keychain-db" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/app-store.p12" "$RUNNER_TEMP/app-store-profile.plist" \
+            "$RUNNER_TEMP/app-store.provisionprofile" "$RUNNER_TEMP/app-store-key"
 
   # The app is signed first, so that the installers carry a signed executable.
   sign-windows-app:
@@ -621,11 +993,17 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.signing.outputs.ready == 'true'
         with:
-          name: windows-app-unsigned
-          path: app
+          name: windows-app-unsigned-x64
+          path: app/x64
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.signing.outputs.ready == 'true'
+        with:
+          name: windows-app-unsigned-arm64
+          path: app/arm64
 
       - name: Azure login for Artifact Signing
         if: steps.signing.outputs.ready == 'true'
@@ -644,6 +1022,7 @@ jobs:
           certificate-profile-name: ${{ secrets.AZURE_CERTIFICATE_PROFILE }}
           files-folder: ${{ github.workspace }}/app
           files-folder-filter: exe
+          files-folder-recurse: true
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -659,18 +1038,20 @@ jobs:
           exclude-azure-developer-cli-credential: true
           exclude-interactive-browser-credential: true
 
-      - name: Verify the signature
+      - name: Verify the signatures
         if: steps.signing.outputs.ready == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $files = @(Get-ChildItem -Path app -File -Filter *.exe)
-          if ($files.Count -ne 1) { throw "expected one executable, found $($files.Count)" }
-          $status = (Get-AuthenticodeSignature -FilePath $files[0].FullName).Status
-          Write-Host "$($files[0].Name): $status"
-          if ($status -ne 'Valid') { throw "$($files[0].Name) is not validly signed" }
+          $files = @(Get-ChildItem -Path app -Recurse -File -Filter *.exe)
+          if ($files.Count -ne 2) { throw "expected the x64 and the ARM64 app, found $($files.Count) executables" }
+          foreach ($file in $files) {
+            $status = (Get-AuthenticodeSignature -FilePath $file.FullName).Status
+            Write-Host "$($file.Directory.Name): $status"
+            if ($status -ne 'Valid') { throw "$($file.FullName) is not validly signed" }
+          }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.signing.outputs.ready == 'true'
         with:
           name: windows-app-signed
@@ -681,49 +1062,59 @@ jobs:
 
   # No secrets and no Azure token: the installers are built around the signed executable.
   package-windows:
-    name: Package the signed Windows app
+    name: Package the signed Windows app (${{ matrix.arch }})
     needs: [preflight, desktop, sign-windows-app]
     if: needs.sign-windows-app.outputs.ready == 'true'
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+          - arch: arm64
+            os: windows-11-arm
     defaults:
       run:
         shell: bash
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       # The Tauri CLI asks cargo where the project builds.
       - name: Rust toolchain
-        run: |
-          set -euo pipefail
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
 
       - name: Install desktop shell dependencies
-        run: npm install --prefix viewer-react/desktop --no-audit --no-fund
+        working-directory: viewer-react/desktop
+        run: npm ci --no-audit --no-fund
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-app-signed
           path: signed-app
 
       - name: Put the signed app where the bundler looks for it
+        env:
+          APP: signed-app/${{ matrix.arch }}
         run: |
           set -euo pipefail
           tauri=viewer-react/desktop/src-tauri
           mkdir -p "$tauri/target/release"
-          cp signed-app/*.exe "$tauri/target/release/"
-          cp -R signed-app/icons signed-app/notices "$tauri/"
+          cp "$APP"/*.exe "$tauri/target/release/"
+          cp -R "$APP/icons" "$APP/notices" "$tauri/"
 
       # --no-binary-patching leaves the signed executable's bytes as they are.
       - name: Build the installers
@@ -751,6 +1142,8 @@ jobs:
           if (-not (Get-ChildItem -Path $out -Recurse -File -Filter THIRD-PARTY-NOTICES.txt)) { throw 'the .msi has no third-party notices' }
 
       - name: Collect the installers
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           bundle=viewer-react/desktop/src-tauri/target/release/bundle
@@ -764,12 +1157,12 @@ jobs:
             fi
             cp "$1" "installers/$name"
           }
-          copy_one "Companion-Atlas_${VERSION}_windows_x64-setup.exe" "$bundle"/nsis/*-setup.exe
-          copy_one "Companion-Atlas_${VERSION}_windows_x64.msi" "$bundle"/msi/*.msi
+          copy_one "Companion-Atlas_${VERSION}_windows_${ARCH}-setup.exe" "$bundle"/nsis/*-setup.exe
+          copy_one "Companion-Atlas_${VERSION}_windows_${ARCH}.msi" "$bundle"/msi/*.msi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-installers-to-sign
+          name: windows-installers-to-sign-${{ matrix.arch }}
           path: installers/
           if-no-files-found: error
           overwrite: true
@@ -784,9 +1177,10 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-installers-to-sign
+          pattern: windows-installers-to-sign-*
+          merge-multiple: true
           path: installers
 
       - name: Azure login for Artifact Signing
@@ -824,15 +1218,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $files = @(Get-ChildItem -Path installers -File)
-          if ($files.Count -ne 2) { throw "expected the .exe and the .msi, found $($files.Count) files" }
+          if ($files.Count -ne 4) { throw "expected an .exe and an .msi for x64 and for ARM64, found $($files.Count) files" }
           foreach ($file in $files) {
             $status = (Get-AuthenticodeSignature -FilePath $file.FullName).Status
             Write-Host "$($file.Name): $status"
             if ($status -ne 'Valid') { throw "$($file.Name) is not validly signed" }
           }
-          "- Windows: the app and both installers are signed." >> $env:GITHUB_STEP_SUMMARY
+          "- Windows: the app and its installers are signed, for x64 and ARM64." >> $env:GITHUB_STEP_SUMMARY
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-desktop-windows-signed
           path: installers/
@@ -858,17 +1252,17 @@ jobs:
       VERSION: ${{ needs.preflight.outputs.version }}
       ATLAS_NOTICES_STRICT: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Keyless build
         run: |
-          if [ -n "$(env | grep '^VITE_' || true)" ]; then
+          if [ -n "$(env | grep '^VITE_' | grep -vE '^VITE_ATLAS_(NEARBY|CONNECT)=off$' || true)" ]; then
             echo "::error::A VITE_ variable is set. Release builds must not carry keys or tokens."
             exit 1
           fi
@@ -880,6 +1274,7 @@ jobs:
         env:
           SIGNING: ${{ inputs.android_signing }}
           SIGN: ${{ inputs.sign }}
+          PUBLISH: ${{ inputs.publish }}
           HAS_ATLAS_UPLOAD_STORE_FILE: ${{ inputs.sign && secrets.ATLAS_UPLOAD_STORE_FILE != '' }}
           HAS_ATLAS_UPLOAD_STORE_PASSWORD: ${{ inputs.sign && secrets.ATLAS_UPLOAD_STORE_PASSWORD != '' }}
           HAS_ATLAS_UPLOAD_KEY_ALIAS: ${{ inputs.sign && secrets.ATLAS_UPLOAD_KEY_ALIAS != '' }}
@@ -927,26 +1322,31 @@ jobs:
               exit 1
               ;;
           esac
+          # Nothing could ever update it, and removing it to install a later version deletes what
+          # the person made in it.
+          if [ "$PUBLISH" = true ] && [ "$mode" = throwaway ]; then
+            echo "::error::An APK with a throwaway key is not published ($reason). Set the four upload-key secrets and use sign, or publish with android_signing=skip."
+            exit 1
+          fi
           echo "Android signing: $mode ($reason)"
           echo "- Android: $mode key ($reason)." >> "$GITHUB_STEP_SUMMARY"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
       - name: Install root dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build web bundle
-        run: npm run build
+      - name: Install mobile dependencies
+        working-directory: viewer-react/mobile
+        run: npm ci --no-audit --no-fund
 
-      - name: Verify web bundle
-        run: |
-          set -euo pipefail
-          test -f viewer-react/dist/index.html
-          test -f viewer-react/dist/cesium/Assets/approximateTerrainHeights.json
+      - name: Check mobile shell config
+        working-directory: viewer-react/mobile
+        run: npm run test:native
 
       - name: JDK 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -960,25 +1360,30 @@ jobs:
       - name: Install SDK components
         run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0"
 
-      - name: Install mobile dependencies
+      # For the web build, which puts them into the app, and for the assemble job, which merges
+      # them into the release's. See mobile-release.yml for the first two commands.
+      - name: Third-party notices
         working-directory: viewer-react/mobile
-        run: npm ci --no-audit --no-fund
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/main/assets/public
+          npx cap update android
+          npm run notices:android -- --json "$RUNNER_TEMP/third-party-android.json"
 
-      - name: Check mobile shell config
-        working-directory: viewer-react/mobile
-        run: npm run test:native
+      - name: Build web bundle
+        env:
+          ATLAS_NOTICES_DIR: ${{ github.workspace }}/viewer-react/mobile/notices/android
+        run: npm run build
+
+      - name: Verify web bundle
+        run: |
+          set -euo pipefail
+          test -f viewer-react/dist/index.html
+          test -f viewer-react/dist/cesium/Assets/approximateTerrainHeights.json
 
       - name: Capacitor sync (Android)
         working-directory: viewer-react/mobile
         run: npx cap sync android
-
-      # Into the APK's assets, and the data the assemble job merges into the release's notices.
-      - name: Third-party notices
-        run: >-
-          node scripts/third-party-notices.mjs --scope web,android --strict
-          --gradle viewer-react/mobile/android
-          --out viewer-react/mobile/android/app/src/main/assets/licenses
-          --json "$RUNNER_TEMP/third-party-android.json"
 
       # Unsigned: the key is given only to the signing step.
       - name: Build the release APK
@@ -1076,9 +1481,15 @@ jobs:
             exit 1
           fi
           grep -q "versionName='${VERSION%%-*}'" "$RUNNER_TEMP/badging.txt"
+          "$tools/aapt2" dump permissions "$apk" | node scripts/ci/check-android-permissions.mjs
           listing="$(unzip -l "$apk")"
-          grep -q 'assets/licenses/THIRD-PARTY-NOTICES.txt' <<< "$listing"
-          grep -q 'assets/licenses/LICENSE.md' <<< "$listing"
+          grep -q 'assets/public/licenses/LICENSE.md' <<< "$listing"
+          # The list that `vite build` makes on its own covers the web packages only.
+          notices="$(unzip -p "$apk" assets/public/licenses/THIRD-PARTY-NOTICES.txt)"
+          if ! grep -q 'Android app: Android libraries' <<< "$notices"; then
+            echo "::error::The APK's notices leave out the Android libraries."
+            exit 1
+          fi
 
       - name: Collect the release files
         env:
@@ -1100,7 +1511,7 @@ jobs:
           cp "$RUNNER_TEMP/third-party-android.json" release/third-party-android.json
           ls -la release
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-android
           path: release/
@@ -1134,42 +1545,44 @@ jobs:
       ANDROID_BUILT: ${{ needs.android.result == 'success' }}
     steps:
       # For scripts/third-party-notices.mjs and LICENSE.md; no submodule needed.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-desktop-linux
+          pattern: release-desktop-linux-*
+          merge-multiple: true
           path: artifacts/linux
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-desktop-windows
+          pattern: release-desktop-windows-*64
+          merge-multiple: true
           path: artifacts/windows
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-desktop-macos
+          name: release-desktop-macos-universal
           path: artifacts/macos
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.ANDROID_BUILT == 'true'
         with:
           name: release-android
           path: artifacts/android
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.WINDOWS_SIGNED == 'true'
         with:
           name: release-desktop-windows-signed
           path: artifacts/windows-signed
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.MACOS_SIGNED == 'true'
         with:
           name: release-desktop-macos-signed
@@ -1184,8 +1597,8 @@ jobs:
           if [ "$MACOS_SIGNED" = true ]; then macos=artifacts/macos-signed; fi
           mkdir -p dist
           cp artifacts/linux/*.deb artifacts/linux/*.rpm "$windows"/*.exe "$windows"/*.msi "$macos"/*.dmg dist/
-          from=(--from artifacts/linux/third-party-linux.json --from artifacts/windows/third-party-windows.json
-            --from artifacts/macos/third-party-macos.json)
+          from=()
+          for data in artifacts/{linux,windows,macos}/third-party-*.json; do from+=(--from "$data"); done
           if [ "$ANDROID_BUILT" = true ]; then
             cp artifacts/android/*.apk dist/
             from+=(--from artifacts/android/third-party-android.json)
@@ -1210,10 +1623,12 @@ jobs:
           }
           short="${GITHUB_SHA:0:7}"
           exe="$(file '*_windows_x64-setup*.exe')"
-          msi="$(file '*_windows_x64*.msi')"
+          exe_arm="$(file '*_windows_arm64-setup*.exe')"
           dmg="$(file '*_macos_universal*.dmg')"
           deb="$(file '*_linux_amd64.deb')"
+          deb_arm="$(file '*_linux_arm64.deb')"
           rpm="$(file '*_linux_x86_64.rpm')"
+          rpm_arm="$(file '*_linux_aarch64.rpm')"
           apk="$(file '*_android_*.apk')"
 
           apps="desktop and Android apps"
@@ -1233,33 +1648,50 @@ jobs:
             echo
             echo "| Platform | File |"
             echo "| --- | --- |"
-            echo "| Windows 10 and 11 (x64) | \`$exe\` (installer) or \`$msi\` |"
-            echo "| macOS 12 or later (Apple silicon and Intel) | \`$dmg\` |"
-            echo "| Debian or Ubuntu (x86_64) | \`$deb\` |"
-            echo "| Fedora, openSUSE or RHEL (x86_64) | \`$rpm\` |"
+            echo "| Windows 10 and 11, Intel or AMD | \`$exe\` |"
+            echo "| Windows 11 on ARM | \`$exe_arm\` |"
+            echo "| macOS 13.3 or later, Apple silicon or Intel | \`$dmg\` |"
+            echo "| Ubuntu 22.04, Debian 12 and later, Intel or AMD | \`$deb\` |"
+            echo "| Ubuntu 22.04, Debian 12 and later, ARM64 | \`$deb_arm\` |"
+            echo "| Fedora and openSUSE, Intel or AMD | \`$rpm\` |"
+            echo "| Fedora and openSUSE, ARM64 | \`$rpm_arm\` |"
             if [ -n "$apk" ]; then echo "| Android 7.0 or later | \`$apk\` |"; fi
+            echo
+            echo "The \`.msi\` files hold the same Windows app, for people who set it up on many computers."
             echo
             echo "To check a download, compare its SHA-256 with \`SHA256SUMS.txt\`: \`sha256sum -c SHA256SUMS.txt --ignore-missing\` on Linux, \`shasum -a 256 -c SHA256SUMS.txt --ignore-missing\` on macOS, or \`Get-FileHash <file>\` in PowerShell on Windows."
             echo
             echo "## What the apps do, and what they don't do yet"
             echo
-            echo "- They need no server and no account. They open the bundled sample journey, labelled Demo data, on maps that need no key: Esri World Imagery, offline Natural Earth, EOX Sentinel-2, NASA GIBS and OpenStreetMap."
+            echo "- They need no server and no account. They open a journey that comes with the app, labeled Sample journey, on maps that need no key: satellite, streets and terrain from EOX, a daily picture from NASA, and a globe inside the app that works offline. The satellite map shows about 10 meters per pixel, so a single street looks soft."
             echo "- Scrapbooks estimate travel from the time and distance between stops. You can correct a suggestion or hide a connection. The dashed line shows an estimate."
-            echo "- Timeline playback, place search, weather, KML and GeoJSON import and export, and scrapbook and scene authoring work without a backend. What you author is kept on the device."
-            echo "- No map keys are built in, so there is no Cesium World Terrain, no photoreal 3D buildings and no Street View."
-            echo "- **Desktop: demo only for now.** It shows the sample journey and the files you open. It cannot connect to Companion Memory, it has no sign-in, and WebXR is not available in it."
+            echo "- Timeline playback, place search, weather, and scrapbook and scene authoring work without a backend. The apps open KML, KMZ, GPX, GeoJSON and Atlas story files, and export KML and story JSON. What you author is kept on the device."
+            echo "- No map keys are built in, so there is no Cesium World Terrain, no photoreal 3D buildings and no Street View inside Atlas. A Street View link opens Google Maps in your browser."
+            echo "- **Desktop:** it cannot connect to Companion Memory yet, and WebXR is not available in it. A double click on a KML, KMZ, GPX or GeoJSON file can open it in Atlas."
             if [ -n "$apk" ]; then
-              echo "- **Android:** Connect to Companion Memory takes the address of a Memory server you run, over HTTPS. It is experimental and has not been tested against a live server. Show my location and Nearby memories work while the app is open."
+              echo "- **Android:** Connect to Companion Memory takes an approval in Companion, or the address of a Memory server you run, over HTTPS. It is experimental and has not been tested against a live server. Show my location and Nearby memory alerts work while the app is open."
             fi
             echo "- Links in stories and map credits open in your browser."
             echo "- The release workflow checked the packages. Physical device testing of this build is still pending."
             echo
             echo "## Installing"
             echo
+            echo "### If you used 0.3.4 or earlier"
+            echo
+            echo "This version replaces the old app and does not bring along a map you made in it."
+            echo
+            echo "- **Windows and Linux:** before you install this version, open **Import & export** in the old one and choose **Export story JSON**. Then open that file in this version. Keep the originals of photos you added."
+            echo "- **macOS:** the old version cannot save a file. Rename it in Applications before you copy this one there, and keep it as long as you need the map you made in it."
+            if [ -n "$apk" ]; then
+              echo "- **Android:** the old version was signed with another key, so uninstall it first. That deletes what you made in it."
+            fi
+            echo
             echo "### Windows"
             echo
+            echo "The installer makes Atlas the app that opens KML, KMZ, GPX and GeoJSON files. To use another one, choose it in **Settings > Apps > Default apps**."
+            echo
             if [ "$WINDOWS_SIGNED" = true ]; then
-              echo "The app and both installers carry an Authenticode signature. The installer downloads Microsoft Edge WebView2 if Windows does not have it."
+              echo "The app and its installers carry an Authenticode signature. The installer downloads Microsoft Edge WebView2 if Windows does not have it."
             else
               echo "The installers are not code-signed, so Microsoft Defender SmartScreen may say \"Windows protected your PC\". Click **More info**, then **Run anyway**. The installer downloads Microsoft Edge WebView2 if Windows does not have it."
             fi
@@ -1269,15 +1701,16 @@ jobs:
             if [ "$MACOS_SIGNED" = true ]; then
               echo "The app is signed with Developer ID and notarized by Apple. Open the .dmg, drag Companion Atlas to Applications and open it."
             else
-              echo "The app is ad-hoc signed and not notarized, so macOS will not open it with a double-click the first time. Open the .dmg and drag Companion Atlas to Applications. Then right-click (or Control-click) Companion Atlas in Applications, choose **Open**, and click **Open** again. If macOS still refuses, open **System Settings > Privacy & Security**, scroll to the message about Companion Atlas and click **Open Anyway**."
+              echo "The app is not signed with a certificate that Apple knows, so macOS stops it the first time. Open the .dmg and drag Companion Atlas to Applications. Open it there once and close the message. Then open **System Settings > Privacy & Security**, scroll down to the line about Companion Atlas and click **Open Anyway**. On macOS 13 and 14 you can Control-click the app and choose **Open** instead."
             fi
             echo
             echo "### Linux"
             echo
-            echo "- Debian or Ubuntu: \`sudo apt install ./$deb\`"
+            echo "- Ubuntu or Debian: \`sudo apt install ./$deb\`"
             echo "- Fedora: \`sudo dnf install ./$rpm\`"
+            echo "- openSUSE: \`sudo zypper install --allow-unsigned-rpm ./$rpm\`"
             echo
-            echo "The package manager also installs WebKitGTK 4.1, which the app needs. The packages were built on Ubuntu 22.04, so they need that release or a newer one (glibc 2.35 or later). The globe needs WebGL, and the app has not yet been tested under WebKitGTK."
+            echo "On an ARM computer, use the ARM64 file instead. The package manager also installs WebKitGTK 4.1, which the app needs. The packages were built on Ubuntu 22.04, so they need that release or a newer one (glibc 2.35 or later). Red Hat Enterprise Linux does not come with WebKitGTK 4.1, so the app cannot be installed there. The globe needs WebGL, and the app has not yet been tested under WebKitGTK."
             if [ -n "$apk" ]; then
               details="$(cat artifacts/android/android-signing.txt)"
               mode="$(printf '%s\n' "$details" | sed -n 's/^mode=//p')"
@@ -1298,13 +1731,13 @@ jobs:
               echo "Android installs an update only when it is signed with the same key as the installed app. A later build signed with a different key will not install over this one: you would have to uninstall this version first, which deletes the app's data on the phone, such as drafts, the scrapbook and a saved Memory connection."
             fi
             echo
-            echo "## Licences"
+            echo "## Licenses"
             echo
-            echo "Companion Atlas is licensed under the PolyForm Noncommercial License 1.0.0 (\`LICENSE.md\`). \`THIRD-PARTY-NOTICES.txt\` lists the third-party software in these apps with its licence texts, and where to get the source of the MPL-2.0 components. Each app carries both files too."
+            echo "Companion Atlas is licensed under the PolyForm Noncommercial License 1.0.0 (\`LICENSE.md\`). \`THIRD-PARTY-NOTICES.txt\` lists the third-party software in these apps with its license texts, and where to get the source of the MPL-2.0 components. Each app carries both files too."
           } > notes.md
           cat notes.md
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-bundle
           path: |
@@ -1339,7 +1772,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       VERSION: ${{ needs.preflight.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-bundle
           path: bundle

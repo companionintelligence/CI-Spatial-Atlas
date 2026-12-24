@@ -66,7 +66,7 @@ describe('round trip', () => {
     // Draw order is meaningful — later shapes paint over earlier ones — so this
     // is an ordered comparison, not a set one.
     const drawn = [polygon(), marker(), polygon('draw-polygon-2', { title: 'Site B' })];
-    writeItems('memory-a', drawn, storage);
+    expect(writeItems('memory-a', drawn, storage)).toBe(true);
     expect(readItems('memory-a', storage)).toEqual(drawn);
   });
 
@@ -216,14 +216,14 @@ describe('storage that refuses to work', () => {
       setItem: () => { throw new DOMException('quota', 'QuotaExceededError'); },
       removeItem: () => { throw new DOMException('denied', 'SecurityError'); },
     };
-    expect(() => writeItems('memory-a', [polygon()], throwing)).not.toThrow();
+    expect(writeItems('memory-a', [polygon()], throwing)).toBe(false);
     expect(readItems('memory-a', throwing)).toEqual([]);
     expect(() => clearItems('memory-a', throwing)).not.toThrow();
   });
 
   it('does nothing at all when there is no storage (Node, SSR, a worker)', () => {
     expect(readItems('memory-a', null)).toEqual([]);
-    expect(() => writeItems('memory-a', [polygon()], null)).not.toThrow();
+    expect(writeItems('memory-a', [polygon()], null)).toBe(false);
     expect(() => clearItems('memory-a', null)).not.toThrow();
   });
 });

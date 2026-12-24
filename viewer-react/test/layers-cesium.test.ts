@@ -12,7 +12,7 @@
  *   - the time dimension quantising to the day, so a clock tick does not
  *     rebuild the provider and throw the tile cache away.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
 import {
   ATLAS_LAYER_TAG,
@@ -24,7 +24,7 @@ import {
   resolvedDimensions,
 } from '../src/layers/cesium.js';
 import { layerFromCatalog, LAYER_CATALOG } from '../src/layers/catalog.js';
-import type { AtlasLayer } from '../src/layers/model.js';
+import type { AtlasLayer, LayerAttribution } from '../src/layers/model.js';
 
 const layer = (over: Partial<AtlasLayer> = {}): AtlasLayer => ({
   id: 'l',
@@ -133,11 +133,31 @@ describe('imagery providers', () => {
   it('carries the credit onto the provider', () => {
     // Not decoration: ODbL, CC BY-SA and the OSM tile policy all make the
     // credit a condition of use.
-    const p = createImageryProvider(layer({
-      attribution: { text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', onScreen: true },
-    }));
-    expect(p.credit?.html).toContain('OpenStreetMap');
-    expect(p.credit?.showOnScreen).toBe(true);
+    const credit = (over: Partial<LayerAttribution>) =>
+      createImageryProvider(layer({ attribution: { text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', ...over } })).credit!;
+    expect(credit({}).showOnScreen).toBe(true);
+    expect(credit({ onScreen: false }).showOnScreen).toBe(false);
+    expect(credit({ url: 'https://www.openstreetmap.org/copyright' }).html)
+      .toBe('<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>');
+  });
+
+  it('keeps the words of a credit as words', () => {
+    // A layer can come with a story that somebody else shared, and Cesium draws a credit as HTML.
+    const html = (over: Partial<LayerAttribution>) =>
+      createImageryProvider(layer({ attribution: { text: '<style>input { color: red }</style>', ...over } })).credit!.html;
+    expect(html({})).toBe('&lt;style&gt;input { color: red }&lt;/style&gt;');
+    expect(html({ text: 'A', url: 'https://a.example/" style="position:fixed;inset:0' }))
+      .toBe('<a href="https://a.example/&quot;style=&quot;position:fixed;inset:0">A</a>');
+    expect(html({ text: 'A', url: 'javascript:alert(1)' })).toBe('A');
+  });
+
+  it('gives a catalog map the links its source asks for, and only that map', () => {
+    const streets = layerFromCatalog(LAYER_CATALOG.find((e) => e.id === 'eox-osm')!);
+    const links = (l: AtlasLayer) => [...createImageryProvider(l).credit!.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    expect(links(streets)).toEqual([
+      'https://maps.eox.at', 'https://www.openstreetmap.org/copyright', 'https://eox.at', 'https://github.com/mapserver/basemaps',
+    ]);
+    expect(links({ ...streets, url: 'https://tiles.example/{z}/{x}/{y}.png', format: 'xyz' })).toEqual([streets.attribution!.url]);
   });
 
   it('builds every raster entry in the catalog', () => {
@@ -146,7 +166,9 @@ describe('imagery providers', () => {
       if (l.format === 'geojson' || l.format === 'kml' || l.format === 'czml') continue;
       if (l.format === '3d-tiles' || l.format === 'gaussian-splat' || l.format === 'quantized-mesh') continue;
       const p = createImageryProvider(l);
-      expect(p.credit?.html, entry.id).toContain(entry.attribution.text.slice(0, 12));
+      const words = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&');
+      expect(words(p.credit!.html), entry.id).toBe(words(entry.credit ?? entry.attribution.text));
+      expect(p.credit?.showOnScreen, entry.id).toBe(true);
       expect(p.tilingScheme, entry.id).toBeInstanceOf(Cesium.WebMercatorTilingScheme);
     }
   });
@@ -162,10 +184,196 @@ describe('the time dimension', () => {
     expect(resolvedDimensions(daily, Date.UTC(2019, 3, 1, 23, 59))).toEqual({ Time: '2019-04-01' });
   });
 
+  it('asks for the day at the place, not for the UTC day', () => {
+    expect(resolvedDimensions(daily, Date.UTC(2024, 5, 9, 22, 30), 174.8)).toEqual({ Time: '2024-06-10' });
+    expect(resolvedDimensions(daily, Date.UTC(2024, 5, 11, 6), -157.9)).toEqual({ Time: '2024-06-10' });
+    // The last day of a source is a date already, wherever the story is.
+    const ended = { ...daily, availability: { start: '2000-01-01T00:00:00Z', stop: '2020-01-31T23:59:59Z' } };
+    expect(resolvedDimensions(ended, null, 174.8)).toEqual({ Time: '2020-01-31' });
+  });
+
+  it('asks for the last day of a source that has ended when no clock runs', () => {
+    const terra = layerFromCatalog(LAYER_CATALOG.find((e) => e.id === 'gibs-modis-truecolor')!);
+    expect(resolvedDimensions(terra, null)).toEqual({ Time: '2026-11-30' });
+  });
+
+  it('loads the pictures again for another day where the story is, and for nothing less', () => {
+    const viewer = {
+      scene: { requestRender: vi.fn() },
+      imageryLayers: new Cesium.ImageryLayerCollection(),
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      isDestroyed: () => false,
+    } as unknown as Cesium.Viewer;
+    const scene = createLayerScene(viewer);
+    const [auckland, sydney] = [174.8, 151.2];
+    const at = (hour: number, lon: number) => {
+      scene.sync([{ ...daily, format: 'wmts' }], Date.UTC(2024, 5, 10, hour), lon);
+      return viewer.imageryLayers.get(0);
+    };
+    const tenth = at(9, auckland);
+    expect(at(12, auckland)).toBe(tenth); // twenty minutes to midnight, by the sun
+    expect(at(13, sydney)).toBe(tenth);
+    const eleventh = at(13, auckland);
+    expect(eleventh).not.toBe(tenth);
+    expect(viewer.imageryLayers.length).toBe(1);
+    expect((eleventh.imageryProvider as unknown as { dimensions: object }).dimensions).toEqual({ Time: '2024-06-11' });
+  });
+
   it('leaves a static dimension alone', () => {
     const fixed = layer({ options: { dimensions: { Time: '2012-01-01' } } });
     expect(resolvedDimensions(fixed, Date.UTC(2019, 3, 1))).toEqual({ Time: '2012-01-01' });
     expect(resolvedDimensions(layer(), Date.UTC(2019, 3, 1))).toBeUndefined();
+  });
+});
+
+describe('a layer whose source does not answer', () => {
+  const setUp = () => {
+    const viewer = {
+      scene: { requestRender: vi.fn() },
+      imageryLayers: new Cesium.ImageryLayerCollection(),
+      dataSources: { add: vi.fn(async () => {}), remove: vi.fn() },
+      creditDisplay: { addStaticCredit: vi.fn(), removeStaticCredit: vi.fn() },
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      isDestroyed: () => false,
+    };
+    const told = vi.fn();
+    const scene = createLayerScene(viewer as unknown as Cesium.Viewer, (ids) => told([...ids]));
+    return { viewer, scene, told };
+  };
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('is reported once, and no longer after it is removed', async () => {
+    const load = vi.spyOn(Cesium.GeoJsonDataSource, 'load').mockRejectedValue(new Error('blocked'));
+    const { scene, told } = setUp();
+    const walks = layer({ id: 'walks', format: 'geojson', url: 'https://example.test/walks.geojson' });
+    scene.sync([walks], 0);
+    await vi.waitFor(() => expect(told).toHaveBeenLastCalledWith(['walks']));
+    scene.sync([walks], 1);
+    expect(load).toHaveBeenCalledOnce();
+    scene.sync([]);
+    expect(told.mock.calls).toEqual([[['walks']], [[]]]);
+  });
+
+  it('is told apart from a map with a missing tile by its first picture', async () => {
+    const { viewer, scene, told } = setUp();
+    scene.sync([layer()]);
+    const provider = viewer.imageryLayers.get(0).imageryProvider;
+    provider.errorEvent.raiseEvent({});
+    expect(told).toHaveBeenLastCalledWith(['l']);
+    vi.spyOn(Cesium.ImageryProvider, 'loadImage').mockResolvedValue({} as ImageBitmap);
+    await provider.requestImage(0, 0, 0);
+    expect(told).toHaveBeenLastCalledWith([]);
+    provider.errorEvent.raiseEvent({});
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not have Cesium prepare more squares than it shows, whatever its story says', () => {
+    const { viewer, scene } = setUp();
+    scene.sync([layer({ options: { minimumLevel: 22, maximumLevel: -1, tileWidth: 1, tileHeight: 1 } })]);
+    const { imageryProvider } = viewer.imageryLayers.get(0);
+    expect(imageryProvider.minimumLevel).toBe(0);
+    expect(imageryProvider.maximumLevel).toBe(0);
+    expect([imageryProvider.tileWidth, imageryProvider.tileHeight]).toEqual([128, 128]);
+  });
+
+  it('is not mounted again on every tick when Cesium refuses it', () => {
+    const { viewer, scene, told } = setUp();
+    vi.spyOn(viewer.imageryLayers, 'add').mockImplementation(() => { throw new Error('refused'); });
+    scene.sync([layer()], 0);
+    scene.sync([layer()], 1);
+    expect(told.mock.calls).toEqual([[['l']]]);
+    expect(console.error).toHaveBeenCalledOnce();
+  });
+
+  it('is not asked for while it is switched off, because it may be what stopped the map', async () => {
+    const load = vi.spyOn(Cesium.GeoJsonDataSource, 'load').mockResolvedValue(new Cesium.GeoJsonDataSource());
+    const { viewer, scene } = setUp();
+    const walks = layer({ id: 'walks', format: 'geojson', url: 'https://example.test/walks.geojson', visible: false });
+    scene.sync([walks, layer({ visible: false })], 0);
+    expect(load).not.toHaveBeenCalled();
+    expect(viewer.imageryLayers.length).toBe(0);
+    scene.sync([{ ...walks, visible: true }], 0);
+    await vi.waitFor(() => expect(viewer.dataSources.add).toHaveBeenCalledOnce());
+    // It is only hidden when somebody switches it off now, and is back at once.
+    scene.sync([walks], 0);
+    scene.sync([{ ...walks, visible: true }], 0);
+    expect(load).toHaveBeenCalledOnce();
+    expect(viewer.dataSources.remove).not.toHaveBeenCalled();
+  });
+
+  it('puts the credit of a terrain on the map while it is the ground', () => {
+    vi.spyOn(Cesium.CesiumTerrainProvider, 'fromUrl').mockReturnValue(new Promise(() => {}));
+    const { viewer, scene } = setUp();
+    scene.sync([layer({ format: 'quantized-mesh', url: 'https://example.test/terrain', attribution: { text: '© Survey' } })]);
+    expect(viewer.creditDisplay.addStaticCredit.mock.calls[0]![0].html).toBe('© Survey');
+    scene.sync([]);
+    expect(viewer.creditDisplay.removeStaticCredit).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the lines of a web map', () => {
+  const ronda = Cesium.Cartesian3.fromDegrees(-5.1671, 36.7423), auckland = Cesium.Cartesian3.fromDegrees(174.7633, -36.8485);
+  const berlin = Cesium.Cartesian3.fromDegrees(13.4, 52.5);
+  const now = Cesium.JulianDate.now();
+  /** Mounts a map with these shapes, and gives back a look at the points that Cesium gets for them. */
+  async function mount(...shapes: Cesium.Entity.ConstructorOptions[]) {
+    const ds = new Cesium.KmlDataSource();
+    for (const shape of shapes) ds.entities.add(shape);
+    vi.spyOn(Cesium.KmlDataSource, 'load').mockResolvedValue(ds);
+    const add = vi.fn(async () => {});
+    const viewer = {
+      scene: { requestRender: vi.fn() }, imageryLayers: new Cesium.ImageryLayerCollection(), dataSources: { add, remove: vi.fn() },
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(), isDestroyed: () => false,
+    };
+    const scene = createLayerScene(viewer as unknown as Cesium.Viewer);
+    scene.sync([layer({ format: 'kml', url: 'https://example.test/routes.kml' })]);
+    await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+    return { ds, lines: () => ds.entities.values.map((e) => (e.polyline ?? e.wall)!.positions!.getValue(now) as Cesium.Cartesian3[]) };
+  }
+  const degreesApart = (path: Cesium.Cartesian3[]) =>
+    path.slice(1).map((p, i) => Cesium.Math.toDegrees(Cesium.Cartesian3.angleBetween(path[i]!, p)));
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('to the other side of the Earth have a point halfway, for which Cesium would look forever', async () => {
+    const { ds, lines } = await mount(
+      { polyline: { positions: [berlin, ronda, auckland] } }, { wall: { positions: [ronda, auckland] } },
+      { polyline: { positions: new Cesium.CallbackProperty(() => [ronda, auckland], false) } },
+    );
+    // What a KML file links to comes later.
+    ds.entities.add({ polyline: { positions: [auckland, ronda] } });
+    expect(lines().map((path) => path.length)).toEqual([4, 3, 3, 3]);
+    for (const path of lines()) expect(Math.max(...degreesApart(path))).toBeLessThan(91);
+    expect(Cesium.Cartesian3.distance(lines()[1]!.at(-1)!, auckland)).toBeLessThan(0.001);
+  });
+
+  it('leave out a point at a height that no place has, which would stop the map', async () => {
+    const broken = [1e20, -3.4e38, 1e308].map((height) => Cesium.Cartesian3.fromDegrees(10, 40, height));
+    const { lines } = await mount({ polyline: { positions: [berlin, ...broken, ronda] } }, { wall: { positions: broken } });
+    expect(lines()).toEqual([[berlin, ronda], []]);
+  });
+
+  it('and an area whose north lies below its south, which would stop the map too, is turned over', async () => {
+    const { west, south, east, north } = Cesium.Rectangle.fromDegrees(8.4, 47.3, 8.7, 47.5);
+    const upsideDown = new Cesium.Rectangle(west, north, east, south);
+    const { ds } = await mount(
+      { rectangle: { coordinates: upsideDown } }, { rectangle: { coordinates: new Cesium.CallbackProperty(() => upsideDown, false) } },
+      { rectangle: { coordinates: new Cesium.Rectangle(west, south, east, north) } },
+      // Over the date line, west is more than east.
+      { rectangle: { coordinates: new Cesium.Rectangle(3, south, -3, north) } },
+    );
+    expect(ds.entities.values.map((entity) => entity.rectangle!.coordinates!.getValue(now))).toEqual([
+      ...Array.from({ length: 3 }, () => new Cesium.Rectangle(west, south, east, north)), new Cesium.Rectangle(3, south, -3, north)]);
+  });
+
+  it('are otherwise as the file has them, and so is a line that does not follow the shortest way', async () => {
+    const near = [berlin, ronda], far = [ronda, auckland];
+    const { lines } = await mount(
+      { polyline: { positions: near } }, { wall: { positions: near } },
+      { polyline: { positions: far, arcType: Cesium.ArcType.NONE } }, { polyline: { positions: far, arcType: Cesium.ArcType.RHUMB } },
+      { wall: { positions: far, maximumHeights: [1000, 1000] } },
+    );
+    expect(lines()).toEqual([near, near, far, far, far]);
   });
 });
 
@@ -219,6 +427,25 @@ describe('who a KML layer lets follow the view', () => {
     }
     load.mockRestore();
   });
+
+  it('is one from an older Atlas as soon as they add it again', () => {
+    const load = vi.spyOn(Cesium.KmlDataSource, 'load').mockReturnValue(new Promise(() => {}));
+    const viewer = {
+      scene: { requestRender: vi.fn(), camera: {}, canvas: {} },
+      imageryLayers: new Cesium.ImageryLayerCollection(),
+      terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+      creditDisplay: { addStaticCredit: vi.fn() },
+      isDestroyed: () => false,
+    } as unknown as Cesium.Viewer;
+    const scene = createLayerScene(viewer);
+    const kept = layer({ id: 'buses', format: 'kml', url: 'https://example.test/buses.kml' });
+    scene.sync([kept]);
+    scene.sync([{ ...kept, opacity: 0.5 }]);
+    scene.sync([{ ...kept, addedByUser: true }]);
+    scene.sync([{ ...kept, addedByUser: true }]);
+    expect(load.mock.calls.map(([, options]) => 'camera' in (options as object))).toEqual([false, true]);
+    load.mockRestore();
+  });
 });
 
 describe('credits', () => {
@@ -226,6 +453,21 @@ describe('credits', () => {
     const element = Object.getOwnPropertyDescriptor(Cesium.Credit.prototype, 'element');
     expect(element?.configurable).toBe(true);
     expect(String(element?.get)).toContain('rebuildCredit');
+  });
+});
+
+describe('the camera', () => {
+  // As the wheel does it exactly in the middle of the map.
+  it('stays where it is when it is turned around no axis', () => {
+    const { Cartesian3 } = Cesium;
+    const camera = Object.assign(Object.create(Cesium.Camera.prototype) as Cesium.Camera, {
+      position: new Cartesian3(7e6, 0, 0), direction: new Cartesian3(-1, 0, 0), up: new Cartesian3(0, 0, 1), right: new Cartesian3(0, 1, 0),
+      _adjustOrthographicFrustum: () => {},
+    });
+    camera.rotate(new Cartesian3(), 0.1);
+    expect(camera.position).toEqual(new Cartesian3(7e6, 0, 0));
+    camera.rotate(Cartesian3.UNIT_Z, Math.PI / 2);
+    expect([camera.position.x, camera.position.y].map((metres) => Math.round(metres))).toEqual([0, -7e6]);
   });
 });
 

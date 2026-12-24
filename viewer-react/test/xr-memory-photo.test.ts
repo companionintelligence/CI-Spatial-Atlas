@@ -10,7 +10,61 @@ const controller = () => new AbortController();
 const jpeg = () => new Response(new Blob(['test'], { type: 'image/jpeg' }));
 const bitmap = () => ({ width: 200, height: 100, close: vi.fn() });
 
+const newMediaUrl = vi.hoisted(() => vi.fn<(url: string) => Promise<string | null>>(async () => null));
+vi.mock('../src/memory/freshMedia.js', () => ({ newMediaUrl }));
+
 afterEach(() => vi.unstubAllGlobals());
+
+it('asks once for a new link when a Memory’s has run out', async () => {
+  const [old, renewed] = ['https://memory.example/static/a.jpg?old', 'https://memory.example/static/a.jpg?new'];
+  newMediaUrl.mockImplementation(async (url) => (url === old ? renewed : null));
+  const request = vi.fn(async (url: string) => (url === renewed ? jpeg() : new Response('', { status: 403 })));
+  const image = bitmap();
+  const paint = vi.fn();
+  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(image));
+  await paintPhoto(old, controller().signal, paint);
+  expect(request.mock.calls.map(([url]) => url)).toEqual([old, renewed]);
+  expect(paint).toHaveBeenCalledExactlyOnceWith(image);
+
+  // Nor for ever, and not for a person who has gone on to another stop.
+  newMediaUrl.mockImplementation(async () => old);
+  request.mockClear();
+  await paintPhoto(old, controller().signal, paint);
+  expect(request).toHaveBeenCalledTimes(2);
+  const gone = controller();
+  newMediaUrl.mockImplementation(async () => { gone.abort(); return renewed; });
+  request.mockClear();
+  await paintPhoto(old, gone.signal, paint);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(paint).toHaveBeenCalledTimes(1);
+  newMediaUrl.mockImplementation(async () => null);
+});
+
+it('asks for a new link too when the browser hides the refusal, as it does for a Memory on another site', async () => {
+  const [old, renewed] = ['https://memory.example/static/a.jpg?old', 'https://memory.example/static/a.jpg?new'];
+  newMediaUrl.mockClear();
+  newMediaUrl.mockImplementation(async (url) => (url === old ? renewed : null));
+  const request = vi.fn(async (url: string) => {
+    if (url === renewed) return jpeg();
+    throw new TypeError('Failed to fetch');
+  });
+  const image = bitmap();
+  const paint = vi.fn();
+  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(image));
+  await paintPhoto(old, controller().signal, paint);
+  expect(request.mock.calls.map(([url]) => url)).toEqual([old, renewed]);
+  expect(paint).toHaveBeenCalledExactlyOnceWith(image);
+
+  // A card that was closed while it loaded has no use for a new link.
+  const gone = controller();
+  gone.abort();
+  newMediaUrl.mockClear();
+  await paintPhoto(old, gone.signal, paint);
+  expect(newMediaUrl).not.toHaveBeenCalled();
+  newMediaUrl.mockImplementation(async () => null);
+});
 
 it('prefers an explicit still, preserves signed parameters and accepts packaged demo photos', () => {
   const thumbnailUrl = 'https://media.example.com/photo.jpg?part=1&part=2';

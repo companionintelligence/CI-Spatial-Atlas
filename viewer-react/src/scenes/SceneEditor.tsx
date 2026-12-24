@@ -57,10 +57,12 @@
  *
  * Presentational and fully controlled otherwise, like `authoring/Toolbar.tsx`.
  */
-import { useId, useMemo, useState, type SVGProps } from 'react';
-import { normalizeCamera, type Camera, type Scene, type Story } from '@companion-atlas/story';
-import { instantAtPlace, storyInstant, wallAtPlace } from '../model/civilTime.js';
-import { SCENE_LAYOUTS, sceneLayout, type SceneLayout } from '../ui/sceneDeck.js';
+import { useEffect, useId, useMemo, useRef, useState, type SVGProps } from 'react';
+import { dayOnly, resolveInstant, type Camera, type Scene, type Story } from '@companion-atlas/story';
+import { placeInView } from '../authoring/camera.js';
+import { civilTime, photoZone, typedInstant } from '../model/civilTime.js';
+import { clockStamp, solarShift } from '../model/clockPicker.js';
+import { SCENE_LAYOUTS, sceneLayout, sceneTimeMs, slideCamera, whenLabel, type SceneLayout } from '../ui/sceneDeck.js';
 import { hasUsableLocation, type SceneProblem, type ScenePatch } from './index.js';
 import { MediaUploadSection } from '../interop/MediaUploadSection.js';
 import type { ImportedFile } from '../interop/importFile.js';
@@ -116,10 +118,8 @@ export interface SceneEditorProps {
    * Upload a new photo or video straight into this scene's background,
    * instead of only offering what is already in the story.
    *
-   * Two collaborating optional props, both omitted together: `uploadApi` null
-   * or absent renders nothing (matching `MediaUploadSection`'s own behaviour
-   * everywhere else it appears), which keeps this panel mountable with no
-   * Atlas API configured, exactly as it is mountable with no story loaded.
+   * Two collaborating optional props. Without a server to upload to, as in the
+   * installed apps, nothing is offered.
    */
   uploadApi?: AtlasApiConfig | null;
   /** Merge the uploaded file into the *rendered* story — the same route a
@@ -135,7 +135,7 @@ export interface SceneEditorProps {
 
 /** What the app says when the globe cannot give a pose worth storing. */
 export const CAPTURE_UNSETTLED =
-  'That view has no usable position yet — let the globe settle, then capture it again.';
+  'That view has no usable position yet. Let the globe settle, then capture it again.';
 
 /**
  * Decide what a capture attempt should do.
@@ -186,50 +186,57 @@ export function narrativeText(scene: Pick<Scene, 'narrative' | 'caption'> | null
   return scene?.narrative ?? scene?.caption ?? '';
 }
 
+type Clock = number | string;
+
+/**
+ * The clock that the moment of a scene is typed in: the one its slide is dated
+ * with. That is the clock at the place in view, and UTC without a view. By the
+ * clock of the author's own device, nine o'clock at a market in Tokyo became
+ * one in the night on the slide.
+ */
+export function momentClock(at: { lat: number; lon: number } | undefined): Clock {
+  return photoZone(at?.lat, at?.lon) ?? solarShift(at?.lon);
+}
+
+const instantOf = (wall: number, clock: Clock): number =>
+  typeof clock === 'string' ? typedInstant(wall, clock) : wall - clock;
+
+/**
+ * The time with the same hour at the place of another view, because the author typed what the clocks said.
+ * Nothing when it stays as it is, like that of a day without an hour.
+ */
+export function keepClock(time: Scene['time'] | undefined, from: Clock, to: Clock): string | undefined {
+  const ms = typeof time !== 'string' || dayOnly(time) ? Infinity : resolveInstant(time);
+  if (from === to || !Number.isFinite(ms)) return undefined;
+  return new Date(instantOf(ms + (typeof from === 'string' ? civilTime(ms, from).offset : from), to)).toISOString();
+}
+
 /**
  * A scene's instant as a `<input type="datetime-local">` value, or `''`.
  *
  * `Scene.time` is a `TimeSpec`: either an ISO instant or a span. A span is read
  * at its `at`/`start`, the same field `sceneTimeMs` steps the clock from, so
- * the control shows the moment the presenter will actually fly to.
- *
- * The value is the clock at the scene's place (UTC without one), which is what
- * its slide prints. Using the author's own zone showed them one time in the
- * field and their reader another.
+ * the control shows the moment the presenter will actually fly to. The control
+ * has no way to show a date without an hour, or one before the year 1.
  */
-export function toDateTimeLocal(time: Scene['time'] | undefined, place?: { lat: number; lon: number }): string {
-  const iso = typeof time === 'string' ? time : (time?.at ?? time?.start);
-  const { ms, precision } = storyInstant(iso, place?.lat, place?.lon);
-  // A date alone has no hour; the field needs one, and midday keeps its day.
-  if (precision) {
-    const [year, month = '01', day = '01'] = iso!.split('-');
-    return `${year}-${month}-${day}T12:00`;
-  }
-  const wall = wallAtPlace(ms, place?.lat, place?.lon);
-  return Number.isFinite(wall) ? new Date(wall).toISOString().slice(0, 16) : '';
+export function toDateTimeLocal(time: Scene['time'] | undefined, clock: Clock): string {
+  const ms = dayOnly(time) ? Infinity : resolveInstant(time);
+  if (!Number.isFinite(ms)) return '';
+  const stamp = clockStamp(ms, clock);
+  return /^\d{4}-/.test(stamp) && stamp >= '0001' ? stamp : '';
 }
 
 /**
  * A `datetime-local` value back to the ISO instant `ScenePatch.time` wants.
  *
- * `''` — which is also what the control reports for a half-typed or invalid
- * date — becomes `null`, i.e. *clear the field*. That is the honest reading:
+ * `''` becomes `null`, i.e. *clear the field*. That is the honest reading:
  * an untimed scene is legitimate (`buildDeck` renders it with no eyebrow),
  * whereas storing a garbage string would fail `Iso8601` at export.
  */
-export function fromDateTimeLocal(value: string, place?: { lat: number; lon: number }): string | null {
-  const ms = instantAtPlace(value.trim() ? Date.parse(value + 'Z') : NaN, place?.lat, place?.lon);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
-}
-
-/** A typed time is the clock at the scene's place. When its view changes, keep
- * that reading. Dates and spans do not depend on a zone and stay as they are. */
-export function keepClock(
-  time: Scene['time'] | undefined, from?: { lat: number; lon: number }, to?: { lat: number; lon: number },
-): Scene['time'] | undefined {
-  if (typeof time !== 'string' || storyInstant(time).local) return time;
-  const ms = instantAtPlace(wallAtPlace(Date.parse(time), from?.lat, from?.lon), to?.lat, to?.lon);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : time;
+export function fromDateTimeLocal(value: string, clock: Clock): string | null {
+  const wall = value.trim() ? Date.parse(value + 'Z') : NaN;
+  if (Number.isNaN(wall)) return null;
+  return new Date(instantOf(wall, clock)).toISOString();
 }
 
 /** True when the scene's time is a span rather than an instant — which this
@@ -333,10 +340,17 @@ export function SceneEditor({
   // comparing the id during render rather than in an effect, so switching
   // scenes never paints one frame of the previous scene's text into the new
   // scene's boxes (which, with a keystroke landing in between, would write it).
+  // Another window can change the same scene. Its text comes in as well, or the
+  // next letter typed here would put the old text back. What is stored is trimmed.
   const [draft, setDraft] = useState({ id: '', title: '', narrative: '', audio: '' });
   const [captureError, setCaptureError] = useState<string | null>(null);
+  // What the moment field holds while somebody types in it.
+  const [typedMoment, setTypedMoment] = useState<string | null>(null);
 
-  if (scene && draft.id !== scene.id) {
+  const stale = scene && (draft.title.trim() !== (scene.title ?? '').trim() || draft.narrative.trim() !== narrativeText(scene).trim());
+  if (scene && draft.id === scene.id && stale) {
+    setDraft({ ...draft, title: scene.title ?? '', narrative: narrativeText(scene) });
+  } else if (scene && draft.id !== scene.id) {
     setDraft({
       id: scene.id,
       title: scene.title ?? '',
@@ -344,12 +358,21 @@ export function SceneEditor({
       audio: scene.audioUrl ?? '',
     });
     if (captureError) setCaptureError(null);
+    if (typedMoment !== null) setTypedMoment(null);
   }
 
   // Keyed on the story alone: resolving a background walks every item and every
   // media entry of an archive that routinely holds hundreds, and it does not
   // depend on the scene — which is the thing changing on every keystroke.
   const pool = useMemo(() => sceneMediaPool(story), [story]);
+
+  // On a phone this form is below the list, so choosing a scene there would change nothing in sight.
+  const form = useRef<HTMLElement>(null);
+  const shown = useRef(scene?.id);
+  useEffect(() => {
+    if (scene && shown.current !== scene.id) form.current?.scrollIntoView({ block: 'start' });
+    shown.current = scene?.id;
+  }, [scene?.id]);
 
   if (!scene) {
     return (
@@ -367,7 +390,6 @@ export function SceneEditor({
   const audioProblem = problemFor('audioUrl');
   const layout = sceneLayout(scene);
   const pose = describeScenePose(scene.camera);
-  const place = normalizeCamera(scene.camera)?.location;
   const title = draft.id === scene.id ? draft.title : (scene.title ?? '');
   const narrative = draft.id === scene.id ? draft.narrative : narrativeText(scene);
 
@@ -384,6 +406,12 @@ export function SceneEditor({
     if (patch) onPatch(patch);
   };
 
+  const place = placeInView(scene.camera);
+  const clock = momentClock(place);
+  const instant = sceneTimeMs(scene.time, slideCamera(scene.camera)?.lon);
+  const moment = scene.timeEstimated ? '' : toDateTimeLocal(scene.time, clock);
+  const zone = typeof clock === 'string' ? civilTime(instant ?? Date.now(), clock).zoneLabel : place ? 'solar' : 'UTC';
+
   const audio = draft.id === scene.id ? draft.audio : (scene.audioUrl ?? '');
   const audioCheck = checkAudioUrl(audio);
   // Never offer a player or a Clear control for text the field is refusing:
@@ -392,19 +420,18 @@ export function SceneEditor({
   const audioPreview = audioCheck.state === 'rejected' ? null : playableAudioUrl(scene.audioUrl);
 
   const setView = (camera: Camera | null) => {
-    const time = keepClock(scene.time, place, normalizeCamera(camera)?.location);
-    onPatch({ camera, ...(time !== scene.time ? { time: time as string } : {}) });
+    setCaptureError(null);
+    const time = keepClock(scene.time, clock, momentClock(placeInView(camera)));
+    onPatch(time ? { camera, time } : { camera });
   };
-
   const capture = () => {
     const outcome = captureOutcome(onCaptureCamera());
-    if (!outcome.ok) { setCaptureError(outcome.message); return; }
-    setCaptureError(null);
-    setView(outcome.camera);
+    if (outcome.ok) setView(outcome.camera);
+    else setCaptureError(outcome.message);
   };
 
   return (
-    <section className="sc-editor" aria-label={`Scene ${index + 1} of ${count}`}>
+    <section className="sc-editor" ref={form} aria-label={`Scene ${index + 1} of ${count}`}>
       <header className="sc-head">
         <b>Scene {index + 1}<span className="sc-of"> of {count}</span></b>
         <button type="button" className="sc-action danger sc-head-action" onClick={onRemove}>
@@ -476,7 +503,7 @@ export function SceneEditor({
           `sceneMedia.ts` — so a picked tile always changes the slide. */}
       <div className="sc-field">
         <span className="sc-label" id={`${ids}-media`}>Background</span>
-        {onUploadPhoto && (
+        {uploadApi && onUploadPhoto && (
           <MediaUploadSection
             api={uploadApi}
             onUploaded={handleScenePhoto}
@@ -484,9 +511,9 @@ export function SceneEditor({
             heading="Add a new photo"
             hint={
               <>
-                Uploaded to this Atlas server and attached to this scene the moment
-                it lands — pinned at the scene&rsquo;s own view when it has one, the
-                live globe view otherwise. A video has no still frame, so it can be
+                Uploaded to this Atlas server and attached to this scene. It is
+                pinned at the scene&rsquo;s own view when it has one, or where the
+                globe is now. A video has no still frame, so it can be
                 shown on the globe but not used as a scene background.
               </>
             }
@@ -507,7 +534,7 @@ export function SceneEditor({
                     type="button"
                     className={`sc-thumb${on ? ' active' : ''}${onSlide ? ' showing' : ''}`}
                     aria-pressed={on}
-                    title={c.detail ? `${c.label} — ${c.detail}` : c.label}
+                    title={c.detail ? `${c.label}: ${c.detail}` : c.label}
                     onClick={() => onPatch({ itemIds: toggleAttachment(attached, c.id) })}
                   >
                     {/* Decorative: the button's own text names the picture, and
@@ -645,7 +672,7 @@ export function SceneEditor({
           <p className="sc-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{audioCheck.note}</span></p>
         ) : null}
         <p className="sc-note" id={`${ids}-audio-help`}>
-          Optional. Plays when the slide opens — a reader whose browser blocks autoplay gets a play button instead.
+          Optional. Plays when the slide opens. Where sound cannot start by itself, there is a play button.
         </p>
         {audioProblem ? (
           <p className="sc-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{audioProblem.message}</span></p>
@@ -656,7 +683,7 @@ export function SceneEditor({
         <span className="sc-label" id={`${ids}-view`}>View</span>
         <div className="sc-pose" role="group" aria-labelledby={`${ids}-view`}>
           <p className={`sc-posetext${pose ? '' : ' none'}`}>
-            {pose ?? 'No view stored — this scene will not move the globe.'}
+            {pose ?? 'No view stored. This scene will not move the globe.'}
           </p>
           <div className="sc-row-actions">
             <button type="button" className="sc-action" onClick={capture}>
@@ -667,7 +694,7 @@ export function SceneEditor({
               <button
                 type="button"
                 className="sc-action ghost"
-                onClick={() => { setCaptureError(null); setView(null); }}
+                onClick={() => setView(null)}
               >
                 Clear view
               </button>
@@ -683,20 +710,34 @@ export function SceneEditor({
       </div>
 
       <div className="sc-field">
-        <label htmlFor={`${ids}-time`}>Moment</label>
+        <label htmlFor={`${ids}-time`}>Moment<span>{` · ${zone}`}</span></label>
         <input
           id={`${ids}-time`}
           className="sc-input"
           type="datetime-local"
-          value={toDateTimeLocal(scene.time, place)}
-          onChange={(e) => onPatch({ time: fromDateTimeLocal(e.target.value, place) })}
+          // Without it the browser waits for six digits of a year.
+          max="9999-12-31T23:59"
+          value={typedMoment ?? moment}
+          onChange={(e) => {
+            const { value, validity } = e.target;
+            setTypedMoment(value);
+            // On the way to 2024 the field says the years 2, 20 and 202, and nothing while a part is missing.
+            // Both wait until the author leaves it.
+            if (value ? value >= '1000' : !validity.badInput) onPatch({ time: fromDateTimeLocal(value, clock) });
+          }}
+          onBlur={(e) => {
+            if (typedMoment !== null && !e.target.validity.badInput) onPatch({ time: fromDateTimeLocal(e.target.value, clock) });
+            setTypedMoment(null);
+          }}
         />
         {isTimeSpan(scene.time) ? (
           <p className="sc-note">This scene covers a span. Setting a moment here replaces it with that instant.</p>
+        ) : instant != null && !moment ? (
+          <p className="sc-note">Dated {whenLabel(scene, instant, place).date}. Setting a moment here replaces that.</p>
         ) : (
           <p className="sc-note">
-            Optional. {place ? 'Local time at this scene’s view' : 'UTC until this scene has a view'}, as its slide shows it.
-            A scene with a moment carries the time machine with it.
+            Optional. {place ? 'The local time at the place in view.' : 'This scene has no view, so the time is UTC.'} A scene with a moment
+            carries the time machine with it.
           </p>
         )}
         {timeProblem ? (

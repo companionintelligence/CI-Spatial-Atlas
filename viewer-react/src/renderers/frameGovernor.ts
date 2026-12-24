@@ -42,9 +42,10 @@ export const DETAIL: readonly Detail[] = [
   { quality: 'low', scale: 0.7 },
 ];
 
-/** Google's city mesh replaces the globe and streams on its own. Cesium starts
- * tile requests from a frame, so slow frames would also slow the loading. */
-function meshLoading({ primitives }: Cesium.Scene): boolean {
+/** Cesium starts tile requests from a frame, so slow frames would also slow the
+ * loading. A 3D layer streams on its own, on the globe or, as Google's cities, instead of it. */
+function loading({ globe, primitives }: Cesium.Scene): boolean {
+  if (globe.show && !globe.tilesLoaded) return true;
   for (let i = 0; i < primitives.length; i++) {
     const item: unknown = primitives.get(i);
     if (item instanceof Cesium.Cesium3DTileset && item.show && !item.tilesLoaded) return true;
@@ -58,7 +59,8 @@ function meshLoading({ primitives }: Cesium.Scene): boolean {
  * Idle: the globe used to redraw an unchanged picture at the display's rate
  * for as long as the tab stayed open. Busy: if a moving view runs long, step
  * down `DETAIL`. A step that does not help is undone and the search ends, so a
- * browser capped at 30 Hz by a battery saver keeps its full resolution.
+ * browser capped at 30 Hz by a battery saver keeps its full resolution. Detail
+ * comes back when the view runs easily again, until that proves too much once.
  */
 export function governFrames(viewer: Cesium.Viewer, options: {
   start: SkyQuality;
@@ -73,6 +75,7 @@ export function governFrames(viewer: Cesium.Viewer, options: {
   let level = Math.max(0, DETAIL.findIndex(d => d.quality === options.start));
   const first = level;
   let settled = false, before = 0;
+  let raised = false, enough = false;
   let intervals: number[] = [];
 
   const wake = () => {
@@ -83,7 +86,8 @@ export function governFrames(viewer: Cesium.Viewer, options: {
   };
   const apply = () => {
     const detail = DETAIL[level]!;
-    viewer.resolutionScale = fullScale * detail.scale;
+    // A device that begins with the plainest sky still gets its whole resolution.
+    viewer.resolutionScale = level > first ? fullScale * detail.scale : fullScale;
     options.onQuality(detail.quality);
   };
   const median = () => [...intervals].sort((a, b) => a - b)[intervals.length >> 1]!;
@@ -96,8 +100,7 @@ export function governFrames(viewer: Cesium.Viewer, options: {
     const ticked = !Cesium.JulianDate.equals(time, viewer.clock.currentTime);
     if (moved) Cesium.Matrix4.clone(viewer.camera.viewMatrix, view);
     if (ticked) Cesium.JulianDate.clone(viewer.clock.currentTime, time);
-    const loading = scene.globe.show ? !scene.globe.tilesLoaded : meshLoading(scene);
-    if (moved || ticked || loading || scene.mode === Cesium.SceneMode.MORPHING) wake();
+    if (moved || ticked || loading(scene) || scene.mode === Cesium.SceneMode.MORPHING) wake();
     else {
       const rate = frameRate({ now, lastActive, ambient: options.ambient() });
       if (rate !== viewer.targetFrameRate) viewer.targetFrameRate = rate as number;
@@ -112,12 +115,19 @@ export function governFrames(viewer: Cesium.Viewer, options: {
       settled = true;
       apply();
     } else if (tooSlow(intervals) && level < DETAIL.length - 1) {
+      enough = raised;
       before = median();
       level++;
       apply();
     } else {
       before = 0;
       // One comfortable run is not proof. Keep watching for a heavier view.
+      // It is worth one try to give back what a slow stretch of loading took.
+      if (level > first && !enough && median() < 20) {
+        raised = true;
+        level--;
+        apply();
+      }
     }
     intervals = [];
   });
@@ -132,6 +142,6 @@ export function governFrames(viewer: Cesium.Viewer, options: {
     document.removeEventListener('visibilitychange', wake);
     if (viewer.isDestroyed()) return;
     viewer.targetFrameRate = undefined as unknown as number;
-    if (level !== first) viewer.resolutionScale = fullScale;
+    viewer.resolutionScale = fullScale;
   };
 }

@@ -139,6 +139,16 @@ describe('the share link', () => {
     expect(link.url).not.toContain('state=');
   });
 
+  it('keeps a Memory and its keys out of every link, embed and way out of an embed', () => {
+    const href = 'https://atlas.example/?story=%2Fs.json&memory=https%3A%2F%2Fm.example&token=jwt&apiKey=EXAMPLE_KEY';
+    const share = shareLink({ href }) as { url: string };
+    const embed = embedLink({ href }) as { url: string };
+    for (const link of [share.url, embed.url, appLink(embed.url), appLink(`${href}&embed=1`)]) {
+      expect(link).toContain('story=');
+      expect(link).not.toMatch(/memory|token|apiKey|EXAMPLE_KEY/);
+    }
+  });
+
   it('never hands back an embed URL', () => {
     // Copying the plain link while looking at an embed must give the full app,
     // not another embed.

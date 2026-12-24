@@ -14,24 +14,30 @@
  * the files that worked.
  */
 import {
+  decodeText,
   geoJsonToItems,
   gpxToItems,
   kmlToItems,
   loadStory,
+  normalizeCamera,
+  pointAt,
   storyEntities,
   STORY_SCHEMA_ID,
-  KmzUnsupportedError,
   type Item,
   type Layer,
   type Story,
 } from '@companion-atlas/story';
+import { exactItems, exactTimes } from '../story/exactTimes.js';
 import { detectFormat, type InteropFormat } from './detectFormat.js';
+import { kmlFromKmz } from './kmz.js';
 
 export interface ImportedFile {
   fileName: string;
+  /** Tells it from another file with the same name. See `fileKey`. */
+  key?: string;
   format: InteropFormat;
   items: Item[];
-  /** The validated document, for opening a single Story over the sample. */
+  /** The validated document of an Atlas story file. A map of its own keeps its title and scenes (`ownMap`). */
   story?: Story;
   /**
    * Data sources the file carried, for the layer stack.
@@ -47,6 +53,12 @@ export interface ImportedFile {
   layers?: Layer[];
   /** Present when nothing could be read. `items` is empty when it is set. */
   error?: string;
+  /** The file as text, for keeping it on this device. `useImported` takes it from here. */
+  text?: string;
+  /** It belongs to a map kept on this device, and this device could not keep it. */
+  notKept?: boolean;
+  /** What it brought is in their Companion Memory. */
+  saved?: boolean;
 }
 
 export interface ImportResult {
@@ -69,8 +81,37 @@ const SNIFF_BYTES = 4096;
  * Parse one already-read file. Separated from the File/FileReader plumbing so
  * the format→importer decision is testable without a DOM.
  */
-export function importText(fileName: string, text: string, headBytes?: Uint8Array): ImportedFile {
-  const format = detectFormat(fileName, text.slice(0, SNIFF_BYTES), headBytes);
+export function importText(fileName: string, text: string): ImportedFile {
+  const file = parse(fileName, text);
+  const key = fileKey(fileName, text);
+  // A story keeps its own ids, because its scenes go by them.
+  if (file.story) return { ...file, key };
+  return { ...file, key, items: exactItems(file.items).map((item) => ({ ...item, id: `${item.id}-${key}` })) };
+}
+
+const NO_MAP = "Not a KML, KMZ, GPX, GeoJSON or Atlas story file. Check the file's contents, not just its name.";
+const NEWER_STORY = 'This story is from a newer version of Atlas. Update Atlas, or reload this page, and open it again.';
+
+const isGeoJson = (doc: unknown): boolean =>
+  /^(?:Feature(?:Collection)?|(?:Multi)?(?:Point|LineString|Polygon)|GeometryCollection)$/.test(
+    String((doc as { type?: unknown } | null)?.type));
+
+/** Names the first place that is not on Earth. People and programs swap latitude and longitude, and then a memory is somewhere else. */
+function offTheGlobe(story: Story): string | undefined {
+  const places = [
+    ...storyEntities(story).flatMap((item) => {
+      const points = 'position' in item ? [item.position] : 'positions' in item ? item.positions : 'path' in item ? item.path : [];
+      return points.map((at) => ({ name: item.title ?? item.id, at }));
+    }),
+    ...story.scenes.map((scene) => ({ name: scene.title ?? scene.id, at: normalizeCamera(scene.camera)?.location })),
+  ];
+  const lost = places.find(({ at }) => at && !pointAt(at.lat, at.lon));
+  return lost?.at && `“${lost.name}” is not on the globe: latitude ${lost.at.lat}, longitude ${lost.at.lon}. ` +
+    'Latitude goes from -90 to 90 and longitude from -180 to 180.';
+}
+
+function parse(fileName: string, text: string): ImportedFile {
+  const format = detectFormat(fileName, text.slice(0, SNIFF_BYTES));
   const idPrefix = safeIdPrefix(fileName);
 
   try {
@@ -86,36 +127,22 @@ export function importText(fileName: string, text: string, headBytes?: Uint8Arra
         // Media can push the root schema beyond the sniff window. Check the
         // parsed document before routing a .json file to the GeoJSON importer.
         const parsed = JSON.parse(text);
-        if (format === 'geojson' && parsed?.schema !== STORY_SCHEMA_ID) {
-          return { fileName, format, items: geoJsonToItems(parsed, { idPrefix }) };
+        const schema = String(parsed?.schema ?? '');
+        if (!schema.startsWith('companion.atlas/story@')) {
+          if (!isGeoJson(parsed)) return { fileName, format: 'unknown', items: [], error: NO_MAP };
+          return { fileName, format: 'geojson', items: geoJsonToItems(parsed, { idPrefix }) };
         }
-        const story = loadStory(parsed);
+        if (schema !== STORY_SCHEMA_ID) return { fileName, format: 'story', items: [], error: NEWER_STORY };
+        const story = exactTimes(loadStory(parsed));
+        const lost = offTheGlobe(story);
+        if (lost) return { fileName, format: 'story', items: [], error: lost };
         return { fileName, format: 'story', story, items: storyEntities(story), layers: story.layers ?? [] };
       }
 
-      case 'kmz':
-        return {
-          fileName,
-          format,
-          items: [],
-          error:
-            'KMZ archives are not supported yet. Unzip it and import the doc.kml inside.',
-        };
-
       default:
-        return {
-          fileName,
-          format,
-          items: [],
-          error: "Not a KML, GPX, GeoJSON or Atlas story file. Check the file's contents, not just its name.",
-        };
+        return { fileName, format, items: [], error: NO_MAP };
     }
   } catch (err) {
-    // The KML importer throws a typed error for KMZ even when the extension
-    // lied, so surface its own message — it names the fix.
-    if (err instanceof KmzUnsupportedError) {
-      return { fileName, format: 'kmz', items: [], error: err.message };
-    }
     return { fileName, format, items: [], error: describe(err) };
   }
 }
@@ -126,12 +153,12 @@ export async function importFiles(files: readonly File[]): Promise<ImportResult>
   const results = await Promise.all(
     files.map(async (file): Promise<ImportedFile> => {
       try {
-        // Read the head as bytes first: a ZIP has to be caught before we try to
-        // decode it as UTF-8, where the magic bytes turn into replacement
-        // characters and the sniff fails.
-        const headBytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-        const text = await file.text();
-        return importText(file.name, text, headBytes);
+        // A ZIP has to be caught by its bytes. Text would spoil the first of them,
+        // and an archive with its pictures is long.
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const isKmz = detectFormat(file.name, decodeText(bytes.subarray(0, SNIFF_BYTES)), bytes) === 'kmz';
+        const text = isKmz ? await kmlFromKmz(bytes) : decodeText(bytes);
+        return { ...importText(file.name, text), text };
       } catch (err) {
         return { fileName: file.name, format: 'unknown', items: [], error: describe(err) };
       }
@@ -148,15 +175,12 @@ export async function importFiles(files: readonly File[]): Promise<ImportResult>
 }
 
 /**
- * Item ids must stay unique across imports — dropping the same file twice, or
- * two files that both use `<Placemark id="1">`, would otherwise collide and the
- * second silently win in any id-keyed lookup. Deriving the prefix from the file
- * name keeps ids readable while making collisions require the same file name
- * *and* the same inner id.
+ * The part of an item's id that a person can recognize: the file's name.
  *
  * Kept NCName-safe (letters, digits, `-`, `_`, `.`, not leading with a digit)
  * because these ids go back out through `storyToKml`, where `xsd:ID` rejects
- * anything else.
+ * anything else. That drops much of some names: a date and `京都` both leave
+ * `import`. `fileKey` is what keeps the ids of two files apart.
  */
 export function safeIdPrefix(fileName: string): string {
   const stem = fileName.replace(/\.[^.]+$/, '');
@@ -164,8 +188,23 @@ export function safeIdPrefix(fileName: string): string {
   return cleaned.slice(0, 40) || 'import';
 }
 
+/**
+ * A short fingerprint of a file's name and text, which ends the id of every item
+ * in it. So two files do not hide each other's items, even when they share a name
+ * or both use `<Placemark id="1">`. A file opened again has the ids it had, and
+ * the scenes and scrapbooks that use its items still find them.
+ */
+export function fileKey(fileName: string, text: string): string {
+  let hash = 0x811c9dc5;
+  // Part by part: joining them would hold the text of a large file twice.
+  for (const part of [fileName, text]) {
+    for (let i = 0; i < part.length; i += 1) hash = Math.imul(hash ^ part.charCodeAt(i), 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 function describe(err: unknown): string {
-  if (err instanceof SyntaxError) return `Not valid JSON — ${err.message}`;
+  if (err instanceof SyntaxError) return `Not valid JSON: ${err.message}`;
   if (err instanceof Error) return err.message;
   return String(err);
 }

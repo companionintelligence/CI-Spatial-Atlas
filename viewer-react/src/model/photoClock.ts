@@ -1,4 +1,4 @@
-import type { MediaItem, Story } from '@companion-atlas/story';
+import { instantMs, timelineBounds, type MediaItem, type Story } from '@companion-atlas/story';
 import { resumeKey } from '../story/resume.js';
 import { cameraInstant, civilTime, photoZone } from './civilTime.js';
 
@@ -19,7 +19,7 @@ export function photoClock(item: MediaItem, scope: string, choices: ReadonlySet<
       !item.capturedAt || !/(?:Z|\+00:00)$/i.test(item.capturedAt)) return;
   const exif = item.exif;
   if (exif?.OffsetTimeOriginal || exif?.offsetTimeOriginal || exif?.GPSDateStamp || exif?.GPSDateTime) return;
-  const saved = Date.parse(item.capturedAt);
+  const saved = instantMs(item.capturedAt);
   const zone = photoZone(item.location.lat, item.location.lon);
   if (!zone || !Number.isFinite(saved)) return;
   const local = cameraInstant(saved, zone);
@@ -50,14 +50,8 @@ export function applyPhotoClocks(source: Story, scope: string, choices: Readonly
   });
   if (!changed) return { story: source, clocks };
   // Include unmodified visits when rebuilding both bounds of the raw history.
-  const times = [
-    ...media.map(item => item.capturedAt),
-    ...(source.items ?? []).map(item => typeof item.time === 'string' ? item.time : item.time?.at ?? item.time?.start),
-  ].map(time => Date.parse(time ?? '')).filter(Number.isFinite);
-  const timeline = { ...source.timeline,
-    start: new Date(Math.min(...times)).toISOString(),
-    stop: new Date(Math.max(...times)).toISOString() };
-  return { story: { ...source, media, timeline }, clocks };
+  const { start, stop } = timelineBounds({ ...source, media, timeline: undefined });
+  return { story: { ...source, media, timeline: { ...source.timeline, start, stop } }, clocks };
 }
 
 export function changePhotoClocks(clocks: Map<string, PhotoClock>, id: string, day: boolean, previous: ReadonlySet<string>) {

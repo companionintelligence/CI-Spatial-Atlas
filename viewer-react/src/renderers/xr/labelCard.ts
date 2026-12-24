@@ -14,6 +14,8 @@ export interface LabelCard {
   hasPhoto?: boolean;
   /** Card width / height, so the caller can size a quad by height alone. */
   aspect: number;
+  /** Card height in the pixels it was laid out in. See `CARD_M_PER_PX`. */
+  height: number;
   /**
    * Where each line of an info card sits, as a fraction of the card's height
    * measured from the top.
@@ -38,6 +40,8 @@ export interface LabelContent {
   caption?: string;
   accent?: string;
   photo?: ImageBitmap;
+  /** Who took the photo, and its license. It takes the lines it needs: a credit cut short is none. */
+  credit?: string;
 }
 
 /** Drawn at 2x so the card survives being leaned into. */
@@ -59,6 +63,14 @@ const FONT = "'Manrope', system-ui, -apple-system, sans-serif";
  */
 export const INFO_CARD_METRICS = { pad: PAD, heading: LINE, row: META_SIZE + 7 } as const;
 
+/**
+ * How large a card that hangs in the scene is, in player metres for each px it was laid out in.
+ *
+ * One number for all of them, so that no card's words are smaller than another's. The body text is
+ * 19 px, which this makes one degree tall from 1.4 m, about as far away as any of them hangs.
+ */
+export const CARD_M_PER_PX = 0.0013;
+
 /** How tall a `drawInfoCard` card with this many rows comes out, in px. */
 export function infoCardHeight(rows: number): number {
   return INFO_CARD_METRICS.pad * 2 + INFO_CARD_METRICS.heading + rows * INFO_CARD_METRICS.row;
@@ -68,8 +80,8 @@ const INK = '#e8f2f4';
 const MUTED = '#a3babf';
 const BACKING = 'rgba(4, 22, 32, 0.96)';
 
-function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, maxLines: number): string[] {
-  const words = text.trim().split(/\s+/);
+function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, maxLines: number, gap = /\s+/): string[] {
+  const words = text.trim().split(gap);
   const lines: string[] = [];
   let index = 0;
   while (index < words.length && lines.length < maxLines) {
@@ -103,7 +115,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
  * `dispose()` it — these are per-memory and a globe full of them would
  * otherwise leak a canvas each.
  */
-export function drawLabelCard({ title, when, place, caption, accent = '#c5e8dc', photo }: LabelContent): LabelCard {
+export function drawLabelCard({ title, when, place, caption, accent = '#c5e8dc', photo, credit }: LabelContent): LabelCard {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
 
@@ -112,14 +124,16 @@ export function drawLabelCard({ title, when, place, caption, accent = '#c5e8dc',
   const titleLines = wrap(ctx, title || 'Untitled memory', MAX_WIDTH, 2);
   let width = Math.max(...titleLines.map((l) => ctx.measureText(l).width));
   ctx.font = `500 ${META_SIZE}px ${FONT}`;
-  for (const line of [when, place]) if (line) width = Math.max(width, ctx.measureText(line).width);
+  // The wider a card, the smaller its words, so a credit wraps. Its longest word still has to fit.
+  for (const line of [when, place, ...credit?.split(' ') ?? []]) if (line) width = Math.max(width, ctx.measureText(line).width);
   width = Math.min(Math.max(width, 140), MAX_WIDTH) + PAD * 2 + 10;
 
   const metaLines = (when ? 1 : 0) + (place ? 1 : 0);
   if (photo || caption) width = Math.max(380, width);
   const captionLines = caption ? wrap(ctx, caption, width - PAD * 2 - 10, 2) : [];
+  const creditLines = credit ? wrap(ctx, credit, width - PAD * 2 - 10, Infinity, / /) : [];
   const photoHeight = photo ? Math.round(width * 0.56) : 0;
-  const height = photoHeight + PAD * 2 + titleLines.length * LINE + (metaLines + captionLines.length) * (META_SIZE + 8);
+  const height = photoHeight + PAD * 2 + titleLines.length * LINE + (metaLines + captionLines.length + creditLines.length) * (META_SIZE + 8);
 
   canvas.width = Math.ceil(width * SCALE);
   canvas.height = Math.ceil(height * SCALE);
@@ -173,10 +187,12 @@ export function drawLabelCard({ title, when, place, caption, accent = '#c5e8dc',
     ctx.fillText(wrap(ctx, place, width - left - PAD, 1)[0], left, y, width - left - PAD);
     y += META_SIZE + 8;
   }
-  ctx.fillStyle = INK;
-  for (const line of captionLines) {
-    ctx.fillText(line, left, y, width - left - PAD);
-    y += META_SIZE + 8;
+  for (const [lines, ink] of [[captionLines, INK], [creditLines, MUTED]] as const) {
+    ctx.fillStyle = ink;
+    for (const line of lines) {
+      ctx.fillText(line, left, y, width - left - PAD);
+      y += META_SIZE + 8;
+    }
   }
 
   const texture = new CanvasTexture(canvas);
@@ -186,7 +202,7 @@ export function drawLabelCard({ title, when, place, caption, accent = '#c5e8dc',
   texture.minFilter = LinearFilter;
   texture.generateMipmaps = false;
   texture.anisotropy = 4;
-  return { texture, aspect: width / height, hasPhoto: !!photo };
+  return { texture, aspect: width / height, height, hasPhoto: !!photo };
 }
 
 /**
@@ -206,8 +222,10 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
   // one redraw and the next is a menu you cannot hit.
   ctx.font = `600 ${TITLE_SIZE - 4}px ${FONT}`;
   let width = ctx.measureText(heading).width;
-  ctx.font = `500 ${META_SIZE}px ${FONT}`;
-  for (const line of lines) width = Math.max(width, ctx.measureText(line).width);
+  lines.forEach((line, i) => {
+    ctx.font = `${actions?.[i] === 'select' ? 700 : 500} ${META_SIZE}px ${FONT}`;
+    width = Math.max(width, ctx.measureText(line).width);
+  });
   width = Math.max(minWidth, Math.min(width + PAD * 2, maxWidth));
   const rowHeight = INFO_CARD_METRICS.row + (actions ? 6 : 0);
   const height = PAD * 2 + LINE + lines.length * rowHeight;
@@ -250,7 +268,7 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
       ctx.font = `600 ${META_SIZE - 2}px ${FONT}`;
       const noteWidth = ctx.measureText(note).width;
       ctx.fillText(note, width - PAD - noteWidth, y);
-      space -= noteWidth + 12;
+      if (note) space -= noteWidth + 12;
       ctx.fillStyle = memory ? INK : MUTED;
       ctx.font = `${memory ? 700 : 500} ${META_SIZE}px ${FONT}`;
     }
@@ -267,7 +285,7 @@ export function drawInfoCard(heading: string, lines: string[], maxWidth = 900, m
   texture.colorSpace = SRGBColorSpace;
   texture.minFilter = LinearFilter;
   texture.anisotropy = 4;
-  return { texture, aspect: width / height, rows };
+  return { texture, aspect: width / height, height, rows };
 }
 
 /**

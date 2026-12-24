@@ -4,32 +4,41 @@
 // Lists the third-party software that the published apps carry, from the lockfiles, and
 // writes the licence texts that ship inside each app and with each release.
 //
-//   web      The viewer bundle (viewer-react/dist), which every app carries: the runtime
+//   web      The viewer bundle (viewer-react/dist), which every app shows: the runtime
 //            dependencies of @companion-atlas/viewer-react in package-lock.json, with those
-//            of the workspace packages it uses (@companion-atlas/story).
-//   desktop  The Rust crates linked into the Tauri executable for the Windows, macOS (Apple
-//            silicon and Intel) and Linux targets, from viewer-react/desktop/src-tauri/Cargo.lock:
+//            of the workspace packages it uses (@companion-atlas/story), and the development
+//            packages whose files the build copies into it (COPIED_INTO_VIEWER).
+//   desktop  The Rust crates linked into the Tauri executable for the Windows, macOS and Linux
+//            targets (Intel and ARM64), from viewer-react/desktop/src-tauri/Cargo.lock:
 //            `cargo tree --locked -e normal,no-proc-macro --target <triple>` for each target,
 //            with the features the build resolves for it, and `cargo metadata --locked` for
 //            each crate's licence and files. Build scripts, proc macros and the crates only
 //            they use are left out: they run during the build and are not in the executable.
 //            Code that a crate links in from elsewhere (LINKED_CODE: Microsoft's WebView2
 //            loader on Windows) comes with its own licence.
-//   android  The Capacitor shell's npm packages (viewer-react/mobile/package-lock.json) and
-//            the Android libraries Gradle resolves for the release build.
+//   ios      The Capacitor shell's npm packages (viewer-react/mobile/package-lock.json) and
+//            the Swift packages pinned in the Xcode project's Package.resolved. Xcode fetches
+//            those later, so their licence files are kept in scripts/licenses/swift.
+//   android  The Capacitor shell's npm packages and the Android libraries Gradle resolves for
+//            the release build.
+//   quest    The Android package that opens the website in VR on a Meta Quest. Meta's tool makes
+//            its project, which is not kept here, so QUEST_PACKAGE lists what is in it. The
+//            website that it opens carries the texts.
 //
 // Usage:
 //   node scripts/third-party-notices.mjs --scope web,desktop --out <dir> [--json <file>]
+//   node scripts/third-party-notices.mjs --scope web,ios --out <dir>
 //   node scripts/third-party-notices.mjs --scope web,android --gradle viewer-react/mobile/android --out <dir>
+//   node scripts/third-party-notices.mjs --scope web,quest --out <dir>
 //   node scripts/third-party-notices.mjs --from a.json --from b.json --out <dir>
-//   node scripts/third-party-notices.mjs --scope web,desktop,android --gradle viewer-react/mobile/android --docs
+//   node scripts/third-party-notices.mjs --scope web,desktop,ios,android,quest --gradle viewer-react/mobile/android --docs
 //
 //   --out <dir>          Write THIRD-PARTY-NOTICES.txt and a copy of LICENSE.md into <dir>.
 //   --json <file>        Write the collected data. --from merges such files: the release
 //                        workflow merges the desktop and Android data into one notices file.
 //   --gradle <dir>       Run Gradle in the Android project <dir> to list its libraries.
 //   --gradle-deps <file> Read that list from a saved `gradlew :app:dependencies` report instead.
-//   --docs               Rewrite THIRD_PARTY.md and NOTICE.md at the repository root.
+//   --docs               Rewrite THIRD_PARTY.md and NOTICE.md at the repository root. Needs every scope.
 //   --strict             Fail when a component has no licence, a licence outside the allowed
 //                        list, or no licence text. Without it these are warnings. Release builds
 //                        use it (ATLAS_NOTICES_STRICT=1 in the environment does the same).
@@ -48,20 +57,28 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LICENSE_DIR = path.join(ROOT, 'scripts', 'licenses');
 const DESKTOP_MANIFEST = path.join(ROOT, 'viewer-react', 'desktop', 'src-tauri', 'Cargo.toml');
 const MOBILE_DIR = path.join(ROOT, 'viewer-react', 'mobile');
+const PACKAGE_RESOLVED = path.join(MOBILE_DIR, 'ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved');
 
 /** Targets the desktop app is released for, and the name each one is listed under. */
 const DESKTOP_TARGETS = [
   ['x86_64-pc-windows-msvc', 'windows'],
+  ['aarch64-pc-windows-msvc', 'windows'],
   ['aarch64-apple-darwin', 'macos'],
   ['x86_64-apple-darwin', 'macos'],
   ['x86_64-unknown-linux-gnu', 'linux'],
+  ['aarch64-unknown-linux-gnu', 'linux'],
 ];
 
 const SCOPES = {
-  web: 'Web viewer: the npm packages bundled into the viewer that every app carries',
+  web: 'Web viewer: the npm packages bundled into the viewer that every app shows',
   desktop: 'Desktop app: the Rust crates linked into the Companion Atlas executable',
+  ios: 'iOS app: the Capacitor shell (npm) and the Swift packages',
   android: 'Android app: the Capacitor shell (npm) and the Android libraries (Maven)',
+  quest: 'Quest app: the code that its packaging tool writes (npm) and the Android libraries (Maven)',
 };
+
+/** Development packages of the viewer whose files `vite build` copies into it, so they ship. */
+const COPIED_INTO_VIEWER = ['@webxr-input-profiles/assets'];
 
 /** Our own packages. They are under the repository's licence, not third-party. */
 const FIRST_PARTY = /^@companion-atlas\/|^@companionintelligence\//;
@@ -74,7 +91,7 @@ const FIRST_PARTY = /^@companion-atlas\/|^@companionintelligence\//;
 const ALLOWED = new Set([
   '0BSD', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'CC-BY-4.0', 'CC0-1.0', 'ISC',
   'MIT', 'MIT-0', 'MPL-2.0', 'OFL-1.1', 'Unicode-3.0', 'Unicode-DFS-2016', 'Unlicense', 'Zlib',
-  'LicenseRef-Android-SDK',
+  'LicenseRef-Android-SDK', 'LicenseRef-Meta-SDK',
 ]);
 
 /** When an expression offers a choice, the licence text we include (the first one present). */
@@ -111,9 +128,21 @@ const LINKED_CODE = {
     part: 'WebView2LoaderStatic.lib',
     source: "Microsoft's WebView2 SDK (the Microsoft.Web.WebView2 package)",
     holder: 'Copyright (C) Microsoft Corporation. All rights reserved.',
-    license: 'WebView2 SDK licence (BSD-3-Clause style)',
+    license: 'WebView2 SDK license (BSD-3-Clause style)',
     file: 'Microsoft.Web.WebView2.txt',
   },
+};
+
+/** Apache Cordova's NOTICE. Its Android and iOS projects differ in the years. */
+const cordovaNotice = (years) =>
+  `Apache Cordova\nCopyright ${years} The Apache Software Foundation\n\nThis product includes software developed at\nThe Apache Software Foundation (http://www.apache.org/).`;
+
+/**
+ * Other projects' code inside a Swift package, which the package's own licence file leaves out.
+ * Capacitor's package carries Apache Cordova's iOS library as Cordova.xcframework.
+ */
+const SWIFT_BUNDLED = {
+  'capacitor-swift-pm': { license: 'Apache-2.0', notice: cordovaNotice('2012') },
 };
 
 /**
@@ -127,12 +156,14 @@ const MAVEN_GROUPS = [
   { match: /^com\.google\.code\.gson$/, license: 'Apache-2.0', url: 'https://github.com/google/gson' },
   { match: /^com\.google\.errorprone$/, license: 'Apache-2.0', url: 'https://github.com/google/error-prone' },
   { match: /^com\.google\.guava$/, license: 'Apache-2.0', url: 'https://github.com/google/guava' },
+  // Meta's version of Google's android-browser-helper, which is under Apache-2.0.
+  { match: /^com\.meta\.androidbrowserhelper$/, license: 'LicenseRef-Meta-SDK AND Apache-2.0', url: 'https://github.com/meta-quest/bubblewrap' },
   { match: /^io\.ionic\.libs$/, license: 'MIT', url: 'https://github.com/ionic-team/ion-android-geolocation', copyright: 'Copyright (c) 2025 Ionic' },
   {
     match: /^org\.apache\.cordova$/,
     license: 'Apache-2.0',
     url: 'https://cordova.apache.org',
-    notice: 'Apache Cordova\nCopyright 2015-2020 The Apache Software Foundation\n\nThis product includes software developed at\nThe Apache Software Foundation (http://www.apache.org/).',
+    notice: cordovaNotice('2015-2020'),
   },
   { match: /^org\.jetbrains$/, license: 'Apache-2.0', url: 'https://github.com/JetBrains/java-annotations' },
   { match: /^org\.jetbrains\.kotlin$/, license: 'Apache-2.0', url: 'https://kotlinlang.org' },
@@ -140,9 +171,60 @@ const MAVEN_GROUPS = [
   { match: /^org\.jspecify$/, license: 'Apache-2.0', url: 'https://jspecify.dev' },
 ];
 
-const ANDROID_SDK_LICENSE_NOTE =
-  'Google Play services libraries are distributed under the Android Software Development Kit License\n' +
-  'Agreement, which allows them to be included in an Android app: https://developer.android.com/studio/terms';
+/**
+ * What is in the Quest package: Java files from the template of @meta-quest/bubblewrap-core, and
+ * the libraries that Gradle resolves for the project it writes from viewer-react/quest/twa-manifest.json.
+ * A feature turned on there can add more. After a new version of the tool, compare with
+ * `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` in that project.
+ */
+const QUEST_PACKAGE = {
+  tool: { name: '@meta-quest/bubblewrap-core', version: '1.24.1', license: 'Apache-2.0' },
+  libraries: {
+    'androidx.annotation:annotation': '1.1.0',
+    'androidx.arch.core:core-common': '2.0.0',
+    'androidx.browser:browser': '1.4.0',
+    'androidx.collection:collection': '1.1.0',
+    'androidx.concurrent:concurrent-futures': '1.0.0',
+    'androidx.core:core': '1.1.0',
+    'androidx.interpolator:interpolator': '1.0.0',
+    'androidx.lifecycle:lifecycle-common': '2.0.0',
+    'androidx.lifecycle:lifecycle-runtime': '2.0.0',
+    'androidx.versionedparcelable:versionedparcelable': '1.1.0',
+    'com.google.guava:listenablefuture': '1.0',
+    'com.meta.androidbrowserhelper:androidbrowserhelper': '2.5.0',
+  },
+};
+
+/**
+ * Work in the viewer that is not software, which the repository's own licence does not cover.
+ * `file` writes a path in the repository the way the document does.
+ */
+const otherWork = (file) => [
+  `The sample photographs${file('viewer-react/public/stories')} come from Wikimedia Commons, resized and cropped. Each is under the license shown with it in stories/credits.html.`,
+  `The globe picture${file('viewer-react/src/renderers/blue-marble-july-2004.jpg')} is Blue Marble Next Generation, July 2004, by Reto Stöckli, NASA Earth Observatory.`,
+  `The list of weather stations${file('viewer-react/public/weather-stations.json')} and the weather in the sample${file('viewer-react/src/memory/weatherTrip.json')} are adapted from Meteostat and its data providers, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).`,
+];
+
+/** Agreements that let an app include a library. The notices link to them instead of copying them. */
+const SDK_TERMS = {
+  'LicenseRef-Android-SDK': {
+    name: 'Android SDK License',
+    title: 'Android Software Development Kit License',
+    note:
+      'Google Play services libraries are distributed under the Android Software Development Kit License\n' +
+      'Agreement, which allows them to be included in an Android app: https://developer.android.com/studio/terms',
+  },
+  'LicenseRef-Meta-SDK': {
+    name: 'Meta SDK License',
+    title: 'Meta Platform Technologies SDK License Agreement',
+    note:
+      'Copyright © Meta Platform Technologies, LLC and its affiliates. All rights reserved.\n\n' +
+      "Meta's Android browser helper is distributed under the Meta Platform Technologies SDK License\n" +
+      'Agreement, which allows it to be included in an app: https://developers.meta.com/vr/licenses/oculussdk/\n' +
+      "It is Meta's version of Google's android-browser-helper, Copyright 2019 Google LLC, which is under\n" +
+      'the Apache License 2.0.',
+  },
+};
 
 // ---- licence texts ------------------------------------------------------------------------
 
@@ -247,6 +329,9 @@ function licenseFiles(dir) {
     .map((name) => ({ name, text: clean(readFileSync(path.join(dir, name), 'utf8')) }));
 }
 
+/** A path as the repository writes it, on Windows too. */
+const inRepo = (file) => path.relative(ROOT, file).replace(/\\/g, '/');
+
 function clean(text) {
   return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\n+$/g, '');
 }
@@ -344,7 +429,7 @@ class Notices {
   }
 }
 
-const ECOSYSTEM_ORDER = { npm: 0, cargo: 1, maven: 2 };
+const ECOSYSTEM_ORDER = { npm: 0, cargo: 1, swift: 2, maven: 3 };
 function byComponent(a, b) {
   return ECOSYSTEM_ORDER[a.ecosystem] - ECOSYSTEM_ORDER[b.ecosystem] || a.name.localeCompare(b.name) || a.version.localeCompare(b.version, undefined, { numeric: true });
 }
@@ -372,7 +457,7 @@ function attachTexts(notices, component, files, holderGuess) {
   }
 
   const keys = [];
-  for (const f of chosen) keys.push(notices.addText(sniff(f.text) ?? 'Licence', f.text));
+  for (const f of chosen) keys.push(notices.addText(sniff(f.text) ?? 'License', f.text));
   for (const f of notices_) keys.push(notices.addText('NOTICE', f.text));
 
   if (!chosen.length) {
@@ -420,9 +505,10 @@ function lookup(packages, from, name) {
  * peer and optional dependencies that are installed), resolved the way Node resolves them.
  * Our own packages (FIRST_PARTY, and the workspace packages the lockfile links to) are not
  * listed, but the walk goes through them, because what they depend on is bundled with them:
- * the viewer's @companion-atlas/story brings zod and fast-xml-parser, for one.
+ * the viewer's @companion-atlas/story brings zod and fast-xml-parser, for one. `copied` names the
+ * project's `devDependencies` that ship as well.
  */
-function npmClosure(lockPath, rootKey, { exclude = [] } = {}) {
+function npmClosure(lockPath, rootKey, { exclude = [], copied = [] } = {}) {
   const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
   if (lock.lockfileVersion < 2) throw new Error(`${lockPath}: lockfileVersion ${lock.lockfileVersion} is not supported`);
   const packages = lock.packages;
@@ -456,7 +542,8 @@ function npmClosure(lockPath, rootKey, { exclude = [] } = {}) {
       visit(key, { ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies }, optionalNames);
     }
   };
-  visit(rootKey, root.dependencies, new Set());
+  const alsoShipped = Object.entries(root.devDependencies ?? {}).filter(([name]) => copied.includes(name));
+  visit(rootKey, { ...root.dependencies, ...Object.fromEntries(alsoShipped) }, new Set());
   return { lockDir: path.dirname(lockPath), found };
 }
 
@@ -504,7 +591,7 @@ function collectNpm(notices, scope, lockPath, rootKey, options) {
     notices.add(component);
   }
   if (notInstalled.length) {
-    const where = path.relative(ROOT, lockDir).replace(/\\/g, '/') || 'the repository root';
+    const where = inRepo(lockDir) || 'the repository root';
     const which = notInstalled.length > 5 ? `${notInstalled.slice(0, 5).join(', ')} and ${notInstalled.length - 5} more` : notInstalled.join(', ');
     notices.problem(`npm (${scope}): ${notInstalled.length} of ${found.size} packages are not installed in ${where}, so their licence texts were not read: ${which}`);
   }
@@ -603,6 +690,48 @@ function collectCargo(notices) {
   return { count: crates.size };
 }
 
+// ---- Swift packages -----------------------------------------------------------------------
+
+/**
+ * The Swift packages in the iOS app. scripts/licenses/swift/<name>@<version>.txt is the licence
+ * file of that version, so a new version is reported, and fails a strict run, until its own is
+ * added.
+ */
+function collectSwift(notices) {
+  const { pins } = JSON.parse(readFileSync(PACKAGE_RESOLVED, 'utf8'));
+  if (!pins?.length) throw new Error(`${inRepo(PACKAGE_RESOLVED)} pins no Swift packages`);
+  for (const { location, state } of pins) {
+    const name = path.posix.basename(location, '.git');
+    const version = state.version ?? state.revision;
+    const file = path.join(LICENSE_DIR, 'swift', `${name}@${version}.txt`);
+    const text = existsSync(file) ? clean(readFileSync(file, 'utf8')) : null;
+    const own = text && sniff(text);
+    const bundled = SWIFT_BUNDLED[name];
+    const component = {
+      id: `swift:${name}@${version}`,
+      ecosystem: 'swift',
+      name,
+      version,
+      license: own && bundled ? `${bundled.license} AND ${own}` : own,
+      url: `${location.replace(/\.git$/, '')}/tree/${version}`,
+      scopes: ['ios'],
+      texts: [],
+    };
+    if (text) {
+      checkLicense(notices, component);
+      component.texts.push(notices.addText(own ?? 'License', text));
+    } else {
+      component.missingText = true;
+      notices.problem(`swift ${name} ${version}: read the licence file of that version and add it as ${inRepo(file)}`);
+    }
+    if (bundled) {
+      component.texts.push(notices.addText(bundled.license, clean(TEMPLATES[bundled.license]())), notices.addText('NOTICE', bundled.notice));
+    }
+    notices.add(component);
+  }
+  return { count: pins.length };
+}
+
 // ---- Android libraries --------------------------------------------------------------------
 
 function gradleReport(projectDir) {
@@ -635,12 +764,12 @@ function parseGradleReport(report) {
     if (!version) continue;
     artifacts.set(`${parts[0]}:${parts[1]}`, version);
   }
+  if (!artifacts.size) throw new Error('the Gradle report lists no libraries; is it the output of `gradlew :app:dependencies --configuration releaseRuntimeClasspath`?');
   return artifacts;
 }
 
-function collectMaven(notices, report) {
-  const artifacts = parseGradleReport(report);
-  if (!artifacts.size) throw new Error('the Gradle report lists no libraries; is it the output of `gradlew :app:dependencies --configuration releaseRuntimeClasspath`?');
+/** `artifacts` maps group:artifact to a version. */
+function collectMaven(notices, scope, artifacts) {
   for (const [coordinates, version] of artifacts) {
     const [group, artifact] = coordinates.split(':');
     const rule = MAVEN_GROUPS.find((r) => r.match.test(group));
@@ -651,15 +780,17 @@ function collectMaven(notices, report) {
       version,
       license: rule?.license ?? null,
       url: rule?.url ?? `https://central.sonatype.com/artifact/${group}/${artifact}/${version}`,
-      scopes: ['android'],
+      scopes: [scope],
       texts: [],
     };
     checkLicense(notices, component);
     if (!rule) notices.problem(`maven ${coordinates} ${version}: group ${group} has no licence entry in MAVEN_GROUPS`);
-    else if (rule.license === 'LicenseRef-Android-SDK') component.texts.push(notices.addText('Android Software Development Kit License', ANDROID_SDK_LICENSE_NOTE));
     else {
       const holder = rule.copyright ?? `Copyright (c) the ${group} authors`;
-      component.texts.push(notices.addText(rule.license, clean(TEMPLATES[rule.license](holder))));
+      for (const id of parseExpression(rule.license).ids) {
+        const terms = SDK_TERMS[id];
+        component.texts.push(terms ? notices.addText(terms.title, terms.note) : notices.addText(id, clean(TEMPLATES[id](holder))));
+      }
       if (rule.notice) component.texts.push(notices.addText('NOTICE', rule.notice));
     }
     notices.add(component);
@@ -667,9 +798,24 @@ function collectMaven(notices, report) {
   return { count: artifacts.size };
 }
 
+function collectQuest(notices) {
+  const { name, version, license } = QUEST_PACKAGE.tool;
+  notices.add({
+    id: `npm:${name}@${version}`,
+    ecosystem: 'npm',
+    name,
+    version,
+    license,
+    url: `https://www.npmjs.com/package/${name}/v/${version}`,
+    scopes: ['quest'],
+    texts: [notices.addText(license, clean(TEMPLATES[license]()))],
+  });
+  return collectMaven(notices, 'quest', new Map(Object.entries(QUEST_PACKAGE.libraries)));
+}
+
 // ---- output -------------------------------------------------------------------------------
 
-const SCOPE_LABEL = { web: 'web viewer', desktop: 'desktop', android: 'Android' };
+const SCOPE_LABEL = { web: 'web viewer', desktop: 'desktop', ios: 'iOS', android: 'Android', quest: 'Quest' };
 
 /** Break a long line at spaces; continuation lines start with `indent`. */
 function wrap(line, width, indent) {
@@ -686,8 +832,7 @@ function wrap(line, width, indent) {
 }
 
 function displayLicense(c) {
-  if (c.license === 'LicenseRef-Android-SDK') return 'Android SDK License';
-  return normalizeExpression(c.license) ?? 'UNKNOWN';
+  return normalizeExpression(c.license)?.replace(/LicenseRef-[\w-]+/g, (id) => SDK_TERMS[id]?.name ?? id) ?? 'UNKNOWN';
 }
 
 function mplComponents(components) {
@@ -723,17 +868,28 @@ function renderText(notices) {
   out.push(
     'Companion Atlas is Copyright LifeScope INC, DBA Companion Intelligence',
     '(https://ci.computer), and is licensed under the PolyForm Noncommercial License',
-    '1.0.0. That licence is in LICENSE.md, next to this file.',
+    '1.0.0. That license is in LICENSE.md, next to this file.',
     '',
     'Companion Atlas also contains the third-party software listed below, which its',
     'authors license under the terms reproduced after the list. This file covers:',
     '',
     ...scopes.map((s) => `  - ${SCOPES[s]}`),
     '',
-    'It is generated from the lockfiles by scripts/third-party-notices.mjs in',
+    'It is generated by scripts/third-party-notices.mjs in',
     'https://github.com/companionintelligence/CI-Spatial-Atlas.',
     '',
   );
+
+  if (scopes.includes('web')) {
+    rule('Photographs, imagery and data', '-');
+    out.push(
+      'Companion Atlas also carries work by other people that is not software. The',
+      'PolyForm license does not cover it; each keeps its own terms.',
+      '',
+    );
+    for (const work of otherWork(() => '')) out.push(...wrap(`- ${work}`, 76, '  ').map((line) => `  ${line}`));
+    out.push('');
+  }
 
   const mpl = mplComponents(components);
   if (mpl.length) {
@@ -748,18 +904,22 @@ function renderText(notices) {
       out.push(`  ${c.name} ${c.version} (${c.scopes.map((s) => SCOPE_LABEL[s]).join(', ')})`);
       for (const link of sourceLinks(c)) out.push(`    ${link}`);
     }
-    out.push('', 'The MPL-2.0 text is among the licence texts below.', '');
+    out.push('', 'The MPL-2.0 text is among the license texts below.', '');
   }
 
   rule('Components', '-');
   const groups = [
     ['npm', 'web', 'Web viewer (npm packages)'],
     ['cargo', 'desktop', 'Desktop app (Rust crates; platforms in brackets)'],
+    ['npm', 'ios', 'iOS app: Capacitor shell (npm packages)'],
+    ['swift', 'ios', 'iOS app: Swift packages'],
     ['npm', 'android', 'Android app: Capacitor shell (npm packages)'],
     ['maven', 'android', 'Android app: Android libraries (Maven)'],
+    ['npm', 'quest', 'Quest app: code from its packaging tool (npm package)'],
+    ['maven', 'quest', 'Quest app: Android libraries (Maven)'],
   ];
   for (const [ecosystem, scope, title] of groups) {
-    const list = components.filter((c) => c.ecosystem === ecosystem && c.scopes.includes(scope) && !(scope === 'android' && ecosystem === 'npm' && c.scopes.includes('web')));
+    const list = components.filter((c) => c.ecosystem === ecosystem && c.scopes.includes(scope) && !(scope !== 'web' && ecosystem === 'npm' && c.scopes.includes('web')));
     if (!list.length) continue;
     out.push(`${title}:`, '');
     for (const c of list) {
@@ -772,7 +932,7 @@ function renderText(notices) {
     out.push('');
   }
 
-  rule('Licence texts', '-');
+  rule('License texts', '-');
   for (const t of sortedTexts) {
     const users = [
       ...components.filter((c) => c.texts.includes(t.id)).map((c) => `${c.name} ${c.version}`),
@@ -788,7 +948,7 @@ function renderText(notices) {
 /** How THIRD_PARTY.md and NOTICE.md are rebuilt, stated in both. */
 const REGENERATE =
   'Regenerate it rather than editing it: after `npm install` at the root and in viewer-react/mobile and ' +
-  '`npx cap sync android`, run `node scripts/third-party-notices.mjs --scope web,desktop,android ' +
+  '`npx cap sync android`, run `node scripts/third-party-notices.mjs --scope web,desktop,ios,android,quest ' +
   '--gradle viewer-react/mobile/android --docs`.';
 
 const mdEscape = (s) => String(s).replace(/\|/g, '\\|');
@@ -797,50 +957,62 @@ function renderThirdPartyMd(notices, counts) {
   const components = [...notices.components.values()].sort(byComponent);
   const web = components.filter((c) => c.ecosystem === 'npm' && c.scopes.includes('web'));
   const crates = components.filter((c) => c.ecosystem === 'cargo');
-  const shell = components.filter((c) => c.ecosystem === 'npm' && c.scopes.includes('android') && !c.scopes.includes('web'));
-  const maven = components.filter((c) => c.ecosystem === 'maven');
+  const shell = (scope) => components.filter((c) => c.ecosystem === 'npm' && c.scopes.includes(scope) && !c.scopes.includes('web'));
+  const iosShell = shell('ios');
+  const swift = components.filter((c) => c.ecosystem === 'swift');
+  const androidShell = shell('android');
+  const maven = (scope) => components.filter((c) => c.ecosystem === 'maven' && c.scopes.includes(scope));
+  const androidLibraries = maven('android');
+  const questTool = shell('quest');
+  const questLibraries = maven('quest');
 
   const licenses = new Map();
   const tally = (list, column) => {
     for (const c of list) {
       const key = displayLicense(c);
-      const row = licenses.get(key) ?? { web: 0, desktop: 0, android: 0 };
+      const row = licenses.get(key) ?? { web: 0, desktop: 0, ios: 0, android: 0, quest: 0 };
       row[column]++;
       licenses.set(key, row);
     }
   };
   tally(web, 'web');
   tally(crates, 'desktop');
-  tally([...shell, ...maven], 'android');
+  tally([...iosShell, ...swift], 'ios');
+  tally([...androidShell, ...androidLibraries], 'android');
+  tally([...questTool, ...questLibraries], 'quest');
 
   const L = [];
   L.push('# Third-party software', '');
   L.push(
-    'The third-party software inside the Companion Atlas apps, listed from the lockfiles by',
+    'The third-party software inside the Companion Atlas apps, listed by',
     '[`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs). Development tools that',
     'do not ship in an app (Vite, TypeScript, the test runners, the Capacitor CLI) and the',
     "processing server's dependencies are not listed.",
     '',
     '| Part | Ships in | Components | Listed from |',
     '| --- | --- | ---: | --- |',
-    `| Web viewer | the website, the viewer image, and inside every app | ${web.length} npm packages | \`package-lock.json\`: the runtime dependencies of \`viewer-react\` and of the workspace packages it uses |`,
+    `| Web viewer | the website, which the Quest app opens, the viewer image, and inside every other app | ${web.length} npm packages | \`package-lock.json\`: the runtime dependencies of \`viewer-react\` and of the workspace packages it uses, and packages the build copies files from |`,
     `| Desktop | the Windows, macOS and Linux installers | ${crates.length} Rust crates | \`viewer-react/desktop/src-tauri/Cargo.lock\`, for each target platform |`,
-    `| Android | the APK | ${shell.length} npm packages, ${maven.length} Android libraries | \`viewer-react/mobile/package-lock.json\`; Gradle's \`releaseRuntimeClasspath\` |`,
+    `| iOS | the iPhone and iPad app | ${iosShell.length} npm packages, ${swift.length} Swift packages | \`viewer-react/mobile/package-lock.json\`; the Xcode project's \`Package.resolved\` |`,
+    `| Android | the APK and the app bundle | ${androidShell.length} npm packages, ${androidLibraries.length} Android libraries | \`viewer-react/mobile/package-lock.json\`; Gradle's \`releaseRuntimeClasspath\` |`,
+    `| Quest | the Meta Quest package, which opens the website in VR | ${questTool.length} npm package, ${questLibraries.length} Android libraries | \`QUEST_PACKAGE\` in \`scripts/third-party-notices.mjs\`: what version ${QUEST_PACKAGE.tool.version} of Meta's packaging tool puts in |`,
     '',
-    'The licence texts, with the upstream NOTICE files, are in `THIRD-PARTY-NOTICES.txt`. Each app',
-    'carries it in a `licenses` folder (next to the executable on Windows and Linux, in',
-    '`Contents/Resources` on macOS, in the APK\'s assets on Android), and each release has it as a',
-    'download. [NOTICE.md](NOTICE.md) has the notices that the licences require.',
+    'The license texts, with the upstream NOTICE files, are in `THIRD-PARTY-NOTICES.txt`. The',
+    'website and every app but the Quest app carry it in the viewer\'s `licenses` folder, and the',
+    "website's copy also covers the Quest package. The desktop installers put it next to the",
+    'executable too (in `Contents/Resources` on macOS), and each release has it as a download.',
+    '[NOTICE.md](NOTICE.md) has the notices that the licenses require.',
     '',
-    '## Licences',
+    '## Licenses',
     '',
-    'Counts per part. The desktop and Android apps also carry the web viewer.',
+    'Counts per part. The desktop, iOS and Android apps also carry the web viewer.',
     '',
-    '| Licence | Web viewer | Desktop | Android |',
-    '| --- | ---: | ---: | ---: |',
+    '| License | Web viewer | Desktop | iOS | Android | Quest |',
+    '| --- | ---: | ---: | ---: | ---: | ---: |',
   );
-  for (const [license, row] of [...licenses].sort((a, b) => (b[1].web + b[1].desktop + b[1].android) - (a[1].web + a[1].desktop + a[1].android) || a[0].localeCompare(b[0]))) {
-    L.push(`| ${mdEscape(license)} | ${row.web || ''} | ${row.desktop || ''} | ${row.android || ''} |`);
+  const total = (row) => row.web + row.desktop + row.ios + row.android + row.quest;
+  for (const [license, row] of [...licenses].sort((a, b) => total(b[1]) - total(a[1]) || a[0].localeCompare(b[0]))) {
+    L.push(`| ${mdEscape(license)} | ${row.web || ''} | ${row.desktop || ''} | ${row.ios || ''} | ${row.android || ''} | ${row.quest || ''} |`);
   }
   L.push('');
 
@@ -853,20 +1025,24 @@ function renderThirdPartyMd(notices, counts) {
   const licenseCell = (c) =>
     `${displayLicense(c)}${c.declared ? ` (declared: ${c.declared})` : ''}` +
     (c.linked ?? []).map((code) => `; links the ${code.name} (${code.part}): ${code.license}`).join('');
-  table('## Web viewer (npm)', web, [['Package', link], ['Version', (c) => c.version], ['Licence', licenseCell]]);
+  const packages = [['Package', link], ['Version', (c) => c.version], ['License', licenseCell]];
+  const libraries = [['Library', link], ['Version', (c) => c.version], ['License', displayLicense]];
+  table('## Web viewer (npm)', web, packages);
   table('## Desktop (Rust crates)', crates, [
     ['Crate', link],
     ['Version', (c) => c.version],
-    ['Licence', licenseCell],
+    ['License', licenseCell],
     ['Platforms', (c) => (c.platforms.length === 3 ? 'all' : c.platforms.join(', '))],
   ]);
+  L.push('## iOS', '');
+  table('### Capacitor shell (npm)', iosShell, packages);
+  table('### Swift packages', swift, packages);
   L.push('## Android', '');
-  table('### Capacitor shell (npm)', shell, [['Package', link], ['Version', (c) => c.version], ['Licence', licenseCell]]);
-  table('### Android libraries (Maven)', maven, [
-    ['Library', (c) => `[\`${c.name}\`](${c.url})`],
-    ['Version', (c) => c.version],
-    ['Licence', displayLicense],
-  ]);
+  table('### Capacitor shell (npm)', androidShell, packages);
+  table('### Android libraries (Maven)', androidLibraries, libraries);
+  L.push('## Quest', '');
+  table('### Code from the packaging tool (npm)', questTool, packages);
+  table('### Android libraries (Maven)', questLibraries, libraries);
   L.push('---', '', `_Generated by [\`scripts/third-party-notices.mjs\`](scripts/third-party-notices.mjs) (${counts}). ${REGENERATE}_`, '');
   return L.join('\n');
 }
@@ -890,10 +1066,12 @@ function renderNoticeMd(notices) {
     '',
     'Companion Atlas is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).',
     '',
-    'This file records the notices that the licences of the third-party software in the',
+    'This file records the notices that the licenses of the third-party software in the',
     'Companion Atlas apps require. The full list is [THIRD_PARTY.md](THIRD_PARTY.md). The',
-    'licence texts, with the upstream NOTICE files, are in `THIRD-PARTY-NOTICES.txt`, which',
-    'ships inside each app and is attached to each release.',
+    'license texts, with the upstream NOTICE files, are in `THIRD-PARTY-NOTICES.txt`, which the',
+    'website and every app but the Quest app carry in `licenses/`, and which is attached to each',
+    "release. The Quest app opens the website, whose copy covers the Quest package's own software",
+    'too.',
     '',
   );
 
@@ -915,10 +1093,10 @@ function renderNoticeMd(notices) {
 
   if (choice.length) {
     L.push(
-      '## Components offered under a choice of licences',
+      '## Components offered under a choice of licenses',
       '',
       'Where a component offers a choice that includes MPL-2.0, Companion Atlas uses the other',
-      'licence:',
+      'license:',
       '',
     );
     for (const c of choice) {
@@ -957,11 +1135,30 @@ function renderNoticeMd(notices) {
   }
   const gms = components.filter((c) => c.license === 'LicenseRef-Android-SDK');
   if (gms.length) L.push(`- **Google Play services** (${versions(gms)}) in the Android app, under the [Android Software Development Kit License](https://developer.android.com/studio/terms).`);
-  const cordova = named(/^org\.apache\.cordova:/);
-  if (cordova.length) L.push(`- **Apache Cordova** (${versions(cordova)}) in the Android app: "This product includes software developed at The Apache Software Foundation (http://www.apache.org/)."`);
+  const browserHelper = named(/^com\.meta\.androidbrowserhelper:/);
+  if (browserHelper.length) {
+    L.push(
+      `- **Meta's Android browser helper** (${versions(browserHelper)}) in the Quest app, under the ` +
+        '[Meta Platform Technologies SDK License Agreement](https://developers.meta.com/vr/licenses/oculussdk/). ' +
+        'Copyright © Meta Platform Technologies, LLC and its affiliates. All rights reserved. ' +
+        "It is Meta's version of Google's android-browser-helper, Copyright 2019 Google LLC, Apache-2.0.",
+    );
+  }
+  const cordova = [
+    ...named(/^capacitor-swift-pm$/).map((c) => `inside ${versions([c])} in the iOS app`),
+    ...named(/^org\.apache\.cordova:/).map((c) => `${versions([c])} in the Android app`),
+  ];
+  if (cordova.length) L.push(`- **Apache Cordova** (${cordova.join('; ')}): "This product includes software developed at The Apache Software Foundation (http://www.apache.org/)."`);
   L.push('');
 
   L.push(
+    '## Sample photographs, imagery and data',
+    '',
+    'Companion Atlas also carries work by other people that is not software. The PolyForm',
+    'license does not cover it; each keeps its own terms.',
+    '',
+    ...otherWork((path) => ` ([\`${path}\`](${path}))`).map((work) => `- ${work}`),
+    '',
     '## First-party code',
     '',
     'Except as noted above, the contents of this repository are',
@@ -998,6 +1195,8 @@ function parseArgs(argv) {
     else throw new Error(`unknown argument ${arg}`);
   }
   for (const s of options.scope) if (!SCOPES[s]) throw new Error(`unknown scope "${s}" (use ${Object.keys(SCOPES).join(', ')})`);
+  const missing = Object.keys(SCOPES).filter((s) => !options.scope.includes(s));
+  if (options.docs && missing.length) throw new Error(`--docs describes every app: add ${missing.join(', ')} to --scope`);
   return options;
 }
 
@@ -1016,12 +1215,16 @@ function main() {
   for (const file of options.from) Notices.fromJSON(JSON.parse(readFileSync(file, 'utf8')), notices);
 
   if (options.scope.includes('web')) {
-    const r = collectNpm(notices, 'web', path.join(ROOT, 'package-lock.json'), 'viewer-react');
+    const r = collectNpm(notices, 'web', path.join(ROOT, 'package-lock.json'), 'viewer-react', { copied: COPIED_INTO_VIEWER });
     counts.push(`web: ${r.count} npm packages`);
   }
   if (options.scope.includes('desktop')) {
     const r = collectCargo(notices);
     counts.push(`desktop: ${r.count} crates`);
+  }
+  if (options.scope.includes('ios')) {
+    const r = collectNpm(notices, 'ios', path.join(MOBILE_DIR, 'package-lock.json'), '', { exclude: ['@capacitor/android'] });
+    counts.push(`ios: ${r.count} npm packages`, `ios: ${collectSwift(notices).count} Swift packages`);
   }
   if (options.scope.includes('android')) {
     const r = collectNpm(notices, 'android', path.join(MOBILE_DIR, 'package-lock.json'), '', { exclude: ['@capacitor/ios'] });
@@ -1029,9 +1232,10 @@ function main() {
     let report = null;
     if (options.gradleDeps) report = readFileSync(options.gradleDeps, 'utf8');
     else if (options.gradle) report = gradleReport(path.resolve(options.gradle));
-    if (report) counts.push(`android: ${collectMaven(notices, report).count} Android libraries`);
+    if (report) counts.push(`android: ${collectMaven(notices, 'android', parseGradleReport(report)).count} Android libraries`);
     else notices.problem('android: the Android libraries were not listed (pass --gradle or --gradle-deps)');
   }
+  if (options.scope.includes('quest')) counts.push(`quest: ${collectQuest(notices).count} Android libraries`);
 
   const problems = [...new Set(notices.problems)];
   for (const p of problems) console.warn(`${options.strict ? 'error' : 'warning'}: ${p}`);

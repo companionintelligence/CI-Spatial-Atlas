@@ -1,4 +1,4 @@
-# Companion Atlas — iOS and Android shell (Capacitor)
+# Companion Atlas: iOS and Android shell (Capacitor)
 
 A thin native shell around the `viewer-react` production build. There is no
 separate mobile UI: the app ships `viewer-react/dist` inside a WKWebView
@@ -9,9 +9,9 @@ separate mobile UI: the app ships `viewer-react/dist` inside a WKWebView
 | App ID | `com.companionintelligence.atlas` (both platforms) |
 | Name | Companion Atlas |
 | Capacitor | 8.6 (see [Capacitor 8](#capacitor-8): 7.x loses extended support on 2026-12-08) |
-| iOS | deployment target 15.0, Swift Package Manager (no CocoaPods), Xcode 26 or newer |
-| Android | minSdk 24, compileSdk/targetSdk 36, AGP 8.13.0, Gradle 8.14.3, JDK 21 |
-| Plugins | `@capacitor/splash-screen`, `@capacitor/status-bar`, `capacitor-secure-storage-plugin` (the Keychain, for the Memory connection) |
+| iOS | deployment target 16.4, Swift Package Manager (no CocoaPods), Xcode 26 or newer |
+| Android | minSdk 24 with Android System WebView 111 or newer, compileSdk/targetSdk 36, AGP 8.13.0, Gradle 8.14.3, JDK 21 |
+| Plugins | `@capacitor/browser`, `geolocation`, `local-notifications`, `splash-screen` and `status-bar`, and [two of the app's own](#what-the-app-adds-to-the-page) |
 
 ## Capacitor 8
 
@@ -61,14 +61,43 @@ would change the root `package-lock.json` that the Docker image installs with
 `npm ci`. The shell consumes the web app only as a build artifact (`webDir`).
 `viewer-react/mobile` is excluded from the Docker build context.
 
+## What the app adds to the page
+
+A web view leaves out things the viewer relies on a browser for. Two small plugins in each native
+project supply them: `AtlasShellPlugin` and `AtlasKeychainPlugin`, in Swift in `ios/App/App` and in
+Java in `android/app/src/main/java/com/companionintelligence/atlas`. The page's half is
+`atlasShell.ts` and `keptData.ts` in `viewer-react/src/native`, and
+`viewer-react/src/memory/nativeKeychain.ts`. `npm run test:native` checks that both apps offer every
+method and event those use.
+
+| | iOS | Android |
+|---|---|---|
+| Saving an export (a download link does nothing in a web view) | the share sheet, with Save to Files | the system's "save as" screen |
+| Sharing a link | the share sheet | the share sheet |
+| Opening a KML, KMZ, GPX or GeoJSON file from another app | Open in Atlas, or Share | Share for all four. Open with for KML and KMZ, because Android has no type for the other two |
+| Back | no system gesture for an app to answer | closes the panel on top; with none open, Android takes the gesture and shows the home screen behind the app |
+| A second copy of drawings, scenes, scrapbook drafts and added files, because a phone that runs low on space may clear a web view's storage | files in Application Support | files in the app's private storage |
+| The sign-in | the Keychain, for this device and this install only | a file, encrypted with a key that stays in the phone's Keystore |
+
+The copy holds no sign-in and no server address. It leaves out an added file of more than 5 million
+characters, which is too much for the bridge between the page and the app. A copy is deleted only
+when somebody removes the file or deletes everything on the device. What could not be put back is
+tried again at the next start. Neither the copy nor the sign-in goes into a backup or over to a new
+phone.
+
+Atlas's own pages (`/map-credits.html`, `/stories/credits.html`) and the links people share open
+from hosted Atlas, because the app's own address means nothing outside it
+(`viewer-react/src/native/publicHref.ts`).
+
 ## Prerequisites
 
 - Node 26, and the root install done (`npm install` at the repo root, with
-  `NODE_AUTH_TOKEN` set for GitHub Packages — see the root README).
+  `NODE_AUTH_TOKEN` set for GitHub Packages; see the root README).
 - **iOS:** macOS and Xcode 26 or newer. Dependencies come from Swift Package Manager, so
   there is no CocoaPods step; the first build downloads `capacitor-swift-pm`.
 - **Android:** JDK 21 and an Android SDK with `platforms;android-36` (`ANDROID_HOME` set).
-  Android Studio Otter 2025.2.1 or newer if you use the IDE; its bundled JBR works as the JDK.
+  Android Studio Otter 2025.2.1 or newer if you use the IDE. Its bundled Java works for Gradle 8.14.3
+  up to version 24; an Android Studio that brings Java 25 needs a JDK 21 beside it.
 
 ## Build and run
 
@@ -83,19 +112,18 @@ npm run build                    # root `npm run build` (schema + tsc + vite), t
 `npm run sync` after every web rebuild.
 
 ```sh
-# Android — unsigned debug APK
+# Android: unsigned debug APK
 cd android
 JAVA_HOME=<jdk21> ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 
-# Android — release AAB (unsigned unless the ATLAS_UPLOAD_* inputs are set; see STORE_SUBMISSION.md)
+# Android: release AAB (signed when the ATLAS_UPLOAD_* inputs are set; see "Store builds")
 ./gradlew bundleRelease
 
-# Android — release APK with the licence notices in its assets, as the GitHub pre-releases ship it
-cd .. && npm run notices && cd android    # Gradle lists the Android libraries, so after cap sync
-./gradlew assembleRelease                  # signed when the ATLAS_UPLOAD_* inputs are set
+# Android: release APK (signed in the same way)
+./gradlew assembleRelease
 
-# iOS — unsigned Simulator .app (no Apple Developer account needed)
+# iOS: unsigned Simulator .app (no Apple Developer account needed)
 cd ios/App
 xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
@@ -106,7 +134,15 @@ xcrun simctl launch booted com.companionintelligence.atlas
 
 Or `npm run open:ios` / `npm run open:android` to use Xcode / Android Studio.
 
-The same two builds run in CI from
+A build to hand out also needs the licences of the native libraries in it. The web build writes only
+its own, so make the fuller notices first and name their folder. For iOS, put `ios` in both places:
+
+```sh
+npm run notices:android          # Gradle lists the Android libraries, so sync once before
+ATLAS_NOTICES_DIR="$PWD/notices/android" npm run build
+```
+
+CI makes the debug APK and the Simulator app in
 [`.github/workflows/mobile-build.yml`](../../.github/workflows/mobile-build.yml)
 (manual dispatch only: `gh workflow run mobile-build.yml --ref <branch>`).
 
@@ -129,36 +165,45 @@ gh workflow run mobile-release.yml --ref main -f mode=upload -f platform=android
 It never submits for App Store review and never releases to Play production. Version and build
 number come from `ios/version.xcconfig`; the `version_name` and `build_number` inputs replace them
 for one run. `xcode_version` picks the Xcode: 26.x runs on `macos-26`, 27.x on the `xcode-27`
-runner. From April 2027 App Store Connect needs the iOS 27 SDK, so use a 27 release by then. The
-Android job checks the bundle's package, versions, target API and 16 KB page alignment before
-signing. A platform with none of its signing secrets still builds the unsigned artifact and says
+runner, and 27.2 is the default. From April 2027 App Store Connect needs the iOS 27 SDK. The
+Android job checks the bundle's package, versions, target API, 16 KB page alignment and permissions
+(against a fixed list) before signing, and both jobs check that the licence notices are inside.
+Signing and uploading run only from `main`; a dry run goes from any branch. A platform with none of its signing secrets still builds the unsigned artifact and says
 why in the run summary; a partly configured one fails and names what is missing.
+
+To sign on a Mac instead, raise the build number in `ios/version.xcconfig`, make the notices and the web
+build ([Build and run](#build-and-run)), and then:
+
+- **iOS:** `npm run open:ios`, choose your team for the App target, run Product > Archive, and send the
+  archive to App Store Connect from the Organizer.
+- **Android:** set `ATLAS_UPLOAD_STORE_FILE` (the path of the upload keystore), `ATLAS_UPLOAD_STORE_PASSWORD`,
+  `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD` as Gradle properties or environment variables, run
+  `./gradlew bundleRelease`, and upload the `.aab` in the Play Console. The first bundle of a new app has to
+  go in this way; the workflow can send the ones after it.
 
 ## GitHub pre-releases (Android)
 
 [`native-release.yml`](../../.github/workflows/native-release.yml) builds a release APK next
 to the desktop installers and, run with `publish=true`, publishes it on the repository's
-Releases page for sideloading. It is not a store build. The APK is not debuggable, is minified
-with R8, and carries `LICENSE.md` and `THIRD-PARTY-NOTICES.txt` in `assets/licenses`. Its version
-comes from `ios/version.xcconfig` (0.2.2, build 4; 0.2.1 was build 3, 0.2.0 was build 2), and the
-release tag must match it.
+Releases page for sideloading. It is not a store build. The APK is not debuggable and is minified
+with R8. Its version comes from `ios/version.xcconfig`, and the release tag must match it.
 
 Android installs an update only over an app signed with the same key, so the workflow's
 `android_signing` input chooses the key, and the file name says which one was used:
 
 | `android_signing` | Key | File name ends in |
 |---|---|---|
-| `auto` (default) | with `sign=true` and the four upload-key secrets, the upload keystore; with none of them or `sign` off, a throwaway key; a partial set fails | either of the two below |
+| `auto` (default) | with `sign=true` and the four upload-key secrets, the upload keystore; with none of them or `sign` off, a throwaway key, which `publish=true` refuses; a partial set fails | either of the two below |
 | `keystore` | the upload keystore from the `ATLAS_UPLOAD_STORE_FILE` (base64), `ATLAS_UPLOAD_STORE_PASSWORD`, `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD` secrets; needs `sign=true`, and the run fails if one is missing | `_android_upload-key.apk` |
-| `throwaway` | a key the job generates with `keytool` and never stores | `_android_throwaway-key.apk` |
+| `throwaway` | a key the job generates with `keytool` and never stores; for trying a build, and `publish=true` refuses it | `_android_throwaway-key.apk` |
 | `skip` | no APK in that release | |
 
 Gradle builds the APK unsigned and the job aligns it for 16 KB pages. Only the signing step
 receives the keystore secrets; it signs with `apksigner` and removes the key. A later APK signed
 with a different key does not install over an earlier one: people would have to uninstall first,
 which deletes the app's data on the phone. The release notes say so and give the certificate's
-SHA-256. Like the other CI builds, the APK carries no `VITE_*` values: it opens the labelled demo,
-and Connect to Companion Memory is the only way to reach real memories.
+SHA-256. Like the other CI builds, the APK carries no `VITE_*` values: it opens the sample journey,
+and Connect to Companion Memory is the only way to reach somebody's memories.
 
 ## Configuration is baked in at build time
 
@@ -169,10 +214,11 @@ from the `VITE_*` variables present when the **web bundle** is built
 
 | Variable | Without it |
 |---|---|
-| `VITE_MEMORY_URL` (+ `VITE_MEMORY_TOKEN`) | The app opens the bundled sample story, labelled "Demo data". The rail's Connect to Companion Memory sets a server at run time instead. |
+| `VITE_MEMORY_URL` (+ `VITE_MEMORY_TOKEN`) | The app opens the bundled sample journey, or the person's own map. Connect to Companion Memory in the menu sets a server at run time instead. |
 | `VITE_COMPANION_HUB_URL` | No discovery: the Memory server comes only from `VITE_MEMORY_URL` |
-| `VITE_CESIUM_ION_TOKEN` | Offline basemap only |
+| `VITE_CESIUM_ION_TOKEN` | Satellite pictures from EOX, at 10 m per pixel, and no hills |
 | `VITE_GOOGLE_MAPS_API_KEY` | No photoreal buildings or Street View |
+| `VITE_ATLAS_NEARBY=off` | Nearby memory alerts are offered (see [below](#before-a-store-submission)) |
 
 Keys baked into a bundle can be extracted from the app, so restrict them to
 the app IDs / origins before shipping. The CI workflow builds with none of them
@@ -184,18 +230,32 @@ To connect to a Companion Memory server, it must be reachable over **HTTPS** (bo
 platforms block cleartext HTTP by default, and nothing here loosens that). The shell's page
 origins, `capacitor://localhost` (iOS) and `https://localhost` (Android), are already in
 Companion-Memory's built-in CORS allow-list (`nativeAppOrigins` in
-`backend/apps/api/src/main.ts`, with credentials), so a current server needs no
+`backend/apps/api/src`, with credentials), so a current server needs no
 `CORS_ALLOWED_ORIGINS` entry for them. That path has not been exercised against a live server.
 
 ## How these projects differ from a stock `cap add`
 
-Little, now that Capacitor 8's own template uses iOS 15.0, API 36, AGP 8.13.0 and UIScene:
+Little, now that Capacitor 8's own template uses API 36, AGP 8.13.0 and UIScene:
 
 - **`UIRequiredDeviceCapabilities` is `arm64`**; the 8.6.0 template still says `armv7`.
-- **iOS 15.0 is a floor, not a preference.** It is the first iOS whose WKWebView has WebGL 2,
-  which Cesium needs.
-- **`ios.contentInset: 'always'`**: the viewer is a fixed full-viewport grid with its
-  own top bar; without it the bar sits under the status bar / Dynamic Island.
+- **iOS 16.4 and WebView 111 are floors, not preferences.** The interface colours are made with
+  `color-mix()`, which an older engine drops, leaving panels with no background over the globe.
+  On an older WebView `MainActivity` shows `android/app/src/main/assets/update-webview.html`
+  instead. Phones update it from the Play Store. Don't use Capacitor's `server.errorPath` for that
+  page: it also appears after any failed load, on iPhones too.
+- **`AtlasViewController` is the root view controller** instead of Capacitor's own. It registers the
+  app's plugins, and zooms the page to the text size chosen in Settings, up to 160 percent, while the
+  page stays at least 320 points wide and high. In a simulator it also turns off the web view's
+  fraudulent-site check: that service never answers on iOS 27 simulators, and the page stays blank.
+- **`ios.contentInset: 'never'`**: the page pads its bars itself with `env(safe-area-inset-*)`.
+- **`MainActivity` answers when Android ends the web view's process**, which happens when memory runs
+  low. It starts the activity again, once, and hands it a file that was opened in the meantime. A page
+  that ends within 30 seconds of that closes the app.
+- **Folding, resizing and a new text size don't restart the app** (`configChanges` in the manifest),
+  because a restart loads the globe again. `MainActivity` passes the phone's text size on to the page,
+  up to 200 percent, and less in a window lower than 480 dp (150 percent at 360 dp).
+- **The launch screen** shows the mark until the page has its own loading screen
+  (`viewer-react/src/native/splash.ts`), and for 3 seconds at the longest.
 - **Android system bars.** Targeting 36 forces edge-to-edge. `windowBackground`
   (`values/colors.xml`, `values/styles.xml`) paints the bar strips the app's dark colour
   instead of white, `SystemBars.style: 'DARK'` keeps their icons light, and the page pads
@@ -204,54 +264,49 @@ Little, now that Capacitor 8's own template uses iOS 15.0, API 36, AGP 8.13.0 an
 
 ## Before a store submission
 
-The checklist is [STORE_SUBMISSION.md](STORE_SUBMISSION.md). Its first section lists the
-decisions and blockers, so read that first. The store answers in it (privacy labels, Data
-safety, export compliance, age rating) are derived from the code, not from the marketing.
+The forms, the listing, the privacy answers and what only the owner can do are in
+[STORE_SUBMISSION.md](STORE_SUBMISSION.md). This is how the repository meets them:
 
-Done in the repository:
-
-- **Artwork.** The iOS App Store icon (1024 px, no alpha channel), the iOS launch screen, the
-  Android adaptive and legacy launcher icons and the Android launch background come from the
-  repository's own mark, `viewer-react/public/offline/mark.svg`, on the Atlas background colour.
-  Capacitor's placeholder artwork is gone.
+- **Artwork.** The iOS App Store icon (1024 px, no alpha channel), the iOS launch screen and the
+  Android launcher icons show the mark of `viewer-react/public/icons/icon.svg` on the Atlas background colour.
+  So does the page that asks for a newer WebView (`assets/update-webview.html`). On Android,
+  `drawable/ic_launcher_mark.xml` is the same mark drawn, for the launch screen and themed icons, and
+  `drawable/ic_stat_atlas.xml` a heavier one for alerts. Change them together.
 - **iOS.** `App/PrivacyInfo.xcprivacy` is in the app target. `ITSAppUsesNonExemptEncryption` is
-  `false`. `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` stay because the file
-  picker offers capture, and no other usage string is set, since nothing else is requested.
+  `false`. The app asks to add to the photo library, because iOS itself offers to save a picture that
+  is pressed for long, and for the location. It has no camera or microphone text, because the only file
+  picker in a store build takes map files. A build with `VITE_ATLAS_API` has a photo picker that
+  offers the camera, and iOS ends an app that opens the camera without those texts, so add
+  `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` before you make one.
 - **Android.** Release builds are minified and shrunk with R8; `proguard-rules.pro` keeps the
-  WebView bridge. The release is signed only when `ATLAS_UPLOAD_STORE_FILE`,
-  `ATLAS_UPLOAD_STORE_PASSWORD`, `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD` are set,
-  as Gradle properties or environment variables. Without them it is an unsigned build. Backup
-  (`allowBackup`) and cleartext traffic are off. Keystores are git-ignored.
+  WebView bridge, and `res/raw/keep.xml` what only `capacitor.config.ts` names. Backups, transfers to a
+  new phone (`xml/data_extraction_rules.xml`) and cleartext traffic are off. Keystores are git-ignored.
+- **Precise location.** Only the nearby memory alerts need it, so on Android 12 and later the app asks
+  for approximate until someone turns them on. Android 7 to 11 and iOS have one question for both, and
+  the position is then precise, unless someone turns that off on an iPhone. Google may turn the feature
+  down. Then set `VITE_ATLAS_NEARBY=off` for the web build (in `mobile-release.yml`, under `env` at the
+  top), and in `AndroidManifest.xml` change the `ACCESS_FINE_LOCATION` line to
+  `<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />`.
 - **One version source.** `ios/version.xcconfig`. `MARKETING_VERSION` is the name on both
   stores. `CURRENT_PROJECT_VERSION` is the iOS build number and the Android `versionCode`, so
   raise it for every upload (Play rejects a reused `versionCode`). `cap migrate` rewrites
   `ios/debug.xcconfig`; if you run it, check that the `#include` of `version.xcconfig` survives.
-- **Attribution.** `scripts/third-party-notices.mjs` lists what the apps carry from the
-  lockfiles and Gradle: the viewer's npm packages, the Capacitor packages and the Android
-  libraries (AndroidX, Kotlin, Ionic geolocation, Play services and the rest). It regenerates
-  `THIRD_PARTY.md` and `NOTICE.md`, and `npm run notices` here writes `LICENSE.md` and
-  `THIRD-PARTY-NOTICES.txt` into `android/app/src/main/assets/licenses` (git-ignored) for the
-  APK. The iOS app's Swift packages are not covered yet.
-
-Owner supplies (none of this is in the repository):
-
-- The Apple Developer Program and Google Play Console accounts.
-- The upload keystore and Apple signing (team, certificate, provisioning profile).
-- The privacy policy and support URLs, screenshots, and the Play listing graphics (512 px icon,
-  1024x500 feature graphic).
-- The decision on sign-in in a store build (STORE_SUBMISSION.md, section 1).
-- A reviewer account and a Memory server that App Review can reach over HTTPS, for the review notes.
+- **Attribution.** `scripts/third-party-notices.mjs` lists what each app carries: the viewer's npm
+  packages, the Capacitor packages, and the Swift packages or Android libraries. It regenerates
+  `THIRD_PARTY.md` and `NOTICE.md`, and `npm run notices:ios` and `notices:android` here write
+  `LICENSE.md` and `THIRD-PARTY-NOTICES.txt` for the web build to put into the app.
 
 Still open in the code:
 
-- **Connecting to a Memory server.** The rail's Connect to Companion Memory takes an https://
-  server address and signs in. The address and the short-lived token go to the Keychain through
-  `capacitor-secure-storage-plugin` (0.13, Capacitor 8) and are restored at launch. Portal and
-  Hub discovery come first, and the saved connection is the fallback. This is built but not yet
-  proven against a live server, and the Android path is untested.
+- **Connecting to a Memory server.** Connect to Companion Memory in the menu offers two ways: an
+  approval in Companion Portal, which `@capacitor/browser` opens over the app, or the https:// address
+  of a server and a sign-in there. The app never keeps the password. It asks the server for a key of its
+  own (Companion Memory v2026.12.1 or later) and keeps that, or the approval, in the phone's secure
+  storage. An older server gives only a login that lasts a few minutes, so the app asks again
+  ([DISCOVERY.md](../../docs/DISCOVERY.md)). This is built but not yet proven against a live server.
 - **Portal sign-in.** The flow in `src/auth/portalReturn.ts` (on `src/auth/portal.ts`) runs only
   when the build sets `VITE_OIDC_*`. In the app it needs a custom URL scheme or Universal / App
   Links first, so keep `VITE_OIDC_*` unset in store builds.
 
-Not verified here: a physical iPhone, iPad or Android device; a live Memory server; camera capture
-on iOS; and any review by Apple or Google. The release build was run on the API 36.1 emulator only.
+Not verified here: a physical iPhone, iPad or Android device; a live Memory server; and any review by
+Apple or Google. The release build was run on the API 36.1 emulator only.

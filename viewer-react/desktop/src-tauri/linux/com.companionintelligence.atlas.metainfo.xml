@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.companionintelligence.atlas</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-PolyForm-Noncommercial-1.0.0</project_license>
+  <name>Companion Atlas</name>
+  <summary>Explore your memories on a 3D globe</summary>
+  <developer id="com.companionintelligence">
+    <name>Companion Intelligence</name>
+  </developer>
+  <description>
+    <p>Companion Atlas places memories on a 3D globe. Photos, videos and notes appear where they happened, and a time scrubber moves through them in order.</p>
+    <p>Build a scrapbook of places and stories, open KML, KMZ, GPX and GeoJSON files, and present scenes as a guided journey.</p>
+  </description>
+  <launchable type="desktop-id">companion-atlas.desktop</launchable>
+  <url type="homepage">https://ci.computer</url>
+  <url type="help">https://ci.computer/support/companion-atlas</url>
+  <url type="bugtracker">https://github.com/companionintelligence/CI-Spatial-Atlas/issues</url>
+  <url type="vcs-browser">https://github.com/companionintelligence/CI-Spatial-Atlas</url>
+  <provides>
+    <binary>companion-atlas-desktop</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+</component>

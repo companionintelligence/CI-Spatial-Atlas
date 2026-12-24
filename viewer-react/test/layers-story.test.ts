@@ -34,16 +34,16 @@ const OSM_CREDIT = {
 
 const stack: AtlasLayer[] = normaliseOrder([
   {
-    id: 'osm-standard',
+    id: 'eox-osm',
     name: 'OpenStreetMap',
     format: 'xyz',
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    url: 'https://tiles.example.org/{z}/{x}/{y}.png',
     visible: true,
     opacity: 0.6,
     order: 0,
     attribution: OSM_CREDIT,
     options: { tilingScheme: 'web-mercator', maximumLevel: 19 },
-    catalogId: 'osm-standard',
+    catalogId: 'eox-osm',
   },
   {
     id: 'fires-2019',
@@ -84,11 +84,11 @@ describe('outbound: stack → story', () => {
     // server, a different renderer — see them at all.
     const [osm] = toStoryLayers(stack);
     expect(osm).toMatchObject({
-      id: 'osm-standard',
+      id: 'eox-osm',
       kind: 'imagery',
       name: 'OpenStreetMap',
       format: 'xyz',
-      uri: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      uri: 'https://tiles.example.org/{z}/{x}/{y}.png',
       visible: true,
       order: 0,
       opacity: 0.6,
@@ -97,7 +97,7 @@ describe('outbound: stack → story', () => {
     // Only what the schema still has no field for is left in the bag.
     expect(osm!.style?.atlas).toEqual({
       options: { tilingScheme: 'web-mercator', maximumLevel: 19 },
-      catalogId: 'osm-standard',
+      catalogId: 'eox-osm',
     });
   });
 
@@ -120,17 +120,27 @@ describe('outbound: stack → story', () => {
     // pointed the other way.
     const original = storyWith([
       { id: 'statue', kind: 'model', uri: 'https://example.org/statue.glb' },
-      { id: 'osm-standard', kind: 'imagery', uri: 'https://old.example/{z}/{x}/{y}.png', name: 'Stale copy' },
+      { id: 'eox-osm', kind: 'imagery', uri: 'https://old.example/{z}/{x}/{y}.png', name: 'Stale copy' },
     ]);
     const saved = withStoryLayers(original, stack)!;
 
-    expect(saved.layers?.map((l) => l.id)).toEqual(['statue', 'osm-standard', 'fires-2019']);
+    expect(saved.layers?.map((l) => l.id)).toEqual(['statue', 'eox-osm', 'fires-2019']);
     // The layer the panel owns is replaced in place — position preserved, so a
     // saved story's diff stays readable — and the new one appends.
-    expect(saved.layers?.[1]?.uri).toBe('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+    expect(saved.layers?.[1]?.uri).toBe('https://tiles.example.org/{z}/{x}/{y}.png');
     expect(saved.layers?.[0]).toEqual(original.layers?.[0]);
     // And the merged document is still a valid story, not just a valid object.
     expect(() => StorySchema.parse(saved)).not.toThrow();
+  });
+
+  it('skips a layer the catalog has withdrawn, and leaves it in the document', () => {
+    const story = storyWith([
+      ...toStoryLayers(stack),
+      { id: 'dark', kind: 'imagery', format: 'xyz', uri: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', style: { atlas: { catalogId: 'carto-dark' } } },
+    ]);
+    const read = fromStoryLayers(story.layers);
+    expect(read).toEqual(stack);
+    expect(withStoryLayers(story, read)?.layers?.at(-1)).toEqual(story.layers?.at(-1));
   });
 
   it('returns the same story object when there is nothing to fold in', () => {

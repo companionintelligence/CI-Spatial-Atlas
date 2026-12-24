@@ -9,6 +9,7 @@ import {
   type LayerAvailability,
   type LayerOptions,
 } from './model.js';
+import { isWithdrawn, LAYER_CATALOG } from './catalog.js';
 import { defaultOptionsFor, nameFromUrl } from './sniff.js';
 
 /**
@@ -61,7 +62,7 @@ function defaultStorage(): LayerStorage | null {
  * and only the first is guaranteed to be well-formed. A field that cannot be
  * repaired falls back to a working default; an entry with no usable URL or an
  * unknown format is dropped, because a layer that cannot be fetched cannot be
- * fixed by guessing.
+ * fixed by guessing. So is one from an entry the catalog has withdrawn.
  */
 export function coerceLayer(raw: unknown, index: number): AtlasLayer | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -71,13 +72,16 @@ export function coerceLayer(raw: unknown, index: number): AtlasLayer | null {
   // stored draft may well have come from a story export someone pasted in.
   const url = typeof p.url === 'string' ? p.url.trim() : typeof p.uri === 'string' ? p.uri.trim() : '';
   if (!url) return null;
-  if (!isLayerFormat(p.format)) return null;
+  if (!isLayerFormat(p.format) || isWithdrawn(p.catalogId)) return null;
   const format = p.format;
 
   const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : nameFromUrl(url);
   const order = typeof p.order === 'number' && Number.isFinite(p.order) ? p.order : index;
-  const attribution = coerceAttribution(p.attribution);
-  const availability = coerceAvailability(p.availability);
+  // What the catalog says about its own layer is newer than the copy saved with
+  // it: a satellite stops, a service gets sharper, a credit changes.
+  const source = LAYER_CATALOG.find((entry) => entry.id === p.catalogId && entry.url === url) ?? p;
+  const attribution = coerceAttribution(source.attribution);
+  const availability = coerceAvailability(source.availability);
 
   return {
     id: typeof p.id === 'string' && p.id ? p.id : makeLayerId(name),
@@ -91,8 +95,8 @@ export function coerceLayer(raw: unknown, index: number): AtlasLayer | null {
     order,
     ...(attribution ? { attribution } : {}),
     ...(availability ? { availability } : {}),
-    ...(p.options && typeof p.options === 'object'
-      ? { options: { ...defaultOptionsFor(format).options, ...(p.options as LayerOptions) } }
+    ...(source.options && typeof source.options === 'object'
+      ? { options: { ...defaultOptionsFor(format).options, ...(source.options as LayerOptions) } }
       : defaultOptionsFor(format)),
     ...(typeof p.catalogId === 'string' ? { catalogId: p.catalogId } : {}),
     ...(p.addedByUser === true ? { addedByUser: true as const } : {}),
@@ -112,7 +116,7 @@ function coerceAttribution(raw: unknown): LayerAttribution | null {
     text: a.text.trim(),
     ...(typeof a.licence === 'string' ? { licence: a.licence } : {}),
     ...(typeof a.url === 'string' ? { url: a.url } : {}),
-    ...(a.onScreen === true ? { onScreen: true } : {}),
+    ...(typeof a.onScreen === 'boolean' ? { onScreen: a.onScreen } : {}),
   };
 }
 
@@ -170,14 +174,16 @@ function readKey(storage: LayerStorage, key: string): AtlasLayer[] | null {
  * Falls back to the anonymous bucket only when the account has *no* stored
  * value at all — not when it has an empty one. Someone who deliberately removed
  * every layer must not have their signed-out set silently reappear on the next
- * reload; someone who added layers before signing in should keep them.
+ * reload; someone who added layers before signing in should keep them. They are
+ * the account's from then on, so what somebody adds after signing out is not.
  */
 export function readLayers(scope: string | null, storage: LayerStorage | null = defaultStorage()): AtlasLayer[] {
   if (!storage) return [];
   const own = readKey(storage, keyFor(scope));
-  if (own) return own;
-  if (scope) return readKey(storage, keyFor(null)) ?? [];
-  return [];
+  if (own || !scope) return own ?? [];
+  const before = readKey(storage, keyFor(null)) ?? [];
+  writeLayers(scope, before, storage);
+  return before;
 }
 
 /** Persist the stack. Silent on failure: a full quota or a private-mode window

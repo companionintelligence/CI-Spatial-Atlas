@@ -1,5 +1,5 @@
-/* The offline page (public/offline/index.html), shown by the service worker when a page
-   load cannot reach the network. It is copied to dist/ as it is, so it cannot import the
+/* The offline pages (public/offline/, and headset/ in it), shown by the service worker when
+   a page load cannot reach the network. It is copied to dist/ as it is, so it cannot import the
    token layer; these are the canon dark values written out, the same ones the app paints:
      --background (--teal-950) #041620, --foreground #e8f2f4,
      --primary #c5e8dc, --primary-foreground #041620 */
@@ -41,13 +41,20 @@ p {
 
 .retry {
   display: inline-block;
-  margin-top: 0.75rem;
+  margin: 0.75rem 0.25rem 0;
   padding: 0.65rem 1.25rem;
+  border: 0;
   border-radius: 0.5rem;
   background: #c5e8dc;
   color: #041620;
+  font: inherit;
   font-weight: 600;
   text-decoration: none;
+  cursor: pointer;
+}
+
+.retry[hidden] {
+  display: none;
 }
 
 .retry:hover {

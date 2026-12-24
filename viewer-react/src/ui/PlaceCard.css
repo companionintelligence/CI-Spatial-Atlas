@@ -1,0 +1,7 @@
+/* A place or a note is a few lines without a picture. On a phone it takes the width that they need:
+   a third of the screen, which is right beside a map on a desk, breaks every second word there. */
+@media (max-width: 760px) {
+  .atlas-app .atlas-inspector:is(.place-card, .note-card) {
+    width: min(316px, calc(100vw - 2 * var(--edge) - var(--atlas-inset-left) - var(--atlas-inset-right)));
+  }
+}

@@ -53,6 +53,10 @@
      stage. Every layout that reaches the bottom edge subtracts this, so the
      bar can never sit on top of a sentence. */
   --pr-bar-clear: calc(var(--pr-bar-h) + var(--pr-gutter) * 2);
+  /* What stands at an edge keeps clear of the status bar and of a cutout. */
+  --pr-top: calc(var(--pr-gutter) + var(--atlas-inset-top));
+  --pr-left: calc(var(--pr-gutter) + var(--atlas-inset-left));
+  --pr-right: calc(var(--pr-gutter) + var(--atlas-inset-right));
 
   position: absolute;
   grid-area: stage; /* mounted as a sibling of <main class="atlas-stage"> */
@@ -175,14 +179,14 @@
 .pr-layout-card-left .pr-card,
 .pr-layout-card-right .pr-card {
   position: absolute;
-  top: var(--pr-gutter);
+  top: var(--pr-top);
   bottom: var(--pr-bar-clear);
   width: min(380px, 34vw);
   max-height: none;
 }
-.pr-layout-card-left .pr-card { left: var(--pr-gutter); }
+.pr-layout-card-left .pr-card { left: var(--pr-left); }
 /* Clear of the exit control, which lives in the same corner. */
-.pr-layout-card-right .pr-card { right: var(--pr-gutter); top: calc(var(--pr-gutter) + 46px); }
+.pr-layout-card-right .pr-card { right: var(--pr-right); top: calc(var(--pr-top) + 46px); }
 
 /* ---- Layout: card-bottom -------------------------------------------------
  * The same card as a band across the foot of the stage, for a scene whose
@@ -191,7 +195,7 @@
  * ------------------------------------------------------------------------- */
 .pr-layout-card-bottom .pr-card {
   position: absolute;
-  left: var(--pr-gutter); right: var(--pr-gutter);
+  left: var(--pr-left); right: var(--pr-right);
   bottom: var(--pr-bar-clear);
   flex-direction: row;
   max-height: 38vh;
@@ -206,7 +210,7 @@
  * author reaches for when the globe is not the point (an opening title, a
  * chapter break, a closing note).
  * ------------------------------------------------------------------------- */
-.pr-layout-fullscreen { pointer-events: auto; display: grid; place-items: center; }
+.pr-layout-fullscreen { pointer-events: auto; display: grid; place-items: center; padding-top: var(--atlas-inset-top); }
 .pr-bg { position: absolute; inset: 0; background: var(--pr-tint); overflow: hidden; }
 .pr-bg-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Legibility, not decoration: white-on-photo fails contrast over a bright sky,
@@ -220,34 +224,35 @@
 }
 .pr-layout-fullscreen .pr-card {
   position: relative;
-  width: min(720px, 82vw);
+  width: min(720px, 100% - 2 * (var(--pr-right) + 52px)); /* Clear of the exit control. */
   max-height: calc(100% - var(--pr-bar-clear) - var(--pr-gutter) * 2);
   margin-bottom: var(--pr-bar-clear);
   /* The scrim is already doing the work; a second glass panel on top of it
      just adds edges. */
-  background: transparent; border: 0; box-shadow: none; backdrop-filter: none;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none;
 }
-.pr-layout-fullscreen .pr-card-text { padding: 0; gap: 16px; }
+.pr-layout-fullscreen .pr-card-text { padding: 4px; gap: 16px; }
 .pr-layout-fullscreen .pr-title { font-size: clamp(26px, 4.2vw, 44px); letter-spacing: -1px; }
 .pr-layout-fullscreen .pr-eyebrow { font-size: 12px; }
 .pr-layout-fullscreen .pr-md { font-size: 16px; line-height: 1.65; color: var(--atlas-fg-hi); }
 .pr-layout-fullscreen .pr-md p { max-width: 62ch; }
 
 /* ---- Layout: split -------------------------------------------------------
- * Half document, half world: a solid, full-height narrative column with the
- * globe live beside it. Distinct from card-left in that it is opaque and
- * reaches both edges, so a long piece of prose has somewhere to go.
+ * Half document, half world: a solid narrative column with the globe live
+ * beside it. Distinct from card-left in that it reaches the edges, so a long
+ * piece of prose has somewhere to go. It ends above the map's credit, which
+ * has to stay in sight.
  * ------------------------------------------------------------------------- */
 .pr-layout-split .pr-card {
-  position: absolute; left: 0; top: 0; bottom: 0;
-  width: min(460px, 42vw);
+  position: absolute; left: 0; top: 0; bottom: var(--atlas-deck-bottom, 0px);
+  width: calc(min(460px, 42vw) + var(--atlas-inset-left));
+  padding: var(--atlas-inset-top) 0 0 var(--atlas-inset-left);
   border-radius: 0; border: 0; border-right: 1px solid var(--atlas-line-2);
-  background: linear-gradient(180deg, var(--atlas-bg-2), var(--atlas-bg));
   backdrop-filter: none;
 }
 .pr-layout-split .pr-card-img { height: 210px; }
 /* The control bar floats over the stage; keep the last paragraph clear of it. */
-.pr-layout-split .pr-card-text { padding: 20px 22px var(--pr-bar-clear); }
+.pr-layout-split .pr-card-text { padding: 20px 22px calc(var(--pr-bar-h) + var(--pr-gutter) * 2); }
 
 /* ---- Narration ----------------------------------------------------------- */
 .pr-audio { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 2px; }
@@ -268,7 +273,7 @@
 
 .pr-exit {
   pointer-events: auto;
-  position: absolute; top: var(--pr-gutter); right: var(--pr-gutter);
+  position: absolute; top: var(--pr-top); right: var(--pr-right);
   width: 38px; height: 38px; border-radius: 10px; cursor: pointer;
   display: grid; place-items: center; font-size: 15px; line-height: 1;
   color: var(--atlas-fg-hi); background: var(--atlas-glass);
@@ -326,7 +331,7 @@
 
 .pr-contents {
   pointer-events: auto;
-  position: absolute; left: var(--pr-gutter); bottom: var(--pr-bar-clear);
+  position: absolute; left: var(--pr-left); bottom: var(--pr-bar-clear);
   width: min(340px, 42vw); max-height: 46vh; overflow-y: auto; overscroll-behavior: contain;
   padding: 8px; border-radius: 14px;
   background: var(--atlas-card); border: 1px solid var(--atlas-line-2);
@@ -391,33 +396,29 @@
 }
 
 /* ---- Small screens -------------------------------------------------------
- * Every side-docked layout collapses to the same bottom sheet. A 380px card
- * beside a 390px phone is a card *instead of* the globe, and `split` at 42vw
- * is a 164px column — a two-word line length. One shape, full width, with the
- * globe still visible above it.
+ * A 380px card beside a 390px phone is a card *instead of* the globe, and
+ * `split` at 42vw is a 164px column — a two-word line length. Both become one
+ * card across the top, and `card-bottom` stays a band at the foot. The scene's
+ * place is in the middle of the screen and in sight in either case.
  * ------------------------------------------------------------------------- */
 @media (max-width: 720px) {
   .atlas-presenter { --pr-gutter: 8px; }
   .pr-layout-card-left .pr-card,
   .pr-layout-card-right .pr-card,
-  .pr-layout-card-bottom .pr-card,
   .pr-layout-split .pr-card {
-    position: absolute; inset: auto 8px var(--pr-bar-clear) 8px;
-    width: auto; top: auto; max-height: 46vh;
-    flex-direction: column; border-radius: 16px;
+    inset: calc(10px + var(--atlas-inset-top)) var(--pr-right) auto var(--pr-left);
+    width: auto; padding: 0; border-radius: 16px;
     border: 1px solid var(--atlas-line-2);
   }
-  .pr-layout-card-bottom .pr-card-img,
-  .pr-layout-split .pr-card-img { width: 100%; height: 130px; }
-  .pr-layout-split .pr-card-text { padding: 14px 16px 16px; }
-  .pr-layout-fullscreen .pr-card { width: calc(100% - 32px); }
-  .pr-contents { left: 8px; right: 8px; width: auto; }
-  .pr-bar { left: 8px; right: 8px; transform: none; justify-content: center; }
+  /* Below the exit control, which takes the first 56px. */
+  .pr-layout-fullscreen .pr-card { width: calc(100% - 32px); max-height: calc(100% - var(--pr-bar-clear) - 112px); }
+  .pr-contents { left: var(--pr-left); right: var(--pr-right); width: auto; }
+  .pr-bar { left: var(--pr-left); right: var(--pr-right); transform: none; justify-content: center; }
   .pr-contents-btn span { display: none; }
 }
 
 /* Coarse pointers need real tap targets whatever the viewport, matching the
    `(pointer: coarse)` block in atlas.css. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .pr-step, .pr-exit, .pr-contents-btn, .pr-audio-btn { min-width: 40px; min-height: 40px; }
 }

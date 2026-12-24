@@ -124,11 +124,11 @@ export const ARIcon = (p: P) => (
   <svg {...S(p)}><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></svg>
 );
 
+export const InfoIcon = (p: P) => (
+  <svg {...S(p)}><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg>
+);
 export const LockIcon = (p: P) => (
   <svg {...S(p)}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-);
-export const HomeIcon = (p: P) => (
-  <svg {...S(p)}><path d="M4 11 12 4l8 7" /><path d="M6 10v10h12V10" /></svg>
 );
 export const SaveIcon = (p: P) => (
   <svg {...S(p)}><path d="M5 4h11l3 3v13H5z" /><path d="M8 4v5h7V4M8 20v-6h8v6" /></svg>
@@ -142,3 +142,5 @@ export const TrashIcon = (p: P) => (
 export const UploadIcon = (p: P) => (
   <svg {...S(p)}><path d="M12 16V5" /><path d="m8 9 4-4 4 4" /><path d="M5 20h14" /></svg>
 );
+export const ArrowIcon = (p: P) => <svg {...S({ ...p, strokeWidth: 2 })}><path d="M4 12h16M13 5l7 7-7 7" /></svg>;
+export const EnlargeIcon = (p: P) => <svg {...S({ ...p, strokeWidth: 2 })}><path d="M14 4h6v6M20 4 4 20M10 20H4v-6" /></svg>;

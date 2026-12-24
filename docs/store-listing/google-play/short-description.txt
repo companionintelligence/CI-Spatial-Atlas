@@ -1,0 +1,1 @@
+See trips and places on a 3D globe and play them back in time order.

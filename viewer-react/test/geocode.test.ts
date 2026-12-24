@@ -149,6 +149,22 @@ describe('Photon (the default)', () => {
     expect(berlin!.id).toBeTruthy();
   });
 
+  it('lists a city once when its region has the same name', async () => {
+    const row = (type: string, lon: number) => ({
+      geometry: { coordinates: [lon, 38.7] },
+      properties: { name: 'Lisbon', country: 'Portugal', type },
+    });
+    stubGeocoder({ features: [row('city', -9.13), row('county', -9.14), {
+      geometry: { coordinates: [-91.4, 41.9] },
+      properties: { name: 'Lisbon', state: 'Iowa', country: 'United States', type: 'city' },
+    }] });
+    const { geocode } = await load();
+    const places = await geocode('Lisbon');
+    expect(places.map(({ label, lon }) => [label, lon])).toEqual([
+      ['Lisbon, Portugal', -9.13], ['Lisbon, Iowa, United States', -91.4],
+    ]);
+  });
+
   it('biases towards the camera when told where it is looking', async () => {
     const { calls } = stubGeocoder(photonBerlin);
     const { geocode } = await load();
@@ -157,6 +173,34 @@ describe('Photon (the default)', () => {
     const url = new URL(calls[0]!);
     expect(url.searchParams.get('lat')).toBe('52.5');
     expect(url.searchParams.get('lon')).toBe('13.4');
+    // More than that, and "New York" lists cafés in Paris for somebody who looks at Paris.
+    expect(url.searchParams.get('location_bias_scale')).toBe('0.6');
+    await geocode('museum');
+    expect(new URL(calls[1]!).searchParams.has('location_bias_scale')).toBe(false);
+  });
+
+  it('gives no more of the view than the bias needs', async () => {
+    const { calls } = stubGeocoder(photonBerlin);
+    const { geocode } = await load();
+
+    const near = { lat: 52.31704, lon: -13.38886 };
+    for (const provider of ['photon', 'nominatim', 'pelias'] as const) await geocode('museum', { near, provider });
+    const sent = calls.map((url) => Object.fromEntries(new URL(url).searchParams));
+    expect(sent[0]).toMatchObject({ lat: '52.3', lon: '-13.4' });
+    expect(sent[1]).toMatchObject({ viewbox: '-14.4,53.3,-12.4,51.3' });
+    expect(sent[2]).toMatchObject({ 'focus.point.lat': '52.3', 'focus.point.lon': '-13.4' });
+  });
+
+  it('asks in a language Photon has, and leaves out one it would refuse', async () => {
+    const { calls } = stubGeocoder(photonBerlin);
+    const { geocode } = await load();
+
+    vi.stubGlobal('navigator', { language: 'de-AT' });
+    await geocode('berlin');
+    vi.stubGlobal('navigator', { language: 'ja-JP' });
+    await geocode('tokyo');
+    expect(new URL(calls[0]!).searchParams.get('lang')).toBe('de');
+    expect(new URL(calls[1]!).searchParams.has('lang')).toBe(false);
   });
 
   it('drops rows whose coordinates are missing or out of range', async () => {
@@ -304,6 +348,16 @@ describe('failure is silence, not an exception', () => {
     await expect(geocode('berlin')).resolves.toEqual([]);
   });
 
+  it('tells somebody who pressed a button that the search did not work', async () => {
+    const { findPlaces } = await load();
+    stubGeocoder(null);
+    await expect(findPlaces('berlin')).rejects.toThrow();
+    stubGeocoder(photonBerlin, { ok: false });
+    await expect(findPlaces('berlin')).rejects.toThrow();
+    stubGeocoder(photonBerlin);
+    await expect(findPlaces('berlin')).resolves.toHaveLength(1);
+  });
+
   it('answers a proxy’s HTML error page with no results', async () => {
     stubGeocoder(undefined); // res.json() throws
     const { geocode } = await load();
@@ -337,6 +391,16 @@ describe('usage policy', () => {
     await geocode('Berlin');
 
     expect(calls).toHaveLength(1);
+  });
+
+  it('asks again when the same name is searched from somewhere else', async () => {
+    const { calls } = stubGeocoder(photonBerlin);
+    const { geocode } = await load();
+    await geocode('cambridge', { near: { lat: 42.36, lon: -71.06 } });
+    await geocode('cambridge', { near: { lat: 42.38, lon: -71.09 } });
+    expect(calls).toHaveLength(1);
+    await geocode('cambridge', { near: { lat: 51.5, lon: -0.1 } });
+    expect(calls).toHaveLength(2);
   });
 
   it('does not cache a failure', async () => {
@@ -412,6 +476,32 @@ describe('a box worth flying to', () => {
     expect(
       isFramableBounds({ west: 13.0, south: 52.5, east: 13.0 + MIN_FRAME_SPAN_DEG * 4, north: 52.5001 }),
     ).toBe(true);
+  });
+
+  it('looks at the place itself where the middle of its box is somewhere else', async () => {
+    const { placeView } = await load();
+    const view = (lat: number, lon: number, west: number, south: number, east: number, north: number, kind = 'country') =>
+      placeView({ id: 'x', label: 'x', name: 'x', lat, lon, kind, bounds: { west, south, east, north }, source: 'photon' });
+    // The boxes as Photon has them. Around the whole Earth:
+    expect(view(39.8, -100.4, -180, -14.8, 180, 71.6)).toBe(60 * 133_000); // United States
+    expect(view(-18.1, 179, -180, -21.9, 180, -12.3)).toBeCloseTo(9.6 * 133_000); // Fiji
+    expect(view(-16.85, -179.97, -180, -17, 180, -16.7, 'island')).toBeCloseTo(0.3 * 133_000); // Taveuni
+    // Far out to sea, for the islands:
+    expect(view(61.2, 8.8, -9.7, -54.7, 34.7, 81)).toBe(60 * 133_000); // Norway
+    expect(view(35.7, 139.8, 135.9, 20.2, 154.2, 35.9, 'state')).toBeCloseTo(15.7 * 133_000); // Tokyo
+    // And boxes that are right:
+    expect(view(36, 138.3, 122.7, 20.2, 154.2, 45.7)).toMatchObject({ west: 122.7 }); // Japan
+    expect(view(37.8, -122.4, -123.2, 37.6, -122.3, 37.9, 'city')).toMatchObject({ west: -123.2 }); // San Francisco
+  });
+
+  it('looks at a place without a box from a height that shows it', async () => {
+    const { placeView } = await load();
+    const height = (kind?: string) => placeView({ id: 'x', label: 'x', name: 'x', lat: 11.5, lon: 17.8, kind, source: 'photon' });
+    expect(['continent', 'ocean', 'sea', 'city', 'house', undefined].map(height)).toEqual([9e6, 9e6, 3e6, 28_000, undefined, undefined]);
+    // The box of a house counts only on a map that has the detail.
+    const house = { id: 'x', label: 'x', name: 'x', lat: 52.5, lon: 13.4, kind: 'house', source: 'photon' as const, bounds: { west: 13.38, south: 52.49, east: 13.41, north: 52.51 } };
+    expect(placeView(house)).toEqual(house.bounds);
+    expect(placeView(house, 0.05)).toBeUndefined();
   });
 
   it('rejects a missing, degenerate, inverted or malformed box', async () => {

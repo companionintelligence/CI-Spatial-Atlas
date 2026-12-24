@@ -102,8 +102,8 @@ export type MeasureMode = 'free' | 'points';
 export const MEASURE_MODES: readonly MeasureMode[] = ['free', 'points'];
 
 export const MEASURE_MODE_LABEL: Record<MeasureMode, string> = {
-  free: 'Free draw',
-  points: 'Click points',
+  free: 'Any points',
+  points: 'Pins',
 };
 
 // Exact definitions, not approximations: the international foot is defined as
@@ -260,5 +260,5 @@ export function describeMeasurement(m: Measurement | null, units: MeasureUnits =
  *  than in the toolbar so the globe label and the panel say the same thing. */
 export function measurementWarning(m: Measurement | null): string | null {
   if (!m) return null;
-  return m.crosses ? 'This outline crosses itself — there is no area to report.' : null;
+  return m.crosses ? 'This outline crosses itself, so there is no area to report.' : null;
 }

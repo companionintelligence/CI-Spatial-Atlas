@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  approvedHistoryMemory, approvedMemoryApiUrl, awaitHistoryGrant, beginHistoryGrant,
-  forgetHistoryGrant, hasHistoryGrant,
+  approvedHistoryMemory, approvedMemoryApiUrl, awaitHistoryGrant, beginHistoryGrant, cancelHistoryApproval,
+  endHistoryGrant, forgetHistoryGrant, hasHistoryGrant, historyGrantUnanswered, pendingHistoryApproval,
+  restoreHistoryGrant,
 } from '../src/auth/historyGrant.js';
 import { canUseApprovedHistoryGrant } from '../src/story/useStory.js';
 import { memoryGraphQL } from '../src/memory/client.js';
@@ -195,6 +196,50 @@ describe('approval recovery', () => {
     expect(hasHistoryGrant()).toBe(false);
   });
 
+  it('keeps the approval when Companion has a bad moment while renewing it', async () => {
+    sessionStorage.setItem('atlas.history.grant', JSON.stringify({ accessToken: 'expired',
+      refreshToken: 'old-refresh', expiresAt: Date.now() - 1 }));
+    await expect(approvedHistoryMemory(vi.fn(async () => json({}, 502)))).rejects.toThrow(/Couldn’t renew/);
+    await expect(approvedHistoryMemory(vi.fn(async () => json({}, 400)))).rejects.toThrow(/expired/);
+    expect(hasHistoryGrant()).toBe(true);
+  });
+
+  it('says so when the approved Memory answers only on its own computer', async () => {
+    await awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch);
+    const desktopApp = { slug: 'ci-memory', url: 'http://localhost:3030', reach: 'this-machine' };
+    await expect(approvedHistoryMemory(vi.fn(async () => json({ apps: [desktopApp] }))))
+      .rejects.toThrow(/only on the computer it runs on/);
+  });
+
+  it('ends at Companion when the person disconnects, and here whatever Companion answers', async () => {
+    const approve = () => awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch);
+    await approve();
+    const send = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({}));
+    await expect(endHistoryGrant(send as typeof fetch)).resolves.toBe(true);
+    expect(String(send.mock.calls[0]![0])).toBe('https://hub.ci.computer/api/auth/oauth2/revoke');
+    expect(String(send.mock.calls[0]![1]!.body)).toBe('token=history-refresh-test&client_id=companion-atlas-history');
+    expect(hasHistoryGrant()).toBe(false);
+
+    await approve();
+    const offline = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    await expect(endHistoryGrant(offline)).resolves.toBe(false);
+    expect(hasHistoryGrant()).toBe(false);
+  });
+
+  it('ends the approval that a new one replaces', async () => {
+    const approve = (n: number) => {
+      const send = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({ ...tokens(), refresh_token: `refresh-${n}` }));
+      return awaitHistoryGrant(code(), undefined, send as typeof fetch).then(() => send.mock.calls);
+    };
+    expect(await approve(1)).toHaveLength(1);
+    const [, [address, init]] = await approve(2) as [unknown, [string, RequestInit]];
+    expect(address).toBe('https://hub.ci.computer/api/auth/oauth2/revoke');
+    expect(String(init.body)).toBe('token=refresh-1&client_id=companion-atlas-history');
+    // The page moves on at once, and the request has to outlive it.
+    expect(init.keepalive).toBe(true);
+    expect(sessionStorage.getItem('atlas.history.grant')).toContain('refresh-2');
+  });
+
   it('cannot resurrect a disconnected grant during a slow refresh', async () => {
     sessionStorage.setItem('atlas.history.grant', JSON.stringify({ accessToken: 'expired',
       refreshToken: 'old-refresh', expiresAt: Date.now() - 1 }));
@@ -202,5 +247,254 @@ describe('approval recovery', () => {
     await expect(approvedHistoryMemory(send)).rejects.toThrow(/changed/);
     expect(send).toHaveBeenCalledTimes(1);
     expect(hasHistoryGrant()).toBe(false);
+  });
+});
+
+describe('an approval in a duplicated browser tab', () => {
+  const held = (over: object) => JSON.stringify({ accessToken: 'first', refreshToken: 'refresh-1', draftScope: 'one-approval', expiresAt: Date.now() - 1, ...over });
+  const newer = { accessToken: 'second', refreshToken: 'refresh-2', draftScope: 'one-approval', expiresAt: Date.now() + 3_600_000 };
+
+  class Channel extends EventTarget {
+    static open: Channel[] = [];
+    constructor(readonly name: string) { super(); Channel.open.push(this); }
+    postMessage(data: unknown) {
+      const others = Channel.open.filter((other) => other !== this && other.name === this.name);
+      for (const other of others) queueMicrotask(() => other.dispatchEvent(new MessageEvent('message', { data: structuredClone(data) })));
+    }
+  }
+  const portal = () => vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/oauth2/token')
+    ? json({ ...tokens(), access_token: 'renewed', refresh_token: 'refresh-3' })
+    : json({ apps: [{ slug: 'ci-memory', url: 'https://memory.example.test/' }] }));
+  /** This tab, freshly loaded. */
+  const load = async () => {
+    vi.resetModules();
+    return (await import('../src/auth/historyGrant.js')).approvedHistoryMemory;
+  };
+
+  beforeEach(() => {
+    Channel.open = [];
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('BroadcastChannel', Channel);
+  });
+
+  it('takes the tokens of the tab that has renewed it, because Companion ends an approval used twice', async () => {
+    sessionStorage.setItem('atlas.history.grant', held({}));
+    const other = new Channel('atlas.history.grant');
+    other.addEventListener('message', (event) => {
+      expect(JSON.stringify((event as MessageEvent).data)).not.toContain('refresh-1');
+      other.postMessage({ grant: { ...newer, draftScope: 'another-approval', accessToken: 'not-mine' } });
+      other.postMessage({ grant: newer });
+    });
+    const send = portal();
+    await expect((await load())(send as typeof fetch)).resolves.toMatchObject({ token: 'second' });
+    expect(send.mock.calls.map(([address]) => String(address))).toEqual(['https://hub.ci.computer/api/users/me/apps?slug=ci-memory']);
+    expect(sessionStorage.getItem('atlas.history.grant')).toContain('refresh-2');
+  });
+
+  it('renews it itself when no other tab has newer ones', async () => {
+    sessionStorage.setItem('atlas.history.grant', held({}));
+    await expect((await load())(portal() as typeof fetch)).resolves.toMatchObject({ token: 'renewed' });
+    expect(sessionStorage.getItem('atlas.history.grant')).toContain('refresh-3');
+  });
+
+  it('hands its tokens only to a copy of the same approval that is behind', async () => {
+    sessionStorage.setItem('atlas.history.grant', JSON.stringify(newer));
+    await (await load())(portal() as typeof fetch);
+    const heard: unknown[] = [];
+    const other = new Channel('atlas.history.grant');
+    other.addEventListener('message', (event) => heard.push((event as MessageEvent).data));
+    other.postMessage({ behind: { draftScope: 'another-approval', expiresAt: 0 } });
+    other.postMessage({ behind: { draftScope: 'one-approval', expiresAt: newer.expiresAt } });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(heard).toEqual([]);
+    other.postMessage({ behind: { draftScope: 'one-approval', expiresAt: 0 } });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(heard).toMatchObject([{ grant: { refreshToken: 'refresh-2' } }]);
+  });
+});
+
+describe('approval in the phone apps', () => {
+  const kept = new Map<string, string>();
+  /** Set to stand for a phone that has just started and does not answer yet. */
+  let answers: Promise<void>;
+  let full = false;
+
+  beforeEach(() => {
+    kept.clear();
+    answers = Promise.resolve();
+    full = false;
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true,
+      getPlatform: () => 'ios',
+      Plugins: {
+        SecureStoragePlugin: {
+          get: async ({ key }: { key: string }) => {
+            await answers;
+            if (!kept.has(key)) throw new Error('Item with given key does not exist');
+            return { value: kept.get(key) };
+          },
+          set: async ({ key, value }: { key: string; value: string }) => {
+            if (full) throw new Error('No room');
+            kept.set(key, value);
+            return { value: true };
+          },
+          remove: async ({ key }: { key: string }) => { kept.delete(key); return { value: true }; },
+        },
+      },
+    });
+    vi.stubGlobal('location', { href: 'capacitor://localhost/' });
+  });
+
+  afterEach(() => {
+    cancelHistoryApproval();
+    vi.useRealTimers();
+  });
+
+  /** Closing the app ends its session storage; the Keychain stays. */
+  const relaunch = async (send?: typeof fetch) => {
+    vi.stubGlobal('sessionStorage', new TabStorage());
+    expect(hasHistoryGrant()).toBe(false);
+    await restoreHistoryGrant(send);
+  };
+  const begin = () => beginHistoryGrant(vi.fn(async () => json({
+    device_code: 'device-test', user_code: 'ABCD-1234',
+    verification_uri_complete: 'https://hub.ci.computer/device?user_code=ABCD-1234', expires_in: 300, interval: 5,
+  })) as typeof fetch);
+
+  it('outlives the app, follows each renewal, and ends with a disconnect', async () => {
+    await awaitHistoryGrant(code(), undefined, vi.fn(async () => json({ ...tokens(), expires_in: 1 })) as typeof fetch);
+    await relaunch();
+    expect(hasHistoryGrant()).toBe(true);
+
+    // The token has run out, so opening the Memory renews it. A used refresh token must not come back.
+    const send = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/oauth2/token')
+      ? json({ ...tokens(), access_token: 'renewed', refresh_token: 'second-refresh' })
+      : json({ apps: [{ slug: 'ci-memory', url: 'https://memory.example.test' }] })) as typeof fetch;
+    await expect(approvedHistoryMemory(send)).resolves.toMatchObject({ token: 'renewed' });
+    expect([...kept.values()].join()).toContain('second-refresh');
+    expect([...kept.values()].join()).not.toContain('history-refresh-test');
+
+    expect(forgetHistoryGrant()).toBe(true);
+    await relaunch();
+    expect(hasHistoryGrant()).toBe(false);
+  });
+
+  it('keeps the tokens it just renewed on a phone whose storage is slower than Companion', async () => {
+    await awaitHistoryGrant(code(), undefined, vi.fn(async () => json({ ...tokens(), expires_in: 1 })) as typeof fetch);
+    vi.useFakeTimers();
+    const { SecureStoragePlugin: plugin } = (globalThis as unknown as {
+      Capacitor: { Plugins: Record<string, Record<string, (options: object) => Promise<unknown>>> };
+    }).Capacitor.Plugins;
+    for (const name of ['get', 'set']) {
+      const at = plugin![name]!;
+      plugin![name] = async (options) => { await new Promise((resolve) => setTimeout(resolve, 200)); return at(options); };
+    }
+    // Renewing and naming the Memory each save the approval, one right after the other.
+    await approvedHistoryMemory(vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/oauth2/token')
+      ? json({ ...tokens(), refresh_token: 'second-refresh' })
+      : json({ apps: [{ slug: 'ci-memory', url: 'https://memory.example.test' }] })) as typeof fetch);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(kept.get('atlas.history.grant')).toContain('second-refresh');
+    expect(kept.get('atlas.history.grant')).toContain('memory.example.test');
+  });
+
+  it('is picked up at the next launch when the phone closed Atlas during the approval', async () => {
+    await begin();
+    const waiting = vi.fn<typeof fetch>(async () => json({ error: 'authorization_pending' }, 400));
+    await relaunch(waiting);
+    expect(pendingHistoryApproval()).toMatchObject({ userCode: 'ABCD-1234' });
+
+    const approved = vi.fn<typeof fetch>(async () => json(tokens()));
+    await relaunch(approved);
+    expect(JSON.parse(String(approved.mock.calls[0]![1]!.body)).device_code).toBe('device-test');
+    expect(hasHistoryGrant()).toBe(true);
+    expect(pendingHistoryApproval()).toBeNull();
+
+    // The code works once, so the next launch must not send it again.
+    const again = vi.fn<typeof fetch>();
+    await relaunch(again);
+    expect(again).not.toHaveBeenCalled();
+    expect(hasHistoryGrant()).toBe(true);
+  });
+
+  it('does not hold up a launch for a slow answer, and still takes that answer', async () => {
+    await begin();
+    vi.useFakeTimers();
+    let answer = (_res: Response) => {};
+    const launch = relaunch(vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+    await vi.advanceTimersByTimeAsync(4000);
+    await launch;
+    expect(hasHistoryGrant()).toBe(false);
+    answer(json(tokens()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hasHistoryGrant()).toBe(true);
+  });
+
+  it('drops a code that was declined or cancelled, and keeps it when only the sheet closed', async () => {
+    const soon = { ...code(), intervalSeconds: 0.001 };
+    const closed = new AbortController();
+    await begin();
+    await expect(awaitHistoryGrant(soon, closed.signal, vi.fn(async () => { closed.abort(); return json({}); })))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(pendingHistoryApproval()).not.toBeNull();
+    await expect(awaitHistoryGrant(soon, undefined, vi.fn(async () => json({ error: 'access_denied' }, 400))))
+      .rejects.toThrow(/declined/);
+    expect(pendingHistoryApproval()).toBeNull();
+
+    await begin();
+    cancelHistoryApproval();
+    await vi.waitFor(() => expect(kept.size).toBe(0));
+  });
+
+  it('says when the phone could not save it, and leaves no older copy behind', async () => {
+    kept.set('atlas.history.grant', 'an earlier approval');
+    full = true;
+    await expect(awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch)).resolves.toBe(false);
+    expect(hasHistoryGrant()).toBe(true);
+    expect(kept.has('atlas.history.grant')).toBe(false);
+  });
+
+  it('tells a phone that has not answered from one with no approval', async () => {
+    await relaunch();
+    expect(historyGrantUnanswered()).toBe(false);
+
+    await awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch);
+    vi.useFakeTimers();
+    let open = () => {};
+    answers = new Promise((resolve) => { open = resolve; });
+    const launch = relaunch();
+    await vi.advanceTimersByTimeAsync(2500);
+    await launch;
+    expect(historyGrantUnanswered()).toBe(true);
+    // Disconnecting now still ends it at Companion, once the phone has said what it is.
+    open();
+    const send = vi.fn<typeof fetch>(async () => json({}));
+    await expect(endHistoryGrant(send)).resolves.toBe(true);
+    expect(String(send.mock.calls[0]![1]!.body)).toContain('token=history-refresh-test');
+    expect(historyGrantUnanswered()).toBe(false);
+    expect(kept.size).toBe(0);
+  });
+
+  it('comes back once a slow phone answers', async () => {
+    await awaitHistoryGrant(code(), undefined, vi.fn(async () => json(tokens())) as typeof fetch);
+    vi.useFakeTimers();
+    let open = () => {};
+    answers = new Promise((resolve) => { open = resolve; });
+    const launch = relaunch();
+    await vi.advanceTimersByTimeAsync(2500);
+    await launch;
+    open();
+    await restoreHistoryGrant();
+    expect(historyGrantUnanswered()).toBe(false);
+    expect(hasHistoryGrant()).toBe(true);
+  });
+
+  it('is asked for in the name of the app, so the person approving it knows what it is', async () => {
+    const send = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({
+      device_code: 'device-test', user_code: 'ABCD-1234',
+      verification_uri_complete: 'https://hub.ci.computer/device?user_code=ABCD-1234', expires_in: 300, interval: 5,
+    }));
+    await beginHistoryGrant(send as typeof fetch);
+    expect(JSON.parse(String(send.mock.calls[0]![1]!.body))).toMatchObject({ device_name: 'Atlas app', device_platform: 'iOS' });
   });
 });

@@ -1,63 +1,67 @@
 # Third-party software
 
-The third-party software inside the Companion Atlas apps, listed from the lockfiles by
+The third-party software inside the Companion Atlas apps, listed by
 [`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs). Development tools that
 do not ship in an app (Vite, TypeScript, the test runners, the Capacitor CLI) and the
 processing server's dependencies are not listed.
 
 | Part | Ships in | Components | Listed from |
 | --- | --- | ---: | --- |
-| Web viewer | the website, the viewer image, and inside every app | 164 npm packages | `package-lock.json`: the runtime dependencies of `viewer-react` and of the workspace packages it uses |
-| Desktop | the Windows, macOS and Linux installers | 236 Rust crates | `viewer-react/desktop/src-tauri/Cargo.lock`, for each target platform |
-| Android | the APK | 9 npm packages, 62 Android libraries | `viewer-react/mobile/package-lock.json`; Gradle's `releaseRuntimeClasspath` |
+| Web viewer | the website, which the Quest app opens, the viewer image, and inside every other app | 165 npm packages | `package-lock.json`: the runtime dependencies of `viewer-react` and of the workspace packages it uses, and packages the build copies files from |
+| Desktop | the Windows, macOS and Linux installers | 240 Rust crates | `viewer-react/desktop/src-tauri/Cargo.lock`, for each target platform |
+| iOS | the iPhone and iPad app | 9 npm packages, 2 Swift packages | `viewer-react/mobile/package-lock.json`; the Xcode project's `Package.resolved` |
+| Android | the APK and the app bundle | 9 npm packages, 63 Android libraries | `viewer-react/mobile/package-lock.json`; Gradle's `releaseRuntimeClasspath` |
+| Quest | the Meta Quest package, which opens the website in VR | 1 npm package, 12 Android libraries | `QUEST_PACKAGE` in `scripts/third-party-notices.mjs`: what version 1.24.1 of Meta's packaging tool puts in |
 
-The licence texts, with the upstream NOTICE files, are in `THIRD-PARTY-NOTICES.txt`. Each app
-carries it in a `licenses` folder (next to the executable on Windows and Linux, in
-`Contents/Resources` on macOS, in the APK's assets on Android), and each release has it as a
-download. [NOTICE.md](NOTICE.md) has the notices that the licences require.
+The license texts, with the upstream NOTICE files, are in `THIRD-PARTY-NOTICES.txt`. The
+website and every app but the Quest app carry it in the viewer's `licenses` folder, and the
+website's copy also covers the Quest package. The desktop installers put it next to the
+executable too (in `Contents/Resources` on macOS), and each release has it as a download.
+[NOTICE.md](NOTICE.md) has the notices that the licenses require.
 
-## Licences
+## Licenses
 
-Counts per part. The desktop and Android apps also carry the web viewer.
+Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
-| Licence | Web viewer | Desktop | Android |
-| --- | ---: | ---: | ---: |
-| MIT | 121 | 60 | 8 |
-| Apache-2.0 OR MIT |  | 135 |  |
-| Apache-2.0 | 18 | 1 | 57 |
-| Unicode-3.0 |  | 15 |  |
-| ISC | 11 |  | 1 |
-| Apache-2.0 OR MIT OR Zlib |  | 9 |  |
-| BSD-3-Clause | 7 | 2 |  |
-| MIT OR Unlicense |  | 5 |  |
-| Android SDK License |  |  | 4 |
-| 0BSD | 1 |  | 1 |
-| Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT |  | 2 |  |
-| (MIT OR Apache-2.0) AND Unicode-3.0 |  | 1 |  |
-| 0BSD OR Apache-2.0 OR MIT |  | 1 |  |
-| Apache-2.0 AND BSD-3-Clause | 1 |  |  |
-| Apache-2.0 AND MIT |  | 1 |  |
-| Apache-2.0 OR CC0-1.0 OR MIT-0 |  | 1 |  |
-| Apache-2.0 OR MPL-2.0 | 1 |  |  |
-| BSD-3-Clause AND MIT |  | 1 |  |
-| BSD-3-Clause OR MIT |  | 1 |  |
-| CC-BY-4.0 AND MIT | 1 |  |  |
-| CC0-1.0 | 1 |  |  |
-| MIT AND Zlib | 1 |  |  |
-| MPL-2.0 |  | 1 |  |
-| OFL-1.1 | 1 |  |  |
+| License | Web viewer | Desktop | iOS | Android | Quest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MIT | 122 | 61 | 8 | 8 |  |
+| Apache-2.0 OR MIT |  | 138 |  |  |  |
+| Apache-2.0 | 18 | 1 |  | 58 | 12 |
+| Unicode-3.0 |  | 15 |  |  |  |
+| ISC | 11 |  | 1 | 1 |  |
+| Apache-2.0 OR MIT OR Zlib |  | 9 |  |  |  |
+| BSD-3-Clause | 7 | 2 |  |  |  |
+| MIT OR Unlicense |  | 5 |  |  |  |
+| Android SDK License |  |  |  | 4 |  |
+| 0BSD | 1 |  | 1 | 1 |  |
+| Apache-2.0 AND MIT |  | 1 | 1 |  |  |
+| Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT |  | 2 |  |  |  |
+| (MIT OR Apache-2.0) AND Unicode-3.0 |  | 1 |  |  |  |
+| 0BSD OR Apache-2.0 OR MIT |  | 1 |  |  |  |
+| Apache-2.0 AND BSD-3-Clause | 1 |  |  |  |  |
+| Apache-2.0 OR CC0-1.0 OR MIT-0 |  | 1 |  |  |  |
+| Apache-2.0 OR MPL-2.0 | 1 |  |  |  |  |
+| BSD-3-Clause AND MIT |  | 1 |  |  |  |
+| BSD-3-Clause OR MIT |  | 1 |  |  |  |
+| CC-BY-4.0 AND MIT | 1 |  |  |  |  |
+| CC0-1.0 | 1 |  |  |  |  |
+| Meta SDK License AND Apache-2.0 |  |  |  |  | 1 |
+| MIT AND Zlib | 1 |  |  |  |  |
+| MPL-2.0 |  | 1 |  |  |  |
+| OFL-1.1 | 1 |  |  |  |  |
 
 ## Web viewer (npm)
 
-| Package | Version | Licence |
+| Package | Version | License |
 | --- | --- | --- |
 | [`@babel/runtime`](https://www.npmjs.com/package/@babel/runtime/v/7.29.7) | 7.29.7 | MIT |
 | [`@bufbuild/protobuf`](https://www.npmjs.com/package/@bufbuild/protobuf/v/2.12.1) | 2.12.1 | Apache-2.0 AND BSD-3-Clause |
-| [`@cesium/core`](https://www.npmjs.com/package/@cesium/core/v/0.1.1) | 0.1.1 | Apache-2.0 |
-| [`@cesium/engine`](https://www.npmjs.com/package/@cesium/engine/v/26.5.0) | 26.5.0 | Apache-2.0 |
-| [`@cesium/gltf`](https://www.npmjs.com/package/@cesium/gltf/v/0.1.1) | 0.1.1 | Apache-2.0 |
+| [`@cesium/core`](https://www.npmjs.com/package/@cesium/core/v/0.1.3) | 0.1.3 | Apache-2.0 |
+| [`@cesium/engine`](https://www.npmjs.com/package/@cesium/engine/v/26.7.0) | 26.7.0 | Apache-2.0 |
+| [`@cesium/gltf`](https://www.npmjs.com/package/@cesium/gltf/v/0.2.1) | 0.2.1 | Apache-2.0 |
 | [`@cesium/wasm-splats`](https://www.npmjs.com/package/@cesium/wasm-splats/v/0.1.0-alpha.2) | 0.1.0-alpha.2 | Apache-2.0 |
-| [`@cesium/widgets`](https://www.npmjs.com/package/@cesium/widgets/v/16.3.1) | 16.3.1 | Apache-2.0 |
+| [`@cesium/widgets`](https://www.npmjs.com/package/@cesium/widgets/v/16.3.3) | 16.3.3 | Apache-2.0 |
 | [`@dimforge/rapier3d-compat`](https://www.npmjs.com/package/@dimforge/rapier3d-compat/v/0.12.0) | 0.12.0 | Apache-2.0 |
 | [`@emotion/is-prop-valid`](https://www.npmjs.com/package/@emotion/is-prop-valid/v/1.4.0) | 1.4.0 | MIT |
 | [`@emotion/memoize`](https://www.npmjs.com/package/@emotion/memoize/v/0.9.0) | 0.9.0 | MIT |
@@ -103,6 +107,7 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`@use-gesture/core`](https://www.npmjs.com/package/@use-gesture/core/v/10.3.1) | 10.3.1 | MIT |
 | [`@use-gesture/react`](https://www.npmjs.com/package/@use-gesture/react/v/10.3.1) | 10.3.1 | MIT |
 | [`@webgpu/types`](https://www.npmjs.com/package/@webgpu/types/v/0.1.69) | 0.1.69 | BSD-3-Clause |
+| [`@webxr-input-profiles/assets`](https://www.npmjs.com/package/@webxr-input-profiles/assets/v/1.0.20) | 1.0.20 | MIT (declared: (none)) |
 | [`@zip.js/zip.js`](https://www.npmjs.com/package/@zip.js/zip.js/v/2.25.0) | 2.25.0 | BSD-3-Clause |
 | [`3d-tiles-renderer`](https://www.npmjs.com/package/3d-tiles-renderer/v/0.4.28) | 0.4.28 | Apache-2.0 |
 | [`anynum`](https://www.npmjs.com/package/anynum/v/1.0.1) | 1.0.1 | MIT |
@@ -114,18 +119,18 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`camelize`](https://www.npmjs.com/package/camelize/v/1.0.1) | 1.0.1 | MIT |
 | [`camera-controls`](https://www.npmjs.com/package/camera-controls/v/2.10.1) | 2.10.1 | MIT |
 | [`case-anything`](https://www.npmjs.com/package/case-anything/v/2.1.13) | 2.1.13 | MIT |
-| [`cesium`](https://www.npmjs.com/package/cesium/v/1.147.0) | 1.147.0 | Apache-2.0 |
+| [`cesium`](https://www.npmjs.com/package/cesium/v/1.148.1) | 1.148.1 | Apache-2.0 |
 | [`commander`](https://www.npmjs.com/package/commander/v/2.20.3) | 2.20.3 | MIT |
 | [`cross-env`](https://www.npmjs.com/package/cross-env/v/7.0.3) | 7.0.3 | MIT |
-| [`cross-spawn`](https://www.npmjs.com/package/cross-spawn/v/7.0.6) | 7.0.6 | MIT |
+| [`cross-spawn`](https://www.npmjs.com/package/cross-spawn/v/7.1.2) | 7.1.2 | MIT |
 | [`css-color-keywords`](https://www.npmjs.com/package/css-color-keywords/v/1.0.0) | 1.0.0 | ISC |
 | [`css-to-react-native`](https://www.npmjs.com/package/css-to-react-native/v/3.2.0) | 3.2.0 | MIT |
 | [`csstype`](https://www.npmjs.com/package/csstype/v/3.2.3) | 3.2.3 | MIT |
 | [`detect-gpu`](https://www.npmjs.com/package/detect-gpu/v/5.0.70) | 5.0.70 | MIT |
 | [`detect-libc`](https://www.npmjs.com/package/detect-libc/v/1.0.3) | 1.0.3 | Apache-2.0 |
-| [`dompurify`](https://www.npmjs.com/package/dompurify/v/3.4.17) | 3.4.17 | Apache-2.0 OR MPL-2.0 |
+| [`dompurify`](https://www.npmjs.com/package/dompurify/v/3.5.1) | 3.5.1 | Apache-2.0 OR MPL-2.0 |
 | [`dprint-node`](https://www.npmjs.com/package/dprint-node/v/1.0.8) | 1.0.8 | MIT |
-| [`draco3d`](https://www.npmjs.com/package/draco3d/v/1.5.7) | 1.5.7 | Apache-2.0 |
+| [`draco3d`](https://www.npmjs.com/package/draco3d/v/1.5.9) | 1.5.9 | Apache-2.0 |
 | [`earcut`](https://www.npmjs.com/package/earcut/v/3.0.2) | 3.0.2 | ISC |
 | [`fast-xml-builder`](https://www.npmjs.com/package/fast-xml-builder/v/1.3.2) | 1.3.2 | MIT |
 | [`fast-xml-parser`](https://www.npmjs.com/package/fast-xml-parser/v/5.12.1) | 5.12.1 | MIT |
@@ -218,7 +223,7 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 
 ## Desktop (Rust crates)
 
-| Crate | Version | Licence | Platforms |
+| Crate | Version | License | Platforms |
 | --- | --- | --- | --- |
 | [`adler2`](https://crates.io/crates/adler2/2.0.1) | 2.0.1 | 0BSD OR Apache-2.0 OR MIT | macos |
 | [`aho-corasick`](https://crates.io/crates/aho-corasick/1.1.5) | 1.1.5 | MIT OR Unlicense | all |
@@ -339,6 +344,7 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`mime`](https://crates.io/crates/mime/0.3.17) | 0.3.17 | Apache-2.0 OR MIT | all |
 | [`miniz_oxide`](https://crates.io/crates/miniz_oxide/0.8.9) | 0.8.9 | Apache-2.0 OR MIT OR Zlib | macos |
 | [`miniz_oxide`](https://crates.io/crates/miniz_oxide/0.9.1) | 0.9.1 | Apache-2.0 OR MIT OR Zlib | macos |
+| [`mio`](https://crates.io/crates/mio/1.2.4) | 1.2.4 | MIT | linux, windows |
 | [`muda`](https://crates.io/crates/muda/0.20.0) | 0.20.0 | Apache-2.0 OR MIT | all |
 | [`num-conv`](https://crates.io/crates/num-conv/0.2.2) | 0.2.2 | Apache-2.0 OR MIT | all |
 | [`objc2`](https://crates.io/crates/objc2/0.6.5) | 0.6.5 | MIT | macos |
@@ -350,7 +356,7 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`objc2-quartz-core`](https://crates.io/crates/objc2-quartz-core/0.3.2) | 0.3.2 | Apache-2.0 OR MIT OR Zlib | macos |
 | [`objc2-web-kit`](https://crates.io/crates/objc2-web-kit/0.3.2) | 0.3.2 | Apache-2.0 OR MIT OR Zlib | macos |
 | [`once_cell`](https://crates.io/crates/once_cell/1.21.4) | 1.21.4 | Apache-2.0 OR MIT | all |
-| [`open`](https://crates.io/crates/open/5.4.5) | 5.4.5 | MIT | all |
+| [`open`](https://crates.io/crates/open/5.4.5) | 5.4.5 | MIT | linux, windows |
 | [`option-ext`](https://crates.io/crates/option-ext/0.2.0) | 0.2.0 | MPL-2.0 | all |
 | [`ordered-stream`](https://crates.io/crates/ordered-stream/0.2.0) | 0.2.0 | Apache-2.0 OR MIT | linux |
 | [`pango`](https://crates.io/crates/pango/0.18.3) | 0.18.3 | MIT | linux |
@@ -391,6 +397,7 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`siphasher`](https://crates.io/crates/siphasher/1.0.4) | 1.0.4 | Apache-2.0 OR MIT | all |
 | [`slab`](https://crates.io/crates/slab/0.4.12) | 0.4.12 | MIT | linux |
 | [`smallvec`](https://crates.io/crates/smallvec/1.16.4) | 1.16.4 | Apache-2.0 OR MIT | all |
+| [`socket2`](https://crates.io/crates/socket2/0.6.5) | 0.6.5 | Apache-2.0 OR MIT | linux, windows |
 | [`softbuffer`](https://crates.io/crates/softbuffer/0.4.8) | 0.4.8 | Apache-2.0 OR MIT | windows |
 | [`soup3`](https://crates.io/crates/soup3/0.5.0) | 0.5.0 | MIT | linux |
 | [`soup3-sys`](https://crates.io/crates/soup3-sys/0.5.0) | 0.5.0 | MIT | linux |
@@ -398,7 +405,9 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`syn`](https://crates.io/crates/syn/3.0.9) | 3.0.9 | Apache-2.0 OR MIT | linux |
 | [`tao`](https://crates.io/crates/tao/0.37.2) | 0.37.2 | Apache-2.0 | all |
 | [`tauri`](https://crates.io/crates/tauri/2.12.5) | 2.12.5 | Apache-2.0 OR MIT | all |
-| [`tauri-plugin-opener`](https://crates.io/crates/tauri-plugin-opener/2.7.3) | 2.7.3 | Apache-2.0 OR MIT | all |
+| [`tauri-plugin-opener`](https://crates.io/crates/tauri-plugin-opener/2.7.3) | 2.7.3 | Apache-2.0 OR MIT | linux, windows |
+| [`tauri-plugin-single-instance`](https://crates.io/crates/tauri-plugin-single-instance/2.5.5) | 2.5.5 | Apache-2.0 OR MIT | linux, windows |
+| [`tauri-plugin-window-state`](https://crates.io/crates/tauri-plugin-window-state/2.5.0) | 2.5.0 | Apache-2.0 OR MIT | all |
 | [`tauri-runtime`](https://crates.io/crates/tauri-runtime/2.12.2) | 2.12.2 | Apache-2.0 OR MIT | all |
 | [`tauri-runtime-wry`](https://crates.io/crates/tauri-runtime-wry/2.12.3) | 2.12.3 | Apache-2.0 OR MIT | all |
 | [`tauri-utils`](https://crates.io/crates/tauri-utils/2.10.2) | 2.10.2 | Apache-2.0 OR MIT | all |
@@ -427,7 +436,7 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`webkit2gtk`](https://crates.io/crates/webkit2gtk/2.0.2) | 2.0.2 | MIT | linux |
 | [`webkit2gtk-sys`](https://crates.io/crates/webkit2gtk-sys/2.0.2) | 2.0.2 | MIT | linux |
 | [`webview2-com`](https://crates.io/crates/webview2-com/0.39.1) | 0.39.1 | MIT | windows |
-| [`webview2-com-sys`](https://crates.io/crates/webview2-com-sys/0.39.1) | 0.39.1 | MIT; links the Microsoft WebView2 loader (WebView2LoaderStatic.lib): WebView2 SDK licence (BSD-3-Clause style) | windows |
+| [`webview2-com-sys`](https://crates.io/crates/webview2-com-sys/0.39.1) | 0.39.1 | MIT; links the Microsoft WebView2 loader (WebView2LoaderStatic.lib): WebView2 SDK license (BSD-3-Clause style) | windows |
 | [`winapi-util`](https://crates.io/crates/winapi-util/0.1.11) | 0.1.11 | MIT OR Unlicense | windows |
 | [`window-vibrancy`](https://crates.io/crates/window-vibrancy/0.8.1) | 0.8.1 | Apache-2.0 OR MIT | macos, windows |
 | [`windows`](https://crates.io/crates/windows/0.62.2) | 0.62.2 | Apache-2.0 OR MIT | windows |
@@ -457,25 +466,48 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`zvariant`](https://crates.io/crates/zvariant/5.15.1) | 5.15.1 | MIT | linux |
 | [`zvariant_utils`](https://crates.io/crates/zvariant_utils/4.2.0) | 4.2.0 | MIT | linux |
 
+## iOS
+
+### Capacitor shell (npm)
+
+| Package | Version | License |
+| --- | --- | --- |
+| [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
+| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.4) | 8.2.4 | MIT |
+| [`@capacitor/ios`](https://www.npmjs.com/package/@capacitor/ios/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.1) | 8.3.1 | MIT |
+| [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.2) | 8.0.2 | MIT |
+| [`@capacitor/status-bar`](https://www.npmjs.com/package/@capacitor/status-bar/v/8.0.4) | 8.0.4 | MIT |
+| [`@capacitor/synapse`](https://www.npmjs.com/package/@capacitor/synapse/v/1.0.4) | 1.0.4 | ISC |
+| [`tslib`](https://www.npmjs.com/package/tslib/v/2.9.1) | 2.9.1 | 0BSD |
+
+### Swift packages
+
+| Package | Version | License |
+| --- | --- | --- |
+| [`capacitor-swift-pm`](https://github.com/ionic-team/capacitor-swift-pm/tree/8.6.0) | 8.6.0 | Apache-2.0 AND MIT |
+| [`ion-ios-geolocation`](https://github.com/ionic-team/ion-ios-geolocation/tree/3.0.0) | 3.0.0 | MIT |
+
 ## Android
 
 ### Capacitor shell (npm)
 
-| Package | Version | Licence |
+| Package | Version | License |
 | --- | --- | --- |
 | [`@capacitor/android`](https://www.npmjs.com/package/@capacitor/android/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
 | [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.6.0) | 8.6.0 | MIT |
 | [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.4) | 8.2.4 | MIT |
 | [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.1) | 8.3.1 | MIT |
 | [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.2) | 8.0.2 | MIT |
 | [`@capacitor/status-bar`](https://www.npmjs.com/package/@capacitor/status-bar/v/8.0.4) | 8.0.4 | MIT |
 | [`@capacitor/synapse`](https://www.npmjs.com/package/@capacitor/synapse/v/1.0.4) | 1.0.4 | ISC |
-| [`capacitor-secure-storage-plugin`](https://www.npmjs.com/package/capacitor-secure-storage-plugin/v/0.13.0) | 0.13.0 | MIT |
 | [`tslib`](https://www.npmjs.com/package/tslib/v/2.9.1) | 2.9.1 | 0BSD |
 
 ### Android libraries (Maven)
 
-| Library | Version | Licence |
+| Library | Version | License |
 | --- | --- | --- |
 | [`androidx.activity:activity`](https://developer.android.com/jetpack/androidx) | 1.11.0 | Apache-2.0 |
 | [`androidx.activity:activity-ktx`](https://developer.android.com/jetpack/androidx) | 1.11.0 | Apache-2.0 |
@@ -486,6 +518,7 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`androidx.appcompat:appcompat-resources`](https://developer.android.com/jetpack/androidx) | 1.7.1 | Apache-2.0 |
 | [`androidx.arch.core:core-common`](https://developer.android.com/jetpack/androidx) | 2.2.0 | Apache-2.0 |
 | [`androidx.arch.core:core-runtime`](https://developer.android.com/jetpack/androidx) | 2.2.0 | Apache-2.0 |
+| [`androidx.browser:browser`](https://developer.android.com/jetpack/androidx) | 1.9.0 | Apache-2.0 |
 | [`androidx.collection:collection`](https://developer.android.com/jetpack/androidx) | 1.4.2 | Apache-2.0 |
 | [`androidx.collection:collection-jvm`](https://developer.android.com/jetpack/androidx) | 1.4.2 | Apache-2.0 |
 | [`androidx.concurrent:concurrent-futures`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
@@ -540,6 +573,31 @@ Counts per part. The desktop and Android apps also carry the web viewer.
 | [`org.jetbrains.kotlinx:kotlinx-coroutines-play-services`](https://github.com/Kotlin) | 1.10.2 | Apache-2.0 |
 | [`org.jspecify:jspecify`](https://jspecify.dev) | 1.0.0 | Apache-2.0 |
 
+## Quest
+
+### Code from the packaging tool (npm)
+
+| Package | Version | License |
+| --- | --- | --- |
+| [`@meta-quest/bubblewrap-core`](https://www.npmjs.com/package/@meta-quest/bubblewrap-core/v/1.24.1) | 1.24.1 | Apache-2.0 |
+
+### Android libraries (Maven)
+
+| Library | Version | License |
+| --- | --- | --- |
+| [`androidx.annotation:annotation`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
+| [`androidx.arch.core:core-common`](https://developer.android.com/jetpack/androidx) | 2.0.0 | Apache-2.0 |
+| [`androidx.browser:browser`](https://developer.android.com/jetpack/androidx) | 1.4.0 | Apache-2.0 |
+| [`androidx.collection:collection`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
+| [`androidx.concurrent:concurrent-futures`](https://developer.android.com/jetpack/androidx) | 1.0.0 | Apache-2.0 |
+| [`androidx.core:core`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
+| [`androidx.interpolator:interpolator`](https://developer.android.com/jetpack/androidx) | 1.0.0 | Apache-2.0 |
+| [`androidx.lifecycle:lifecycle-common`](https://developer.android.com/jetpack/androidx) | 2.0.0 | Apache-2.0 |
+| [`androidx.lifecycle:lifecycle-runtime`](https://developer.android.com/jetpack/androidx) | 2.0.0 | Apache-2.0 |
+| [`androidx.versionedparcelable:versionedparcelable`](https://developer.android.com/jetpack/androidx) | 1.1.0 | Apache-2.0 |
+| [`com.google.guava:listenablefuture`](https://github.com/google/guava) | 1.0 | Apache-2.0 |
+| [`com.meta.androidbrowserhelper:androidbrowserhelper`](https://github.com/meta-quest/bubblewrap) | 2.5.0 | Meta SDK License AND Apache-2.0 |
+
 ---
 
-_Generated by [`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs) (web: 164 npm packages, desktop: 236 crates, android: 9 npm packages, android: 62 Android libraries). Regenerate it rather than editing it: after `npm install` at the root and in viewer-react/mobile and `npx cap sync android`, run `node scripts/third-party-notices.mjs --scope web,desktop,android --gradle viewer-react/mobile/android --docs`._
+_Generated by [`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs) (web: 165 npm packages, desktop: 240 crates, ios: 9 npm packages, ios: 2 Swift packages, android: 9 npm packages, android: 63 Android libraries, quest: 12 Android libraries). Regenerate it rather than editing it: after `npm install` at the root and in viewer-react/mobile and `npx cap sync android`, run `node scripts/third-party-notices.mjs --scope web,desktop,ios,android,quest --gradle viewer-react/mobile/android --docs`._

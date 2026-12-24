@@ -16,7 +16,7 @@ describe('the active story moment', () => {
     const between = Date.parse('2026-03-14T08:26:00Z');
     expect(activeMemoryAt(model.memories, between)?.title).toBe('First light in Reykjavík');
     expect(activeMemoryAt([...model.memories].reverse(), between)?.title).toBe('First light in Reykjavík');
-    expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T08:35:00Z'))?.title).toBe('Accra’s fishing harbour');
+    expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T08:35:00Z'))?.title).toBe('Accra’s fishing harbor');
     expect(activeMemoryAt(model.memories, Date.parse('2026-03-14T07:00:00Z'))?.title).toBe('First light in Reykjavík');
   });
 
@@ -48,6 +48,35 @@ describe('the active story moment', () => {
     expect(markup).not.toContain('solar');
     expect(markup).toContain('Reykjavík');
     expect(markup).not.toContain('over Accra');
+  });
+
+  it('keeps local time over the whole map when every stop shares a time zone', () => {
+    const noop = () => {};
+    const clock = (stops: [string, number, number][]) => {
+      const walk = deriveModel({
+        schema: story.schema, id: 'walk', title: 'A walk', scenes: [],
+        items: stops.map(([title, lat, lon], i) => ({ id: title, type: 'marker', title, position: { lat, lon }, time: `2026-05-16T1${6 + i}:10:00Z` })),
+      });
+      return renderToStaticMarkup(createElement(TimeMachine, {
+        model: walk, activeMemory: null, currentMs: walk.timeline.startMs, playing: false, sunLighting: true,
+        onTogglePlay: noop, onToggleSun: noop, onScrub: noop, onScrubEnd: noop, onStep: noop,
+      }));
+    };
+    const walk = clock([['Lands End', 37.7801, -122.5117], ['Marina Green', 37.8064, -122.4375]]);
+    expect(walk).toContain('9:10 AM');
+    expect(walk).toContain('PDT');
+    expect(walk).not.toContain('UTC');
+    expect(clock([['Lands End', 37.7801, -122.5117], ['Reykjavík', 64.147, -21.941]])).toContain('4:10 PM UTC');
+  });
+
+  it('knows the time zone of a recording without any place in it', () => {
+    const zone = (lon: number) => deriveModel({
+      schema: story.schema, id: 'ride', title: 'A ride', scenes: [], items: [{ id: 't', type: 'track', path: [
+        { lat: 37.78, lon: -122.51, time: '2026-05-16T16:10:00Z' }, { lat: 37.8, lon, time: '2026-05-16T20:40:00Z' },
+      ] }],
+    }).timeline.timeZone;
+    expect(zone(-122.43)).toBe('America/Los_Angeles');
+    expect(zone(-104.9)).toBeUndefined();
   });
 
   it('shows a searched destination and its historical civil time', () => {

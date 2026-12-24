@@ -17,6 +17,7 @@ import {
   TRAVEL_RADIUS_M,
   travelRadius,
   viewAnchor,
+  type MenuControls,
   type MenuState,
 } from '../src/renderers/xr/memoryIndex.js';
 import { rowAtPoint } from '../src/renderers/xr/labelCard.js';
@@ -152,6 +153,21 @@ describe('the panel', () => {
     expect(all.rows[0]!.label).toBe('Time: all dates');
     expect(all.rows.some((row) => row.action.kind === 'resetTime')).toBe(false);
     expect(all.rows.some((row) => row.label === 'Close controls help')).toBe(true);
+  });
+
+  // A hand has no buttons, so what a controller's buttons do has to be in the list.
+  it('offers the controls as rows when the help is open, and only the ones that do something', () => {
+    const time = { date: 'Mar 14, 2026', filtered: false, windowDays: 15 };
+    const controls = (more: Partial<MenuControls> = {}) =>
+      buildMenu(ARCHIVE, state(), time, true, { play: true, steps: true, route: true, leave: 'Leave VR', ...more })
+        .rows.map((row) => row.action);
+    expect(controls()).toEqual(expect.arrayContaining([
+      { kind: 'recenter' }, { kind: 'step', direction: 1 }, { kind: 'step', direction: -1 }, { kind: 'play' },
+      { kind: 'route' }, { kind: 'comfort' }, { kind: 'leave' }, { kind: 'help' },
+    ]));
+    expect(kinds(controls({ play: false, steps: false, route: false }).map((action) => ({ action }))))
+      .toEqual(['none', 'help', 'recenter', 'comfort', 'leave']);
+    expect(kinds(buildMenu(ARCHIVE, state(), time, false).rows)).not.toContain('leave');
   });
 
   it('clamps a page past the end rather than showing an empty list', () => {

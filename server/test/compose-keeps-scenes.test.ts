@@ -50,7 +50,7 @@ const photo = (id: string, capturedAt: string, located = true): MediaItem => ({
 
 async function seed(scenes: Scene[], media: MediaItem[] = []) {
   const story = await store.createStory({ title: 'Trip', access: { visibility: 'private', oidcSubject: 'user_alice' } });
-  for (const m of media) await store.addMedia(story.id, m);
+  await store.addMedia(story.id, media);
   for (const s of scenes) await store.addScene(story.id, s);
   return story.id;
 }
@@ -61,7 +61,7 @@ async function composeOverRest(id: string) {
   return (await store.getStory(id))!;
 }
 
-async function composeOverMcp(id: string) {
+async function toolOverMcp(name: string, args: Record<string, unknown>) {
   const server = createAtlasMcpServer({
     store,
     connectors: createConnectors(),
@@ -72,10 +72,15 @@ async function composeOverMcp(id: string) {
   const client = new Client({ name: 'test', version: '0' });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
-  const res = (await client.callTool({ name: 'atlas_auto_compose', arguments: { storyId: id } })) as { isError?: boolean };
+  const res = (await client.callTool({ name, arguments: args })) as { isError?: boolean };
   await client.close();
   await server.close();
-  return { isError: res.isError === true, story: (await store.getStory(id))! };
+  return res.isError === true;
+}
+
+async function composeOverMcp(id: string) {
+  const isError = await toolOverMcp('atlas_auto_compose', { storyId: id });
+  return { isError, story: (await store.getStory(id))! };
 }
 
 describe('POST /api/stories/:id/compose', () => {
@@ -103,19 +108,50 @@ describe('POST /api/stories/:id/compose', () => {
     const id = await seed([written('a', { mediaIds: ['p1'] })], [photo('p1', '2026-01-02T00:00:00Z')]);
     const story = await composeOverRest(id);
     expect(story.scenes.map((s) => s.id)).toEqual(['a']);
+    // Without a view that photo would be nowhere on the map.
+    expect(story.scenes[0]!.camera).toMatchObject({ location: { lat: 35, lon: 135 } });
+  });
+
+  it('leaves the view of a hand-written scene as it is', async () => {
+    const camera = { location: { lat: 1, lon: 2 }, range: 12_000 };
+    const id = await seed([written('a', { mediaIds: ['p1'], camera }), written('b')], [photo('p1', '2026-01-02T00:00:00Z')]);
+    expect((await composeOverRest(id)).scenes).toEqual([written('a', { mediaIds: ['p1'], camera }), written('b')]);
+  });
+});
+
+describe('a new scene that names media but no camera', () => {
+  const media = [photo('nowhere', '2026-01-01T00:00:00Z', false), photo('p1', '2026-01-02T00:00:00Z')];
+  const mediaIds = ['nowhere', 'p1'];
+  const camera = { location: { lat: 35, lon: 135 } };
+
+  it('has its view where the first of them is that has a place', async () => {
+    const id = await seed([], media);
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${id}/scenes`, headers: alice, payload: { title: 'Temple', mediaIds } });
+    expect(res.json()).toMatchObject({ title: 'Temple', camera });
+    const bare = await app.inject({ method: 'POST', url: `/api/stories/${id}/scenes`, headers: alice, payload: { title: 'A word before', mediaIds: ['nowhere'] } });
+    expect(bare.json()).not.toHaveProperty('camera');
+  });
+
+  it('has it through an assistant too', async () => {
+    const id = await seed([], media);
+    await toolOverMcp('atlas_add_scene', { storyId: id, title: 'Temple', mediaIds });
+    await toolOverMcp('atlas_add_scene', { storyId: id, title: 'From afar', mediaIds, camera: { lat: 1, lon: 2 } });
+    expect((await store.getStory(id))!.scenes).toMatchObject([{ camera }, { camera: { location: { lat: 1, lon: 2 } } }]);
   });
 });
 
 describe('atlas_auto_compose', () => {
-  it('keeps hand-written scenes and fits the timeline around all of them', async () => {
+  it('keeps hand-written scenes and the clock', async () => {
     const id = await seed(
       [written('a', { time: '2026-01-01T00:00:00Z' })],
       [photo('p1', '2026-01-02T00:00:00Z'), photo('p2', '2026-01-03T00:00:00Z')],
     );
+    const timeline = { start: '2025-12-31', stop: '2026-02-01', multiplier: 60, loop: false };
+    await store.updateStory(id, { timeline });
     const { isError, story } = await composeOverMcp(id);
     expect(isError).toBe(false);
     expect(story.scenes.map((s) => s.title)).toEqual(['Written a', 'Photo p1', 'Photo p2']);
-    expect(story.timeline).toMatchObject({ start: '2026-01-01T00:00:00Z', stop: '2026-01-03T00:00:00Z' });
+    expect(story.timeline).toEqual(timeline);
   });
 
   it('still refuses when nothing is located, without touching the story', async () => {

@@ -3,8 +3,8 @@
  * developers will actually hit — what it says when there is no object store at
  * all.
  *
- * MinIO exists in exactly one place in this repo, `docker-compose.yml`, so
- * "storage is not configured" is the *ordinary* state on a developer machine
+ * An object store exists in exactly one place in this repo, `docker-compose.yml`,
+ * so "storage is not configured" is the *ordinary* state on a developer machine
  * rather than an exceptional one. It therefore gets the same test attention as
  * the happy path: a feature that fails obscurely when its infrastructure is
  * absent trains everyone to distrust it when the infrastructure is present.
@@ -106,7 +106,20 @@ describe('a file goes in and a usable URL comes back', () => {
     expect(down.headers['x-content-type-options']).toBe('nosniff');
     expect(down.headers['content-security-policy']).toContain("default-src 'none'");
     expect(down.headers['content-disposition']).toBe('inline');
-    expect(down.headers['cache-control']).toContain('immutable');
+    // Not for longer: a deleted photo must not live on in browsers for a year.
+    expect(down.headers['cache-control']).toBe('private, max-age=3600');
+  });
+
+  it('serves one part of a file, the only way Apple plays a video', async () => {
+    const api = build();
+    const up = await api.inject({ method: 'POST', url: '/api/media', headers: IMAGE, payload: JPEG });
+    const read = (range: string) => api.inject({ method: 'GET', url: new URL(up.json().url).pathname, headers: { range } });
+
+    const part = await read('bytes=2-');
+    expect(part.statusCode).toBe(206);
+    expect(part.headers).toMatchObject({ 'accept-ranges': 'bytes', 'content-range': 'bytes 2-7/8', 'content-length': '6' });
+    expect(part.rawPayload.equals(JPEG.subarray(2))).toBe(true);
+    expect((await read('bytes=8-9')).statusCode).toBe(416);
   });
 
   it('a video keeps its own kind, so a caller can build the right MediaItem', async () => {
@@ -262,7 +275,7 @@ describe('with no object store, the endpoint says so plainly', () => {
     // Names the thing to do, not just the thing that is wrong: an obscure
     // failure here is what makes a missing feature look like a broken one.
     expect(res.json().message).toContain('Media storage is not configured');
-    expect(res.json().message).toContain('docker compose up minio');
+    expect(res.json().message).toContain('docker compose up storage');
   });
 
   it('GET /api/media/config reports it before a file is ever chosen', async () => {
@@ -321,6 +334,8 @@ describe('the download route cannot be walked out of the upload namespace', () =
 
   it('isUploadKey rejects traversal and foreign prefixes', () => {
     expect(isUploadKey(newObjectKey('user_alice', 'image/png'))).toBe(true);
+    // The shape from before keys were opaque. Those files still have to open.
+    expect(isUploadKey('u/user_alice-0123456789abcdef/00112233445566778899aabbccddeeff.png')).toBe(true);
     expect(isUploadKey('u/alice-0123456789abcdef/../../etc/passwd')).toBe(false);
     expect(isUploadKey('../u/alice-0123456789abcdef/00112233445566778899aabbccddeeff')).toBe(false);
     expect(isUploadKey('u/alice-0123456789abcdef/00112233445566778899aabbccddeeff/extra')).toBe(false);
@@ -341,20 +356,19 @@ describe('the download route cannot be walked out of the upload namespace', () =
 
 describe('configuration', () => {
   it('reports exactly which S3 variables are missing', () => {
-    const result = objectStoreConfigFromEnv({ S3_ENDPOINT: 'http://minio:9000', S3_BUCKET: 'atlas' } as NodeJS.ProcessEnv);
+    const result = objectStoreConfigFromEnv({ S3_ENDPOINT: 'http://storage:9000', S3_BUCKET: 'atlas' } as NodeJS.ProcessEnv);
     expect(result.configured).toBe(false);
     if (result.configured) return;
     expect(result.missing).toEqual(['S3_ACCESS_KEY', 'S3_SECRET_KEY']);
     expect(result.reason).toContain('S3_ACCESS_KEY');
   });
 
-  it('never invents credentials, even the ones docker-compose happens to use', () => {
+  it('never invents credentials', () => {
     // Defaulting them would let a misconfigured deployment reach for a
     // well-known pair — succeeding against a store anyone can also reach, or
     // failing with an authentication error that points at the wrong thing.
     const result = objectStoreConfigFromEnv({} as NodeJS.ProcessEnv);
-    expect(result.configured).toBe(false);
-    expect(JSON.stringify(result)).not.toContain('atlas-secret');
+    expect(result).toMatchObject({ configured: false, missing: ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY', 'S3_SECRET_KEY'] });
   });
 
   it('takes a complete configuration', () => {
@@ -368,9 +382,9 @@ describe('configuration', () => {
   });
 
   it('splits an endpoint into host, port and TLS the way a URL does', () => {
-    expect(parseEndpoint('http://minio:9000')).toEqual({ endPoint: 'minio', port: 9000, useSSL: false });
+    expect(parseEndpoint('http://storage:9000')).toEqual({ endPoint: 'storage', port: 9000, useSSL: false });
     expect(parseEndpoint('https://s3.example.test')).toEqual({ endPoint: 's3.example.test', port: 443, useSSL: true });
-    expect(parseEndpoint('minio:9000')).toEqual({ endPoint: 'minio', port: 9000, useSSL: false });
+    expect(parseEndpoint('storage:9000')).toEqual({ endPoint: 'storage', port: 9000, useSSL: false });
   });
 
   it('falls back rather than throwing on a malformed size limit', () => {

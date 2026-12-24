@@ -63,9 +63,17 @@ describe('what an upload from inside a scene attaches', () => {
 });
 
 describe('the upload control in the panel', () => {
-  it('is offered when the caller supplies a handler', () => {
-    const html = render({ scene: SCENE, onUploadPhoto: noop });
+  const uploadApi = { baseUrl: 'https://atlas.example/api' };
+
+  it('is offered when the caller supplies a handler and a server to upload to', () => {
+    const html = render({ scene: SCENE, onUploadPhoto: noop, uploadApi });
     expect(html).toContain('Add a new photo');
+  });
+
+  it('is absent where there is no server, as in the installed apps', () => {
+    const html = render({ scene: SCENE, onUploadPhoto: noop, uploadApi: null });
+    expect(html).not.toContain('Add a new photo');
+    expect(html).not.toContain('Choose a file');
   });
 
   it('is absent when the caller does not', () => {
@@ -75,9 +83,8 @@ describe('the upload control in the panel', () => {
     expect(html).not.toContain('Add a new photo');
   });
 
-  it('explains when upload is unavailable and keeps its action disabled', () => {
-    const html = render({ scene: SCENE, onUploadPhoto: noop });
-    expect(html).toMatch(/upload is unavailable/i);
+  it('keeps its action disabled until the server says that it takes uploads', () => {
+    const html = render({ scene: SCENE, onUploadPhoto: noop, uploadApi });
     const chooseFile = html.match(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*Choose a file<\/button>/)?.[0] ?? '';
     expect(chooseFile).not.toBe('');
     expect(chooseFile).toMatch(/\bdisabled=/);

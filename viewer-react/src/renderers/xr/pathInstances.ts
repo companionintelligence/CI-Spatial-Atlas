@@ -12,6 +12,8 @@ const _toHead = new Vector3();
 const _quaternion = new Quaternion();
 const _scale = new Vector3();
 const _matrix = new Matrix4();
+/** A head is never quite still, and a trail looks the same from a centimetre away. */
+const HEAD_MOVED_M = 0.01;
 
 /** Cache the fixed Earth-space geometry. Only the visible prefix of the
  * instance buffer is drawn, in original path order for transparent trails. */
@@ -48,7 +50,8 @@ export class PathInstances {
       this.colors.length = 0;
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     } else if (this.previous.scale === transform.scale && this.previous.position.equals(transform.position)
-        && this.previous.quaternion.equals(transform.quaternion) && this.previousHead.equals(head)) {
+        && this.previous.quaternion.equals(transform.quaternion)
+        && this.previousHead.distanceTo(head) < HEAD_MOVED_M) {
       return;
     }
     copyWorldTransform(transform, this.previous);

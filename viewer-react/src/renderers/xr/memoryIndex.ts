@@ -13,7 +13,6 @@
  * So it all lives here, pure, and `WristMenu.tsx` is only the panel that draws
  * it. See `test/xr-memory-index.test.ts`.
  */
-import { undatedLast } from '../../story/resume.js';
 import { Vector3 } from 'three';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import {
@@ -136,7 +135,8 @@ export function selectMemories(memories: readonly AtlasMemory[], query: MemoryQu
   }
   // No origin yet (nothing has been rendered) falls back to recency rather than
   // to an arbitrary order — the list must never come back empty-looking.
-  return matched.sort((a, b) => undatedLast(a, b) || b.timeMs - a.timeMs || a.id.localeCompare(b.id));
+  return matched.sort((a, b) =>
+    Number(!!a.undated) - Number(!!b.undated) || b.timeMs - a.timeMs || a.id.localeCompare(b.id));
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +148,12 @@ export type MenuAction =
   | { kind: 'clear' }
   | { kind: 'resetTime' }
   | { kind: 'help' }
+  | { kind: 'recenter' }
+  | { kind: 'comfort' }
+  | { kind: 'play' }
+  | { kind: 'step'; direction: 1 | -1 }
+  | { kind: 'route' }
+  | { kind: 'leave' }
   | { kind: 'order'; order: MemoryOrder }
   | { kind: 'category'; category: string | null }
   | { kind: 'initial'; initial: string | null }
@@ -174,6 +180,17 @@ export interface MenuTime {
   date: string;
   filtered: boolean;
   windowDays: number;
+}
+
+/** Which of the scene's controls make sense now. A controller has buttons for most of them, and a hand has none. */
+export interface MenuControls {
+  /** There is a journey to play. */
+  play: boolean;
+  /** There are stops to go to one after the other. */
+  steps: boolean;
+  route: boolean;
+  /** What leaving is called here. */
+  leave: string;
 }
 
 export interface MenuState extends MemoryQuery {
@@ -237,18 +254,18 @@ function memoryLabel(m: AtlasMemory, state: MenuState): string {
   const nearby = state.order === 'nearby' && state.origin && m.lat != null && m.lon != null;
   return nearby
     ? `${title} · ${formatKm(haversineKm(state.origin!, { lat: m.lat!, lon: m.lon! }))}`
-    : `${title} · ${m.whenDate}`;
+    : [title, m.whenDate].filter(Boolean).join(' · ');
 }
 
 function searchRow(state: MenuState): MenuRow {
-  if (state.listening) return { label: 'Listening — say a place, a year, a name', action: { kind: 'voice' } };
-  if (state.text.trim()) return { label: `Search: “${state.text.trim()}” — speak again`, action: { kind: 'voice' } };
+  if (state.listening) return { label: 'Listening: say a place, a year or a name', action: { kind: 'voice' } };
+  if (state.text.trim()) return { label: `Voice search: “${state.text.trim()}”`, action: { kind: 'voice' } };
   // Speech recognition is missing in most non-Chromium browsers and in the
   // emulator, so the row says so rather than pretending; the filters below it
   // are the path that always exists.
   return state.voiceAvailable
-    ? { label: 'Search: pull the trigger and speak', action: { kind: 'voice' } }
-    : { label: 'Search: no voice here — use the filters', action: { kind: 'none' } };
+    ? { label: 'Search by voice', action: { kind: 'voice' } }
+    : { label: 'No voice search here. Use the filters.', action: { kind: 'none' } };
 }
 
 /**
@@ -257,8 +274,12 @@ function searchRow(state: MenuState): MenuRow {
  * Rows carry the action they *will* perform rather than a value to interpret,
  * so the pointer code is one switch and the interesting behaviour — what the
  * next category is, which page "Next" goes to — is testable without a scene.
+ *
+ * With help open and `controls` given, the controls take the place of the memories.
  */
-export function buildMenu(memories: readonly AtlasMemory[], state: MenuState, time?: MenuTime, helpOpen = false): MenuView {
+export function buildMenu(
+  memories: readonly AtlasMemory[], state: MenuState, time?: MenuTime, helpOpen = false, controls?: MenuControls,
+): MenuView {
   const matched = selectMemories(memories, state);
   const pageSize = Math.max(1, state.pageSize);
   const pages = Math.max(1, Math.ceil(matched.length / pageSize));
@@ -274,6 +295,18 @@ export function buildMenu(memories: readonly AtlasMemory[], state: MenuState, ti
     });
     if (time.filtered) rows.push({ label: 'Reset time · show all dates', action: { kind: 'resetTime' } });
     rows.push({ label: helpOpen ? 'Close controls help' : 'Controls help', action: { kind: 'help' } });
+  }
+  if (helpOpen && controls) {
+    rows.push({ label: 'Recenter the globe', action: { kind: 'recenter' } });
+    if (controls.steps) {
+      rows.push({ label: 'Next stop', action: { kind: 'step', direction: 1 } });
+      rows.push({ label: 'Previous stop', action: { kind: 'step', direction: -1 } });
+    }
+    if (controls.play) rows.push({ label: 'Play or pause the journey', action: { kind: 'play' } });
+    if (controls.route) rows.push({ label: 'View route', action: { kind: 'route' } });
+    rows.push({ label: 'Comfort settings', action: { kind: 'comfort' } });
+    rows.push({ label: controls.leave, action: { kind: 'leave' } });
+    return { heading: 'Controls', rows, total: matched.length, page, pages };
   }
   rows.push(searchRow(state));
   rows.push({
@@ -297,7 +330,7 @@ export function buildMenu(memories: readonly AtlasMemory[], state: MenuState, ti
   }
   if (isFiltered(state)) rows.push({ label: 'Clear the filters', action: { kind: 'clear' } });
 
-  if (shown.length === 0) rows.push({ label: 'Nothing matches — clear a filter', action: { kind: 'none' } });
+  if (shown.length === 0) rows.push({ label: 'Nothing matches. Clear the filters.', action: { kind: 'none' } });
   for (const m of shown) rows.push({ label: memoryLabel(m, state), action: { kind: 'select', memory: m } });
 
   if (page > 0) rows.push({ label: 'Previous page', action: { kind: 'page', page: page - 1 } });
@@ -309,7 +342,7 @@ export function buildMenu(memories: readonly AtlasMemory[], state: MenuState, ti
   return { heading, rows, total: matched.length, page, pages };
 }
 
-/** Apply a row's action to the menu state. Selecting a memory is the caller's job. */
+/** Apply a row's action to the menu state. Selecting a memory and the scene's controls are the caller's job. */
 export function applyAction(state: MenuState, action: MenuAction): MenuState {
   switch (action.kind) {
     // Filtering changes what is on page 1, so staying on page 7 would show an

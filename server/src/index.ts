@@ -12,7 +12,7 @@
  */
 
 import { buildApi, type ApiDeps } from './api.js';
-import { assertAuthSafeToBoot } from './auth.js';
+import { assertAuthSafeToBoot, listenHost } from './auth.js';
 import { corsPolicyFromEnv } from './cors.js';
 import { createConnectors } from './connectors.js';
 import { registerMcpRoute } from './mcp-http.js';
@@ -31,17 +31,17 @@ try {
 }
 
 const PORT = Number(process.env.PORT ?? 8787);
-const HOST = process.env.HOST ?? '0.0.0.0';
+const HOST = listenHost();
 
 const deps: ApiDeps = {
   store: apiStoreFromEnv(),
   connectors: createConnectors(),
-  viewerBaseUrl: process.env.ATLAS_VIEWER_BASE_URL ?? 'http://localhost:4173',
+  viewerBaseUrl: process.env.ATLAS_VIEWER_BASE_URL ?? 'http://localhost:4174',
   apiBaseUrl: process.env.ATLAS_API_BASE_URL ?? `http://localhost:${PORT}/api`,
   // The one place the S3_* variables are read. Null when they are unset, which
   // the upload routes report as "storage is not configured" with the missing
-  // variable names — the ordinary state on a developer machine, since MinIO
-  // exists only in docker-compose.yml.
+  // variable names — the ordinary state on a developer machine, since the
+  // store exists only in docker-compose.yml.
   objectStore: objectStoreFromEnv()
 };
 

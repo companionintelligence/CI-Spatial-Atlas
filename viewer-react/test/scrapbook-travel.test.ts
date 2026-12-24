@@ -17,8 +17,8 @@ const b: AtlasMemory = {
 const render = (entries: AtlasMemory[], props: Partial<ComponentProps<typeof ScrapbookDrawer>> = {}) =>
   renderToStaticMarkup(createElement(ScrapbookDrawer, {
     open: true, entries, travel: travelLegs(entries), onTravelMode: noop,
-    title: '', visibility: 'private', canSave: true, canClear: true, saveState: { s: 'idle' },
-    onClose: noop, onTitle: noop, onVisibility: noop, onRemove: noop, onClear: noop,
+    title: '', canSave: true, canClear: true, saveState: { s: 'idle' },
+    onClose: noop, onTitle: noop, onRemove: noop, onClear: noop,
     onCurate: noop, onPlay: noop, onSave: noop, onDownload: noop, ...props,
   }));
 

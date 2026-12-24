@@ -1,28 +1,48 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  awaitHistoryGrant, beginHistoryGrant, forgetHistoryGrant, hasHistoryGrant, type HistoryDeviceCode,
+  awaitHistoryGrant, beginHistoryGrant, cancelHistoryApproval, hasHistoryGrant, pendingHistoryApproval,
+  type HistoryDeviceCode,
 } from '../auth/historyGrant.js';
+import { endMemoryConnection, nativeMemoryUrl } from '../memory/auth.js';
+import { isNativeShell } from '../native/bridge.js';
+import { closeInAppBrowser, openInAppBrowser } from '../native/inAppBrowser.js';
+import { keyLeft, type StillListed } from '../story/disconnectMemory.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
 import { pendingMemoryUrl } from '../story/rememberedMemory.js';
+import { DisconnectMemory, StillListedDialog } from './DisconnectMemory.js';
 import { historyConnectHref } from './memoryConnectHref.js';
 import { ClockIcon, LockIcon } from './icons.js';
 import './MemoryConnection.css';
 
-type Step = 'ready' | 'request' | 'approval' | 'loading' | 'expired' | 'failed';
+type Step = 'ready' | 'request' | 'approval' | 'not saved' | 'loading' | 'expired' | 'failed';
 
-/** Portal issues one short-lived code per explicit request. No timer, opener
- * or navigation may keep using the previous code after cancellation. */
-export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) {
-  const [step, setStep] = useState<Step>('ready');
-  const [code, setCode] = useState<HistoryDeviceCode | null>(null);
+// useStory resolves the approved server exactly once, on load. The origin
+// can never come from a pasted address or a previously remembered URL.
+const loadApproved = () => window.location.assign(historyConnectHref(window.location.href));
+
+/**
+ * Portal issues one short-lived code per explicit request. Closing this view keeps the code, and
+ * opening it again carries on with it. Cancel drops it: no timer, opener or navigation may keep
+ * using it after that.
+ */
+export function HistoryGrantConnect({ renewal = false, onClose }: { renewal?: boolean; onClose?: () => void }) {
+  const [code, setCode] = useState<HistoryDeviceCode | null>(pendingHistoryApproval);
+  const [step, setStep] = useState<Step>(code ? 'approval' : 'ready');
   const [networkRetry, setNetworkRetry] = useState(false);
   const [error, setError] = useState('');
   const [seconds, setSeconds] = useState(0);
+  /** Whether the approval page opens over the app. Until that fails, the phone apps are taken to have that. */
+  const [inApp, setInApp] = useState(isNativeShell);
+  const [left, setLeft] = useState<StillListed | null>(null);
   const controller = useRef<AbortController | null>(null);
   const approvalLink = useRef<HTMLAnchorElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    if (code) void attempt((signal) => follow(code, signal));
+    return () => controller.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (step !== 'approval' || !code) {
@@ -40,6 +60,7 @@ export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) 
         setCode(null);
       } else setSeconds(remaining);
     };
+    update();
     // A mobile browser often freezes the timer while Portal is in front.
     const timer = window.setInterval(update, 1000);
     document.addEventListener('visibilitychange', update);
@@ -49,94 +70,120 @@ export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) 
     };
   }, [code, step]);
 
-  const openHistory = () => {
-    setStep('loading');
-    pendingMemoryUrl(null);
-    clearLocalHandoff();
-    // useStory resolves the approved server exactly once, on load. The origin
-    // can never come from a pasted address or a previously remembered URL.
-    window.location.assign(historyConnectHref(window.location.href));
-  };
-
-  const disconnect = () => {
-    if (!forgetHistoryGrant()) {
-      setError('Atlas couldn’t disconnect this tab. Check the browser’s storage settings.');
-      setStep('failed');
-      return;
-    }
-    pendingMemoryUrl(null);
-    clearLocalHandoff();
-    window.location.replace(historyConnectHref(window.location.href));
-  };
-
-  const start = async () => {
+  /** Run one approval in place of the last one, and show why it failed unless it was called off. */
+  const attempt = async (run: (signal: AbortSignal) => Promise<void>) => {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    const { signal } = current;
+    try {
+      await run(current.signal);
+    } catch (caught) {
+      if (current.signal.aborted) return;
+      const message = caught instanceof Error ? caught.message : 'Companion approval failed.';
+      setCode(null);
+      setError(message);
+      setStep(message.includes('expired') ? 'expired' : 'failed');
+    }
+  };
+
+  const openHistory = async () => {
+    setStep('loading');
+    pendingMemoryUrl(null);
+    // On a phone a saved password sign-in opens first, so the approval takes its place.
+    const replaced = nativeMemoryUrl();
+    const ended = !replaced || await endMemoryConnection();
+    await clearLocalHandoff();
+    if (ended) loadApproved();
+    else setLeft(keyLeft(replaced));
+  };
+
+  const follow = async (pending: HistoryDeviceCode, signal: AbortSignal) => {
+    const saved = await awaitHistoryGrant(pending, signal, fetch, setNetworkRetry);
+    void closeInAppBrowser();
+    if (signal.aborted) return;
+    setCode(null);
+    if (saved) await openHistory();
+    else setStep('not saved');
+  };
+
+  const showApproval = async (url: string) => {
+    if (inApp) setInApp(await openInAppBrowser(url));
+    // Open the prefilled page when the browser still counts this as a
+    // user gesture. The same link stays available if a popup is blocked.
+    else if (navigator.userActivation?.isActive) {
+      try { window.open(url, '_blank', 'noopener,noreferrer'); }
+      catch { /* The person can still follow the approval link below. */ }
+    }
+  };
+
+  const start = () => attempt(async (signal) => {
     setStep('request');
     setError('');
     setCode(null);
     setNetworkRetry(false);
     const timeout = window.setTimeout(() => {
       if (signal.aborted) return;
-      current.abort();
+      controller.current?.abort();
       setError('Companion took too long to respond. Check your connection and try again.');
       setStep('failed');
     }, 20_000);
     try {
       const pending = await beginHistoryGrant(fetch, signal);
       window.clearTimeout(timeout);
-      if (signal.aborted) return;
-      setSeconds(Math.ceil((pending.expiresAt - Date.now()) / 1000));
       setCode(pending);
       setStep('approval');
-      // Open the prefilled page when the browser still counts this as a
-      // user gesture. The same link stays available if a popup is blocked.
-      if (navigator.userActivation?.isActive) {
-        try { window.open(pending.verificationUrl, '_blank', 'noopener,noreferrer'); }
-        catch { /* The person can still follow the approval link below. */ }
-      }
-      await awaitHistoryGrant(pending, signal, fetch, setNetworkRetry);
-      if (!signal.aborted) openHistory();
-    } catch (caught) {
-      if (signal.aborted) return;
-      const message = caught instanceof Error ? caught.message : 'Companion approval failed.';
-      setCode(null);
-      setError(message);
-      setStep(message.includes('expired') ? 'expired' : 'failed');
+      void showApproval(pending.verificationUrl);
+      await follow(pending, signal);
     } finally {
       window.clearTimeout(timeout);
     }
-  };
+  });
 
   const cancel = () => {
     controller.current?.abort();
+    cancelHistoryApproval();
     setCode(null);
     setStep('ready');
     requestAnimationFrame(() => primary.current?.focus());
   };
 
+  const openApproved = (
+    <button className="mc-primary" type="button" onClick={() => void attempt(openHistory)}>Open my memories</button>
+  );
+
   if (step === 'request' || step === 'loading') return (
     <div className="mc-flow">
-      <p role="status">{step === 'request' ? 'Requesting a secure code…' : 'Approved. Loading your memories…'}</p>
+      <p role="status">{step === 'request' ? 'Getting a code from Companion…' : 'Opening your memories…'}</p>
       {step === 'request' && <button className="mc-secondary" type="button" onClick={cancel}>Cancel</button>}
+      {left && <StillListedDialog title="Connected" replaced left={left} onDone={loadApproved}/>}
+    </div>
+  );
+
+  if (step === 'not saved') return (
+    <div className="mc-flow">
+      <p role="status">You are connected, but this device could not save the approval. You will need to approve Atlas again next time.</p>
+      {openApproved}
     </div>
   );
 
   if (step === 'approval' && code) return (
     <section className="mc-flow" aria-label="Companion history approval">
-      <p>Match the code, pick your Memory and choose <b>Connect this device</b>. Then return to Atlas.</p>
+      <p>Check that the code matches, pick your Memory and choose <b>Connect this device</b>.</p>
       <div className="mc-code">
         <strong>{code.userCode}</strong>
         <span role="timer"><ClockIcon aria-hidden="true"/> {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} left</span>
       </div>
-      <a ref={approvalLink} className="mc-primary" href={code.verificationUrl} target="_blank" rel="noopener noreferrer">
-        Open Companion approval <span aria-hidden="true">↗</span>
+      <a ref={approvalLink} className="mc-primary" href={code.verificationUrl} target="_blank" rel="noopener noreferrer"
+        onClick={event => {
+          if (!inApp) return;
+          event.preventDefault();
+          void showApproval(code.verificationUrl);
+        }}>
+        Open Companion approval {!inApp && <span aria-hidden="true">↗</span>}
       </a>
       <p className="mc-muted" role="status">{networkRetry
         ? 'Connection interrupted. Atlas will keep checking this code.'
-        : 'Waiting for approval. Leave this tab open.'}</p>
+        : 'Waiting for approval. Come back to Atlas when you have approved it.'}</p>
       <div className="mc-row">
         <button type="button" onClick={cancel}>Cancel</button>
         <button type="button" onClick={() => void start()}>Get a new code</button>
@@ -144,25 +191,32 @@ export function HistoryGrantConnect({ renewal = false }: { renewal?: boolean }) 
     </section>
   );
 
-  const canResume = !renewal && step === 'ready' && hasHistoryGrant();
+  const approved = !renewal && hasHistoryGrant();
+  const first = step === 'ready' && !renewal && !approved;
   return (
     <section className="mc-flow" aria-label="Companion history approval">
-      {step === 'ready' && !renewal && <>
-        <p>{canResume ? 'This tab already has approval. Resume your Memory or choose a different one in Companion.'
-          : 'See your photos and places on the globe. Choose one Memory in Companion, then return to Atlas.'}</p>
-        <p className="mc-muted mc-privacy"><LockIcon aria-hidden="true"/>Read-only access in this tab. Your messages stay private.</p>
-      </>}
+      {first && <p>
+        Companion Memory keeps your photos, messages, calendars and places in one private timeline, on a computer
+        you own. Connect it to see them on the globe. Atlas works without it.
+      </p>}
+      {step === 'ready' && approved && <p>Atlas has your approval. Open your memories, or choose another Memory in Companion.</p>}
+      {step === 'ready' && !renewal && <p className="mc-muted mc-privacy"><LockIcon aria-hidden="true"/>
+        Read-only access{isNativeShell() ? '' : ', for this tab'}. Your messages stay private.</p>}
       {step === 'expired' && <p role="alert">This code expired. Get a new code and close the old approval page.</p>}
       {step === 'failed' && <p role="alert">{error}</p>}
-      {canResume && <button className="mc-primary" type="button" onClick={openHistory}>Resume approved Memory</button>}
-      <button ref={primary} className={canResume ? 'mc-secondary' : 'mc-primary'} type="button" onClick={() => void start()}>
+      {approved && openApproved}
+      <button ref={primary} className={approved ? 'mc-secondary' : 'mc-primary'} type="button" onClick={() => void start()}>
         {step === 'failed' || step === 'expired' ? 'Get a new code' : renewal ? 'Renew approval' :
-          canResume ? 'Choose another Memory' : 'Connect with Companion'}
+          approved ? 'Choose another Memory' : 'Connect with Companion'}
       </button>
-      {step === 'ready' && !renewal && <p className="mc-notice">Opens Companion in a new tab.</p>}
-      {renewal && hasHistoryGrant() && <button className="mc-secondary" type="button" onClick={disconnect}>Disconnect this tab</button>}
-      {step === 'failed' && window.location.origin !== 'https://atlas.ci.computer' &&
-        <a className="mc-secondary" href="https://atlas.ci.computer/" target="_blank" rel="noopener noreferrer">Open hosted Atlas ↗</a>}
+      {first && <p className="mc-notice">You approve this in your Companion account{isNativeShell() ? '' : ', in a new tab'}.</p>}
+      {approved && <DisconnectMemory/>}
+      {first && <div className="mc-row">
+        {onClose && <button type="button" onClick={onClose}>Not now</button>}
+        <a href="https://ci.computer/memory" target="_blank" rel="noopener noreferrer">
+          Get Companion Memory <span aria-hidden="true">↗</span>
+        </a>
+      </div>}
     </section>
   );
 }

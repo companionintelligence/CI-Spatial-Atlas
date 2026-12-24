@@ -9,7 +9,7 @@
   --deck-hairline: var(--atlas-line);
   position: absolute;
   grid-area: stage;
-  inset: auto 26px var(--atlas-deck-bottom, 24px);
+  inset: auto calc(26px + var(--atlas-inset-right)) var(--atlas-deck-bottom, 24px) calc(26px + var(--atlas-inset-left));
   z-index: var(--z-panel);
   box-sizing: border-box;
   height: var(--atlas-deck-height);
@@ -129,7 +129,12 @@
   width: 100%;
   opacity: 0;
 }
+/* The label above is what shows. The list stays clear when there is nothing to play. */
+.time-rate select:disabled { opacity: 0; }
+.time-rate:has(:disabled) { opacity: .46; }
 .time-rate svg { width: 14px; color: var(--deck-muted); }
+.time-rate .time-way { color: inherit; }
+.time-rate .time-way.is-back { transform: scaleX(-1); }
 .time-deck .time-sun {
   grid-area: light;
   color: var(--deck-muted);
@@ -145,7 +150,7 @@
 
 /* The ruler stays in UTC when crossing time zones. Its handle, ink dots and
    density marks share one scale, from the first instant to the last. */
-.time-still { grid-area: ruler; text-align: center; font-size: 13px; color: var(--deck-muted); }
+.time-still { grid-area: ruler; text-align: center; text-wrap: balance; font-size: 13px; color: var(--deck-muted); }
 .time-ruler {
   grid-area: ruler;
   position: relative;
@@ -220,8 +225,6 @@
   left: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  width: min(392px, 100%);
-  max-height: calc(100dvh - var(--atlas-deck-height) - var(--atlas-deck-bottom, 24px) - 78px);
   box-shadow: 0 8px 28px rgb(6 9 16 / 35%);
   border: 1px solid var(--deck-hairline);
   border-radius: 16px;
@@ -267,7 +270,7 @@
 @media (max-width: 760px) {
   .atlas-app { --atlas-deck-height: 96px; }
   .atlas-timemachine.time-deck {
-    inset-inline: 18px;
+    inset-inline: calc(18px + var(--atlas-inset-left)) calc(18px + var(--atlas-inset-right));
     bottom: var(--atlas-deck-bottom, calc(60px + env(safe-area-inset-bottom, 0px)));
     gap: 0;
     grid-template-areas: "date date transport" "rate ruler light";
@@ -294,7 +297,7 @@
 @media (max-width: 345px) {
   .time-deck .time-date { padding: 0; width: 100px; }
   .time-date .time-chevron { width: 10px; }
-  .time-transport button { width: 52px; font-size: 10.5px; }
+  .time-transport button { width: 52px; font-size: 11px; }
   .time-stamp { font-size: 11px; }
   .time-stamp strong { font-size: 12px; }
   .time-rate { font-size: 11.5px; }
@@ -320,7 +323,8 @@
 .time-deck .jump-days button { width: 44px; padding: 0; align-items: center; justify-content: center; }
 .jump-days strong { font-size: 13px; }
 .time-deck .time-jump-stops { margin-top: 3px; padding-top: 3px; }
-.jump-list { position: relative; max-height: min(25dvh, 214px); overflow-y: auto; overscroll-behavior: contain; }
+/* The rows are wider than their text on both sides, and a list that scrolls cuts off what is outside it. */
+.jump-list { position: relative; margin-inline: -8px; padding-inline: 8px; max-height: min(25dvh, 214px); overflow-y: auto; overscroll-behavior: contain; }
 .jump-list button[aria-current=true] { background: var(--tint); color: var(--primary); }
 .jump-list time { max-width: 100%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .time-jump p { font-size: 12px; color: var(--muted-foreground); }

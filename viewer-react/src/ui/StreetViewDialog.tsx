@@ -9,6 +9,7 @@ export interface StreetPlace {
   title: string;
   place?: string;
   whenDate?: string;
+  undated?: boolean;
 }
 
 export function ExternalArrow() {
@@ -79,13 +80,13 @@ export function StreetViewDialog({ memory, panorama, dismiss, resume }: {
         <div className="street-frame">
           <div className="street-loading" role="status">
             <strong>Explore this spot in Google Maps</strong>
-            <span>Street View is not configured in this viewer. Open Maps to look for a nearby panorama.</span>
+            <span>Google Maps opens in your browser and looks for a panorama near here. Atlas gives it only the location.</span>
           </div>
         </div>
       )}
       <footer>
         {embedded && <div className="street-coverage">
-          <span>{memory.whenDate ? `Memory · ${memory.whenDate} · Imagery date may differ` : 'Google Maps · Current coverage'}</span>
+          <span>{memory.whenDate && !memory.undated ? `Memory · ${memory.whenDate} · Imagery date may differ` : 'Google Maps · Current coverage'}</span>
           <button type="button" onClick={() => { setWide(value => !value); setAttempt(value => value + 1); }}>
             {wide ? 'Return to this spot' : 'Search within 1 km'}
           </button>

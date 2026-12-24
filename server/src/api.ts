@@ -14,6 +14,7 @@
  *      `anonymous`.
  *   2. `canRead` / `canWrite` — per-story ownership, checked inside the handler
  *      against `access.oidcSubject`. Reaching a story you don't own is a 403.
+ *      What a reader who is not the owner sees of it is decided in `story-view.ts`.
  *
  * Media upload lives in `media.ts` and is registered here (`registerMediaRoutes`)
  * so the `authenticated` preHandler below is the *same function* guarding it —
@@ -23,9 +24,9 @@
  *
  * Only `GET /healthz`, `GET /api/public/stories/:id` and `GET /api/media/o/*`
  * are unauthenticated; `GET /api/stories` and `GET /api/stories/:id` are
- * reachable anonymously but return only what `canRead` allows
- * (public/unlisted), which is what lets the viewer load a shared story without
- * a token.
+ * reachable anonymously too. The first lists only public stories to a stranger
+ * (`canList`). The second also opens an unlisted one (`canRead`), which is what
+ * lets the viewer load a shared story without a token.
  *
  * Cross-origin access is a third, separate question and lives in `cors.ts`. The
  * viewer is never same-origin with this API in any configuration this repo
@@ -41,14 +42,18 @@ import {
   CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, CORS_METHODS,
   corsOriginCheck, corsPolicyFromEnv, type CorsPolicy,
 } from './cors.js';
-import { composeScenes } from './compose.js';
-import type { SuiteConnectors } from './connectors.js';
+import { composed, framed } from './compose.js';
+import { eraseAccount, eraseStory } from './erase.js';
 import { registerMediaRoutes } from './media.js';
 import { objectStoreConfigFromEnv, uploadLimitsFromEnv, type ObjectStore, type UploadLimits } from './object-store.js';
 import { exchangeAuthorizationCode, type TokenExchangeEnv } from './oidc-exchange.js';
 import { ingest, reconstruct } from './pipeline.js';
+import { publishStory, type PublishDeps } from './publish.js';
+import { ignoredIn, isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, parseText } from './request-bodies.js';
 import type { Scene } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
+import { listStoriesFor, storyFor } from './story-view.js';
+import { VERSION } from './version.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -56,11 +61,8 @@ declare module 'fastify' {
   }
 }
 
-export interface ApiDeps {
+export interface ApiDeps extends PublishDeps {
   store: StoryStore & JobStore;
-  connectors: SuiteConnectors;
-  viewerBaseUrl: string;
-  apiBaseUrl: string;
   /**
    * Where uploaded media is stored, or null when this deployment has none.
    *
@@ -96,7 +98,7 @@ async function authenticated(req: FastifyRequest, reply: FastifyReply): Promise<
 }
 
 export function buildApi(deps: ApiDeps): FastifyInstance {
-  const { store, connectors, viewerBaseUrl, apiBaseUrl } = deps;
+  const { store, apiBaseUrl, objectStore = null } = deps;
   const app = Fastify({ logger: deps.logger ?? true });
 
   // Registered before anything else so a preflight is answered even for a route
@@ -137,7 +139,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     return story;
   }
 
-  app.get('/healthz', async () => ({ ok: true, service: 'companion-atlas', version: '0.3.4' }));
+  app.get('/healthz', async () => ({ ok: true, service: 'companion-atlas', version: VERSION }));
 
   // ── Browser sign-in: the Portal's code is redeemed here, not in the page ──
   // The same exchange the Worker runs (oidc-exchange.ts), for the local Fastify server.
@@ -156,7 +158,7 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
   registerMediaRoutes(
     app,
     {
-      objectStore: deps.objectStore ?? null,
+      objectStore,
       limits: deps.uploadLimits ?? uploadLimitsFromEnv(),
       apiBaseUrl,
       storageReason: storageConfig.configured ? undefined : storageConfig.reason,
@@ -171,29 +173,26 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     if (!canRead(story.access?.visibility, story.access?.oidcSubject, req.auth)) {
       return reply.code(403).send({ error: 'forbidden' });
     }
-    return story;
+    return storyFor(req.auth, story);
   });
 
   // ── Authenticated story CRUD ─────────────────────────────────────────────
-  app.get('/api/stories', async (req) => {
-    const stories = await store.listStories();
-    return stories
-      .filter((s) => canRead(s.access?.visibility, s.access?.oidcSubject, req.auth))
-      .map((s) => ({ id: s.id, title: s.title, scenes: s.scenes.length, updatedAt: s.updatedAt }));
-  });
+  app.get<{ Querystring: { after?: string } }>('/api/stories', async (req) =>
+    listStoriesFor(req.auth, store, req.query.after),
+  );
 
-  app.post<{ Body: { title: string; description?: string } }>(
+  app.post<{ Body: unknown }>(
     '/api/stories',
     { preHandler: authenticated },
     async (req, reply) => {
-      if (!req.body?.title) return reply.code(400).send({ error: 'title_required' });
+      if (!isCreateStoryBody(req.body)) return reply.code(400).send({ error: 'invalid_body' });
       const story = await store.createStory({
         title: req.body.title,
         description: req.body.description,
         author: req.auth.subject,
         access: { visibility: 'private', oidcSubject: req.auth.subject }
       });
-      return reply.code(201).send(story);
+      return reply.code(201).send({ ...story, ...ignoredIn('story', req.body) });
     }
   );
 
@@ -203,54 +202,83 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     if (!canRead(story.access?.visibility, story.access?.oidcSubject, req.auth)) {
       return reply.code(403).send({ error: 'forbidden' });
     }
-    return story;
+    return storyFor(req.auth, story);
   });
+
+  /** Run a deletion and answer 204, or 502 when the uploads could not be reached.
+   *  Nothing is lost then: files go first, so the same call finishes it later. */
+  async function erased(req: FastifyRequest, reply: FastifyReply, erase: () => Promise<void>) {
+    try {
+      await erase();
+    } catch (err) {
+      req.log.error({ err }, 'delete failed');
+      return reply.code(502).send({
+        error: 'storage_unavailable',
+        message: 'Not everything could be deleted just now. Please try again in a moment.',
+      });
+    }
+    return reply.code(204).send();
+  }
 
   app.delete<{ Params: { id: string } }>(
     '/api/stories/:id',
     { preHandler: authenticated },
     async (req, reply) => {
-      if (!(await writableStory(req.params.id, req, reply))) return reply;
-      const ok = await store.deleteStory(req.params.id);
-      return reply.code(ok ? 204 : 404).send();
+      const story = await writableStory(req.params.id, req, reply);
+      if (!story) return reply;
+      return erased(req, reply, () => eraseStory(store, objectStore, story));
     }
   );
 
-  app.post<{ Params: { id: string }; Body: { sources: string[]; reconstruct?: string; defaultLocation?: { lat: number; lon: number } } }>(
+  // Everything this server keeps for the caller: their stories, jobs and uploads.
+  app.delete('/api/account', { preHandler: authenticated }, async (req, reply) =>
+    erased(req, reply, () => eraseAccount(store, objectStore, req.auth.subject)),
+  );
+
+  app.post<{ Params: { id: string }; Body: unknown }>(
     '/api/stories/:id/media',
     { preHandler: authenticated },
     async (req, reply) => {
       if (!(await writableStory(req.params.id, req, reply))) return reply;
-      const { media } = await ingest({ sources: req.body.sources, hints: { defaultLocation: req.body.defaultLocation } });
-      for (const m of media) await store.addMedia(req.params.id, m);
+      const { body } = req;
+      if (!isAddMediaBody(body)) return reply.code(400).send({ error: 'invalid_body' });
+      const { media } = await ingest({ sources: body.sources, hints: { defaultLocation: body.defaultLocation } });
+      if (!(await store.addMedia(req.params.id, media))) return reply.code(404).send({ error: 'not_found' });
       let job: string | undefined;
-      if (req.body.reconstruct && req.body.reconstruct !== 'none') {
+      if (body.reconstruct && body.reconstruct !== 'none') {
         const j = await reconstruct(
-          { mediaIds: media.map((m) => m.id), backend: req.body.reconstruct as 'photogrammetry' | 'gaussian-splat' | 'auto' },
+          {
+            storyId: req.params.id,
+            mediaIds: media.map((m) => m.id),
+            backend: body.reconstruct as 'photogrammetry' | 'gaussian-splat' | 'auto',
+          },
           store
         );
         job = j.id;
       }
-      return reply.code(201).send({ mediaIds: media.map((m) => m.id), reconstructJob: job });
+      return reply.code(201).send({ mediaIds: media.map((m) => m.id), reconstructJob: job, ...ignoredIn('media', body) });
     }
   );
 
-  app.post<{ Params: { id: string }; Body: Partial<Scene> & { title: string } }>(
+  app.post<{ Params: { id: string }; Body: unknown }>(
     '/api/stories/:id/scenes',
     { preHandler: authenticated },
     async (req, reply) => {
-      if (!(await writableStory(req.params.id, req, reply))) return reply;
+      const story = await writableStory(req.params.id, req, reply);
+      if (!story) return reply;
+      const { body } = req;
+      if (!isAddSceneBody(body)) return reply.code(400).send({ error: 'invalid_body' });
       const scene: Scene = {
-        id: `scene_${Date.now()}`,
-        title: req.body.title,
-        narrative: req.body.narrative,
-        time: req.body.time,
-        camera: req.body.camera,
-        mediaIds: req.body.mediaIds,
-        transition: req.body.transition ?? { kind: 'fly', durationMs: 1800 }
+        id: `scene_${crypto.randomUUID()}`,
+        title: body.title,
+        narrative: body.narrative,
+        time: body.time,
+        camera: body.camera,
+        mediaIds: body.mediaIds,
+        transition: body.transition ?? { kind: 'fly', durationMs: 1800 }
       };
-      const added = await store.addScene(req.params.id, scene);
-      return added ? reply.code(201).send(added) : reply.code(404).send({ error: 'not_found' });
+      const added = await store.addScene(req.params.id, framed(scene, story.media));
+      return added ? reply.code(201).send({ ...added, ...ignoredIn('scene', body) }) : reply.code(404).send({ error: 'not_found' });
     }
   );
 
@@ -258,36 +286,21 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     '/api/stories/:id/compose',
     { preHandler: authenticated },
     async (req, reply) => {
-      const story = await writableStory(req.params.id, req, reply);
-      if (!story) return reply;
-      const scenes = composeScenes(story.scenes, story.media);
-      const updated = await store.updateStory(req.params.id, { scenes });
-      return updated;
+      if (!await writableStory(req.params.id, req, reply)) return reply;
+      const updated = await store.updateStory(req.params.id, composed);
+      return updated ?? reply.code(404).send({ error: 'not_found' });
     }
   );
 
-  app.post<{ Params: { id: string }; Body: { visibility?: 'private' | 'unlisted' | 'public'; notify?: string } }>(
+  app.post<{ Params: { id: string }; Body: unknown }>(
     '/api/stories/:id/publish',
     { preHandler: authenticated },
     async (req, reply) => {
-      const existing = await writableStory(req.params.id, req, reply);
-      if (!existing) return reply;
-      // Keep the original owner. Writing `req.auth.subject` unconditionally let
-      // a `*`-scoped caller take ownership of somebody else's story by
-      // publishing it; only an ownerless story adopts the publisher.
-      const story = await store.updateStory(req.params.id, {
-        access: {
-          visibility: req.body.visibility ?? 'unlisted',
-          oidcSubject: existing.access?.oidcSubject ?? req.auth.subject
-        }
-      });
-      if (!story) return reply.code(404).send({ error: 'not_found' });
-      const storyJsonUrl = `${apiBaseUrl}/public/stories/${story.id}`;
-      const viewerUrl = `${viewerBaseUrl}/?story=${encodeURIComponent(storyJsonUrl)}`;
-      await connectors.memory.saveStory(story.id, viewerUrl, req.auth.token);
-      await connectors.openclaw.notifyStoryReady(story.id, viewerUrl);
-      if (req.body.notify) await connectors.hermes.deliver(viewerUrl, req.body.notify);
-      return { viewerUrl, storyJsonUrl };
+      const story = await writableStory(req.params.id, req, reply);
+      if (!story) return reply;
+      const body = typeof req.body === 'string' ? parseText(req.body) : req.body;
+      if (!isPublishBody(body)) return reply.code(400).send({ error: 'invalid_body' });
+      return (await publishStory(deps, story, body, req.auth)) ?? reply.code(404).send({ error: 'not_found' });
     }
   );
 

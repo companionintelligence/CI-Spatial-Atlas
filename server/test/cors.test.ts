@@ -124,6 +124,26 @@ describe('the policy read from the environment', () => {
     expect(res.headers['access-control-allow-origin']).toBe(VIEWER);
   });
 
+  // The iOS shell loads from capacitor://localhost and the macOS and Linux desktop shell from
+  // tauri://localhost. `new URL(...).origin` is the string "null" for both.
+  it.each(['capacitor://localhost', 'tauri://localhost'])('keeps the app origin %s as a browser sends it', async (origin) => {
+    const policy = corsPolicyFromEnv({ ATLAS_CORS_ORIGINS: `${VIEWER},${origin}/` });
+    expect(policy.origins).toEqual([VIEWER, origin]);
+    const res = await preflight(policy.origins, origin);
+    expect(res.headers['access-control-allow-origin']).toBe(origin);
+  });
+
+  it.each(['capacitor://localhost', 'tauri://localhost', 'null', 'file:///srv/atlas'])(
+    'never opens the API to an opaque origin because %s was listed',
+    async (listed) => {
+      // A sandboxed frame on any site sends `Origin: null`.
+      const policy = corsPolicyFromEnv({ ATLAS_CORS_ORIGINS: `${VIEWER},${listed}` });
+      expect(policy.origins).not.toContain('null');
+      const res = await preflight(policy.origins, 'null');
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    },
+  );
+
   it('cannot become a wildcard by omission — only by spelling one', () => {
     expect(corsPolicyFromEnv({}).origins).not.toContain('*');
     expect(corsPolicyFromEnv({ ATLAS_CORS_ORIGINS: '*' }).origins).toEqual(['*']);

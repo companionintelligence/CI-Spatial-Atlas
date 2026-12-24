@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Companion Atlas",
-  "version": "0.3.4",
-  "identifier": "computer.ci.atlas",
+  "version": "1.0.0",
+  "identifier": "com.companionintelligence.atlas",
   "build": {
     "beforeDevCommand": "cd ../.. && npm run dev -w @companion-atlas/viewer-react",
     "devUrl": "http://127.0.0.1:4174",
-    "beforeBuildCommand": "cd ../.. && npm run build -w @companion-atlas/viewer-react",
+    "beforeBuildCommand": "node scripts/build-viewer.mjs",
     "frontendDist": "../../dist"
   },
   "app": {
@@ -14,12 +14,13 @@
       {
         "label": "main",
         "title": "Companion Atlas",
-        "width": 1440,
-        "height": 960,
-        "minWidth": 960,
-        "minHeight": 640,
+        "width": 1280,
+        "height": 660,
+        "minWidth": 800,
+        "minHeight": 520,
         "resizable": true,
         "center": true,
+        "preventOverflow": true,
         "dragDropEnabled": false,
         "create": false
       }
@@ -28,7 +29,7 @@
       "capabilities": [
         "default"
       ],
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; media-src 'self' blob: data: https:; worker-src 'self' blob:; connect-src 'self' https: wss: http://localhost:* ws://localhost:* blob:",
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: https:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost blob: https: http://127.0.0.1:11434; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
       "dangerousDisableAssetCspModification": [
         "style-src"
       ]
@@ -44,25 +45,72 @@
       "deb",
       "rpm"
     ],
-    "category": "Education",
+    "category": "Travel",
     "shortDescription": "Explore your memories on a 3D globe",
+    "longDescription": "Companion Atlas places memories on a 3D globe. Photos, videos and notes appear where they happened, and a time scrubber moves through them in order.\n\nBuild a scrapbook of places and stories, open KML, KMZ, GPX and GeoJSON files, and present scenes as a guided journey.",
     "publisher": "Companion Intelligence",
+    "homepage": "https://ci.computer",
     "copyright": "Copyright LifeScope INC, DBA Companion Intelligence",
     "license": "PolyForm-Noncommercial-1.0.0",
     "resources": {
       "notices/LICENSE.md": "licenses/LICENSE.md",
       "notices/THIRD-PARTY-NOTICES.txt": "licenses/THIRD-PARTY-NOTICES.txt"
     },
+    "fileAssociations": [
+      {
+        "ext": [
+          "kml"
+        ],
+        "name": "KML map",
+        "description": "KML map",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/vnd.google-earth.kml+xml"
+      },
+      {
+        "ext": [
+          "kmz"
+        ],
+        "name": "KMZ map",
+        "description": "KMZ map",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/vnd.google-earth.kmz"
+      },
+      {
+        "ext": [
+          "gpx"
+        ],
+        "name": "GPX track",
+        "description": "GPX track",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/gpx+xml"
+      },
+      {
+        "ext": [
+          "geojson"
+        ],
+        "name": "GeoJSON map",
+        "description": "GeoJSON map",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/geo+json"
+      }
+    ],
     "macOS": {
-      "minimumSystemVersion": "12.0",
+      "minimumSystemVersion": "13.3",
       "signingIdentity": "-"
     },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.icns",
+      "icons/macos/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "allowDowngrades": false
+    }
   }
 }

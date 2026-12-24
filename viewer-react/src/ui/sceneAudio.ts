@@ -41,6 +41,7 @@ export interface AudioElementLike {
   currentTime: number;
   play(): Promise<void> | void;
   pause(): void;
+  addEventListener?(type: 'ended', listener: () => void): void;
 }
 
 export interface SceneAudioController {
@@ -58,6 +59,16 @@ export interface SceneAudioController {
   pause(): void;
   /** Whether the *next* scene should try to play on its own. */
   autoplayArmed(): boolean;
+}
+
+/** Pause a recording while the page is out of sight. The play button starts it again. */
+export function pauseWhenHidden(
+  audio: Pick<SceneAudioController, 'state' | 'pause'>,
+  page: Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'> = document,
+): () => void {
+  const changed = () => { if (page.hidden && audio.state().status === 'playing') audio.pause(); };
+  page.addEventListener('visibilitychange', changed);
+  return () => page.removeEventListener('visibilitychange', changed);
 }
 
 export interface SceneAudioOptions {
@@ -161,6 +172,8 @@ export function createSceneAudio(opts: SceneAudioOptions = {}): SceneAudioContro
         set({ url: next, status: 'error' });
         return;
       }
+      const now = el;
+      now.addEventListener?.('ended', () => { if (el === now) set({ status: 'idle' }); });
       set({ url: next, status: armed ? 'idle' : 'paused' });
       if (armed) attempt();
     },

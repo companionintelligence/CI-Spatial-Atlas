@@ -144,10 +144,23 @@ export function MediaUploadSection({
   return (
     <section className="io-section">
       <h3>{heading}</h3>
-      {upload.available && <p className="io-hint">{hint}</p>}
+      {upload.available && (
+        <>
+          <p className="io-hint">{hint}</p>
+          <p className="io-hint">
+            Atlas takes hidden details, such as the place and the camera, out of a photo before it goes. A video keeps them.
+          </p>
+        </>
+      )}
 
       {!upload.available && upload.reason && (
-        <p className="io-upload-status" role="status">{upload.reason}</p>
+        <div className="io-upload-status" role="status">
+          Photos and videos can’t be added here.
+          <details>
+            <summary>Why, for the person who runs this server</summary>
+            {upload.reason}
+          </details>
+        </div>
       )}
 
       {/* Opened by the button below; see the same input in InteropPanel. Out of
@@ -164,13 +177,13 @@ export function MediaUploadSection({
         onChange={(e) => void take(e.target.files)}
       />
       <div className="io-actions">
-        <button
+        {!upload.reason && <button
           className="atlas-btn primary"
           disabled={!upload.available || busy}
           onClick={() => input.current?.click()}
         >
           <UploadIcon />{busy ? 'Uploading…' : 'Choose a file'}
-        </button>
+        </button>}
         {state.phase === 'uploading' && (
           <button className="atlas-btn" onClick={upload.cancel}>Cancel</button>
         )}

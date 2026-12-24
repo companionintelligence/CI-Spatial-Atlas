@@ -8,10 +8,11 @@
  * that stop a superseded run from writing over a newer one.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Story } from '@companion-atlas/story';
+import { storyEntities, type Story } from '@companion-atlas/story';
 import type { MemorySource } from '../memory/client.js';
 import type { MemoryImport, MemoryImportProgress } from '../memory/import.js';
 import type { MemoryExportProgress, MemoryExportResult } from '../memory/export.js';
+import type { ImportedFile } from './importFile.js';
 import {
   EMPTY_MEMORY_FILTER,
   exportStoryWithReport,
@@ -47,6 +48,10 @@ export interface UseMemoryTransferOptions {
    *  legitimately turned out to be empty, so the caller can still swap the
    *  story and see the honest "nothing here" state rather than the old one. */
   onImported?: (result: MemoryImport) => void;
+  /** The opened files, which are part of the story that is exported. */
+  files?: readonly ImportedFile[];
+  /** Called with the files that were open when an export began and that Memory now has as a whole. */
+  onFilesSaved?: (files: readonly ImportedFile[]) => void;
   /** Link to store on the exported story event. */
   shareUrl?: () => string | undefined;
 }
@@ -72,6 +77,10 @@ export function useMemoryTransfer(
   // abort a running import on every parent render.
   const onImported = useRef(opts.onImported);
   onImported.current = opts.onImported;
+  const files = useRef(opts.files);
+  files.current = opts.files;
+  const onFilesSaved = useRef(opts.onFilesSaved);
+  onFilesSaved.current = opts.onFilesSaved;
   const shareUrl = useRef(opts.shareUrl);
   shareUrl.current = opts.shareUrl;
 
@@ -139,6 +148,9 @@ export function useMemoryTransfer(
     exportCtl.current?.abort();
     const ctl = new AbortController();
     exportCtl.current = ctl;
+    // A journey that plays has only its own stops. Of a story file only the places go along, not what its scenes tell.
+    const sent = new Set(storyEntities(story).map((item) => item.id));
+    const whole = (files.current ?? []).filter((file) => !file.story && file.items.every((item) => sent.has(item.id)));
     setExporting(true);
     setExportProgress(null);
     setLastExport(null);
@@ -153,6 +165,7 @@ export function useMemoryTransfer(
     }).then((result) => {
       if (ctl.signal.aborted) return;
       setLastExport(result);
+      if (result.ok && !result.failed.length && !result.warnings.length) onFilesSaved.current?.(whole);
     }).finally(() => {
       if (exportCtl.current === ctl) {
         exportCtl.current = null;

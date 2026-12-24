@@ -67,6 +67,20 @@ These are single runs, and tile loading makes the city views vary.
   came 17 ms later.
 - Horizon test for 5,000 pins: 0.43 ms to 0.09 ms per camera move.
 
+## Changed before 1.0.0 (2026-12-24)
+
+- **The distance to the ground comes from Cesium's copy of the globe's depth.** The
+  depth of the scene holds a plane through the horizon instead, about twice as far
+  away as the ground below 200 km. With it, rain, snow and fog hid the map from
+  about 1 to 10 km up.
+- **Clouds in front of the ground let the map through,** also when the camera is
+  inside them. In front of the sky they are drawn in full.
+- **The cloud volume is cut at a slant.** It repeats every 7 km, which showed as a
+  pattern from 30 km up.
+- **A device that begins with the plainest sky keeps its full resolution,** and one
+  that had a slow stretch gets its detail back once.
+- The switch for the sky is remembered on the device.
+
 ## Consequences
 
 - The extra GPU work is real. The frame governor lowers cloud detail, then

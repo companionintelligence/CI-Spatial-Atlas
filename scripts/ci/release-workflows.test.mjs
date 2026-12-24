@@ -1,10 +1,11 @@
-// What the release workflows do with key material, which names they give the images, and what their
-// gated triggers carry, checked by running the workflows' own step text with the platform tools
-// stubbed. Nothing is signed or uploaded. Run by `npm run test:ci`. TEST_BASH=/bin/bash runs the
+// What the release workflows do with key material, which branch, tag and commit they publish from,
+// which names they give the images, what a deploy checks on the live site, and what their gated
+// triggers carry, checked by running the workflows' own step text with the platform tools stubbed.
+// Nothing is signed, uploaded or fetched. Run by `npm run test:ci`. TEST_BASH=/bin/bash runs the
 // steps under that shell.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -289,6 +290,138 @@ test('the bundle-signing step gives the key passwords to jarsigner alone', () =>
   assert.equal(stub.file('keystore-content'), ANDROID.KEYSTORE_BASE64);
 });
 
+// --- which branch and tag may publish -----------------------------------------------------------
+
+test('signing, uploading, publishing and deploying run only from main; a dry run goes from any branch', () => {
+  const guards = [
+    [step(workflow('mobile-release.yml'), 'Sign and upload only from main'), 'MODE', ['sign', 'upload'], 'dry-run'],
+    [step(workflow('deploy-cloudflare.yml'), 'Deploy only from main'), 'DEPLOY', ['true'], 'false'],
+    [step(workflow('publish-image.yml'), 'Publish only from main'), 'PUBLISH', ['true'], 'false'],
+  ];
+  const dir = scratch();
+  const status = (guard, name, value, ref) => run(script(guard), dir, { PATH: process.env.PATH, [name]: value, GITHUB_REF: ref }).status;
+  for (const [guard, name, real, dry] of guards) {
+    assert.deepEqual(envNames(guard), [name]);
+    for (const value of real) {
+      assert.equal(status(guard, name, value, 'refs/heads/main'), 0, `${value} from main`);
+      for (const ref of ['refs/heads/feat/main', 'refs/heads/main-2', 'refs/tags/main', 'refs/tags/v1.0.0']) {
+        assert.equal(status(guard, name, value, ref), 1, `${value} from ${ref}`);
+      }
+    }
+    assert.equal(status(guard, name, dry, 'refs/heads/feat/x'), 0, 'a dry run from a branch');
+  }
+
+  // The guard is the first step, so nothing is checked out, built or read before it.
+  for (const [name, first] of [['mobile-release.yml', 'Sign and upload only from main'], ['deploy-cloudflare.yml', 'Deploy only from main'], ['publish-image.yml', 'Publish only from main']]) {
+    const steps = workflow(name).split('\n').filter((line) => /^ {6}- /.test(line));
+    assert.equal(steps[0], `      - name: ${first}`);
+  }
+});
+
+test('publishing an image waits for the branch and the tag, and moves :latest only for the newest release', () => {
+  const dir = scratch();
+  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const git = (...args) => assert.equal(spawnSync('git', args, { cwd: dir, env }).status, 0, `git ${args.join(' ')}`);
+  git('init', '-q');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'one');
+  for (const tag of ['v0.9.0', 'v0.10.0', 'v0.10.1-rc.1', 'v1-preview', 'viewer-1.0.0']) git('tag', tag);
+
+  const jobs = workflow('publish-image.yml').split('\n  publish-api:\n');
+  assert.equal(jobs.length, 2, 'one job for each image');
+  for (const job of jobs) {
+    assert.match(job, /\n {4}needs: preflight\n/);
+    const compute = script(step(job, 'Compute tags'));
+    const tags = (tag) => {
+      const output = path.join(dir, 'output');
+      writeFileSync(output, '');
+      const result = run(compute, dir, { ...env, IMAGE_NAME: 'registry/image', INPUT_TAG: tag, COMMIT: '', GITHUB_OUTPUT: output });
+      assert.equal(result.status, 0, result.stderr);
+      return /^tags=(.*)$/m.exec(readFileSync(output, 'utf8'))[1].split(',').slice(1);
+    };
+    assert.deepEqual(tags('v0.10.0'), ['registry/image:v0.10.0', 'registry/image:latest']);
+    assert.deepEqual(tags('v0.9.0'), ['registry/image:v0.9.0'], 'an older release');
+    assert.deepEqual(tags('v0.10.1-rc.1'), ['registry/image:v0.10.1-rc.1'], 'a release candidate');
+    assert.deepEqual(tags('feat/x'), ['registry/image:feat-x'], 'a branch');
+  }
+});
+
+test('an image is not published under a release tag that names another version', () => {
+  const dir = scratch();
+  writeFileSync(path.join(dir, 'package.json'), '{"version":"1.2.3"}');
+  const check = script(step(workflow('publish-image.yml'), 'Check the tag against the version'));
+  const result = (tag) => run(check, dir, { PATH: process.env.PATH, INPUT_TAG: tag });
+  for (const tag of ['v1.2.3', 'v1.2.3-rc.1', 'feat/x', '435a457']) {
+    assert.equal(result(tag).status, 0, `${tag}: ${result(tag).stderr}`);
+  }
+  for (const tag of ['v1.2.4', 'v1.2.30', 'v1.3.0-rc.1']) {
+    const { status, stdout } = result(tag);
+    assert.equal(status, 1, tag);
+    assert.match(stdout, /^::error::.*1\.2\.3/m, tag);
+  }
+});
+
+test('every action is pinned to a commit, with its version beside it', () => {
+  for (const name of readdirSync(path.join(ROOT, '.github/workflows'))) {
+    for (const line of workflow(name).split('\n').filter((text) => /^\s*(- )?uses:/.test(text))) {
+      assert.match(line, /uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*$/, name);
+    }
+  }
+});
+
+// --- the live site ------------------------------------------------------------------------------
+
+test('a deploy reports a measurement script that the live headset page gets on its way to a browser', () => {
+  const check = script(step(workflow('deploy-cloudflare.yml'), 'Check the headset page'));
+  // Like the live site: only a request that asks for HTML gets the page with the script in it.
+  const site = (page) => `case "$*" in
+  *'%{content_type}'*/headset/) printf 'text/html; charset=utf-8' ;;
+  *'%{content_type}'*/headset/manifest.webmanifest) printf application/manifest+json ;;
+  *'%{content_type}'*/.well-known/assetlinks.json) printf application/json ;;
+  *'Accept: text/html'*Mozilla/*/headset/) echo '${page}' ;;
+  *) echo '<title>Companion Atlas</title>' ;;
+esac`;
+  const result = (page) => {
+    const dir = scratch();
+    const stub = tools(dir, { fake: { curl: site(page) } });
+    return run(check, dir, stepEnv(dir, stub));
+  };
+  const clean = result('<title>Companion Atlas</title>');
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+
+  const measured = result('<script defer src="https://static.cloudflareinsights.com/beacon.min.js"></script>');
+  assert.equal(measured.status, 1);
+  assert.match(measured.stdout, /^::error::.*Web Analytics.*atlas\.ci\.computer/m);
+});
+
+// --- the phone builds ---------------------------------------------------------------------------
+
+test('the phone builds make their licence notices first, and the web build and the sync carry them', () => {
+  const { scripts } = JSON.parse(readFileSync(path.join(ROOT, 'viewer-react/mobile/package.json'), 'utf8'));
+  const label = { ios: 'iOS', android: 'Android' };
+  const builds = [['mobile-build.yml', 'ios'], ['mobile-build.yml', 'android'], ['mobile-release.yml', 'ios'],
+    ['mobile-release.yml', 'android'], ['native-release.yml', 'android']];
+  for (const [name, platform] of builds) {
+    const where = `${name}, ${platform}`;
+    const [top, jobs] = workflow(name).split('\njobs:\n');
+    const job = `\n${jobs}`.split(`\n  ${platform}:\n`)[1].split(/\n {2}\S/)[0];
+    const at = ['Third-party notices', 'Build web bundle', `Capacitor sync (${label[platform]})`].map((title) => job.indexOf(`      - name: ${title}\n`));
+    assert.ok(at[0] !== -1 && at[0] < at[1] && at[1] < at[2], `${where}: the steps run in that order`);
+
+    assert.match(step(job, 'Third-party notices'), new RegExp(`npm run notices:${platform}( |$)`, 'm'), where);
+    const folder = /^ {10}ATLAS_NOTICES_DIR: \$\{\{ github\.workspace \}\}\/viewer-react\/mobile\/(\S+)$/m.exec(step(job, 'Build web bundle'))?.[1];
+    assert.ok(folder, `${where}: the web build is told where the notices are`);
+    assert.ok(scripts[`notices:${platform}`]?.endsWith(` --out ${folder}`), `notices:${platform} writes to ${folder}`);
+    assert.match(`${top}\n${job}`, /^ +ATLAS_NOTICES_STRICT: '1'$/m, `${where}: a licence it cannot account for stops it`);
+  }
+});
+
+test('the release form and the script it runs pick the same Xcode', () => {
+  const offered = /\n {6}xcode_version:\n(?: {8}.*\n)*? {8}default: '([^']+)'\n/.exec(workflow('mobile-release.yml'))[1];
+  const config = path.join(ROOT, 'viewer-react/mobile/ios/version.xcconfig');
+  const result = spawnSync(bash, [path.join(ROOT, 'scripts/ci/mobile-version.sh'), config], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
+  assert.match(result.stdout, new RegExp(`^xcode=${offered.replace('.', '\\.')}$`, 'm'));
+});
+
 // --- the iOS archive ----------------------------------------------------------------------------
 
 test('the Swift packages are fetched before the signing key is imported, by a step that holds no secret', () => {
@@ -428,25 +561,26 @@ test('images get the version and latest only once the tag is on the commit they 
   assert.match(elsewhere.said, /but these images were built from/);
 });
 
-test('a run given a commit pushes only the commit name; an ordinary run pushes what it always did', () => {
+test('a run given a commit pushes only the commit name; an ordinary run pushes the tag too', () => {
   const steps = workflow('publish-image.yml').split(/^      - name: /m).filter((text) => text.startsWith('Compute tags\n'));
   assert.equal(steps.length, 2, 'the viewer and the API each compute their tags');
   const repo = repository();
   git(repo.clone, 'checkout', '-q', repo.release);
+  git(repo.clone, 'tag', 'v0.4.0');
   const short = git(repo.clone, 'rev-parse', '--short', 'HEAD');
   for (const text of steps) {
-    const tags = (INPUT_TAG, COMMIT, GITHUB_REF) => {
+    const tags = (INPUT_TAG, COMMIT) => {
       const output = path.join(scratch(), 'output');
       const result = run(script(text), repo.clone, {
-        PATH: process.env.PATH, ...GIT_ENV, IMAGE_NAME: 'reg/img', GITHUB_OUTPUT: output, INPUT_TAG, COMMIT, GITHUB_REF,
+        PATH: process.env.PATH, ...GIT_ENV, IMAGE_NAME: 'reg/img', GITHUB_OUTPUT: output, INPUT_TAG, COMMIT,
       });
       assert.equal(result.status, 0, result.stderr);
       return /^tags=(.*)$/m.exec(readFileSync(output, 'utf8'))[1];
     };
     const sha = `reg/img:sha-${short}`;
-    assert.equal(tags('v0.4.0', repo.release, 'refs/heads/main'), sha);
-    assert.equal(tags('v0.4.0', '', 'refs/heads/main'), `${sha},reg/img:v0.4.0,reg/img:latest`);
-    assert.equal(tags('feat/x', '', 'refs/heads/feat/x'), `${sha},reg/img:feat-x`);
+    assert.equal(tags('v0.4.0', repo.release), sha);
+    assert.equal(tags('v0.4.0', ''), `${sha},reg/img:v0.4.0,reg/img:latest`);
+    assert.equal(tags('feat/x', ''), `${sha},reg/img:feat-x`);
   }
 });
 
@@ -454,20 +588,28 @@ test('naming the images points both at the digests that were pushed, and stops w
   const name = script(step(workflow('publish-image.yml'), 'Add the version and latest'));
   const viewer = `sha256:${'a'.repeat(64)}`;
   const api = `sha256:${'b'.repeat(64)}`;
-  const attempt = (GITHUB_REF, API_DIGEST = api) => {
+  const repo = repository();
+  for (const [tag, commit] of [['v0.3.3', repo.old], ['v0.4.0', repo.release], ['v0.10.0-rc.1', repo.side]]) git(repo.origin, 'tag', tag, commit);
+  const attempt = (API_DIGEST = api) => {
     const dir = scratch();
     const stub = tools(dir, { fake: { docker: '' } });
-    const result = run(name, dir, { ...stepEnv(dir, stub), TAG: 'v0.4.0', VIEWER_DIGEST: viewer, API_DIGEST, GITHUB_REF });
-    return { ok: result.status === 0, calls: stub.args('docker') };
+    const result = run(name, dir, {
+      ...stepEnv(dir, stub), ...GIT_ENV, TAG: 'v0.4.0', VIEWER_DIGEST: viewer, API_DIGEST,
+      GITHUB_SERVER_URL: path.dirname(path.dirname(repo.origin)), GITHUB_REPOSITORY: 'owner/atlas',
+    });
+    return { ok: result.status === 0, said: result.stdout + result.stderr, calls: stub.args('docker') };
   };
   const image = (part, digest, names) =>
     `buildx imagetools create ${names.map((n) => `--tag ghcr.io/companionintelligence/companion-atlas-${part}:${n} `).join('')}ghcr.io/companionintelligence/companion-atlas-${part}@${digest}\n`;
-  for (const [ref, names] of [['refs/heads/main', ['v0.4.0', 'latest']], ['refs/heads/other', ['v0.4.0']]]) {
-    const done = attempt(ref);
-    assert.equal(done.ok, true);
-    assert.equal(done.calls, image('viewer', viewer, names) + image('api', api, names));
-  }
-  assert.equal(attempt('refs/heads/main', '').ok, false);
+  const names = (...expected) => {
+    const done = attempt();
+    assert.equal(done.ok, true, done.said);
+    assert.equal(done.calls, image('viewer', viewer, expected) + image('api', api, expected));
+  };
+  names('v0.4.0', 'latest');
+  assert.equal(attempt('').ok, false);
+  git(repo.origin, 'tag', 'v0.10.0', repo.release);
+  names('v0.4.0'); // A newer release is there, so :latest stays with it.
 });
 
 test('the commit input reaches the image workflow only as an expression, never inside a script', () => {

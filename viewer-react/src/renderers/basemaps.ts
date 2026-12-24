@@ -1,43 +1,31 @@
 import * as Cesium from 'cesium';
+import { dayAt, sunTime } from '../layers/model.js';
+import type { AtlasMemory } from '../model/atlasModel.js';
+import {
+  arcgisTileUrl, eoxTileUrl, satelliteTiles, s2cloudlessYear, EOX_DEFAULT_LAYER, EOX_STREETS, EOX_TERRAIN,
+} from './openMaps.js';
 
 /**
  * Basemaps Atlas can draw, and the rules for which of them a given deployment
  * is allowed to offer.
  *
- * The viewer previously fell back to Cesium's bundled NaturalEarthII texture
- * whenever no ion token was configured, which is a two-level offline raster —
- * fine as a last resort, unreadable as the actual map (it blurs into colour
- * mush past a few hundred kilometres, so a memory pin had no recognisable
- * ground under it).
- *
- * CI-Server's own map already solved this: it renders Esri World Imagery
- * straight from ArcGIS Online with no key (see its
- * `frontend/apps/web/src/components/Map/Map.tsx`). Atlas uses the same source
- * so both surfaces show the user the same Earth.
- *
  * Attribution is not optional. These tiles are a third party's, every tile
- * request is egress to them, and Esri's World Imagery terms require the credit
- * — CI-Server documents this in `docs/architecture/third-party-egress.md` and
- * keeps its attribution control on for exactly this reason. Each entry below
- * therefore carries the `credit` Cesium renders in the on-screen attribution.
+ * request is egress to them, and their terms ask for the credit. Each entry
+ * below therefore carries the credit Cesium draws on the map itself.
  *
- * ## Three tiers, and why the order in this list matters
+ * ## Two tiers, and why the order in this list matters
  *
- * 1. **Keyless + openly licensed.** EOX Sentinel-2 cloudless (CC BY 4.0 for the
- *    years we default to), NASA GIBS (US Government work, effectively public
- *    domain), OpenStreetMap raster (ODbL). No account, no key, no metering, and
- *    a self-hostable server behind each one.
- * 2. **Keyless but proprietary.** The Esri ArcGIS Online caches. Free to call
- *    and no key, but they are Esri's tiles under Esri's terms — a deployment
- *    that wants to be provider-independent cannot rely on them.
- * 3. **Keyed.** Mapbox, and (in the viewer, not here) Cesium ion and Google.
- *    Sharper, but metered and account-bound.
+ * 1. **Open, no key.** EOX's Sentinel-2 mosaic and OpenStreetMap drawings (see
+ *    openMaps.ts) and NASA GIBS (US Government work). No account, no metering,
+ *    and a self-hostable server behind each one.
+ * 2. **Keyed.** Esri, Mapbox, and (in the viewer, not here) Cesium ion and
+ *    Google. Sharper, but metered and account-bound.
  *
  * Entries are ordered so that the *unconditional* ones never move. Anything
  * that appears only when a key is configured is appended, because a missing
  * token must drop entries off the end of the picker rather than reshuffle the
- * ones people already know the position of. The open tier is unconditional, so
- * it slots in after the Esri block and before the keyed block.
+ * ones people already know the position of. An Esri key also puts Esri's own
+ * pictures behind the satellite and street choices, in the same places.
  */
 export interface Basemap {
   id: string;
@@ -68,7 +56,27 @@ export interface Basemap {
    * breach waiting to ship. `test/basemaps.test.ts` asserts exactly that.
    */
   attribution?: string;
+  /** Colour correction for these pictures, set on the layer that draws them. */
+  tone?: Tone;
+  /**
+   * The colour of the sea at the map's northern edge, as it looks on the globe. These maps end at
+   * 85°, and what shows through at the pole is another picture, which reads as a hole. In the south
+   * both are white.
+   */
+  polarSea?: string;
 }
+
+/** What the globe is made of where nothing covers it, and the northern sea of EOX's mosaic. */
+export const OPEN_SEA = '#1a3256';
+
+type Tone = Partial<Pick<Cesium.ImageryLayer, 'brightness' | 'contrast' | 'saturation' | 'gamma'>>;
+
+/** Aerial photographs arrive a little flat and pale. */
+export const AERIAL_TONE: Tone = { contrast: 1.11, saturation: 1.21, gamma: 0.78 };
+
+/** EOX's mosaic arrives dark over forest and water. Raising gamma lifts those,
+ * and leaves snow and desert, which are bright already, nearly as they are. */
+const MOSAIC_TONE: Tone = { brightness: 0.92, contrast: 1.08, saturation: 1.15, gamma: 1.4 };
 
 /**
  * Per-provider knobs, all optional.
@@ -79,7 +87,7 @@ export interface Basemap {
  */
 export interface BasemapOptions {
   /**
-   * GIBS: the UTC day to draw, `YYYY-MM-DD`. Defaults to `gibsDefaultDate()`.
+   * GIBS: the day to draw, `YYYY-MM-DD`. Defaults to `gibsDefaultDate()`.
    * Ignored when `clock`/`times` are supplied — then the clock drives the date.
    */
   date?: string;
@@ -111,21 +119,22 @@ const setting = (env: ViteEnv, key: string): string | undefined => {
   return v ? v : undefined;
 };
 
-const esri = (path: string, credit: string) => () =>
+const tiles = (url: string, credit: string, maximumLevel: number) => () =>
   new Cesium.UrlTemplateImageryProvider({
-    url: `https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`,
-    credit: new Cesium.Credit(credit, false),
-    maximumLevel: 18,
-    // ArcGIS Online serves these caches in Web Mercator (EPSG:3857).
-    // UrlTemplateImageryProvider defaults to a GeographicTilingScheme
-    // (EPSG:4326), whose {z}/{y}/{x} indices address entirely different tiles —
-    // the requests are well-formed but never match the cache, so the globe stays
-    // blank with no error to explain it. This must match the service.
+    url,
+    // On screen: each of these providers asks for its credit on the map itself,
+    // not behind a "Data attribution" click.
+    credit: new Cesium.Credit(credit, true),
+    maximumLevel,
+    // They all tile in Web Mercator (EPSG:3857). UrlTemplateImageryProvider
+    // defaults to a GeographicTilingScheme (EPSG:4326), whose {z}/{y}/{x}
+    // indices address entirely different tiles: the requests are well-formed but
+    // never match, so the globe stays blank with no error to explain it.
     tilingScheme: new Cesium.WebMercatorTilingScheme(),
   });
 
 /**
- * Mapbox raster tiles. Same Web Mercator trap as ArcGIS above — without the
+ * Mapbox raster tiles. Same Web Mercator trap as above — without the
  * explicit tiling scheme the requests are well-formed and address tiles that do
  * not exist, and the globe stays blank with nothing logged to explain it.
  *
@@ -139,7 +148,7 @@ const esri = (path: string, credit: string) => () =>
 const mapbox = (path: string, credit: string, token: string) => () =>
   new Cesium.UrlTemplateImageryProvider({
     url: `https://api.mapbox.com/${path}?access_token=${token}`,
-    // On screen, unlike the Esri credits: Mapbox's attribution terms ask for the
+    // On screen too: Mapbox's attribution terms ask for the
     // notice on the map itself, not only behind the "Data attribution" link.
     credit: new Cesium.Credit(credit, true),
     // Both tilesets report maxzoom 22, and serve it — checked against the v4
@@ -151,102 +160,7 @@ const mapbox = (path: string, credit: string, token: string) => () =>
   });
 
 // ---------------------------------------------------------------------------
-// Open tier 1: EOX Sentinel-2 cloudless
-// ---------------------------------------------------------------------------
-
-/**
- * WMTS root of the EOX Maps instance. A deployment can point this at its own
- * (`VITE_EOX_TILE_URL`) — EOX publish the recipe, and the public instance is a
- * courtesy, not a CDN we are entitled to hammer. The RESTful WMTS path is
- * `{root}/{layer}/default/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.jpg`,
- * i.e. z/y/x, which is what UrlTemplateImageryProvider's `{z}/{y}/{x}` gives.
- */
-const EOX_WMTS = 'https://tiles.maps.eox.at/wmts/1.0.0';
-
-/**
- * The 2016 mosaic, and the only sensible default — see `s2cloudlessLicence`.
- * `_3857` is the Web Mercator variant; EOX also publish an EPSG:4326 variant
- * under the un-suffixed name, which would need a GeographicTilingScheme.
- */
-const EOX_DEFAULT_LAYER = 's2cloudless_3857';
-
-/**
- * **Licence trap, and the reason this file does not simply take the newest
- * mosaic.** EOX relicensed Sentinel-2 cloudless partway through the series.
- * Read straight from their WMTS GetCapabilities on 2026-09-05:
- *
- *   - `s2cloudless` / `s2cloudless_3857` (2016)  → CC BY 4.0
- *   - `s2cloudless-2017[_3857]`                  → CC BY 4.0
- *   - `s2cloudless-2018` … `s2cloudless-2025`    → CC BY-**NC**-SA 4.0
- *
- * Atlas ships under CI-Commercial-1.0 (see the repo root `package.json`), so
- * the NonCommercial years are not usable in a shipped build no matter how much
- * better 2025 looks than 2016. They stay reachable — a non-commercial or
- * internal deployment is entitled to them — but only by explicitly naming the
- * layer in `VITE_EOX_S2_LAYER`, and the credit then says NC out loud so nobody
- * ships one by accident. For commercial use of the recent mosaics EOX sell a
- * licence: https://cloudless.eox.at.
- */
-const S2_CC_BY_LAYERS = new Set([
-  's2cloudless',
-  's2cloudless_3857',
-  's2cloudless-2017',
-  's2cloudless-2017_3857',
-]);
-
-export function s2cloudlessLicence(layer: string): 'CC-BY-4.0' | 'CC-BY-NC-SA-4.0' {
-  return S2_CC_BY_LAYERS.has(layer) ? 'CC-BY-4.0' : 'CC-BY-NC-SA-4.0';
-}
-
-/** `s2cloudless-2021_3857` → `2021`; the un-suffixed base layer is the 2016 mosaic. */
-export function s2cloudlessYear(layer: string): string {
-  return /s2cloudless-(\d{4})/.exec(layer)?.[1] ?? '2016';
-}
-
-/**
- * The attribution EOX require, near enough verbatim to their own
- * GetCapabilities abstract, plus the licence.
- *
- * CC BY 4.0 §3(a) wants the creator, a copyright notice, a licence notice with
- * a URI, and an indication that the material is modified — the Sentinel data
- * *is* modified (that is what "cloudless" means), so saying so is not optional.
- * Hence the anchors: a bare string cannot carry the licence URI, and Cesium's
- * Credit renders (sanitised) HTML precisely so it can.
- */
-export function s2cloudlessAttribution(layer: string): string {
-  const year = s2cloudlessYear(layer);
-  const nc = s2cloudlessLicence(layer) === 'CC-BY-NC-SA-4.0';
-  const licence = nc
-    ? '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0 (non-commercial)</a>'
-    : '<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>';
-  return (
-    `<a href="https://s2maps.eu">Sentinel-2 cloudless ${year}</a> by EOX IT Services GmbH ` +
-    `(contains modified Copernicus Sentinel data ${year}) — ${licence}`
-  );
-}
-
-const s2cloudless = (root: string, layer: string) => () =>
-  new Cesium.UrlTemplateImageryProvider({
-    url: `${root}/${layer}/default/g/{z}/{y}/{x}.jpg`,
-    // On screen: CC BY asks for attribution "in any reasonable manner for the
-    // medium". For a full-bleed map the reasonable manner is the map itself,
-    // not a collapsed panel behind a "Data attribution" click.
-    credit: new Cesium.Credit(s2cloudlessAttribution(layer), true),
-    // EOX's `g` tile matrix set is EPSG:900913 (Web Mercator) with a 1x1 root
-    // and 256px tiles — the Cesium default geometry, but the tiling scheme
-    // still has to be said or the {z}/{y}/{x} indices address 4326 tiles that
-    // do not exist. Same trap as the Esri and Mapbox providers above.
-    tilingScheme: new Cesium.WebMercatorTilingScheme(),
-    // Sentinel-2 is 10 m/px; z14 is 9.55 m/px at the equator, so 14 is the last
-    // level carrying real detail. The server answers z15+ (the matrix set
-    // declares 21 levels) but only by upsampling, which costs 4x the requests
-    // per level for pixels it invented. Capping here makes Cesium stretch one
-    // real tile instead — same blur, a quarter of the traffic per level.
-    maximumLevel: 14,
-  });
-
-// ---------------------------------------------------------------------------
-// Open tier 2: NASA GIBS (date-aware)
+// NASA GIBS (date-aware)
 // ---------------------------------------------------------------------------
 
 /**
@@ -259,14 +173,21 @@ const s2cloudless = (root: string, layer: string) => () =>
  * but then 3x2 at level 1, while Cesium's geographic scheme asks for 4x2 —
  * valid-looking URLs return HTTP 400 TileOutOfRange near the date line.
  */
-/** Suomi-NPP VIIRS true colour: global, daily, 250 m — the "Earth today" layer. */
-export const GIBS_DEFAULT_LAYER = 'VIIRS_SNPP_CorrectedReflectance_TrueColor';
+/**
+ * VIIRS true colour: global, daily, 250 m — the "Earth today" layer. NOAA-20 has taken these
+ * pictures since 2018-01-05. Suomi NPP has the years before, and stopped on 2026-11-02.
+ */
+const satelliteOn = (day: string): string =>
+  `VIIRS_${day < '2018-01-05' ? 'SNPP' : 'NOAA20'}_CorrectedReflectance_TrueColor`;
 
-/** First date published for the default VIIRS SNPP true-colour layer. */
+/** What a tile address asks for on one day. */
+const gibsDay = (day: string) => ({ Time: day, Satellite: satelliteOn(day) });
+
+/** Suomi NPP's first day. */
 export const GIBS_FIRST_DATE = '2015-11-24';
 
-/** The Web Mercator Level9 matrix set has 9 levels, 0-8. */
-const GIBS_MAX_LEVEL = 8;
+/** The Web Mercator Level9 matrix set counts from 0. */
+const GIBS_MAX_LEVEL = 9;
 
 /**
  * Two UTC days back, `YYYY-MM-DD`.
@@ -286,32 +207,42 @@ export function gibsDefaultDate(now: Date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Where a story is from one time on. The memories are its stops. */
+type Stop = Pick<AtlasMemory, 'timeMs' | 'lon'>;
+
 /**
- * One interval per UTC day, each carrying the `Time` dimension GIBS wants.
+ * One interval per day, each carrying the `Time` dimension GIBS wants.
  *
  * This is the optional date axis: hand the result plus the viewer's clock to
  * `create({ clock, times })` and Cesium re-requests imagery as the clock moves.
  * Bounded at ~30 years of days so a story with a nonsense date range cannot
  * allocate a million intervals.
+ *
+ * A day is the one of the place where the story is (`dayAt`). A stop counts until the next one, and the
+ * first also before its time, as in `activeMemoryAt`. Stops on one day share an interval, because
+ * Cesium loads the whole map again at every new one.
  */
-export function gibsDailyTimes(from: Date, to: Date): Cesium.TimeIntervalCollection {
-  const DAY = 24 * 60 * 60 * 1000;
-  const start = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
-  const end = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
-  const days = Math.min(Math.max(Math.round((end - start) / DAY), 0), 11000);
-  const intervals: Cesium.TimeInterval[] = [];
-  for (let i = 0; i <= days; i += 1) {
-    const dayStart = new Date(start + i * DAY);
-    intervals.push(
-      new Cesium.TimeInterval({
-        start: Cesium.JulianDate.fromDate(dayStart),
-        stop: Cesium.JulianDate.fromDate(new Date(start + (i + 1) * DAY)),
-        isStopIncluded: false,
-        data: { Time: dayStart.toISOString().slice(0, 10) },
-      }),
-    );
-  }
-  return new Cesium.TimeIntervalCollection(intervals);
+export function gibsDailyTimes(from: Date, to: Date, stops: readonly Stop[] = []): Cesium.TimeIntervalCollection {
+  const places: Stop[] = stops.length ? [...stops].sort((a, b) => a.timeMs - b.timeMs) : [{ timeMs: 0 }];
+  const days: { day: string; start: number }[] = [];
+  places.forEach(({ timeMs, lon }, i) => {
+    let at = i ? Math.max(from.getTime(), timeMs) : from.getTime();
+    const end = Math.min(places[i + 1]?.timeMs ?? Infinity, to.getTime() + 1);
+    while (at < end && days.length < 11000 + places.length) {
+      const day = dayAt(at, lon);
+      if (day !== days.at(-1)?.day) days.push({ day, start: at });
+      at += DAY - Cesium.Math.mod(sunTime(at, lon), DAY); // what is left of that day
+    }
+  });
+  return new Cesium.TimeIntervalCollection(days.map(({ day, start }, i) => new Cesium.TimeInterval({
+    // A day more at both ends: Cesium's clock may stand a hair outside of the window.
+    start: Cesium.JulianDate.fromDate(new Date(i ? start : start - DAY)),
+    stop: Cesium.JulianDate.fromDate(new Date(days[i + 1]?.start ?? to.getTime() + DAY)),
+    isStopIncluded: false,
+    data: gibsDay(day),
+  })));
 }
 
 /**
@@ -323,40 +254,48 @@ export function gibsTimesForWindow(
   from: Date,
   to: Date,
   latest: string = gibsDefaultDate(),
+  stops: readonly Stop[] = [],
 ): Cesium.TimeIntervalCollection | null {
-  const firstMs = Date.parse(`${GIBS_FIRST_DATE}T00:00:00Z`);
-  const latestMs = Date.parse(`${latest}T23:59:59Z`);
+  // A day somewhere on Earth starts and ends up to twelve hours before or after the UTC one.
+  const firstMs = Date.parse(GIBS_FIRST_DATE) - DAY / 2;
+  const latestMs = Date.parse(latest) + 1.5 * DAY;
   const startMs = from.getTime();
   const stopMs = to.getTime();
   if (
     !Number.isFinite(startMs) || !Number.isFinite(stopMs) || !Number.isFinite(latestMs) ||
     startMs < firstMs || stopMs > latestMs || stopMs < startMs
   ) return null;
-  return gibsDailyTimes(from, to);
+  const times = gibsDailyTimes(from, to, stops);
+  for (let i = 0; i < times.length; i += 1) {
+    const { Time } = times.get(i)!.data as { Time: string };
+    if (Time < GIBS_FIRST_DATE || Time > latest) return null;
+  }
+  return times;
 }
 
 /**
  * NASA GIBS/EOSDIS imagery is a US Government work: no copyright, no licence to
  * comply with. NASA nonetheless *ask* for the acknowledgement, and it costs
- * nothing to give it, so the credit is present — just not forced on screen the
- * way the CC BY and ODbL ones are, because there is no obligation behind it.
+ * nothing to give it, so it stands on the map like the others.
  */
 const GIBS_CREDIT =
   'Imagery courtesy of <a href="https://earthdata.nasa.gov/gibs">NASA EOSDIS GIBS</a> (public domain)';
 
-const gibs = (layer: string, fallbackDate: string) => (opts: BasemapOptions = {}) => {
+/** `ownLayer` is a deployment's choice. Without one, the day decides the satellite. */
+const gibs = (ownLayer: string | undefined, fallbackDate: string) => (opts: BasemapOptions = {}) => {
   // Cesium throws if exactly one of clock/times is present, and a viewer that
   // passes neither is the common case — so the pair is spread in or left out
   // wholesale, and the static date is only used when no clock is driving.
   const driven = Boolean(opts.clock && opts.times);
+  const day = opts.date ?? fallbackDate;
   return new Cesium.WebMapTileServiceImageryProvider({
     // The `{Time}` placeholder is filled from `dimensions` (or from the clock's
     // current interval when one is attached) — this is why GIBS is a
     // WebMapTileServiceImageryProvider and not a UrlTemplateImageryProvider
     // like everything else here: the URL-template provider has no dimension
     // support, so the date would be frozen at construction.
-    url: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/{Time}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.jpeg`,
-    layer,
+    url: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${ownLayer ?? '{Satellite}'}/default/{Time}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.jpeg`,
+    layer: ownLayer ?? satelliteOn(day),
     style: 'default',
     format: 'image/jpeg',
     tileMatrixSetID: 'GoogleMapsCompatible_Level9',
@@ -364,55 +303,48 @@ const gibs = (layer: string, fallbackDate: string) => (opts: BasemapOptions = {}
     tileHeight: 256,
     maximumLevel: GIBS_MAX_LEVEL,
     tilingScheme: new Cesium.WebMercatorTilingScheme(),
-    credit: new Cesium.Credit(GIBS_CREDIT, false),
+    credit: new Cesium.Credit(GIBS_CREDIT, true),
     ...(driven
       ? { clock: opts.clock, times: opts.times }
-      : { dimensions: { Time: opts.date ?? fallbackDate } }),
+      : { dimensions: gibsDay(day) }),
   });
 };
 
 // ---------------------------------------------------------------------------
-// Open tier 3: OpenStreetMap raster
-// ---------------------------------------------------------------------------
 
-/**
- * The OSM Foundation's own tiles, which exist so that *developers* can get
- * going — their tile usage policy forbids heavy use, forbids bulk downloading,
- * and can block an origin without warning.
- *
- * So this default is a development convenience, and `VITE_OSM_TILE_URL` is the
- * thing a real deployment sets: its own `openstreetmap-tile-server` (or any
- * XYZ endpoint — Carto, Thunderforest, a self-hosted style). The template is
- * taken whole rather than assembled so `{s}` subdomains, `@2x` and `.jpg`
- * endpoints all work without a code change. `{s}` is expanded from `abc` when
- * the template contains it, and ignored when it does not.
- *
- * Cesium ships an `OpenStreetMapImageryProvider`, deliberately unused: it
- * hardcodes its own URL shape and credit, which is exactly the pair a
- * deployment needs to override.
- */
-const OSM_DEFAULT_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
-/**
- * ODbL 1.0 requires attribution of the *data*, and the OSMF attribution
- * guidelines are explicit that the credit belongs on the map itself, with the
- * copyright page reachable — hence `showOnScreen: true` and the anchor.
- */
+/** For a deployment that draws OpenStreetMap itself. */
 const OSM_CREDIT =
   '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL)';
 
-const osm = (template: string) => () =>
-  new Cesium.UrlTemplateImageryProvider({
-    url: template,
-    credit: new Cesium.Credit(OSM_CREDIT, true),
-    subdomains: 'abc',
-    // Standard OSM Carto renders to z19. Beyond that the tile server 404s, and
-    // Cesium paints holes rather than stretching the parent tile.
-    maximumLevel: 19,
-    tilingScheme: new Cesium.WebMercatorTilingScheme(),
-  });
+const ESRI_STREETS_CREDIT =
+  'Powered by Esri | Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community';
 
-// ---------------------------------------------------------------------------
+type Drawn = Pick<Basemap, 'hint' | 'licence' | 'attribution' | 'polarSea' | 'create'>;
+
+/** Streets: the deployment's own tile server, then Esri with a key, then EOX. */
+function streets(env: ViteEnv, esriKey?: string): Drawn {
+  // The template is taken whole, so `{s}` subdomains, `@2x` and `.jpg` endpoints all work.
+  const own = setting(env, 'VITE_OSM_TILE_URL');
+  if (own) {
+    return { hint: 'OpenStreetMap', licence: 'ODbL-1.0', attribution: OSM_CREDIT, create: tiles(own, OSM_CREDIT, 19) };
+  }
+  if (esriKey) {
+    return {
+      hint: 'Esri World Street Map',
+      licence: 'Esri terms of use',
+      attribution: ESRI_STREETS_CREDIT,
+      create: tiles(arcgisTileUrl('World_Street_Map', esriKey), ESRI_STREETS_CREDIT, 18),
+    };
+  }
+  const { layer, credit, maximumLevel } = EOX_STREETS;
+  return {
+    hint: 'OpenStreetMap, drawn by EOX',
+    licence: 'ODbL-1.0',
+    attribution: credit,
+    polarSea: '#99b3cc',
+    create: tiles(eoxTileUrl(layer, env), credit, maximumLevel),
+  };
+}
 
 /**
  * The whole picker, as a pure function of configuration.
@@ -423,11 +355,10 @@ const osm = (template: string) => () =>
  */
 export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
   const mapboxToken = setting(env, 'VITE_MAPBOX_TOKEN');
-  const eoxRoot = setting(env, 'VITE_EOX_TILE_URL')?.replace(/\/+$/, '') ?? EOX_WMTS;
-  const s2Layer = setting(env, 'VITE_EOX_S2_LAYER') ?? EOX_DEFAULT_LAYER;
-  const gibsLayer = setting(env, 'VITE_GIBS_LAYER') ?? GIBS_DEFAULT_LAYER;
+  const esriKey = setting(env, 'VITE_ARCGIS_API_KEY');
+  const satellite = satelliteTiles(env);
+  const mosaicYear = s2cloudlessYear(setting(env, 'VITE_EOX_S2_LAYER') ?? EOX_DEFAULT_LAYER);
   const gibsDate = setting(env, 'VITE_GIBS_DATE') ?? gibsDefaultDate();
-  const osmUrl = setting(env, 'VITE_OSM_TILE_URL') ?? OSM_DEFAULT_URL;
 
   return [
     {
@@ -439,49 +370,23 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
     {
       id: 'imagery',
       label: 'Satellite',
-      hint: 'Esri World Imagery',
-      licence: 'Esri terms of use',
-      attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community',
-      create: esri(
-        'World_Imagery',
-        'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community',
-      ),
+      hint: satellite.provider === 'eox' ? `Sentinel-2 cloudless ${mosaicYear}` : 'Esri World Imagery',
+      licence: satellite.licence,
+      attribution: satellite.credit,
+      tone: satellite.provider === 'eox' ? MOSAIC_TONE : AERIAL_TONE,
+      polarSea: satellite.provider === 'eox' ? OPEN_SEA : undefined,
+      create: tiles(satellite.url, satellite.credit, satellite.maximumLevel),
     },
+    { id: 'streets', label: 'Streets', ...streets(env, esriKey) },
     {
-      id: 'streets',
-      label: 'Streets',
-      hint: 'Esri World Street Map',
-      licence: 'Esri terms of use',
-      attribution: 'Esri, HERE, Garmin, © OpenStreetMap contributors',
-      create: esri('World_Street_Map', 'Esri, HERE, Garmin, © OpenStreetMap contributors'),
-    },
-    {
+      // EOX even with an Esri key: Esri's own terrain map ends at level 9 in most places.
       id: 'terrain',
       label: 'Terrain',
-      hint: 'Esri shaded relief',
-      licence: 'Esri terms of use',
-      attribution: 'Esri, USGS, NOAA',
-      create: esri('World_Terrain_Base', 'Esri, USGS, NOAA'),
-    },
-    {
-      id: 'dark',
-      label: 'Dark',
-      hint: 'Esri dark grey canvas',
-      licence: 'Esri terms of use',
-      attribution: 'Esri, HERE, Garmin, © OpenStreetMap contributors',
-      create: esri(
-        'Canvas/World_Dark_Gray_Base',
-        'Esri, HERE, Garmin, © OpenStreetMap contributors',
-      ),
-    },
-    // --- open tier: no key, no account, self-hostable ------------------------
-    {
-      id: 's2cloudless',
-      label: 'Sentinel-2',
-      hint: `Cloudless mosaic ${s2cloudlessYear(s2Layer)} · open`,
-      licence: s2cloudlessLicence(s2Layer),
-      attribution: s2cloudlessAttribution(s2Layer),
-      create: s2cloudless(eoxRoot, s2Layer),
+      hint: 'Shaded relief, drawn by EOX',
+      licence: 'ODbL-1.0',
+      attribution: EOX_TERRAIN.credit,
+      polarSea: '#74818c',
+      create: tiles(eoxTileUrl(EOX_TERRAIN.layer, env), EOX_TERRAIN.credit, EOX_TERRAIN.maximumLevel),
     },
     {
       id: 'gibs',
@@ -489,21 +394,25 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
       hint: 'NASA VIIRS · daily, 250 m',
       licence: 'Public domain (US Government work)',
       attribution: GIBS_CREDIT,
-      create: gibs(gibsLayer, gibsDate),
-    },
-    {
-      id: 'osm',
-      label: 'OpenStreetMap',
-      hint: 'Community streets · ODbL',
-      licence: 'ODbL-1.0',
-      attribution: OSM_CREDIT,
-      create: osm(osmUrl),
+      create: gibs(setting(env, 'VITE_GIBS_LAYER'), gibsDate),
     },
     // Appended, and only when a token exists. Offering a basemap that answers
     // every tile request with 401 is worse than not offering it — the globe would
     // just stop having ground under the pins with no way to tell why — and
     // appending means a missing token drops entries off the end of the picker
     // instead of reshuffling the ones people already know the position of.
+    ...(esriKey
+      ? ([
+          {
+            id: 'dark',
+            label: 'Dark',
+            hint: 'Esri dark gray canvas',
+            licence: 'Esri terms of use',
+            attribution: ESRI_STREETS_CREDIT,
+            create: tiles(arcgisTileUrl('Canvas/World_Dark_Gray_Base', esriKey), ESRI_STREETS_CREDIT, 16),
+          },
+        ] satisfies Basemap[])
+      : []),
     ...(mapboxToken
       ? ([
           {
@@ -512,6 +421,7 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
             hint: 'Sharper imagery, down to the street',
             licence: 'Mapbox ToS (metered)',
             attribution: '© Mapbox © OpenStreetMap © Maxar',
+            tone: AERIAL_TONE,
             create: mapbox(
               'v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90',
               '© Mapbox © OpenStreetMap © Maxar',
@@ -542,10 +452,7 @@ export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
 
 export const BASEMAPS: Basemap[] = buildBasemaps();
 
-/**
- * Esri supplies detail down to level 18. Keep the bundled orbital imagery
- * underneath while high-resolution tiles arrive.
- */
+/** Satellite. The bundled orbital imagery stays underneath while its tiles arrive. */
 export const DEFAULT_BASEMAP = 'imagery';
 
 /**
@@ -569,7 +476,7 @@ export const OFFLINE_BASEMAP = 'natural';
  * Degradation order, defined once here rather than at each call site:
  *
  *   1. the requested id, if the list still has it;
- *   2. `DEFAULT_BASEMAP` (keyless Esri imagery, always in the list);
+ *   2. `DEFAULT_BASEMAP` (always in the list);
  *   3. the first entry that can draw anything at all;
  *   4. the offline entry — no network, always available, always pickable.
  */

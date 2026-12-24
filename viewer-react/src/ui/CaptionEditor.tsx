@@ -4,6 +4,8 @@ import type { NearbyPlace } from '../memory/nearbyPlaces.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { describePhoto } from '../scrapbook/photoCaption.js';
 import { appendPhotoDescription, browserWriter, captionSeed, maxCaptionLength, polishCaption } from '../scrapbook/captions.js';
+import { originToAllow } from '../scrapbook/ollamaCaption.js';
+import { nativePlatform } from '../native/bridge.js';
 
 interface CaptionProps {
   memory: AtlasMemory;
@@ -13,21 +15,37 @@ interface CaptionProps {
   onSave: (text: string) => void;
 }
 
+/** What somebody typed for a memory and has not saved, until the page closes. One Escape too many closes the card. */
+const unsaved = new Map<string, string>();
+
 export function CaptionEditor(props: CaptionProps) {
   // A late model response must not replace a newly selected visit's caption.
   return <VisitEditor key={props.memory.id} {...props}/>;
 }
 
 function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
-  const [draft, setDraft] = useState<string | null>(null);
+  // Two maps can give the same id to different memories.
+  const key = `${memory.id} ${memory.title}`;
+  const [draft, setDraft] = useState<string | null>(() => unsaved.get(key) ?? null);
+  // The field asks for the keyboard when somebody opens it, and not when the card opens with it.
+  const kept = useRef(draft !== null);
+  /** The text that the field began with. */
+  const first = useRef<string | null>(null);
+  useEffect(() => {
+    if (draft === null || draft === first.current) unsaved.delete(key);
+    else unsaved.set(key, draft);
+  }, [draft, key]);
   const [model, setModel] = useState<'browser' | 'ollama'>();
   const [working, setWorking] = useState<'photo' | 'text'>();
   const busy = !!working;
-  const still = memory.media?.kind === 'image';
+  // Ollama runs on a computer, never on the phone the app is on.
+  const local = nativePlatform() === null;
+  const still = local && memory.media?.kind === 'image';
   const [message, setMessage] = useState('');
   const [before, setBefore] = useState<{ text: string; ai: boolean }>();
   const pending = useRef<AbortController>();
   const input = useRef<HTMLTextAreaElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
   const editing = draft !== null;
   useEffect(() => {
     let alive = true;
@@ -35,7 +53,7 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
     if (editing) void (async () => {
       let ready = false;
       try { ready = await browserWriter()?.availability() === 'available'; } catch { /* unsupported browser */ }
-      if (alive) setModel(ready ? 'browser' : 'ollama');
+      if (alive) setModel(ready ? 'browser' : local ? 'ollama' : undefined);
     })();
     return () => {
       alive = false;
@@ -66,6 +84,7 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
     } catch (e) {
       if (request !== pending.current) return;
       const reason = e instanceof Error ? e.message : '';
+      const origin = originToAllow();
       setMessage(reason === 'No note' ? 'Write a few words to polish.' :
         reason === 'Remove links' ? 'Remove links from your note before using AI.' :
         reason === 'No readable image' ? 'Couldn’t read the photo. Your draft is unchanged.' :
@@ -73,13 +92,15 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
         reason === 'No installed model' && photo ? 'No local vision model is available. Photo descriptions need Ollama with a model such as gemma4:e4b.' :
         reason === 'No installed model' ? 'No local writing model is available. Polishing needs Ollama with a model such as gemma3:1b.' :
         reason === 'Unusable caption' || reason === 'Incomplete generation' ? 'Couldn’t use that suggestion. Your draft is unchanged.' :
-        model === 'ollama' || photo ? 'AI needs Ollama running on this device with access allowed for this site. You can still edit and save the draft.' :
+        model === 'ollama' || photo ? `AI needs Ollama running on this device${origin ? `, started with OLLAMA_ORIGINS set to ${origin}` : ''}. You can still edit and save the draft.` :
         'Couldn’t edit on this device. Your draft is unchanged.');
     } finally {
       clearTimeout(timer);
       if (request === pending.current) { setWorking(undefined); pending.current = undefined; }
     }
   };
+  /** The pressed button goes away, so the keyboard goes on from the one that takes its place. */
+  const moveOn = () => requestAnimationFrame(() => (next.current ?? input.current)?.focus());
   const close = () => {
     pending.current?.abort();
     pending.current = undefined;
@@ -88,36 +109,39 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
     setBefore(undefined);
     setModel(undefined);
     setDraft(null);
+    kept.current = false;
+    moveOn();
   };
   const brief = editing && captionSeed(memory, weather, nearby, true);
   return <section className="visit-caption" aria-label="Scrapbook caption">
     {draft === null ? <>
       {saved && <><h3>Scrapbook caption</h3><p>{saved}</p></>}
-      <button type="button" className="info-text-action" onClick={() => setDraft(saved ?? captionSeed(memory, weather, nearby))}>
+      <button type="button" className="info-text-action" ref={next} onClick={() => setDraft(first.current = saved ?? captionSeed(memory, weather, nearby))}>
         {saved ? 'Edit caption' : 'Draft a scrapbook caption'}
       </button>
     </> : <>
       <label>Scrapbook caption
-        <textarea ref={input} autoFocus value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
+        <textarea ref={input} autoFocus={!kept.current} value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
           onChange={event => { setDraft(event.target.value); setMessage(''); }} />
       </label>
-      {brief && brief !== draft && !before && <button type="button" className="info-text-action" disabled={busy} onClick={() => {
-        setBefore({ text: draft, ai: false }); setDraft(brief); setMessage('');
+      {brief && brief !== draft && !before && <button type="button" className="info-text-action" ref={next} disabled={busy} onClick={() => {
+        setBefore({ text: draft, ai: false }); setDraft(brief); setMessage(''); moveOn();
       }}>Use a short summary of this visit</button>}
       {model && <>
         {(still || model === 'ollama') && <p className="info-fine">
           {still && 'Describe sends a scaled photo to Ollama on this device. '}
           {model === 'ollama' && 'Polish sends only the note to local Ollama.'}
         </p>}
-        {still && <button type="button" className="info-text-action" disabled={busy} onClick={() => void improve(true)}>
+        {/* Not disabled while they work: a disabled button loses the keyboard focus. */}
+        {still && <button type="button" className="info-text-action" aria-disabled={busy} onClick={() => void improve(true)}>
           {working === 'photo' ? 'Describing photo…' : 'Describe photo with local AI'}
         </button>}
-        <button type="button" className="info-text-action" disabled={busy || !draft.trim()} onClick={() => void improve(false)}>
+        <button type="button" className="info-text-action" disabled={!draft.trim()} aria-disabled={busy} onClick={() => void improve(false)}>
           {working === 'text' ? 'Editing…' : model === 'browser' ? 'Polish with on-device AI' : 'Polish with local AI'}
         </button>
       </>}
-      {before && <button type="button" className="info-text-action" disabled={busy} onClick={() => {
-        setDraft(before.text); setBefore(undefined); setMessage('');
+      {before && <button type="button" className="info-text-action" ref={next} disabled={busy} onClick={() => {
+        setDraft(before.text); setBefore(undefined); setMessage(''); moveOn();
       }}>{before.ai ? 'Undo AI edit' : 'Undo summary'}</button>}
       {message && <p role="status">{message}</p>}
       <p className="info-fine">{before?.ai ? 'AI can misread details. Review before saving. ' : ''}

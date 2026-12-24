@@ -50,6 +50,8 @@ export const MEASURE_VERTEX_PREFIX = 'authoring-measure-vertex:';
 /** The other layers' prefixes, so selection can round-trip through one model. */
 export const MEMORY_PREFIX = 'mem:';
 export const PLACE_PREFIX = 'place:';
+/** Pins and notes from files, which the drawing tools leave alone. See `renderers/filePins.ts`. */
+export const PIN_PREFIX = 'pin:';
 
 export type PickedTarget =
   | { kind: 'item'; id: string }

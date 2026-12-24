@@ -30,9 +30,11 @@ import { displayPlaceName } from '../../model/browse.js';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { aboveHorizon } from '../horizon.js';
 import { earthToPlayer, playerToEarth, geodeticToEarth, type WorldTransform } from './worldTransform.js';
-import { drawLabelCard, labelFontReady, type LabelCard } from './labelCard.js';
-import { paintVisitPhoto } from './memoryPhoto.js';
-import { advancePinTrigger, pinOnRay, type PinTriggerState, type RayPin } from './pinRayPick.js';
+import { drawLabelCard, labelFontReady, type LabelCard, type LabelContent } from './labelCard.js';
+import { paintVisitPhoto, photoLine } from './memoryPhoto.js';
+import type { Seat } from './headFrame.js';
+import { boundless, pinOnRay, type RayPin } from './pinRayPick.js';
+import { isOutsideLoop, loopReads, useRayTarget } from './rayInput.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
 const AMBER = new Color('#c5e8dc');
@@ -42,25 +44,36 @@ const IVORY = new Color('#e8f2f4');
 const PIN_ANGLE = 0.011;
 /** Card height as a fraction of its distance — about 5° tall, comfortably read. */
 const CARD_ANGLE = 0.108;
+/** The gap between a pin and its card, as a fraction of its distance. */
+const CARD_GAP = 0.035;
+/**
+ * The status and the clock beside the globe, as `GlobeScene` hangs them and as fractions of their
+ * distance from the seat: their inner edge, their lower edge, and their middle.
+ */
+const SIDE_CARDS = { inner: 0.27, bottom: 0.22, middle: 0.36 };
 
 const _p = new Vector3();
 const _n = new Vector3();
 const _eye = new Vector3();
 const _m = new Matrix4();
 const _q = new Quaternion();
+const _seat = new Vector3();
 const _scale = new Vector3();
 const _forward = new Vector3();
 const _cameraQuat = new Quaternion();
 const _screen = new Vector3();
-const _rayOrigin = new Vector3();
-const _rayDirection = new Vector3();
-const _rayQuaternion = new Quaternion();
 
 interface PinPoint {
   memory: AtlasMemory;
   earth: Vector3;
   position: Vector3;
   visible: boolean;
+}
+
+/** A phone in a cardboard viewer: the pins have to answer the XR library's own ray. */
+function hasUnreadInput(session: XRSession): boolean {
+  for (const source of session.inputSources) if (!loopReads(source)) return true;
+  return false;
 }
 
 /** Place a pin in player space; returns its distance from the head, or -1 if it
@@ -133,7 +146,16 @@ export function MemoryPins({ world, memories, focusedId, caption, onPick, maxLab
     () => points.map((point) => ({ value: point.memory, position: point.position, visible: false })),
     [points],
   );
-  const triggerStates = useRef(new WeakMap<XRInputSource, PinTriggerState>());
+  const rayTarget = useRayTarget(world.rays, {
+    order: 0,
+    // A pin stands on the globe: a pinch on one can still turn it.
+    solid: false,
+    aim: (ray) => onPick ? pinOnRay(rayPins, ray.origin, ray.direction)?.id ?? null : null,
+    select: (id) => {
+      const point = points.find((p) => p.memory.id === id);
+      if (point) onPick?.(point.memory);
+    },
+  });
 
   const dots = useRef<InstancedMesh>(null);
   const [labelled, setLabelled] = useState<string[]>([]);
@@ -144,6 +166,10 @@ export function MemoryPins({ world, memories, focusedId, caption, onPick, maxLab
   // a second over every pin, and cloning there is a few thousand short-lived
   // Vector3s a second for the GC to sweep up mid-session.
   const bearings = useMemo(() => points.map(() => new Vector3()), [points]);
+
+  useLayoutEffect(() => {
+    if (dots.current) boundless(dots.current);
+  }, [points]);
 
   // Colour is set on change rather than per frame: instanceColor uploads the
   // whole buffer, and the only thing that moves is which pin is focused.
@@ -157,6 +183,9 @@ export function MemoryPins({ world, memories, focusedId, caption, onPick, maxLab
   useFrame((state, _delta, frame) => {
     const mesh = dots.current;
     if (!mesh) return;
+    // The ray loop finds the pins for every source it can read. Do not test each of them twice.
+    const session = state.gl.xr.getSession?.();
+    mesh.pointerEvents = session && !hasUnreadInput(session) ? 'none' : 'auto';
     const t = world.transform;
     const head = world.head;
     playerToEarth(t, head, _eye);
@@ -181,7 +210,9 @@ export function MemoryPins({ world, memories, focusedId, caption, onPick, maxLab
       if (distance < 0) {
         _m.makeScale(0, 0, 0);
       } else {
-        const size = Math.max(distance * PIN_ANGLE, 1e-4);
+        // The one that a press would pick stands out.
+        const angle = point.memory.id === rayTarget.hovered ? PIN_ANGLE * 1.5 : PIN_ANGLE;
+        const size = Math.max(distance * angle, 1e-4);
         _m.compose(_p, _q.identity(), _scale.setScalar(size));
         if (rank) {
           // Score by how close the pin is to where the viewer is looking, so
@@ -203,41 +234,12 @@ export function MemoryPins({ world, memories, focusedId, caption, onPick, maxLab
       const next = declutter(scores.current, visible.current, maxLabels, focusedId);
       if (next.length !== labelled.length || next.some((id, i) => labelled[i] !== id)) setLabelled(next);
     }
-
-    // R3F's onClick below is a mouse event. In an immersive session nothing
-    // connects the controller ray to that event, so select the visible pin from
-    // the XR target ray. Commit on release: a held trigger would otherwise
-    // cancel the new fly-to on the following locomotion frame.
-    const session = state.gl.xr.getSession?.();
-    const space = state.gl.xr.getReferenceSpace?.();
-    if (onPick && session && frame && space) {
-      for (const source of session.inputSources) {
-        const button = source.gamepad?.buttons?.[0];
-        if (!button) continue;
-        const down = button.pressed || button.value > 0.6;
-        const prior = triggerStates.current.get(source) ?? { held: false, armedId: null };
-        if (down === prior.held) continue;
-
-        const pose = frame.getPose(source.targetRaySpace, space);
-        let aimed: AtlasMemory | null = null;
-        if (pose && !world.uiHands.has(source.handedness)) {
-          const p = pose.transform.position;
-          const q = pose.transform.orientation;
-          _rayOrigin.set(p.x, p.y, p.z);
-          _rayDirection.set(0, 0, -1).applyQuaternion(_rayQuaternion.set(q.x, q.y, q.z, q.w));
-          aimed = pinOnRay(rayPins, _rayOrigin, _rayDirection);
-        }
-        const result = advancePinTrigger(prior, down, aimed?.id ?? null, world.uiHands.has(source.handedness));
-        triggerStates.current.set(source, result.state);
-        if (result.selectedId && aimed) onPick(aimed);
-      }
-    }
   });
 
   const pick = onPick
     ? (event: ThreeEvent<MouseEvent>) => {
         const index = event.instanceId;
-        if (index == null || !points[index]?.visible) return;
+        if (index == null || !points[index]?.visible || !isOutsideLoop(event)) return;
         event.stopPropagation();
         // A drag that happens to finish over a pin still fires a click; the
         // person was spinning the globe, not choosing this memory.
@@ -276,6 +278,28 @@ export function MemoryPins({ world, memories, focusedId, caption, onPick, maxLab
   );
 }
 
+/** Whether a card over this pin would be behind the status or the clock. Its size is in fractions of its distance. */
+export function behindSideCard(seat: Seat, pin: Vector3, width: number, height: number): boolean {
+  _seat.copy(pin).sub(seat.position).applyQuaternion(_q.copy(seat.quaternion).invert());
+  const depth = -_seat.z;
+  const y = _seat.y / depth;
+  return depth > 0 && y < SIDE_CARDS.middle && y + CARD_GAP + height > SIDE_CARDS.bottom
+    && Math.abs(_seat.x) / depth + width / 2 > SIDE_CARDS.inner;
+}
+
+/** What a memory's card says. Its photo comes later than its words. */
+export function pinCard(memory: AtlasMemory, focused: boolean, caption?: string, photo?: ImageBitmap): LabelContent {
+  const { title, whenDate, whenTime } = memory;
+  const place = displayPlaceName(memory.place);
+  return {
+    title, photo, caption,
+    when: [whenDate, whenTime].filter(Boolean).join(' · '),
+    place: place && place !== title ? place : undefined,
+    credit: photo && photoLine(memory),
+    accent: focused ? '#e8f2f4' : '#c5e8dc',
+  };
+}
+
 /**
  * One memory's card. Billboarded to the viewer and floated just above its pin,
  * far enough that the marker stays visible under it.
@@ -291,20 +315,13 @@ function PinLabel({ world, point, focused, caption }: {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const { title, whenDate, whenTime } = memory;
-    const place = displayPlaceName(memory.place);
     const made: LabelCard[] = [];
-    const when = [whenDate, memory.undated ? '' : memory.timeEstimated ? 'Time estimated' : whenTime].filter(Boolean).join(' · ');
     // Manrope may not have reached the font set yet; drawing before it has
     // bakes the platform fallback into the texture for good.
     void labelFontReady().then(() => {
       if (signal.aborted) return;
       const display = (photo?: ImageBitmap) => {
-        const card = drawLabelCard({
-          title, when, photo, caption,
-          place: place && place !== title ? place : undefined,
-          accent: focused ? '#e8f2f4' : '#c5e8dc',
-        });
+        const card = drawLabelCard(pinCard(memory, focused, caption, photo));
         made.push(card);
         setLabel({ memory, focused, card });
       };
@@ -334,12 +351,16 @@ function PinLabel({ world, point, focused, caption }: {
     const immersive = state.gl.xr.isPresenting;
     const height = card.hasPhoto || (focused && caption)
       ? distance * Math.min(immersive ? 0.53 : 0.42, (immersive ? 0.48 : 0.39) / card.aspect)
-      : distance * CARD_ANGLE * (focused && immersive ? 1.36 : 1);
+      : distance * CARD_ANGLE * (immersive ? 1.36 : 1);
     node.scale.set(height * card.aspect, height, 1);
     // Sit the card above the pin along the *screen's* up axis, so it never
-    // overlaps the marker whichever way the viewer's head is tilted.
-    _n.set(0, 1, 0).applyQuaternion(_cameraQuat);
-    node.position.copy(_p).addScaledVector(_n, height * 0.5 + distance * 0.035);
+    // overlaps the marker whichever way the viewer's head is tilted. A name
+    // that the cards beside the globe would cover hangs below its pin. The
+    // chosen stop is in the middle, and keeps its place.
+    const size = height / distance;
+    const below = immersive && !focused && behindSideCard(world.seat, _p, size * card.aspect, size);
+    _n.set(0, below ? -1 : 1, 0).applyQuaternion(_cameraQuat);
+    node.position.copy(_p).addScaledVector(_n, height * 0.5 + distance * CARD_GAP);
     // On a narrow flat preview the pin can sit at the globe's edge while the
     // card extends off-screen. Keep a selected card inside the visible area;
     // immersive labels keep their true world-space position.

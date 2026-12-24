@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
 import type { Item } from '@companion-atlas/story';
+import './PlaceCard.css';
 
 /**
  * The full text of a clicked note — its on-globe label is cropped (see
- * `authoring/entities.ts`'s `cropNoteLabel`), so this is the one place to
+ * `authoring/draft.ts`'s `cropNoteLabel`), so this is the one place to
  * read the rest of it.
  *
  * Modeled on `PlaceCard`: same shell, same reasoning. A note has no hero
@@ -16,14 +16,8 @@ export function NoteCard({ note, onClose }: {
   note: Item & { type: 'note' };
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
-    <aside className="atlas-inspector" aria-label="Note detail">
+    <aside className="atlas-inspector note-card" aria-label="Note detail">
       <div className="atlas-insp-body">
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
           <div className="atlas-insp-title">{note.title ?? 'Note'}</div>

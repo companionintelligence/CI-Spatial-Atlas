@@ -27,9 +27,9 @@ const SCENES: Scene[] = [
 
 const render = (over: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(ScrapbookDrawer, {
-    open: true, entries: [], title: '', visibility: 'private', canSave: true,
+    open: true, entries: [], title: '', canSave: true,
     canClear: false, saveState: { s: 'idle' },
-    onClose: noop, onTitle: noop, onVisibility: noop, onRemove: noop, onClear: noop,
+    onClose: noop, onTitle: noop, onRemove: noop, onClear: noop,
     onCurate: noop, onPlay: noop, onSave: noop, onDownload: noop,
     ...over,
   }));
@@ -38,6 +38,14 @@ const render = (over: Record<string, unknown> = {}) =>
  * desktop/mobile label spans inside the button. */
 const draftButton = (html: string): string =>
   html.match(/<button\b[^>]*aria-label="Draft story"[^>]*>/)?.[0] ?? '';
+
+it('waits for the files of a kept map, because stops can be in them', () => {
+  const html = render({ loading: true, entries: [], scenes: SCENES, canClear: true });
+  expect(html).toContain('Loading your files…');
+  // Not "nothing collected", and no download without those stops.
+  expect(html).not.toMatch(/Select a moment|sb-count|Download story|Save to Memory|aria-label="Clear"/);
+  expect(render({ entries: [], scenes: SCENES })).toMatch(/Select a moment[^]*Download story/);
+});
 
 describe('offering the deck as journey stops', () => {
   it('is absent when there are no authored scenes at all', () => {
@@ -63,6 +71,12 @@ describe('offering the deck as journey stops', () => {
   it('says how many scenes are in the journey once some are checked', () => {
     const html = render({ scenes: SCENES, selectedSceneIds: new Set(['s1', 's2']) });
     expect(html).toMatch(/2 scenes will play/);
+  });
+
+  it('does not count a chosen scene that was deleted since', () => {
+    const html = render({ scenes: SCENES, selectedSceneIds: new Set(['s1', 'gone']) });
+    expect(html).toMatch(/1 scene will play/);
+    expect(render({ scenes: SCENES, selectedSceneIds: new Set(['gone']) })).not.toContain('will play');
   });
 
   it('says an unchecked scene still saves, just not as a journey stop', () => {

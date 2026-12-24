@@ -43,14 +43,14 @@
 /* Preserve the complete frame, including Google's embedded attribution. */
 .atlas-inspector .memory-views-preview img { display: block; width: 100%; height: auto; }
 .atlas-inspector .memory-views-preview figcaption { margin-top: 4px; }
-@media (pointer: coarse), (max-width: 760px) {
+@media (pointer: coarse), (hover: none), (max-width: 760px) {
   .atlas-app .atlas-inspector .atlas-insp-actions .atlas-btn,
   .atlas-inspector .memory-views-credit button { min-height: 44px; }
 }
 
 /* The frame and its controls stay put. Only the contents scroll. */
 .atlas-app .atlas-inspector.memory-detail {
-  width: clamp(340px, 30vw, 392px); overflow: hidden;
+  width: var(--card-width); overflow: hidden;
   display: flex; flex-direction: column; overscroll-behavior: contain;
   background: var(--background); color: var(--foreground);
 }

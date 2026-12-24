@@ -2,12 +2,13 @@
   "id": "/",
   "name": "Companion Atlas",
   "short_name": "Atlas",
-  "description": "A 4D spatial storytelling viewer for Companion Intelligence: your located memories, places and stories on a globe, with a time scrubber.",
+  "description": "See the places in your photos, trips and stories on a 3D globe, and move through them in time.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "categories": ["travel", "utilities"],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
+  "categories": ["travel", "lifestyle"],
   "background_color": "#041620",
   "theme_color": "#041620",
   "icons": [
@@ -28,6 +29,69 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/wide-globe.webp",
+      "sizes": "1920x1080",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "The sample journey on a globe, with photo cards for San Francisco and Paris"
+    },
+    {
+      "src": "/screenshots/wide-memory.webp",
+      "sizes": "1920x1080",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "A memory in Cairo beside its place on the map, with a photo of the Sphinx, the date and the weather that day"
+    },
+    {
+      "src": "/screenshots/wide-walk.webp",
+      "sizes": "1920x1080",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "A recorded walk along the coast of San Francisco, opened from a GPX file"
+    },
+    {
+      "src": "/screenshots/narrow-globe.webp",
+      "sizes": "1080x1920",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "The sample journey on a globe, with photo cards for San Francisco and Paris"
+    },
+    {
+      "src": "/screenshots/narrow-memory.webp",
+      "sizes": "1080x1920",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "A memory in Cairo beside its place on the map, with a photo of the Sphinx, the date and the weather that day"
+    },
+    {
+      "src": "/screenshots/narrow-walk.webp",
+      "sizes": "1080x1920",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "A recorded walk along the coast of San Francisco, opened from a GPX file"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Open in a headset",
+      "short_name": "Headset",
+      "url": "/?renderer=xr",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/?renderer=cesium",
+      "accept": {
+        "application/vnd.google-earth.kml+xml": [".kml"],
+        "application/vnd.google-earth.kmz": [".kmz"],
+        "application/gpx+xml": [".gpx"],
+        "application/geo+json": [".geojson"]
+      }
     }
   ]
 }

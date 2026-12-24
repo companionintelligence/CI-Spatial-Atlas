@@ -6,16 +6,20 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildScrapbookStory, type Item, type Story } from '@companion-atlas/story';
-import { activeMemoryAt, deriveModel, whenLine } from '../src/model/atlasModel.js';
+import { activeMemoryAt, deriveModel as derive, whenLine } from '../src/model/atlasModel.js';
 import { civilTime } from '../src/model/civilTime.js';
 import { importText } from '../src/interop/importFile.js';
 import { resolveImportedStory } from '../src/interop/useImported.js';
+import { exactTimes } from '../src/story/exactTimes.js';
 import { importedOverlayIds } from '../src/story/localStory.js';
 import { sceneFromMemory } from '../src/scenes/model.js';
 import { withAuthoredScenes } from '../src/scenes/story.js';
 import { buildDeck } from '../src/ui/sceneDeck.js';
 import { TimeMachine } from '../src/ui/TimeMachine.js';
 import { rulerLabels } from '../src/ui/timeScale.js';
+
+/** The model of a story as it is after it came in: with the instant of every time. */
+const deriveModel = (story: Story) => derive(exactTimes(story));
 
 // Nothing here may depend on where the reader happens to be.
 beforeEach(() => { process.env.TZ = 'America/Los_Angeles'; });
@@ -31,14 +35,14 @@ const family = () => importText('family.geojson', JSON.stringify({
   features: [
     point('Naples', 40.8518, 14.2681, { date: '1923-03-02' }),
     point('Ellis Island', 40.6995, -74.0396, { date: '1923-03-19' }),
-    point('The bakery', 41.8781, -87.6298, { year: 1926 }),
+    point('The bakery', 41.8781, -87.6298, { decade: '1920s' }),
     point('First apartment', 41.9, -87.65),
   ],
 }));
 const sample: Story = { schema: 'companion.atlas/story@1', id: 'demo', title: 'Demo', scenes: [] };
 const local = () => {
   const file = family();
-  return resolveImportedStory(sample, true, { files: [file], items: file.items, layers: [] }).baseStory!;
+  return resolveImportedStory(sample, true, [file]).baseStory!;
 };
 const inZone = (ms: number, zone: string) => civilTime(ms, zone).whenDate;
 const marker = (id: string, lat: number, lon: number, at?: string): Item =>
@@ -106,7 +110,7 @@ describe('a date with no time of day', () => {
       point('Bakery', 41.88, -87.63, { date: '1926' }),
       point('Ellis Island', 40.7, -74.04, { date: '1923-03-19' }),
     ] }));
-    const { baseStory } = resolveImportedStory(sample, true, { files: [file], items: file.items, layers: [] });
+    const { baseStory } = resolveImportedStory(sample, true, [file]);
     expect(deriveModel(baseStory!).memories.map((m) => m.whenDate)).toEqual(['Mar 19, 1923', '1926']);
   });
 
@@ -148,9 +152,10 @@ describe('a time written without an offset', () => {
 describe('a stop with no date', () => {
   it('leaves a usable clock when nothing at all is dated', () => {
     const model = deriveModel(storyOf(marker('a', 1, 1), marker('b', 2, 2)));
-    expect(model.memories.map((m) => m.whenDate)).toEqual(['Date unknown', 'Date unknown']);
+    // Not one line of "Date unknown" for each: the time bar says it once.
+    expect(model.memories.map((m) => whenLine(m))).toEqual(['', '']);
     expect([model.timeline.startMs, model.timeline.stopMs].every(Number.isFinite)).toBe(true);
-    expect(timeBar(model, model.timeline.stopMs)).toContain('Date unknown');
+    expect(timeBar(model, model.timeline.stopMs)).toContain('No dates on this map');
   });
 
   it('is listed after the dated ones and says it has none', () => {
@@ -187,7 +192,7 @@ describe('a stop with no date', () => {
 
   it('is not given one when it is an authored scene', () => {
     const [m] = deriveModel({ ...sample, scenes: [{ id: 's', title: 'Untimed', camera: { lat: 48.86, lon: 2.34 } }] }).memories;
-    expect(m).toMatchObject({ undated: true, whenDate: 'Date unknown', lat: 48.86, lon: 2.34 });
+    expect(m).toMatchObject({ undated: true, whenDate: '', whenTime: '', lat: 48.86, lon: 2.34 });
   });
 });
 
@@ -198,12 +203,12 @@ describe('a saved local story, reopened', () => {
       { id: 'trunk', title: 'The trunk', time: '1923-03-02T08:00:00Z', camera: { lat: 34.3, lon: -36.1 } },
     ]);
     const file = importText('my-local-atlas.story.json', JSON.stringify(saved));
-    const { baseStory, standaloneStory } = resolveImportedStory(sample, true, { files: [file], items: file.items, layers: [] });
+    const { baseStory, importedItems } = resolveImportedStory(sample, true, [file]);
     const model = deriveModel(baseStory!);
     expect(model.memories.map((m) => m.id)).toEqual(expect.arrayContaining([...before, 'trunk']));
     expect(model.memories).toHaveLength(before.length + 1);
     expect(model.stats.places).toBeGreaterThan(0);
     // Listed stops have pins, so they are not drawn a second time underneath.
-    expect(importedOverlayIds(file.items, deriveModel(standaloneStory!).pinnedItemIds)).toEqual([]);
+    expect(importedOverlayIds(importedItems, model)).toEqual([]);
   });
 });

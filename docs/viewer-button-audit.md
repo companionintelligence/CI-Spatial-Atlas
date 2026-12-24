@@ -4,6 +4,8 @@ Every button a visitor can reach in the Companion Atlas viewer, checked against 
 does the label say what the control does, and is it worth a place on screen? Demo means the
 bundled story with no Companion Memory connected. Connected means a memory server is loaded.
 
+This is a record of 2 November 2026. Controls added or renamed since then are not in it.
+
 ## Rail (left on desktop, bottom bar on phones)
 
 | Control | Does | Decision |
@@ -61,4 +63,4 @@ bundled story with no Companion Memory connected. Connected means a memory serve
 
 - The phone top bar stays icon-only. Labels would need another 12px of height, and every icon has a title.
 - The projection cycle button on phones reads "2D" or "3D". It is the phone's compact form of the segmented control.
-- The Sign in with Companion button stays on the Memory sign-in screen. It needs the `VITE_OIDC_*` values in a production build, and the browser token exchange needs its CORS fix deployed first.
+- The Sign in with Companion button shows only in a build for one Memory, which sets `VITE_MEMORY_URL` and the `VITE_OIDC_*` values. A Memory takes its token only for captures, so it opens no history yet.

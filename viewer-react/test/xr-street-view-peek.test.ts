@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   choosePeek,
   peekCredit,
-  peekHand,
   PEEK_MIN_GAZE,
   PEEK_SWITCH_MARGIN,
 } from '../src/renderers/xr/streetViewPeek.js';
@@ -12,7 +11,7 @@ import { curvedPlateGeometry } from '../src/renderers/xr/curvedPlate.js';
  * The peek plate's decisions, without a headset.
  *
  * Everything the plate does that can be got wrong quietly lives here: what it
- * points at, which hand it rides, and what it says about whose picture it is.
+ * points at, and what it says about whose picture it is.
  * The three.js half — texture upload, grip poses — is exercised in the emulator
  * instead; there is nothing to assert about it that a unit test could see.
  */
@@ -69,26 +68,6 @@ describe('choosePeek', () => {
     // Hysteresis must not become stickiness: the held memory is no longer a
     // candidate at all, so it cannot be what the plate keeps showing.
     expect(choosePeek({ focusedId: null, current: 'gone', candidates: [at('here', 0.8)] })).toBe('here');
-  });
-});
-
-describe('peekHand', () => {
-  it('takes the off hand, leaving the other free to point and grab', () => {
-    expect(peekHand(['left', 'right'], 'left')).toBe('left');
-    expect(peekHand(['left', 'right'], 'right')).toBe('right');
-  });
-
-  it('falls back to the only tracked controller', () => {
-    // A plate on a hand that is not being tracked is no plate at all.
-    expect(peekHand(['right'], 'left')).toBe('right');
-  });
-
-  it('prefers a handed controller over an unhanded one', () => {
-    expect(peekHand(['none', 'right'], 'left')).toBe('right');
-  });
-
-  it('has nowhere to go with no input sources', () => {
-    expect(peekHand([], 'left')).toBeNull();
   });
 });
 

@@ -1,202 +1,151 @@
-# Companion Atlas — Platform Integration & Local Dev
+# Connecting Atlas to the rest of Companion
 
-> **Private & Confidential — Property of Lifescope Inc.**
-> How Atlas connects to the Companion Intelligence platform: CI-Portal OIDC,
-> CI-Server Memory, the CI-Hub/marketplace framework, and CI-Common theming — plus
-> the local dev mode. Grounded in the current Atlas implementation (2026-09-03).
+How Atlas signs in through Companion Portal, reads and writes Companion Memory and runs as a Hub
+app, and how to develop against them. Checked against the code of all three on 2026-12-21.
 
-## Status legend
+- ✅ works here and has tests
+- 🟡 written and tested here, not yet run against the live service
+- 🔧 a setting or change outside this repository
 
-- ✅ **implemented + tested** in this repo
-- 🟡 **written, not exercised** — real code that either has no caller in this
-  repo or has never been run against the live service it targets. Every 🟡 row
-  says which of the two it is, because the difference decides who unblocks it.
-  (It used to read "not yet built/run — part of `viewer-react`", which implied
-  the viewer was unbuilt. It is not: it has a Dockerfile, a service in
-  `docker-compose.yml`, and the `npm run dev` in §1 below.)
-- 🔧 **pending** (needs a change in another repo or a live service)
+## 1. Local development
 
----
+**Mode A: on its own (the default)** ✅
 
-## 1. Local dev mode
-
-Two modes, one command each. See [`.env.dev.example`](../.env.dev.example) and
-[`docker-compose.dev.yml`](../docker-compose.dev.yml).
-
-**Mode A — MOCK (default, zero external services)** ✅
 ```sh
-cp .env.dev.example .env.dev            # issuer + memory empty
-docker compose -f docker-compose.dev.yml up postgres redis minio atlas-api
+cp .env.dev.example .env.dev            # leave issuer and Memory empty
+docker compose --env-file .env.dev -f docker-compose.dev.yml up postgres redis storage atlas-api
 cd viewer-react && npm install && npm run dev    # :4174
 ```
-The API runs every request as `ATLAS_DEV_SUBJECT` with `*` scope (auth disabled);
-memory queries return nothing. Good for UI/renderer work.
 
-Because that bypass would give any caller full ownership of every story, the
-server refuses to boot into it unless the environment says it is not a
-deployment. The `dev` tasks set `NODE_ENV=development` and
-`docker-compose.dev.yml` sets `ATLAS_ALLOW_DEV_AUTH=1`, so the command above
-just works; if you start the API some other way and it exits with "Refusing to
-start", set `ATLAS_ALLOW_DEV_AUTH=1` (see `.env.dev.example`).
+The API runs every request as `ATLAS_DEV_SUBJECT` with every permission, and Memory queries return
+nothing. Because that would give any caller every story, the server refuses to start this way unless
+the environment says it is not a deployment. `docker-compose.dev.yml` sets `ATLAS_ALLOW_DEV_AUTH=1`
+and the `dev` tasks set `NODE_ENV=development`, so the commands above just work. If you start the API
+another way and it says "Refusing to start", set `ATLAS_ALLOW_DEV_AUTH=1`.
 
-**Mode B — CONNECTED (real Portal + CI-Server)** 🟡 *(code paths exist and are
-unit-tested; never run against a live Portal + CI-Server — the two 🔧 items in
-§5 are what stands in the way, not missing code here)*
+The viewer reads its own settings, the `VITE_*` ones, from `viewer-react/.env` and not from `.env.dev`.
+After a change to `packages/story-schema`, start the stack again with `--build`: the API runs on the copy
+in its image.
 
-Set in `.env.dev`:
+Uploads also need `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `.env.dev`, a login for the object store that
+you choose, and `VITE_ATLAS_API=http://localhost:8787/api` in `viewer-react/.env`. Without the login the
+`storage` service stops and the rest still runs.
+
+**Mode B: with a real Portal and Memory** 🟡
+
 ```sh
-COMPANION_OIDC_ISSUER=https://hub.ci.localhost/api/auth   # local Portal dev
-CI_MEMORY_URL=http://localhost:3030/graphql               # local CI-Server
-# Or use a scoped key when the server is reached directly:
-CI_MEMORY_API_KEY=
+# .env.dev: your Portal and your Memory
+COMPANION_OIDC_ISSUER=https://portal.example.com/api/auth
+CI_MEMORY_URL=http://192.168.1.20:8642
 ```
-The Memory API verifies Portal JWTs, but the Portal issues `companion-atlas` opaque tokens today. Portal sign-in therefore needs the two cross-repo prerequisites in §5 before it reaches Memory; until then, use the scoped key above.
 
----
+The API runs in a container, where `localhost` is the container itself. A Memory on this computer has the
+address that other devices in your network use for it.
 
-## 2. CI-Portal OIDC ✅ (backend) / 🟡 (SPA — wired into the load screen, not yet proven live)
+A signed-in person's request reaches the Memory with their own token and nothing else. A Memory takes a
+`companion-atlas` token only for captures (§2), so the API cannot read or save for that person yet. To try
+your Memory with the API, leave the issuer empty and add `CI_MEMORY_API_KEY`, a key of that Memory with
+access to **All areas**. Every request then uses it.
+With an issuer the API takes uploads and changes only with a sign-in. The viewer sends it none, so its
+uploads work only without an issuer.
+Signing in works only when `VITE_OIDC_REDIRECT_URI` is the viewer's own address,
+`http://localhost:4174/`, which the dev stack gives the API as `ATLAS_VIEWER_BASE_URL`.
 
-CI-Portal is **better-auth `oidcProvider`**. Issuer = `<portal-origin>/api/auth`;
-endpoints hang off it (`/oauth2/authorize`, `/oauth2/token`, `/oauth2/userinfo`,
-`/jwks`, `/.well-known/openid-configuration`). Portal origins: local
-`https://hub.ci.localhost`, prod `https://hub.ci.computer`.
+## 2. Signing in through Companion Portal
 
-- **Backend verify** ✅ — [`server/src/auth.ts`](../server/src/auth.ts) verifies the
-  access-token JWT with `jose.jwtVerify` against `createRemoteJWKSet(<issuer>/jwks)`,
-  enforcing **issuer** + **audience** (`aud === client_id === companion-atlas`).
-  An ML-DSA-65 token (Companion Hub ADR 004) is checked with `@noble/post-quantum` against
-  the same key set ([`server/src/portal-ml-dsa.ts`](../server/src/portal-ml-dsa.ts)), then
-  the same claim checks; `server/test/auth-ml-dsa.test.ts` uses a token Portal signed.
-  The server asks the Portal for one at every sign-in
-  ([`server/src/oidc-exchange.ts`](../server/src/oidc-exchange.ts)) and refuses an EdDSA
-  token. `PORTAL_ML_DSA_REQUIRED=off` accepts EdDSA again, for a Portal with no ML-DSA-65 key.
-  Replaces the previous decode-only stub. Empty issuer ⇒ dev subject. Tested with a
-  local keypair (signature/issuer/audience/expiry) in `server/test/auth-oidc.test.ts`.
-  The Portal issues `companion-atlas` opaque tokens today, so a live sign-in token will not
-  pass this check until the Portal issues a JWT for it (§5).
-- **SPA login** 🟡 — [`viewer-react/src/auth/portal.ts`](../viewer-react/src/auth/portal.ts)
-  and [`viewer-react/src/auth/portalReturn.ts`](../viewer-react/src/auth/portalReturn.ts):
-  Authorization Code + PKCE (S256), public client, mirroring the Hub RP flow. The load
-  screen offers "Sign in with Companion" when the build sets `VITE_OIDC_*` and Memory
-  asks for sign-in; the token comes back to the same tab and is filed under that Memory
-  URL. [`DISCOVERY.md`](DISCOVERY.md) describes the flow and the build settings. Still open:
-  1. CI-Portal lists `companion-atlas` in `PUBLIC_CLIENTS` on its main branch, but a
-     deployed Atlas's origin is not registered yet (§5.1). Until it is, the Portal refuses
-     the redirect, and the viewer shows the Portal's reason.
-  2. The Memory server refuses the Portal's access token. The token is opaque, and the
-     Memory server accepts only JWTs (§5.2).
-  3. A store build has no redirect the app can receive. Keep `VITE_OIDC_*` unset there
-     (see `viewer-react/mobile/README.md`).
+The Portal (better-auth `oidcProvider`, issuer `<portal>/api/auth`) knows Atlas as two public clients:
 
-  The failure paths are covered by `viewer-react/test/portal-auth.test.ts`: a `?error=…`
-  return reports the Portal's own error rather than "missing authorization code", and the
-  PKCE verifier is consumed on every path. The return path is covered by
-  `viewer-react/test/portal-return.test.ts`.
+| Client | What it is for | What a Memory lets it do |
+|---|---|---|
+| `companion-atlas` | Code and PKCE sign-in in the web viewer, and calls to the Atlas server | Send captures, which Atlas does not do yet |
+| `companion-atlas-history` | The approval behind **Connect with Companion**: a code the person approves in the Portal, where they pick one Memory | Read the history of that Memory |
 
-  Separately, the viewer now has an embedded **CI-Server Memory sign-in** path
-  that *is* wired in —
-  [`viewer-react/src/memory/auth.ts`](../viewer-react/src/memory/auth.ts). It
-  exchanges a connected Memory server's CSRF-protected credentials for a
-  scoped access token, kept in `sessionStorage` scoped to the Memory URL. This
-  is unrelated to the Portal OIDC flow above: it authenticates against
-  CI-Server directly rather than brokering through Portal, for the case where
-  a viewer is pointed at a Memory server with no Portal in front of it.
+- **Atlas server** ✅ [`server/src/auth.ts`](../server/src/auth.ts) checks a `companion-atlas` token
+  against the Portal's published keys, its issuer and its audience. It takes only ML-DSA-65 tokens
+  (Companion Hub ADR 004), checks them with `@noble/post-quantum`
+  ([`server/src/portal-ml-dsa.ts`](../server/src/portal-ml-dsa.ts)), and asks the Portal for one at every
+  sign-in ([`server/src/oidc-exchange.ts`](../server/src/oidc-exchange.ts)). `PORTAL_ML_DSA_REQUIRED=off`
+  accepts Ed25519 tokens too, for a Portal with no ML-DSA-65 key.
+- **Connect with Companion** 🟡 [`viewer-react/src/auth/historyGrant.ts`](../viewer-react/src/auth/historyGrant.ts)
+  asks the Portal for a code, sends the person to approve it, and uses the token only at the Memory
+  that the Portal names. A browser keeps it for the tab, and the phone apps keep it in secure storage.
+- **Sign in with Companion** 🟡 [`viewer-react/src/auth/portalReturn.ts`](../viewer-react/src/auth/portalReturn.ts)
+  is offered by a web viewer that is built for one Memory (`VITE_MEMORY_URL` and `VITE_OIDC_*`) when that
+  Memory asks for a sign-in. The hosted site and the phone and desktop apps leave `VITE_OIDC_*` unset.
+- **A Memory's own email and password** ✅ [`viewer-react/src/memory/auth.ts`](../viewer-react/src/memory/auth.ts)
+  signs in to a server address the person enters, without the Portal. In the phone apps the Memory then
+  makes a key for the device ([`deviceKey.ts`](../viewer-react/src/auth/deviceKey.ts)), because its
+  login token ends after a few minutes.
 
-## 3. CI-Server Companion Memory ✅
+[`DISCOVERY.md`](DISCOVERY.md) has the order in which Atlas looks for a Memory and the build settings.
 
-CI-Server exposes **GraphQL** at `/graphql` (`:3030` direct, `/api/graphql` via proxy).
-- **Query** ✅ located events via `search(input:{ includeTypes:["event"],
-  hasLocation:true, sortBy:"time", sortOrder:"desc" })` → `EventType` nodes →
-  canonical `MediaItem[]`. The shared query pages through CI-Server's 100-row
-  limit and restores chronological order for the viewer. **Corrects PR #8:** the
-  slug is `"event"` (not `"EventType"`, which returns zero rows), and
-  `previewUrl`/`mediaUrl` are **relative presigned paths** that are absolutized
-  against the CI-Server origin.
-- **Write-back** ✅ via the idempotent `createEvent` mutation (dedups on
-  source triple; `sharingLevel` from story visibility).
-- Transport in [`server/src/ci-memory-client.ts`](../server/src/ci-memory-client.ts)
-  (tested with a mock fetch); query/mutation/mapping live in `@companion-atlas/story`
-  (`memory.ts`); the suite facade is `server/src/connectors.ts` (`CiMemoryConnector`).
-- Auth: sends `Authorization: Bearer <PortalToken>` or the dedicated `x-api-key`
-  header for a scoped CI-Server key. Needs `PORTAL_OIDC_ENABLED=true` +
-  `companion-atlas` in CI-Server `PORTAL_OIDC_AUDIENCE` when using Portal tokens.
+## 3. Companion Memory ✅
 
-## 4. CI-Hub / Marketplace 🟡 *(manifests validated against CI-Hub's schemas; never installed into a Hub)*
+Memory answers GraphQL at `/graphql` (port 3030 directly, `/api/graphql` behind its proxy). An installed
+Memory has only the proxy, on port 8642, and only the proxy serves the pictures.
 
-Register Atlas as a Hub app: [`hub/config.json`](../hub/config.json) (`AppInfo`) +
-[`hub/docker-compose.json`](../hub/docker-compose.json). Key blocks:
-- `hub_integration.oidc` → the Hub injects `COMPANION_OIDC_ISSUER=<CI_CLOUD_URL>/api/auth`.
-- `hub_integration.memory` → the Hub injects `CI_MEMORY_URL` + a minted `CI_MEMORY_TOKEN`
-  (or a scoped `CI_MEMORY_API_KEY` for direct server deployments).
-- `agents.mcp` + `agents.intents[]` → on install the Hub auto-registers Atlas's MCP
-  tools + intents with CI-Server ("agent-declared intents"), growing the assistant's
-  vocabulary.
+- **Reading.** `search(input: { includeTypes: ["event"], hasLocation: true, sortBy: "time", sortOrder: "desc" })`
+  returns events with a place. Atlas pages through them 100 at a time and puts them back in time order.
+  The type is `"event"`: `"EventType"` returns nothing. Preview and media addresses are signed paths
+  relative to the Memory. A journey that Atlas saved (`eventType: "atlas-story"`) opens as a story and is
+  not shown as a memory. A note or pin that Atlas saved without a date (`"atlas-place"`) is shown as a place.
+- **Writing.** `createEvent` makes one event for each source. Sent again, it changes only the title, time
+  and place, so `updateEvent` follows with the description and the metadata, which holds the story. An
+  update replaces all of the metadata, where Memory keeps notes of its own too, so Atlas sends those back
+  with it: `createEvent` answers with them. It also answers with the description, which Atlas replaces only
+  if nobody has changed it since the last save. If `updateEvent` answers null, the person deleted the event in
+  Memory: `restoreEvent` brings it back, and `updateEvent` is sent again. Everything is saved as `private`.
+  Memory needs a date for every event, so an `atlas-place` has the day on which it was drawn or saved. A day
+  without an hour is sent as 18:00, 11:00 or 04:00 UTC of that day, by longitude, and the item in the metadata
+  keeps the day.
+- **The server.** `atlas_query_memory` searches in the same way, for words too. Publishing a story saves a
+  copy with its link, and the answer says whether that worked (`savedToMemory`, `memoryError`). The story is
+  published in either case ([`mcp-api.md`](mcp-api.md#output)).
+- **Credentials.** `Authorization: Bearer <token>`, or `x-api-key` for a Memory key.
+- **Code.** Queries and mapping are in `@companion-atlas/story` (`memory.ts`), shared by the viewer and
+  the server. The server's transport is [`server/src/ci-memory-client.ts`](../server/src/ci-memory-client.ts).
 
-Install fastest via the Hub **custom-app (`_user`)** path; publish to the
-`ci-marketplace` store for distribution. Validate both manifests against
-`CI-Hub/packages/common/src/schemas/{app-info,agent-config,dynamic-compose}.ts`
-before publishing. Theming is **not** injected by the Hub — Atlas adopts the CI
-tokens itself (§6). No runtime CSS injection.
+## 4. Hub and Marketplace 🟡
 
-## 5. Cross-repo prerequisites 🔧 (other repos)
+A Hub installs Atlas from the `ci-atlas` listing in CI-Marketplace (`apps/ci-atlas`), which is the only
+description of it: the viewer image, pinned by digest, with a folder for saved maps and an optional map
+operator key ([`OFFLINE-MAPS.md`](OFFLINE-MAPS.md)). This copy cannot open a Memory yet: the Portal does not
+answer its address, and the `ci-memory` listing lets only `https://atlas.ci.computer` in (§5). It shows
+the sample, people's own maps and saved maps.
 
-1. **CI-Portal** — `companion-atlas` is already in `PUBLIC_CLIENTS`
-   (`apps/hono-app/src/domains/core/services/oidcClients.ts`) on the Portal's main branch.
-   Local/`.ts.net`/`.local` redirect URIs are auto-allowed. A **deployed** Atlas still needs
-   its origin registered, through a `FIRST_PARTY_APP_IDENTITIES` entry (clientId →
-   provisioned slug + callback path) or a `FIXED_PUBLIC_REDIRECTS` entry. Both are Portal
-   PRs — no self-service registration.
-2. **CI-Server** — set `PORTAL_OIDC_ENABLED=true` and add `companion-atlas` to
-   `PORTAL_OIDC_AUDIENCE` (default allowlist omits it), or mint tokens with an
-   allowed `aud` / use a scoped API key.
+The API image (`companion-atlas-api`) is not in the listing, so a Hub's assistant cannot make stories
+yet. To add it, the listing needs `hub_integration` for the issuer and the Memory, and `agents` for the
+MCP address and the intents. The Hub's schemas are in
+`packages/common/src/schemas/{app-info,agent-config,dynamic-compose}.ts`. The Hub does not change an
+app's look; Atlas brings the colors itself (§6).
 
-## 6. Theming (CI-Common) ✅ — adopted in CSS, from GitHub Packages
+## 5. Settings outside this repository 🔧
 
-CI canonical tokens are `@companionintelligence/tokens` **v1.0.0** — phthalo
-`--primary` **#0a6358** (light) / **#c5e8dc** (dark), **Manrope** typography.
+1. **Portal.** Both clients are on its main branch, and `https://atlas.ci.computer/` is an exact
+   allowed return address (`FIXED_PUBLIC_REDIRECTS`). Local, `.ts.net` and `.local` addresses need no
+   entry. Any other deployed Atlas needs an entry there or in `FIRST_PARTY_APP_IDENTITIES`, through a
+   change to the Portal.
+2. **Memory.** `PORTAL_OIDC_ENABLED` and the entries for both clients are part of its defaults. An Atlas
+   on a web address of its own must be listed in that Memory's `CORS_ALLOWED_ORIGINS`. On a Companion Hub that
+   is **Companion Atlas browser origin** in the settings of Companion Memory, which takes only
+   `https://atlas.ci.computer`. The phone apps' addresses are built in; the desktop app's are not yet, so the
+   desktop app has no Memory connection.
 
-They come from the version pinned in `package-lock.json` on GitHub Packages.
-[`viewer-react/src/theme/theme.css`](../viewer-react/src/theme/theme.css)
-imports `@companionintelligence/tokens/tokens.css`. `npm ci` needs package read
-access; CI provides this through `GITHUB_TOKEN` and Docker through a BuildKit secret.
+## 6. Colors and type (CI-Common) ✅
 
-Consumption is **CSS only**. There is no programmatic tokens import:
-`viewer-react/src/theme/index.ts` exported `primaryHex()`/`fontStack()` for the
-Cesium/R3F colors, but the three files that would have used it
-(`layers/cesium.ts`, `authoring/style.ts`, `authoring/entities.ts`) each ended up
-carrying hex literals mirroring `theme/atlas.css`, so it had no importers at all
-and has been deleted. Anything citing `primaryHex()` is describing a file that no
-longer exists.
+The shell takes its colors and Manrope from `@companionintelligence/tokens`, at the version in
+`package-lock.json`, from GitHub Packages. `npm ci` needs read access to that registry: CI uses
+`GITHUB_TOKEN` and Docker a BuildKit secret.
+[`viewer-react/src/theme/theme.css`](../viewer-react/src/theme/theme.css) imports the package's CSS, and
+[`atlas.css`](../viewer-react/src/theme/atlas.css) maps `--atlas-*` onto the dark teal scale. There is no
+light theme.
 
-The shell is **committed dark** (`atlas.css` aliases `--atlas-*` onto the
-canonical teal ramp — `--teal-950`, `--teal-900`, `--teal-200`). tokens.css also
-ships a `.dark` block, but nothing in `viewer-react` ever adds that class, so it
-is not the mechanism here; there is no light/dark toggle to drive.
+Colors drawn on the globe are hex values in TypeScript that repeat the ones in `atlas.css`; nothing
+keeps the two in step. `npm run lint:canon` fails on a `--primary` that is not CI-Common's and only warns
+about other hex values.
 
-`npm run lint:canon` (CI-Common's zero-dep gate) **fails** on a non-canon
-`--primary` declaration — including the retired pre-v0.3 teals #0f717a/#abd4d8,
-which is exactly what this section used to name as current. Stray hex literals
-elsewhere are reported as non-blocking **warnings** (`npm run lint:canon` exits 0
-with ~44 of them today), so the WebGL literals listed above are advisory, not
-gated — nothing mechanically stops them drifting from `atlas.css`.
+## 7. Still open
 
-CI-Common's `auth` package is a stub (contract only) — we implemented the
-verifier ourselves per §2.
-
-## 7. What's left
-
-- Adopt `@companion-atlas/story` in the server schema (delete the mirrored Zod) — a
-  breaking migration; see `docs/CONSOLIDATION.md`.
-- Finish the SPA login: register a deployed Atlas's origin with the Portal, and make the
-  Memory server accept a Portal token (§2, §5). It refuses the opaque token today. The sign-in control and the
-  return handling are wired (§2). Building the viewer is *not* part of this; it has been built
-  and run since the Resium spike landed. The embedded CI-Server Memory sign-in (§2,
-  `memory/auth.ts`) is wired too and does not depend on this.
-- ~~Drive the Cesium `Viewer` clock from the CZML doc packet.~~ Done — `AtlasApp`
-  applies the story clock and `ui/TimeMachine.tsx` scrubs it; this line survived
-  here for as long as it did because "wire the SPA login + Cesium clock" was one
-  bullet and only half of it was still true.
-- Persistence (Postgres/Redis/MinIO) + GPU reconstruction — `docs/CONSOLIDATION.md`
-  Phases 3–4.
-- Live end-to-end with populated located memories, Portal + CI-Server, physical
-  devices, and repeatable screenshot/demo capture in release CI.
+- The server keeps its own copy of the Story schema. Moving it to `@companion-atlas/story` is a breaking
+  change ([`CONSOLIDATION.md`](CONSOLIDATION.md)).
+- A run of the whole path against the live Portal and a Memory with located events, on real devices.

@@ -187,6 +187,42 @@ describe('measurement', () => {
   });
 });
 
+describe('a shape over the date line', () => {
+  const shapes = {
+    plain: [p(0, -16), p(4, -16), p(4, -19), p(1, -18)],
+    crossing: [p(0, -16), p(4, -19), p(4, -16), p(0, -19)],
+  };
+  const inFiji = (path: { lon: number; lat: number }[]) => translatePath(path, 178, 0);
+
+  it('has the area, the middle and the crossings that it has elsewhere', () => {
+    expect(inFiji(shapes.plain).map(v => v.lon)).toEqual([178, -178, -178, 179]);
+    expect(ringAreaMeters(inFiji(shapes.plain))).toBeCloseTo(ringAreaMeters(shapes.plain), 0);
+    expect(centroid(inFiji(shapes.plain))!.lon).toBeCloseTo(wrapLon(centroid(shapes.plain)!.lon + 178), 9);
+    for (const path of [shapes.plain, shapes.crossing]) {
+      expect(ringSelfIntersects(inFiji(path))).toBe(ringSelfIntersects(path));
+      expect(pathSelfIntersects(inFiji(path))).toBe(pathSelfIntersects(path));
+    }
+  });
+
+  it('does not cross itself for going around a pole, wherever it begins', () => {
+    const antarctica = [p(-45, -78), p(0, -70), p(60, -67), p(120, -67), p(180, -78), p(-120, -74)];
+    for (const [i] of antarctica.entries()) {
+      const ring = [...antarctica.slice(i), ...antarctica.slice(0, i)];
+      expect(ringSelfIntersects(ring)).toBe(false);
+      expect(ringSelfIntersects([...ring].reverse())).toBe(false);
+    }
+    expect(ringSelfIntersects([p(-60, -70), p(60, -66), p(0, -60), p(130, -80), p(-120, -74)])).toBe(true);
+  });
+
+  it('has the area on the side of the pole that it goes around', () => {
+    // A cap down to 80 degrees: 2 pi R² (1 - sin 80°).
+    const cap = 2 * Math.PI * EARTH_RADIUS_M ** 2 * (1 - Math.sin((80 * Math.PI) / 180));
+    for (const lat of [80, -80]) {
+      expect(ringAreaMeters([-180, -90, 0, 90].map(lon => p(lon, lat))) / cap).toBeCloseTo(1, 6);
+    }
+  });
+});
+
 describe('moving geometry', () => {
   it('puts the move handle inside the shape, and averages heights', () => {
     const c = centroid([p(0, 0, 100), p(2, 0, 200), p(2, 2), p(0, 2)]);

@@ -7,16 +7,16 @@
  * `${issuer}/oauth2/authorize`. This page never calls the token endpoint: the Atlas
  * server redeems the code there (`exchangeUrl`, `POST /api/oidc/token`), as CI-Server
  * does, so no browser needs a CORS grant on the Portal. Public PKCE client — no secret.
- * The access token is opaque, not a JWT, and CI-Memory refuses it (docs/DISCOVERY.md).
+ * A Memory takes the token only for captures, so it cannot open a history
+ * (docs/DISCOVERY.md, "Sign in with Companion").
  *
  * This file is the protocol. `auth/portalReturn.ts` drives it: the load screen's
  * "Sign in with Companion" button calls `beginLogin`, and the page load that comes
- * back calls `completeLogin`. Both need the build's `VITE_OIDC_*` variables
- * (docs/DISCOVERY.md, "Sign-on"); without them nothing here runs.
+ * back calls `completeLogin`. Both need the build's `VITE_OIDC_*` variables; without
+ * them nothing here runs.
  *
- * Sign-in needs `companion-atlas` listed in CI-Portal's `PUBLIC_CLIENTS` (it is, on
- * the Portal's main branch) and a deployed origin registered with the Portal
- * (docs/INTEGRATION.md §5). Without that the Portal refuses the redirect, and the
+ * The Portal lists the client `companion-atlas` and takes people back only to the
+ * addresses registered for it (docs/INTEGRATION.md §5). It refuses any other, and the
  * viewer shows the Portal's own reason rather than a generic failure.
  */
 
@@ -98,7 +98,7 @@ function oauthErrorText(src: { error?: string | null; description?: string | nul
   const parts = [clip(src.error || 'error', 64)];
   if (src.description) parts.push(clip(src.description, 200));
   if (src.uri) parts.push(`see ${clip(src.uri, 200)}`);
-  return parts.join(' — ');
+  return parts.join(': ');
 }
 
 /**
@@ -167,7 +167,7 @@ export async function completeLogin(
   // The server's refusal is checked BEFORE `code`, because a refusal is
   // *defined* by the absence of `code`.
   if (authError) {
-    throw new Error(`Portal login: authorization failed — ${oauthErrorText({
+    throw new Error(`Portal login: authorization failed. ${oauthErrorText({
       error: authError,
       description: params.get('error_description'),
       uri: params.get('error_uri'),
@@ -198,9 +198,9 @@ export async function completeLogin(
       const body = await res.text();
       const parsed = body ? (JSON.parse(body) as { error?: string; error_description?: string; error_uri?: string }) : null;
       if (parsed?.error) {
-        detail = ` — ${oauthErrorText({ error: parsed.error, description: parsed.error_description, uri: parsed.error_uri })}`;
+        detail = `. ${oauthErrorText({ error: parsed.error, description: parsed.error_description, uri: parsed.error_uri })}`;
       } else if (body.trim()) {
-        detail = ` — ${body.trim().slice(0, 200)}`;
+        detail = `. ${body.trim().slice(0, 200)}`;
       }
     } catch {
       /* non-JSON or unreadable body: the status alone still names the failure */

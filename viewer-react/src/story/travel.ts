@@ -1,5 +1,6 @@
 import { EARTH_RADIUS_METRES, haversineMetres, validLatLon, type LatLon } from '../location/logic.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
+import { byTime } from '../model/storyClock.js';
 
 export interface TravelLeg {
   from: AtlasMemory;
@@ -34,7 +35,7 @@ function estimateMode(km: number, hours: number, kmh: number): TravelLeg['mode']
 /** Work only between consecutive observations. A dated stop with no
  * coordinates interrupts the chain. Undated records have no place in it. */
 export function travelLegs(memories: readonly AtlasMemory[]): TravelLeg[] {
-  const ordered = memories.filter(m => Number.isFinite(m.timeMs) && !m.undated).sort((a, b) => a.timeMs - b.timeMs);
+  const ordered = memories.filter(m => !m.undated && Number.isFinite(m.timeMs)).sort(byTime);
   const legs: TravelLeg[] = [];
   for (let i = 1; i < ordered.length; i++) {
     const from = ordered[i - 1]!;
@@ -47,8 +48,7 @@ export function travelLegs(memories: readonly AtlasMemory[]): TravelLeg[] {
     const startMs = from.timeMs + dwellMs;
     const endMs = to.timeMs;
     const hours = (endMs - startMs) / HOUR;
-    // A date alone says nothing about the hour, so nothing about pace.
-    if (from.dateText || to.dateText || from.timeEstimated || to.timeEstimated || dwellMs < 0 || !Number.isFinite(hours) || hours <= 0) {
+    if (from.timeEstimated || to.timeEstimated || dwellMs < 0 || !Number.isFinite(hours) || hours <= 0) {
       // Keep the original interval so the UI can explain conflicting times.
       legs.push({ from, to, startMs: from.timeMs, endMs, distanceKm, minimumKmh: null, mode: 'invalid' });
       continue;

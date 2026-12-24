@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
 import { Vector3 } from 'three';
 import { aboveHorizon } from '../src/renderers/horizon.js';
-import { bindPinVisibility, memoryLabelLayout } from '../src/renderers/pinVisibility.js';
+import { bindPinVisibility, memoryLabelLayout, pinRoom } from '../src/renderers/pinVisibility.js';
 import { buildMemoryLayer } from '../src/renderers/CesiumStoryViewer.js';
 import { createWorldTransform, earthToPlayer, geodeticToEarth, playerToEarth } from '../src/renderers/xr/worldTransform.js';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
@@ -100,6 +100,92 @@ describe('pin horizon', () => {
     for (const pin of [marker, note, dot]) pin.position = new Cesium.ConstantPositionProperty(point(0));
     ds.update(instant(0));
     expect([marker, note, dot].map(p => p.isShowing)).toEqual([true, true, true]);
+  });
+});
+
+describe('pins with no room between them', () => {
+  /** A view of a small area: one degree is so many pixels, and nothing is behind the globe. */
+  function flat(pixels: number) {
+    const scene = {
+      ...view(),
+      mode: Cesium.SceneMode.SCENE2D as Cesium.SceneMode,
+      canvas: { clientWidth: 400, clientHeight: 300 },
+      cartesianToCanvasCoordinates(position: Cesium.Cartesian3, result: Cesium.Cartesian2) {
+        const { longitude, latitude } = Cesium.Cartographic.fromCartesian(position);
+        return Cesium.Cartesian2.fromElements(
+          200 + Cesium.Math.toDegrees(longitude) * scene.pixels, 150 - Cesium.Math.toDegrees(latitude) * scene.pixels, result);
+      },
+      pixels,
+      zoom(to: number) { scene.pixels = to; matrix[0] = to; },
+    };
+    const matrix = new Cesium.Matrix4();
+    Object.assign(scene.camera, { viewMatrix: matrix, frustum: { projectionMatrix: Cesium.Matrix4.IDENTITY } });
+    return scene;
+  }
+  const shown = (ds: Cesium.CustomDataSource) => {
+    ds.update(instant(0));
+    return ds.entities.values.filter(p => p.point && p.isShowing).map(p => p.id.replace('mem:', '')).join(' ');
+  };
+
+  it('show the first of them, and the others as one comes closer', () => {
+    const scene = flat(100);
+    const ds = buildMemoryLayer([memory('a', 0), memory('b', 0.05), memory('c', 0.11), memory('d', 1)], null, false);
+    bindPinVisibility(ds, scene, true, undefined, pinRoom(scene as unknown as Cesium.Scene));
+    expect(shown(ds)).toBe('a c d'); // b is 5 pixels from a. c is 11 from a, and b is not there to push it away.
+    scene.zoom(170);
+    expect(shown(ds)).toBe('a c d');
+    scene.zoom(210);
+    expect(shown(ds)).toBe('a b c d');
+    scene.zoom(10);
+    expect(shown(ds)).toBe('a d');
+  });
+
+  it('always show the chosen one', () => {
+    const scene = flat(100);
+    let chosen: string | null = 'b';
+    const ds = buildMemoryLayer([memory('a', 0), memory('b', 0.05), memory('c', 0.11)], chosen, false);
+    bindPinVisibility(ds, scene, true, undefined, pinRoom(scene as unknown as Cesium.Scene, () => chosen && `mem:${chosen}`));
+    expect(shown(ds)).toBe('b');
+    chosen = 'c';
+    expect(shown(ds)).toBe('a c');
+    chosen = 'not on the map';
+    expect(shown(ds)).toBe('a c');
+    chosen = null;
+    expect(shown(ds)).toBe('a c');
+  });
+
+  it('keep their places while nothing moves, and also when all of them are looked at again', () => {
+    const scene = flat(100);
+    const pins = [memory('a', 0), memory('b', 0.05), memory('c', 0.3)];
+    const [fixed, edited] = [true, false].map((layer) => {
+      const ds = buildMemoryLayer(pins, null, false);
+      bindPinVisibility(ds, scene, layer, undefined, pinRoom(scene as unknown as Cesium.Scene));
+      return ds;
+    });
+    for (let i = 0; i < 3; i++) expect([shown(fixed!), shown(edited!)]).toEqual(['a c', 'a c']);
+    scene.mode = Cesium.SceneMode.COLUMBUS_VIEW;
+    expect([shown(fixed!), shown(edited!)]).toEqual(['a c', 'a c']);
+  });
+
+  it('are judged by their distance alone, wherever on the screen they are', () => {
+    const near = [0, 3.2, 6.9, 7.2, 9.9], far = [10.1, 14, 20];
+    for (let left = -199; left < 180; left += 13.7) {
+      for (const [gap, both] of [...near.map(g => [g, false] as const), ...far.map(g => [g, true] as const)]) {
+        const scene = flat(2);
+        const ds = buildMemoryLayer([memory('a', left / 2), memory('b', (left + gap) / 2)], null, false);
+        bindPinVisibility(ds, scene, true, undefined, pinRoom(scene as unknown as Cesium.Scene));
+        expect(shown(ds), `${gap} pixels apart at ${left}`).toBe(both ? 'a b' : 'a');
+      }
+    }
+  });
+
+  it('do not matter outside the screen, and fit a window of another size', () => {
+    const scene = flat(100);
+    const ds = buildMemoryLayer([memory('a', 5), memory('b', 5.01), memory('c', 0)], null, false);
+    bindPinVisibility(ds, scene, true, undefined, pinRoom(scene as unknown as Cesium.Scene));
+    expect(shown(ds)).toBe('a b c');
+    scene.canvas.clientWidth = 1400;
+    expect(shown(ds)).toBe('a c');
   });
 });
 

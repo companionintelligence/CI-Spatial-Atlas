@@ -34,7 +34,7 @@ import {
   type ComfortSettings,
   type MotionSample,
 } from '../src/renderers/xr/comfort.js';
-import { cancelFlight, flyTo, type WorldHandle } from '../src/renderers/xr/useGlobeLocomotion.js';
+import { advanceFlight, cancelFlight, flyTo, type WorldHandle } from '../src/renderers/xr/useGlobeLocomotion.js';
 import {
   createWorldTransform,
   DEFAULT_LIMITS,
@@ -387,6 +387,7 @@ describe('interrupting a fly-to', () => {
     dragged: 0,
     motion: createWorldMotion(),
     comfort: { ...DEFAULT_COMFORT },
+    seat: { position: new Vector3(), quaternion: new Quaternion() },
   });
 
   it('cancels an in-progress flight, once', () => {
@@ -398,6 +399,29 @@ describe('interrupting a fly-to', () => {
     expect(cancelFlight(w)).toBe(false);
   });
 
+  it('waits under a system menu', () => {
+    const w = world();
+    flyTo(w, createWorldTransform(), 1);
+    advanceFlight(w, 0.1, { visibilityState: 'visible-blurred' } as XRSession);
+    expect(w.flight!.elapsed).toBe(0);
+    advanceFlight(w, 0.1, { visibilityState: 'visible' } as XRSession);
+    expect(w.flight!.elapsed).toBeCloseTo(0.1);
+  });
+
+  it('goes on from where it was once a headset is put back on', () => {
+    const w = world();
+    const to = createWorldTransform();
+    to.position.set(0, 1, -2);
+    flyTo(w, to, 1);
+    // The first frame since it was taken off, ten minutes ago.
+    advanceFlight(w, 600);
+    expect(w.flight).not.toBeNull();
+    expect(w.transform.position.distanceTo(to.position)).toBeGreaterThan(0.1);
+    for (let i = 0; i < 90; i++) advanceFlight(w, 1 / 72);
+    expect(w.flight).toBeNull();
+    expect(w.transform.position.distanceTo(to.position)).toBe(0);
+  });
+
   it('counts any button as a reason to stop', () => {
     expect(anyInputActive([{ gamepad: { buttons: [{ pressed: true, value: 1 }] } }])).toBe(true);
     // A trigger part-pulled is still someone asking for it to stop.
@@ -407,6 +431,13 @@ describe('interrupting a fly-to', () => {
   it('counts a pushed stick, but not a resting one', () => {
     expect(anyInputActive([{ gamepad: { axes: [0, 0, 0.9, 0] } }])).toBe(true);
     expect(anyInputActive([{ gamepad: { axes: [0.05, -0.02] } }])).toBe(false);
+  });
+
+  it('does not count the press that asked for the flight', () => {
+    const chose = { gamepad: { buttons: [{ pressed: true, value: 1 }] } };
+    const other = { gamepad: { buttons: [{ pressed: true, value: 1 }] } };
+    expect(anyInputActive([chose], (source) => source === chose)).toBe(false);
+    expect(anyInputActive([chose, other], (source) => source === chose)).toBe(true);
   });
 
   it('is quiet when nothing is being touched', () => {

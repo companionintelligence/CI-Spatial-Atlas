@@ -1,3 +1,16 @@
+/** In the order of time. What has no date stands at the end of the clock, and so it comes last, as in the story package. */
+export const byTime = (a: { timeMs: number; undated?: boolean }, b: { timeMs: number; undated?: boolean }): number =>
+  Number(!!a.undated) - Number(!!b.undated) || a.timeMs - b.timeMs;
+
+/** Whether something has exactly this date. */
+export const happensAt = (memories: readonly { timeMs: number; undated?: boolean }[], ms: number): boolean =>
+  memories.some((m) => !m.undated && m.timeMs === ms);
+
+/** The moment to show: inside the story's own clock, except for the date of a place that the clock leaves out. */
+export const momentIn = (
+  memories: readonly { timeMs: number; undated?: boolean }[], { startMs, stopMs }: { startMs: number; stopMs: number }, ms: number,
+): number => (happensAt(memories, ms) ? ms : Math.min(stopMs, Math.max(startMs, ms)));
+
 /** A scrapbook advances one interval per beat. The time inside each interval
  * stays in real milliseconds for lighting, weather, estimates and handoffs.
  * This keeps a short walk playable even beside a gap of several months. */

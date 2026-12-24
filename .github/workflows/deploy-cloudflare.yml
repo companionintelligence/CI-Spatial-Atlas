@@ -10,9 +10,12 @@
 #   gh workflow run deploy-cloudflare.yml --ref main -f deploy=true
 # A dry run builds the viewer and bundles the Worker with `wrangler deploy
 # --dry-run`. It reads no Cloudflare or build-time secret, applies no
-# migration and deploys nothing.
+# migration and deploys nothing. A real deploy runs only from main.
 #
-# With deploy=true it requires repository secrets that this workflow does not create:
+# With deploy=true it requires secrets that this workflow does not create. They
+# belong in the "production" environment, where a deploy runs, and not among the
+# repository secrets, which a workflow on any branch can read. The environment has
+# to be set to accept main only and to ask a reviewer (Settings > Environments):
 #   CLOUDFLARE_API_TOKEN    a token with Workers Scripts:Edit, D1:Edit,
 #                           Workers R2 Storage:Edit for this account, plus
 #                           access to the ci.computer zone so the
@@ -21,7 +24,8 @@
 #
 # Optional build-time secrets, read by viewer-react when it builds. Unset, the
 # viewer falls back without them: VITE_CESIUM_ION_TOKEN (World Imagery and
-# Terrain and Google 3D) and the restricted Maps Embed key for Street View.
+# Terrain and Google 3D), VITE_ARCGIS_API_KEY (Esri's close-up satellite pictures
+# and maps) and the restricted Maps Embed key for Street View.
 #
 # Runs on workflow_dispatch while the push-to-main trigger is gated off (see
 # `on:` below). A restored push trigger would run the dry run only: deploying
@@ -56,17 +60,30 @@ permissions:
   packages: read
 
 concurrency:
-  # A second deploy should replace the in-flight deploy, not queue behind it —
-  # the site should always end up matching the latest commit, not an
-  # intermediate one. Dry runs are grouped apart, so one never cancels a deploy.
+  # A second deploy waits for the one in flight: stopping that one could leave the
+  # database migrated without the code that goes with it. Dry runs are grouped apart,
+  # and a newer one replaces the older.
   group: ${{ inputs.deploy && 'deploy-cloudflare' || 'deploy-cloudflare-dry-run' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !inputs.deploy }}
 
 jobs:
   deploy:
     name: Build viewer + deploy Worker
     runs-on: ubuntu-latest
+    # Dry runs get their own environment, so they never see production secrets.
+    environment: ${{ inputs.deploy && 'production' || 'dry-run' }}
     steps:
+      # A branch can change its own copy of this step, so what protects the secrets is the
+      # environment's rule that only main may use it. This stops a run started by mistake.
+      - name: Deploy only from main
+        env:
+          DEPLOY: ${{ inputs.deploy }}
+        run: |
+          if [ "$DEPLOY" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::deploy=true runs only from main, not from $GITHUB_REF. Leave it off for a dry run."
+            exit 1
+          fi
+
       # Fail in seconds, before the checkout and build, when a Cloudflare secret
       # is missing. The migrate and deploy steps would fail the same way later.
       - name: Check Cloudflare secrets
@@ -75,12 +92,14 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ inputs.deploy && secrets.CLOUDFLARE_API_TOKEN || '' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ inputs.deploy && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
         run: |
-          : "${CLOUDFLARE_API_TOKEN:?add the CLOUDFLARE_API_TOKEN repository secret}"
-          : "${CLOUDFLARE_ACCOUNT_ID:?add the CLOUDFLARE_ACCOUNT_ID repository secret}"
+          : "${CLOUDFLARE_API_TOKEN:?add the CLOUDFLARE_API_TOKEN secret to the production environment}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?add the CLOUDFLARE_ACCOUNT_ID secret to the production environment}"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
 
@@ -91,21 +110,31 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Sign-on for the web build (docs/DISCOVERY.md, "Sign-on"). These identify the
-      # public client and its redirect, so they are plain values, not secrets. All three
-      # are needed together: the viewer shows "Sign in with Companion" only when set.
+      # The Quest app opens this site instead of carrying the viewer, so the site's notices
+      # name the software in that package too.
+      - name: Third-party notices
+        run: node scripts/third-party-notices.mjs --scope web,quest --strict --out "$RUNNER_TEMP/notices"
+
       - name: Build viewer-react
         run: npm run build
         env:
+          ATLAS_NOTICES_DIR: ${{ runner.temp }}/notices
           VITE_CESIUM_ION_TOKEN: ${{ inputs.deploy && secrets.VITE_CESIUM_ION_TOKEN || '' }}
+          VITE_ARCGIS_API_KEY: ${{ inputs.deploy && secrets.VITE_ARCGIS_API_KEY || '' }}
           # The existing key works for Embed. Keep direct billed services
           # opt-in so neither renderer opens a denied Maps session before ion.
           VITE_GOOGLE_MAPS_API_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_DIRECT_KEY || '' }}
           VITE_GOOGLE_STREET_TILES_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_STREET_TILES_KEY || '' }}
           VITE_GOOGLE_MAPS_EMBED_KEY: ${{ inputs.deploy && (secrets.VITE_GOOGLE_MAPS_EMBED_KEY || secrets.VITE_GOOGLE_MAPS_API_KEY) || '' }}
-          VITE_OIDC_ISSUER: https://hub.ci.computer/api/auth
-          VITE_OIDC_CLIENT_ID: companion-atlas
-          VITE_OIDC_REDIRECT_URI: https://atlas.ci.computer/
+
+      # Every copy of the viewer carries its licence and those of the software in it.
+      - name: Check the licence notices
+        run: |
+          set -euo pipefail
+          test -s viewer-react/dist/licenses/LICENSE.md
+          notices=viewer-react/dist/licenses/THIRD-PARTY-NOTICES.txt
+          grep -q '^Web viewer (npm packages):' "$notices"
+          grep -q '^Quest app: Android libraries (Maven):' "$notices"
 
       - name: Bundle the Worker (dry run)
         if: ${{ !inputs.deploy }}
@@ -131,6 +160,32 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ inputs.deploy && secrets.CLOUDFLARE_API_TOKEN || '' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ inputs.deploy && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+
+      # The Quest app is the live page, so a deploy that loses one of these breaks it at once.
+      - name: Check the headset page
+        if: inputs.deploy
+        run: |
+          set -euo pipefail
+          get() { curl --fail --silent --show-error --retry 5 --retry-all-errors "$@"; }
+          check() {
+            type=$(get --output /dev/null --write-out '%{content_type}' "https://atlas.ci.computer$1")
+            case "$type" in "$2"*) ;; *) echo "::error::$1 answers as $type, not $2"; exit 1 ;; esac
+          }
+          check /headset/ text/html
+          check /headset/manifest.webmanifest application/manifest+json
+          check /.well-known/assetlinks.json application/json
+
+          # viewer-react/public/_headers asks Cloudflare to keep its Web Analytics script out of the pages.
+          # It would add it only for a request that asks for HTML, as a browser does.
+          page=$(get --header 'Accept: text/html' \
+            --user-agent 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/41.0 Chrome/140.0.0.0 VR Safari/537.36' \
+            https://atlas.ci.computer/headset/)
+          case "$page" in
+            *cloudflareinsights*)
+              echo "::error::The deploy worked, but Cloudflare adds its Web Analytics script to /headset/. The Quest app opens that page, and its store listing says there is no analytics. In the Cloudflare dashboard, open the ci.computer zone and add a configuration rule for atlas.ci.computer with 'Disable Real User Monitoring (RUM)'. Section 7 of viewer-react/mobile/STORE_SUBMISSION.md says where."
+              exit 1
+              ;;
+          esac
 
       - name: Summarize
         if: always()

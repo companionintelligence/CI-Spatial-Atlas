@@ -2,11 +2,10 @@
  * The export-only merge, and the trap it exists to stay clear of.
  *
  * `deriveModel` maps **scenes** into the globe's memories when a story has any,
- * and only projects located entities when it has none. So an authored scene
- * that reaches the rendered story collapses a 500-memory archive to one pin per
- * scene — silently. The first test below is the guard for that, expressed the
- * only way a unit test can express it: by running the real `deriveModel` over
- * the merged story and showing what would happen.
+ * and only projects located entities when it has none, or none but views that
+ * someone saved in Atlas. Those have to stand beside a 500-memory archive when
+ * its export is opened again, and must not take its place. The first test below
+ * runs the real `deriveModel` over the merged story to show it.
  *
  * Everything after it is the merge itself: a Memory archive with no scenes of
  * its own, and a `?story=` document that has some and did not ask for the
@@ -14,8 +13,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { STORY_SCHEMA_ID, Story as StorySchema, type Scene, type Story } from '@companion-atlas/story';
+import { importText } from '../src/interop/importFile.js';
+import { sceneFromCamera } from '../src/scenes/model.js';
 import { adoptStoryScenes, withAuthoredScenes } from '../src/scenes/story.js';
 import { deriveModel } from '../src/model/atlasModel.js';
+import { exactTimes } from '../src/story/exactTimes.js';
 import { buildDeck } from '../src/ui/sceneDeck.js';
 
 const story = (over: Partial<Story> = {}): Story => ({
@@ -41,20 +43,25 @@ const archive = story({
   })),
 });
 
-describe('the globe must never see an authored scene', () => {
-  it('projects every located memory before the merge, and only the scenes after', () => {
-    // This is the failure the whole design is arranged around. `deriveModel`
-    // reads `story.scenes.length > 0` as "this story is a deck", so merging
-    // three authored scenes into the *rendered* story would leave the user
-    // looking at three pins where their archive used to be.
+describe('the memories of a story that was exported with saved views', () => {
+  it('are all listed, and the views beside them', () => {
     expect(deriveModel(archive).memories).toHaveLength(6);
-
     const authored = [scene('atlas-scene-a'), scene('atlas-scene-b'), scene('atlas-scene-c')];
     const merged = withAuthoredScenes(archive, authored)!;
-    expect(deriveModel(merged).memories).toHaveLength(3);
+    expect(deriveModel(merged).memories).toHaveLength(9);
+    // Somebody's journey is told by its stops alone, also with a view of theirs in it.
+    expect(deriveModel({ ...merged, scenes: [scene('sb-mem-1'), ...authored] }).memories).toHaveLength(4);
 
-    // …and the story the renderer is given is untouched, by identity.
+    // The story that the globe draws is untouched, by identity.
     expect(archive.scenes).toEqual([]);
+  });
+
+  it('gives a scene made from a view the place that the view shows, also in the exported file', () => {
+    const view = sceneFromCamera({ lon: 10, lat: 40, height: 5_000, heading: 0, pitch: -45, roll: 0 })!;
+    const file = importText('trip.story.json', JSON.stringify(withAuthoredScenes(story(), [view])));
+    const [memory] = deriveModel(file.story!).memories;
+    expect(memory!.lon).toBeCloseTo(10, 5);
+    expect(memory!.lat).toBeCloseTo(40.045, 3); // five kilometers up and looking down at 45 degrees
   });
 
   it('leaves the story object alone when the deck is empty', () => {
@@ -203,13 +210,13 @@ describe('the clock has to contain the scenes now in it', () => {
     process.env.TZ = zone;
     try {
       const camera = { location: { lat: 35.68, lon: 139.69 } };
-      const doc = story({
+      const doc = exactTimes(story({
         timeline: { start: '2026-07-01T09:00:00', stop: '2026-07-01T18:00:00' },
         scenes: [scene('arrive', { time: '2026-07-01T10:00:00', camera })],
-      });
+      }));
       // 20:00 in Tokyo: after the range closes there, though not in UTC.
       const merged = withAuthoredScenes(doc, [scene('leave', { time: '2026-07-01T11:00:00Z', camera })])!;
-      expect(merged.timeline).toEqual({ start: '2026-07-01T09:00:00', stop: '2026-07-01T11:00:00.000Z' });
+      expect(merged.timeline).toMatchObject({ start: '2026-07-01T00:00:00.000Z', stop: '2026-07-01T11:00:00.000Z' });
       const model = deriveModel(merged);
       expect(model.memories.map((m) => m.timeMs >= model.timeline.startMs && m.timeMs <= model.timeline.stopMs)).toEqual([true, true]);
     } finally {
@@ -230,6 +237,22 @@ describe('the clock has to contain the scenes now in it', () => {
     expect(merged.timeline?.end).toBe('2021-01-01T00:00:00.000Z');
     expect(merged.timeline?.stop).toBeUndefined();
   });
+
+  it('leaves a clock that names days all of its last day', () => {
+    const days = story({ timeline: { start: '2024-05-01', end: '2024-05-08' } });
+    const until = (time: string) => withAuthoredScenes(days, [scene('a', { time })])!.timeline;
+    expect(until('2024-05-08T19:00:00Z')).toEqual({ start: '2024-05-01', end: '2024-05-08' });
+    expect(until('2024-05-10T19:00:00Z')).toEqual({ start: '2024-05-01', end: '2024-05-10' });
+    const month = story({ timeline: { start: '2024-05', stop: '2024-05' } });
+    expect(withAuthoredScenes(month, [scene('a', { time: '2024-06-02T19:00:00Z' })])!.timeline).toEqual({ start: '2024-05', stop: '2024-06' });
+  });
+
+  it('takes more scenes than one call may have arguments', () => {
+    const many = Array.from({ length: 150_000 }, (_, i) => scene(`s${i}`, { time: `${2000 + (i % 30)}-06-01T00:00:00Z` }));
+    const merged = withAuthoredScenes(timed, many)!;
+    expect(merged.scenes).toHaveLength(150_000);
+    expect(merged.timeline).toEqual({ start: '2000-06-01T00:00:00.000Z', stop: '2029-06-01T00:00:00.000Z' });
+  }, 60_000);
 
   it('leaves a story with no timeline alone', () => {
     // `timelineBounds` already derives the window from the scenes themselves.

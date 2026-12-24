@@ -9,12 +9,10 @@
  *
  *  - `cesium`: the flat Resium globe. Desktop, phones, iOS, and anything that
  *    did not ask for AR and cannot do VR.
- *  - `xr`: the R3F WebXR globe, entered in immersive-vr. Chosen exactly as it
- *    always was, and only when the page did not ask for AR.
+ *  - `xr`: the R3F WebXR globe, entered in immersive-vr. Chosen for a headset,
+ *    and for a computer with one connected.
  *  - `xr-ar`: the same R3F root, offering an immersive-ar session. Chosen only
  *    when the URL asks for it (`?view=ar`) and the device supports immersive-ar.
- *    A phone with ARCore has no VR session, so without the request it stays on
- *    the flat globe.
  */
 export type RendererChoice = 'cesium' | 'xr' | 'xr-ar';
 
@@ -29,7 +27,12 @@ export interface RendererRequest {
   wantsAR: boolean;
 }
 
-/** What the device can start. Read from `navigator.xr` by the caller. */
+/**
+ * What the device says it can start. Read from `navigator.xr` by the caller.
+ *
+ * A yes to immersive-vr is not proof of a headset: Chrome on Android gives it on an ordinary phone,
+ * which could be slotted into a cardboard viewer. `isHandheld` tells the two apart.
+ */
 export interface XRSupport {
   immersiveVR: boolean;
   immersiveAR: boolean;
@@ -58,19 +61,44 @@ export function parseRendererRequest(search: string | URLSearchParams): Renderer
  * ask, and without this the "View in AR" control would reload into the same flat
  * globe on any URL that had been forced flat.
  *
- * Everything else is what `rendererForDevice` always did: an explicit
- * `?renderer=` is honoured, and otherwise immersive-vr decides between the
- * headset globe and the flat one.
+ * An explicit `?renderer=` is honoured next. Otherwise immersive-vr decides
+ * between the headset globe and the flat one, except on a phone or tablet, which
+ * always gets the flat one.
  */
-export function chooseRenderer(request: RendererRequest, support: XRSupport): RendererChoice {
+export function chooseRenderer(request: RendererRequest, support: XRSupport, handheld = false): RendererChoice {
   if (request.wantsAR && support.immersiveAR) return 'xr-ar';
   if (request.forced) return request.forced;
-  return support.immersiveVR ? 'xr' : 'cesium';
+  return support.immersiveVR && !handheld ? 'xr' : 'cesium';
+}
+
+/** What a browser says about the device it runs on. */
+export interface DeviceFacts {
+  userAgent: string;
+  /** From `navigator.userAgentData`, where the browser has it. */
+  formFactors?: readonly string[];
+  /** The main pointer is a finger. */
+  touchFirst: boolean;
+}
+
+/** Quest sends the first two, PICO the next two, and other standalone headsets `Mobile VR` or Wolvic. */
+const HEADSET_BROWSER = /\bVR\b|OculusBrowser|PicoBrowser|PicoWebApp|Wolvic/;
+
+/**
+ * Is this a phone or a tablet?
+ *
+ * A headset names itself, and so does a phone. A tablet that asks for desktop pages calls itself a
+ * Linux computer, and only its touch screen gives it away. iPads and Apple Vision Pro both say they
+ * are Macs, but an iPad has no WebXR, so a Mac that can start VR is never taken for one.
+ */
+export function isHandheld({ userAgent, formFactors, touchFirst }: DeviceFacts): boolean {
+  if (HEADSET_BROWSER.test(userAgent) || formFactors?.includes('XR')) return false;
+  return /\b(Android|iPhone|iPad|iPod)\b/.test(userAgent) || (touchFirst && /\bLinux\b/.test(userAgent));
 }
 
 /** The page's own address, asking for AR. The reload target of "View in AR". */
 export function withARView(href: string): string {
   const url = new URL(href);
+  url.searchParams.delete('xrReturn');
   url.searchParams.set('view', AR_VIEW);
   return url.toString();
 }

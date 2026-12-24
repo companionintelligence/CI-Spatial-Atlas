@@ -14,5 +14,12 @@ export function checkSource(publicDir?: string): string[];
 export function checkWorkerBuild(dist: string, js: string): string[];
 export function checkDist(dist?: string): string[];
 
+/** The text of /.well-known/assetlinks.json: an empty list, or statements about Atlas's Android apps. */
+export function checkAssetLinks(text: string): string[];
+/** Both manifests and assetlinks.json, in public/ or in the build output. */
+export function checkAppFiles(dir?: string): string[];
+/** The two built pages, and what the headset views can load. */
+export function checkPages(dist?: string): string[];
+
 /** Throws one Error listing every problem. */
 export function assertPwa(options?: { publicDir?: string; dist?: string | null }): void;

@@ -50,9 +50,7 @@ describe('ids', () => {
   });
 
   it('terminates even when the generator keeps repeating itself', () => {
-    // `randomSuffix` falls back to `Math.random` where there is no `crypto`, and
-    // a stubbed or poorly seeded one can repeat. The loop must lengthen rather
-    // than spin.
+    // The id must get longer then, and not spin.
     const seen = new Set(['x']);
     const first = makeSceneId(seen);
     expect(makeSceneId([...seen, first])).not.toBe(first);
@@ -145,6 +143,17 @@ describe('sceneFromMemory', () => {
     expect('time' in scene).toBe(false);
     // A scene with no camera is a legitimate title card, not an error.
     expect(validateScene(scene)).toEqual([]);
+  });
+
+  it('claims no hour for a memory that only has a day, and no date for one that has none', () => {
+    expect(sceneFromMemory({ ...memory, timeEstimated: true, day: '2019-06-17' }).time).toBe('2019-06-17');
+    expect('time' in sceneFromMemory({ ...memory, timeEstimated: true })).toBe(false);
+  });
+
+  it('takes a moment that somebody sets for a known one', () => {
+    const guess = { id: 'a', time: '2024-05-01T03:00:00.000Z', timeEstimated: true };
+    expect(patchScene(guess, { title: 'Market' })).toEqual({ ...guess, title: 'Market' });
+    expect(patchScene(guess, { time: '2024-05-01T09:00:00.000Z' })).toEqual({ id: 'a', time: '2024-05-01T09:00:00.000Z' });
   });
 
   it('falls back to the place name when the memory is untitled', () => {

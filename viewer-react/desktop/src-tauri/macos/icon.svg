@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Apple's icon grid: an 824-point plate in the middle of 1024, with 185-point corners. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#041620"/>
+  <g transform="translate(512 512) scale(7.12) rotate(-26) translate(-50 -50)" stroke="#c5e8dc" stroke-width="4.4" fill="none">
+    <circle cx="50" cy="50" r="36"/>
+    <ellipse cx="50" cy="50" rx="16" ry="36"/>
+    <ellipse cx="50" cy="50" rx="48" ry="12" stroke-width="3"/>
+    <circle cx="93" cy="45" r="6" fill="#c5e8dc" stroke="none"/>
+  </g>
+</svg>

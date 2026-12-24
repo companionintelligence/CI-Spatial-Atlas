@@ -1,334 +1,281 @@
-# Store submission checklist: Companion Atlas (iOS and Android)
+# Putting Atlas in the stores
 
-Prepared 2026-11-01 for the Capacitor 8.6 shell in `viewer-react/mobile/`. This is preparation only.
-Nothing was uploaded, no store account was created, and no real signing credential was used.
+Everything a store asks for, with the answer. Checked against the code and the stores' own pages on
+2026-12-21. What each platform still needs is in
+[`docs/PLATFORM-RELEASE-PLAN.md`](../../docs/PLATFORM-RELEASE-PLAN.md).
 
-Markers used below:
+The answers are for the store builds, which carry no map keys and no `VITE_*` settings. They change if a
+build sets `VITE_ATLAS_API` (uploads) or `VITE_OIDC_*` (Portal sign-in in the page), so don't put
+either in a store build before you have updated sections 3 and 5. An iOS build with uploads also needs the camera and
+microphone texts back in `Info.plist`, or iOS ends the app when someone picks the camera ([mobile README](README.md)).
 
-- **Owner**: needs the owner's account, a key, or a decision.
-- **Decide**: a choice with a recommended default.
-- **Unverified**: not checked on a device or against a live service.
+## 1. What only the owner can do
 
-Store rules were read from Apple's and Google's public pages on 2026-11-01. Where the two Apple pages
-disagree, both are reported.
+These need a person with the company's accounts. None can be done from this repository.
 
-## 1. Blockers and decisions (read first)
+| Store | Once |
+|---|---|
+| All | Publish the [privacy policy](https://ci.computer/privacy/companion-atlas) and [support](https://ci.computer/support/companion-atlas) pages. Reviewers open both. |
+| All | Give reviewers a Companion Memory with sample memories and an account on it, for the optional connection. It must be v2026.12.15 or later, because an older one does not accept **Connect with Companion**. For an address and a password v2026.12.1 is enough; before that, the sign-in ends after about five minutes. |
+| Apple | Accept the current agreements, answer the EU trader question, and give a review contact (name, phone, email). |
+| Apple, for the Mac | Add the macOS platform to the app record. Make a Mac Installer Distribution certificate, and a Mac App Store profile for `com.companionintelligence.atlas`. |
+| Google Play | Create the app, accept Play App Signing, make an upload key and keep it out of git, and make a service account for uploads. |
+| Microsoft | Open a Partner Center account and reserve the name. Copy the three names on its Product identity page into the repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME`. |
+| Meta Horizon | Create the app **before 15 January 2027** (section 9), make a signing key, and answer the privacy questions. Before you submit it, keep Cloudflare's measurement script off the website (section 7). |
+| GitHub | Protect `main` and the `production` environment before adding any signing secret. |
 
-| # | Item | Status | Where |
-|---|---|---|---|
-| 1 | The sign-in form is reachable in a store build, and the app has no in-app account deletion (Guideline 5.1.1(v)). | **Built**, option (b). Not yet run against a live server or a device. | `viewer-react/src/ui/DeleteMemoryAccount.tsx`, `viewer-react/src/ui/StoryLoadError.tsx`, `viewer-react/src/memory/auth.ts` |
-| 2 | App Review Guideline 4.2 (minimum functionality): the app is a web app inside a WebView. | **Decide**, high risk | Section 1, item 2 below |
-| 3 | Google Play's WebView and minimum-functionality policy. | **Decide**, medium risk | Section 4 |
-| 4 | The Atlas API's protected routes answer `401 {"error":"unauthenticated"}` without credentials (`GET /api/media/config`, `GET /api/jobs/:id`, checked 2026-11-01). `GET /api/stories` answers `200 []` without credentials. A 401 does not show that a sign-in issuer is configured. The Hub token's `iss` and `aud` are still unverified. | **Owner** | Build-time `VITE_MEMORY_URL` |
-| 5 | Keys baked into the web bundle are public. The web build refuses Companion Memory token and API key variables unless `ATLAS_BUNDLE_MEMORY_CREDENTIALS=1` is set. Map, terrain and Cesium keys still need restricting in each provider's console. | **Owner** | Mobile README, "Configuration is baked in" |
-| 6 | ~~The avatar shows "LB" with the title "Liam Broza" for every user.~~ | **Done in 0.2.2**: the rail avatar was removed until there is a signed-in user to show. | `viewer-react/src/ui/Shell.tsx` |
-| 7 | Privacy policy URL and support URL. | **Owner**, TODO (not invented) | Section 5 |
-| 8 | The app targets iPad (`TARGETED_DEVICE_FAMILY = "1,2"`), and iPad layout is unmeasured. | **Decide** | `ios/App/App.xcodeproj` |
-| 9 | Usage strings for camera, microphone and location are present in `Info.plist`. Whether the file picker offers capture is unverified on a device. | **Unverified** on a device | `ios/App/App/Info.plist` |
-| 10 | `THIRD_PARTY.md` and `NOTICE.md` were generated by an external script and did not list the Capacitor packages (MIT), nor the Ionic geolocation libraries that `@capacitor/geolocation` brings in (`iongeolocation-android`, `ion-ios-geolocation`). | **Done for Android and desktop**: `scripts/third-party-notices.mjs` lists them from the lockfiles and Gradle, and `npm run notices` puts them in the APK at `assets/licenses`. The iOS libraries (`ion-ios-geolocation`, Swift packages) are not covered | Repository root |
-| 11 | The bundled sample story named `tiles.example.com` (a placeholder host) in two map layers and two `derived3d` links. | **Done**: removed, so the demo requests nothing from that host | `viewer-react/public/stories/sample-pacific-journey.json` |
+## 2. Listing
 
-**Item 1, the sign-in form.** Without `VITE_OIDC_*`, the only sign-in in the app is an email and password form. It appears
-when a build has `VITE_MEMORY_URL` and the Memory server answers with an authentication error. A
-build that sets `VITE_OIDC_*` also offers a "Sign in with Companion" button, which this review has
-not covered, so store builds leave those variables unset. The
-bearer token is kept in `sessionStorage`. The app cannot create accounts; accounts are made outside
-the app with `scripts/new-account.ts`.
+The text for each field is a file in [`docs/store-listing`](../../docs/store-listing), and
+`viewer-react/test/store-listing.test.ts` keeps each one inside its store's limit.
 
-Apple's Guideline 5.1.1(v), as read on 2026-11-01, requires in-app account deletion for apps that
-support account creation. This shell does not create accounts, so the rule may not apply. This
-checklist's rule is broader (any sign-in counts), so the store build keeps sign-in and offers deletion
-(option b):
+| | Apple | Google Play | Microsoft | Meta Horizon |
+|---|---|---|---|---|
+| Category | Travel, then Lifestyle | Travel & Local | Travel | Apps, with the genre Travel & Exploration |
+| Price | Free, no purchases, no ads | Same | Same | Same |
+| Copyright | 2026 LifeScope Inc. | | | |
 
-- The sign-in screen has a **Delete my account** action. It signs in, asks for the email again, then calls `DELETE /account` on the Memory server, the route behind Settings > Account on the web. The server ends the account at once and purges its data after its grace period: 30 days by default (`accountDeletion.graceDays` in Companion Memory). The owner confirms the value before the privacy policy states it.
-- Limit: the in-app path needs a password the person knows. Accounts made through CI-Portal have a random password unless their owner set one, so those accounts cannot sign in here and cannot delete from the app.
-- Not run yet: a live Memory server (the sign-in and the `DELETE /account` round trip, including CORS for the Atlas origins), and a device.
+Links, the same everywhere: website `https://atlas.ci.computer`, privacy
+`https://ci.computer/privacy/companion-atlas`, support `https://ci.computer/support/companion-atlas`,
+contact `hello@ci.computer`.
 
-**Item 2, minimum functionality.** Today the native layer adds a bundled sample journey that works with
-no network on an offline base map, native splash and system bars, pinch-zoom, and the system photo
-and video picker. Nothing else is native. Before submission, add one native capability the web app
-cannot offer (for example a share sheet for scenes, saving a scene image to Photos, or offline caching
-of memories), and name it in the review notes. Do not redesign the product for this.
+The Mac app is a second platform on the same App Store record. Its description and review notes are its own
+([`mac`](../../docs/store-listing/mac)). Name, subtitle, keywords and promotional text are the ones for iPhone.
 
-## 2. Identifiers and versions
+### Pictures
 
-The single source for the version numbers is `viewer-react/mobile/ios/version.xcconfig`. Gradle reads
-the same file.
+| Store | Needed |
+|---|---|
+| App Store, iPhone | 1206 x 2622 or 1179 x 2556 (required), 1320 x 2868 (recommended). PNG or JPEG without transparency, up to 10 |
+| App Store, iPad | 2064 x 2752 |
+| Mac App Store | 1280 x 800, 1440 x 900, 2560 x 1600 or 2880 x 1800, up to 10 |
+| Google Play | Icon 512 x 512, feature graphic 1024 x 500, 4 to 8 phone pictures at 1080 x 1920, at least 4 for tablets. From April 2027 also three for foldables: the inner screen at 1:1 and at 4:3, and the outer screen at 10:16. Play takes them already |
+| Microsoft | At least one PNG at 1366 x 768 or larger, four suggested; logo 300 x 300 |
+| Meta Horizon | Five from inside the headset view at 2560 x 1440. Covers 2560 x 1440, 1440 x 1440, 1008 x 1440 and 1080 x 360, hero 3000 x 900, icon 512 x 512. All PNG without transparency. Optional: a background and a transparent foreground for the spatial icon, 512 x 512 each |
 
-| Item | Value | Where it lives |
+Take them from the finished build on a real simulator, emulator or device, never from a mock-up or a loading
+screen. Show the map, or a stop whose photo is CC0 or in the public domain: Coit Tower, Notre-Dame, the
+Sphinx, Singapore, Senso-ji, Sydney Harbour Bridge, Auckland Harbour Bridge or the Eiffel Tower. Keep the map
+credit in the picture. A photo under CC BY or CC BY-SA needs its own credit there too.
+
+Google Play has a field that describes each picture for people who cannot see it, and Microsoft one for a caption.
+[google-play/picture-descriptions.txt](../../docs/store-listing/google-play/picture-descriptions.txt) has a line
+for each, in this order: globe, memory, guided journey, own map, Map panel, list.
+
+## 3. Privacy answers
+
+**What leaves the device.** Every request also shows the service the device's network address.
+
+| Goes to | When | What |
 |---|---|---|
-| Bundle ID (iOS) and application ID (Android) | `com.companionintelligence.atlas` | `PRODUCT_BUNDLE_IDENTIFIER` in `ios/App/App.xcodeproj/project.pbxproj` (both configurations); `applicationId` in `android/app/build.gradle` |
-| Display name | Companion Atlas | `CFBundleDisplayName` in `ios/App/App/Info.plist`; `app_name` in `android/app/src/main/res/values/strings.xml` |
-| Version name | 0.3.4 | `MARKETING_VERSION` in `ios/version.xcconfig`, which becomes `CFBundleShortVersionString` and Android `versionName` |
-| Build number | 9 | `CURRENT_PROJECT_VERSION` in `ios/version.xcconfig`, which becomes `CFBundleVersion` and Android `versionCode` |
-| iOS minimum | 15.0 | `IPHONEOS_DEPLOYMENT_TARGET` in the project; `platforms: [.iOS(.v15)]` in `ios/App/CapApp-SPM/Package.swift` |
-| iOS devices | iPhone and iPad | `TARGETED_DEVICE_FAMILY = "1,2"` |
-| Android minimum | API 24 | `minSdk` in `android/variables.gradle` |
-| Android target and compile | API 36 | `targetSdk` and `compileSdk` in `android/variables.gradle` |
-| Gradle, AGP, JDK | 8.14.3, 8.13.0, JDK 21 | `android/gradle/wrapper/gradle-wrapper.properties`; `android/build.gradle`; mobile README |
+| EOX (map pictures) | At launch and as the map moves | Which squares of the map |
+| NASA, OpenTopoMap, USGS, OpenSeaMap | After choosing that map or layer | The same; NASA also gets the date |
+| Photon by komoot (place search) | When the person looks a place up, types with **Places** chosen, or asks for a pin's address | The words, with the area of the open memory to about 10 km; for a pin, its place to about 11 m |
+| Wikipedia | On request | A place, rounded to about a kilometer |
+| Meteostat | On request | A weather station and a year |
+| Google Maps, in the person's browser | When they open it from **Street View** | The place of the stop, the place they looked up, or the middle of the map, to about a meter |
+| The person's Memory | After they connect one | Sign-in, what they ask to see, and a scrapbook or the open map when they save it there |
+| Companion Portal (`hub.ci.computer`) | After they choose the Companion approval | Sign-in; its token carries name, email and account id |
+| Hosts named in a story or a layer someone opens | When it is shown; for a map layer, also as the map moves | For a map layer, which squares of the map. Otherwise nothing more |
 
-Rules that apply:
+The apps have no analytics, crash reports, ads or tracking. The website can differ: Cloudflare can add a script to its
+pages that measures how they load. The Quest app shows the website, so section 7 says how to keep that script off.
 
-- **Apple, upload toolchain.** Apple's upcoming-requirements page (read 2026-11-01) says uploads must
-  be built with Xcode 26 or later and the iOS 26 SDK (since 28 April 2026). The deployment target must
-  be iOS 13 or later (since 9 September 2026). This build uses Xcode 27.0 with the iOS 27.0 SDK and a
-  15.0 target, so it meets both.
-- **Apple, April 2027.** Apple's app-store submission page says that from April 2027 uploads must use
-  the iOS 27 SDK. The upcoming-requirements page does not list this. Treat it as coming, and check
-  again before April 2027. The local build used the iOS 27 SDK. `mobile-release.yml` builds with
-  Xcode 26.6 unless its `xcode_version` input names a 27 release, and warns when the SDK is older
-  than 27.
-- **Google Play, 16 KB pages.** From 1 February 2027, Play refuses updates that do not support 16 KB
-  memory pages on 64-bit devices (read 2026-12-04). The release workflows check every app bundle
-  and APK.
-- **Google Play, target API.** New apps and updates must target API 36 or higher from 31 August 2026
-  (read 2026-11-01). The app targets 36, which is compliant, and no later increase had been announced
-  at that date. Nothing was changed for this.
-- **Build numbers.** Play rejects a reused `versionCode`, and App Store Connect rejects a reused build
-  number for the same version. Because one number serves both stores, raise it for every upload.
-- **`cap migrate`** rewrites `ios/debug.xcconfig`, which carries the `#include` of `version.xcconfig`.
-  Check that include after running it. `cap sync` does not touch that file.
+The device's own position is read only after the person turns it on and only while Atlas is on screen. It is never saved or
+sent. **Show my location** also moves the map there once, so the map service is asked for pictures of that area. Atlas
+remembers the last map view on the device. That can be the area around the person, if they go there on the map themselves.
+The view that Atlas opens at their position is not kept. Opened map files are read on the device.
 
-## 3. iOS (App Store Connect)
+A Memory password goes only to that Memory and is never kept. The Memory then makes a key for the device, which it lists as
+"Companion Atlas (iOS)" or "Companion Atlas (Android)". That key, or the Companion approval, stays in the Keychain, or on
+Android in a file sealed with a Keystore key.
 
-### 3.1 Checklist items
+A server that a person runs is not us, but the company also hosts Memory servers, so the answers count what
+goes to a Memory as collected.
 
-| Item | Result |
+**Apple, App Privacy.** Collects data: yes. Tracking: no. Purpose of every row: App Functionality.
+
+| Data | Linked to the person |
 |---|---|
-| App icon | `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` is 1024 x 1024, RGB, with no alpha channel. It is the Atlas globe mark (`viewer-react/public/offline/mark.svg`) on `#041620`. The system applies the corner mask. **Owner:** review the design. |
-| Launch screen | `Base.lproj/LaunchScreen.storyboard` uses the Atlas background (`#041620`) and the mark (the `Splash` image set). It has no text and no placeholder. The white system background is gone. |
-| Privacy manifest | `ios/App/App/PrivacyInfo.xcprivacy`, in the app target's Resources. `NSPrivacyTracking` is false and there are no tracking domains. Required-reason APIs: none. The app's Swift code (`AppDelegate.swift`, `SceneDelegate.swift`) calls none. Capacitor and Cordova ship their own manifests, and both declare none; the built bundle includes both. The splash-screen and status-bar plugin sources contain no required-reason calls (grep for `UserDefaults`, system uptime, file timestamps, disk space and keyboard lists found none). Collected data: section 5. |
-| Usage strings | `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` are kept. The viewer's file pickers accept images and video (`viewer-react/src/upload/mediaUpload.ts`, `acceptAttribute`), and the iOS file picker offers "Take Photo or Video", which needs both. `NSLocationWhenInUseUsageDescription` is set for the "Show my location" control, which reads the position only while the app is open (section 5). No other string is set: iOS needs none for notifications, and the viewer requests no photo-library, contacts, Bluetooth or motion access (`viewer-react/src` has no `getUserMedia` calls). **Unverified** on a device: if the camera option never appears, remove both strings. |
-| Export compliance | `ITSAppUsesNonExemptEncryption` is `false`. The basis: all traffic is standard HTTPS through the operating system; no crypto library is bundled; WebCrypto appears only in `viewer-react/src/auth/portal.ts`, which the app does not import. **Owner:** confirm. |
-| Minimum OS and SDK | Section 2. |
-| Account deletion, Guideline 5.1.1(v) | See section 1, item 1. The sign-in screen is the authentication view in `StoryLoadError.tsx`. It is a full-screen fallback with no route. |
-| App Review risk, Guideline 4.2 | See section 1, item 2. |
+| Name, Email Address, User ID | Yes |
+| Precise Location (places in saved scrapbooks and hosted memories) | Yes |
+| Other User Content (titles, captions, notes) | Yes |
+| Photos or Videos (a picture stored inside a story file) | Yes |
+| Search History (place searches) | No |
 
-### 3.2 Build checks (2026-11-01, local)
+A picture stored inside an Atlas story file is sent when the person saves that story to a Memory, so photos count. Other
+photos and videos are saved as links. Everything else is not collected.
+[`PrivacyInfo.xcprivacy`](ios/App/App/PrivacyInfo.xcprivacy) says the same, and the two must stay in step.
 
-- `xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build`: **BUILD SUCCEEDED** (Xcode 27.0, iOS 27.0 SDK). One warning, "Metadata extraction skipped, no AppIntents.framework dependency found", which is expected because the app has no App Intents.
-- `xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build`: **BUILD SUCCEEDED**.
-- The Simulator build was installed and launched on an iPhone 17e (iOS 27.0), and it rendered the viewer with the sample story.
+**Google Play, Data safety.** Collects data: yes. Encrypted in transit: yes. People can ask for deletion: yes.
 
-### 3.3 App Store Connect steps (owner)
+| Data | Collected | Shared | Optional | Why |
+|---|---|---|---|---|
+| Name, email address, user IDs | Yes | No | Yes | App functionality, account management |
+| Precise location | Yes | No | Yes | App functionality |
+| In-app search history | Yes | No | Yes | App functionality |
+| Other user-generated content | Yes | No | Yes | App functionality |
+| Photos | Yes | No | Yes | App functionality |
 
-1. Join the Apple Developer Program. Register the explicit App ID `com.companionintelligence.atlas`.
-2. In App Store Connect, create a new iOS app: name "Companion Atlas", primary language, bundle ID `com.companionintelligence.atlas`, and a unique SKU.
-3. Upload a build. Either run `mobile-release.yml` with `mode=upload` (an Apple Distribution certificate, an App Store profile and an App Store Connect API key in the secrets of section 10), or, in Xcode, open `viewer-react/mobile/ios/App/App.xcodeproj`, select the App target, set your team (automatic signing), choose the Release configuration, run Product, then Archive, and distribute to App Store Connect from the Organizer with your own signing identity.
-4. On the version page, fill in the screenshots (section 9), description and keywords (section 8), support URL and privacy policy URL, copyright, categories, age rating (section 7), App Privacy (section 5), and export compliance (section 6). If sign-in is in the build, give App Review a test account that you create yourself.
-5. Choose the processed build and submit it for review. Nothing in this repository submits for review.
+"Shared" is No because each transfer to an outside service follows something the person asked for, with a notice next
+to it. Delete account: `https://ci.computer/support/companion-atlas#delete-account`. Delete data:
+`https://ci.computer/support/companion-atlas#delete-data`. Those sections have the steps, what is kept and for how long, and
+a way for people who cannot sign in.
 
-## 4. Android (Google Play)
+**Microsoft.** The app can reach personal information: yes, with the policy address above. **Meta.** Atlas uses no
+Platform SDK feature that returns user data, so no Data Use Checkup. The Quest app shows the live website, which also
+uses Cesium ion and Google; the policy covers both. The listing says that there is no analytics. That is true only once
+Cloudflare's script is off the website, so take that step in section 7 first.
 
-### 4.1 Build checks (2026-11-01, local)
+## 4. Age rating
 
-JDK 21 (OpenJDK 21.0.13), `ANDROID_HOME` with platform 36 and build-tools 36.1.0.
+**Apple.** Every question is None or No. The ones worth a thought: Unrestricted Web Access is No, because
+links open in the browser, and the one page shown over the app, the Companion approval, has no address field. User-Generated Content is No, because nobody can publish from the app. Shared Location is
+No, because no other person sees it. Expected result: 4+. Not made for kids.
 
-- `./gradlew assembleDebug --no-daemon`: **BUILD SUCCESSFUL**. The APK reports package `com.companionintelligence.atlas`, versionCode 1, versionName 1.0, targetSdk 36, minSdk 24, and one app permission, INTERNET.
-- `./gradlew bundleRelease --no-daemon` with no signing inputs: **BUILD SUCCESSFUL**, producing an unsigned AAB of 10 MB with zero native libraries. The 16 KB page-size rule therefore does not apply.
-- `./gradlew bundleRelease assembleRelease` with a throwaway keystore generated in the scratchpad (random password, deleted afterwards): **BUILD SUCCESSFUL**. The AAB contains `META-INF/ATLAS-TH.RSA` and `.SF`, and `apksigner verify` reports the throwaway certificate for the release APK. No keystore or password was committed.
-- R8 mapping (`app/build/outputs/mapping/release/mapping.txt`) keeps `com.getcapacitor.MessageHandler` with `postMessage` under its own name, which is the JavaScript bridge. It also keeps `SplashScreenPlugin`, `StatusBarPlugin`, `BridgeActivity`, `CapacitorHttp`, `CapacitorCookies` and `MainActivity`.
-- The release APK was installed and launched on the local API 36.1 emulator. It rendered the viewer. Section 11 has the details.
+**Google Play, Microsoft and Meta** use the IARC form: an app, not a game; nothing violent, sexual or frightening; no
+gambling, drugs or strong language; people cannot talk to each other or exchange content; location is not shared with other
+people; no purchases; not a browser. Expect the lowest rating. Meta's age group: Teens and Adults (13+).
 
-### 4.2 Checklist items
+If the sample's photographs change, look at every new one before answering again.
 
-| Item | Result |
-|---|---|
-| `applicationId` | `com.companionintelligence.atlas`, in `android/app/build.gradle`. It is final once published. |
-| `versionCode` and `versionName` | 4 and 0.2.2, from `ios/version.xcconfig`. Raise the build number for every upload. |
-| `targetSdkVersion` | 36, which already complies (section 2). Not changed. |
-| `minSdkVersion` | 24, kept. It is Capacitor 8's floor. Lowering it would break the runtime; raising it would drop devices that run the app today. |
-| Release build | `minifyEnabled true`, `shrinkResources true`, `proguard-android-optimize.txt` plus `proguard-rules.pro`. Capacitor's rules arrive through the consumer ProGuard file of `@capacitor/android`. The app adds the `@JavascriptInterface` keep rule and `-keepattributes *Annotation*`. |
-| Signing | `signingConfigs.release` reads `ATLAS_UPLOAD_STORE_FILE`, `ATLAS_UPLOAD_STORE_PASSWORD`, `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD`, from Gradle properties (`-P`, `gradle.properties`, or `ORG_GRADLE_PROJECT_*`) or from environment variables. If they are unset, the release is unsigned and still builds. Keystores (`*.jks`, `*.keystore`, `keystore.properties`) are git-ignored in `android/.gitignore` and `viewer-react/mobile/.gitignore`. |
-| Manifest | `INTERNET`, and for the foreground "Show my location" control `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` (section 5). The local-notifications plugin adds `POST_NOTIFICATIONS` (for nearby alerts), `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED`. The geolocation plugin's Ionic library (`iongeolocation-android`) adds `ACCESS_NETWORK_STATE`. The app removes the plugin's `SCHEDULE_EXACT_ALARM` with `tools:node="remove"`, since the viewer never schedules an alert for later. There is no background location. AGP also adds a not-exported, app-private permission for dynamic receivers (`...DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`); users never see it. `usesCleartextTraffic="false"`. `allowBackup="false"`: the WebView keeps the scrapbook and layer lists in local storage, and whether to restore them on another device is a privacy decision that has not been made. To allow backup later, add `dataExtractionRules` that include only what you intend to restore. |
-| Launcher icons | An adaptive icon: foreground PNGs (108 to 432 px, with the globe at 60 dp inside the 66 dp safe circle) on a `#041620` background. Legacy square and round icons cover API 24 and 25. All are generated from `viewer-react/public/offline/mark.svg`. Capacitor's placeholder vectors were removed. |
-| Play listing icon (512 x 512) and feature graphic (1024 x 500) | Store-side assets, not in the repository, and not generated. The mark is the only logo the repository has. **Owner:** produce the final artwork. |
+## 5. Accounts and deletion
 
-### 4.3 Play Console steps (owner)
+- Atlas makes no accounts, and everything but a person's own Memory works without one.
+- The Companion approval opens the Portal, where people can also sign up. Its account is deleted at
+  `https://hub.ci.computer/user-settings`.
+- An account on a Memory is deleted inside Atlas. The server ends it at once and erases its data after its own
+  waiting period, 30 days unless the operator changed it. The only administrator of a Memory that others use is
+  asked who takes over.
+- **Disconnect** ends the sign-in on the server and removes it from the device. If the server cannot be reached, it is
+  still removed here, and Atlas shows where to end it.
+- **Delete everything on this device**, in About Atlas, removes maps, drafts, settings and sign-ins. What was saved to a
+  Memory stays there.
+- The phone apps keep a second copy of what people make, and of added files up to 5 MB, in their own files, because a
+  phone may clear a web page's storage. Neither that copy nor a sign-in goes into a backup or to a new phone, and the button above removes both.
 
-1. Create a Play Console developer account (one-time fee and identity verification).
-2. Create the app: name "Companion Atlas", default language, app (not game), free.
-3. Accept Play App Signing (the default). Create an upload key on your own machine, keep the keystore out of git, and register its certificate as the upload key. Build the signed AAB with `mobile-release.yml` (`mode=sign`), or locally with the `ATLAS_UPLOAD_*` inputs.
-4. Store listing: title, short and full description (section 8), icons, feature graphic, and screenshots (section 9).
-5. App content: privacy policy URL (TODO), ads (No), app access (describe the bundled sample journey, and give a test account if sign-in is in the build), the content rating questionnaire (section 7), target audience (adults; the app is not designed for children), Data safety (section 5), and the declarations that apply (government, financial, health and news are all No). Answer the trader-status declaration for your situation. Play's trader declarations start in November 2026.
-6. Export compliance (section 6).
-7. Internal testing first. Upload the first app bundle by hand in Play Console; after that, `mobile-release.yml` with `mode=upload` sends builds to the internal testing track. The app bundle carries the R8 mapping file, so crash reports are readable without a separate upload. Then roll out to production when you are ready. Nothing in this repository releases to production.
+## 6. Encryption
 
-## 5. Privacy labels and Data safety (derived from the code)
+The apps use the operating system's HTTPS and secure storage, and add no encryption of their own. Apple:
+`ITSAppUsesNonExemptEncryption` is `false`. Google, Microsoft and Meta: standard encryption only. **Owner:** confirm.
 
-Audit of `viewer-react/src`, read 2026-11-01. Data leaves the device only in these cases:
+## 7. Versions, signing and uploading
 
-| Destination | When | Data | Code |
+[`ios/version.xcconfig`](ios/version.xcconfig) holds one version name and one build number for both phone stores. Raise the
+build number for every upload, to any store, and never use one twice. The version name must match the one on the App
+Store page exactly. Package names are final once published: `com.companionintelligence.atlas` on phones and desktops,
+`com.companionintelligence.atlas.quest` on Quest.
+
+`mobile-release.yml` and `native-release.yml` build everything and are started by hand. They sign or upload only when a
+run from `main` asks for it. A platform with none of its secrets still builds, unsigned, and the run summary says why; one
+with only some of them stops and names what is missing. Each secret is listed at the top of its workflow and belongs in the
+protected `production` environment. The Android job also checks the permissions against a fixed list. Nothing in this
+repository sends a build to review or releases it.
+
+**The two desktop stores.** Both packages come from `native-release.yml`.
+
+- Mac App Store: `mac_app_store=true` with `sign=true` makes the signed `.pkg`, and `mac_app_store_upload=true` also sends
+  it to App Store Connect. The build number is the number and attempt of the run, so it is always new.
+- Microsoft Store: `microsoft_store=true` makes `microsoft-store-x64` and `microsoft-store-arm64`. Upload both to Partner
+  Center, which signs them. The Store takes versions from 1.0.0.
+
+To build and sign on a Mac instead, see the [mobile README](README.md).
+
+**Meta Quest.** The app is a small Android package that opens `https://atlas.ci.computer/headset/` in VR, so the website
+is the app. Deploy it first; after that only a new name, icon, version or packaging needs an upload. Its settings are in
+[`../quest/twa-manifest.json`](../quest/twa-manifest.json): put the app id from the Horizon dashboard in `applicationId`,
+and raise `appVersionCode` for every upload. Keep the signing key outside the repository. The packaging step was written
+against version 1.24.1 of Meta's tool (`npm i -g @meta-quest/bubblewrap-cli`). After a new version of the tool, compare its
+libraries with `QUEST_PACKAGE` in `scripts/third-party-notices.mjs`.
+
+```sh
+cd viewer-react/quest
+bubblewrap update --skipVersionUpgrade    # reads the icons and the manifest from the live site
+node ../scripts/patch-quest-twa.mjs
+bubblewrap build --signingKeyPath=<key> --signingKeyAlias=atlas-quest
+```
+
+The tool runs on JDK 17. `bubblewrap build --skipSigning` tries the same steps without a key.
+
+The passwords go in `BUBBLEWRAP_KEYSTORE_PASSWORD` and `BUBBLEWRAP_KEY_PASSWORD`. Check `app-release-signed.apk` with
+`aapt2 dump badging` and `apksigner verify --verbose`. Then put the key's SHA-256 fingerprint in
+[`../public/.well-known/assetlinks.json`](../public/.well-known/assetlinks.json) and deploy the website again. Without it
+Android does not trust the app with the page:
+
+```json
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.companionintelligence.atlas.quest",
+    "sha256_cert_fingerprints": ["AA:BB:..."]
+  }
+}]
+```
+
+**Before you submit the Quest app, check that the website has no measurement script.** Cloudflare adds one to a site's
+pages, and on 2026-12-21 the live pages had it. From 1.0.0 on, [`../public/_headers`](../public/_headers) asks Cloudflare to
+send the pages unchanged, which [keeps the script out](https://developers.cloudflare.com/web-analytics/faq/).
+`deploy-cloudflare.yml` looks at the live page after each deploy and ends with an error if the script is there. To look
+yourself, ask the way a browser does, because a plain `curl` never gets the script. This has to print 0:
+
+```sh
+curl -s -H 'Accept: text/html' https://atlas.ci.computer/headset/ | grep -c cloudflareinsights
+```
+
+If it prints more, add a
+[configuration rule](https://developers.cloudflare.com/rules/configuration-rules/create-dashboard/) to the website's zone in
+the Cloudflare dashboard: hostname `atlas.ci.computer`, setting **Disable Real User Monitoring (RUM)**.
+
+## 8. Before pressing Submit
+
+1. The build number is new, and the build has been opened on a real device of each kind the listing names.
+2. The privacy and support pages open without a sign-in and describe this version.
+3. The reviewer's Memory answers from outside the company network, and its account still works.
+4. The listing text is true for this build: file types, map styles, number of stops.
+5. The pictures show this build.
+6. For the Quest app, the website carries no measurement script (section 7).
+
+**What reviewers may ask about**
+
+- **Apple 4.2 (more than a website).** The viewer is in the app, not loaded from the web, and the app adds opening map files
+  from other apps, saving and sharing through the system, location, local alerts and secure storage. The review notes say so.
+- **Apple 2.1 (a sign-in needs a demo account).** Hence the reviewer's Memory above.
+- **Microsoft, the `runFullTrust` capability.** Partner Center asks why the package has it. Use this text:
+
+  > Atlas is an ordinary desktop program that shows its pages with WebView2. It runs as the person who started it and
+  > installs no service, driver or start-up item.
+
+- **Microsoft 11.16 (live generative AI).** The desktop app can polish a caption, or draft one from a photo, with a model
+  that the person runs in Ollama on the same computer. On Windows, Ollama answers Atlas only after `OLLAMA_ORIGINS` is set
+  to `http://tauri.localhost` and Ollama has been restarted. The description says both. Say them in Partner Center too, so
+  that a tester can try it, and name Help > Support as the way to report a problem.
+- **Google Play, precise location.** Play Console asks for a declaration, which is required from 27 January 2027
+  ([Google's page](https://support.google.com/googleplay/android-developer/answer/17033915)). Choose "area-specific
+  actions" and use this text:
+
+  > Nearby memories: while Atlas is open and the person has switched this on, Atlas compares the phone's position with the
+  > places in their own memories, on the device, again and again as they move, and shows an alert within 300 meters. An
+  > approximate position covers about 3 square kilometers, so it cannot tell whether the person is that close. The location
+  > button is meant for a position at one moment, and on Android 16 and earlier it asks for this same permission. The
+  > position is kept in memory. It is never stored, sent or read in the background. Atlas remembers the last map view on the
+  > phone. That can be the area around the person, if they go there on the map themselves. The view that Atlas opens at
+  > their position is not kept.
+
+  On screen the switch is called "Nearby memory alerts". If Google refuses, build without the feature; the
+  [mobile README](README.md) says how, under "Precise location".
+
+## 9. Rules with a date
+
+| From | Store | Rule | Atlas |
 |---|---|---|---|
-| Companion Memory server (the owner's) | Only if the build has `VITE_MEMORY_URL` | The sign-in email and password (the bearer token then lives in `sessionStorage`); memory titles, descriptions and story JSON; one coordinate per memory; a share URL with credentials stripped | `memory/client.ts`, `memory/auth.ts`, `ui/ScrapbookDrawer.tsx`, `AtlasApp.tsx` |
-| Atlas upload API (the owner's) | Only if `VITE_ATLAS_API` is set | Photo and video bytes, with their content type | `upload/uploadClient.ts` |
-| Open-Meteo (third party, no key) | When a memory is focused | Its latitude and longitude, and the dates | `memory/weather.ts` |
-| Photon geocoder (third party) | When the user searches, and when an authoring pin is placed | Typed search text, the map centre as a bias, and coordinates for reverse geocoding | `memory/geocode.ts`, `ui/CommandPalette.tsx`, `authoring/useAuthoring.ts` |
-| Esri World Imagery (the default imagery when there is no Cesium ion token) | On launch | Tile coordinates, plus the device's IP address and request headers | `renderers/basemaps.ts` |
-| Cesium ion, Google Maps (Street View and 3D tiles), Mapbox | Only when the matching key is baked in | Tile and view requests carrying the key | `renderers/terrain.ts`, `memory/streetview.ts`, `renderers/basemaps.ts` |
-| Links, images, narration and layer URLs written into a story | When the user opens the story or adds the layer | The device's IP address and headers, sent to the host named in the story | `ui/MarkdownRenderer.tsx`, `layers/sniff.ts`, `scenes/SceneEditor.tsx` |
-
-Not present: analytics, crash reporting, advertising, attribution, tracking identifiers, cookies set by
-the app, third-party SDKs (`viewer-react/package.json` and the root `package.json` list none), camera or
-microphone access other than through the file picker, contacts, calendar, and Bluetooth.
-
-**Device location and notifications (this version).** Location stays on the device. "Show my location"
-reads the position only while the app is in the foreground, keeps it in memory, and draws it on the globe.
-It is never written to storage, logged, or included in a request to any server or third party. "Nearby
-memories" posts local notifications only, and nothing is sent. So the device position adds no row to the
-Apple or Google answers above. If that changes, change the answers with it. The code is in
-`viewer-react/src/location/`; the permission strings are in `Info.plist` and `AndroidManifest.xml`.
-
-**Apple App Privacy (proposed).** Declare the rows below for a store build that has `VITE_MEMORY_URL`.
-A build without it declares only the third-party rows.
-
-- Data used to track you: **none**.
-- Data linked to you: Contact Info, Email Address (App Functionality). Location, Precise Location (App Functionality), for the memory coordinates. User Content, Photos or Videos (App Functionality). User Content, Other User Content (App Functionality).
-- Data not linked to you: Search History (App Functionality), for typed place searches. Location, Precise Location (App Functionality), for the coordinates sent to weather and geocoding services.
-- Diagnostics, identifiers, purchases, health, contacts, and browsing history: **none**.
-
-The privacy manifest (`PrivacyInfo.xcprivacy`) lists the linked entries and the not-linked search entry.
-It does not repeat the not-linked location entry, so App Store Connect carries that one alone. Keep the
-two in step.
-
-**Google Play Data safety (proposed).**
-
-- Location, Precise location: collected when signed in to the Memory server; shared with weather and geocoding services. Purpose: app functionality.
-- Personal info, Email address: collected when signed in. Purpose: account management and app functionality.
-- Photos and videos: collected when the user uploads them to the owner's server. Purpose: app functionality. Optional.
-- App activity, In-app search history: shared with the geocoder. Purpose: app functionality.
-- App activity, Other user-generated content (memory text and story content): collected when signed in.
-- Data encrypted in transit: yes. The app allows HTTPS only.
-- Data sold, used for ads, or used for tracking: no.
-- Users can request data deletion in the app, from the sign-in screen (section 1, item 1). The account ends at once and its data is purged after the server's grace period: 30 days by default. **Owner:** confirm that period before publishing it.
-
-**Privacy policy (owner, TODO).** It must cover the Memory server and the services in the table above, and it must be a public page that needs no login. The URL is not invented here.
-
-## 6. Export compliance
-
-- **Apple.** The app uses encryption, which is standard HTTPS provided by the operating system, and it is exempt. The build sets `ITSAppUsesNonExemptEncryption` to `false`. **Owner:** confirm the answers in App Store Connect.
-- **Google Play.** The app uses HTTPS only and ships no custom cryptography. Declare encryption use in the export compliance questions of the release, and check with counsel if the answers are unclear.
-
-## 7. Age rating (proposed answers; confirm in the questionnaires)
-
-**Apple (App Store Connect).**
-
-- Content: no violence, sexual content, profanity, horror, mature themes, medical content, alcohol, tobacco, drugs, gambling or contests. The sample journey is three scenic stops with short captions.
-- Capabilities: Unrestricted Web Access, **No**. The app is not a browser; links in a story open the system browser, and only http, https, mailto and tel are allowed. User-Generated Content, **No** if memories are visible only to the signed-in account, and **Yes** if other users can see them (owner decision). Messaging and chat, advertising, social media, parental controls and age assurance: **No**.
-- Expected tier: 4+ with the answers above. Apple's tiers are 4+, 9+, 13+, 16+ and 18+; App Store Connect maps the answers to a tier.
-
-**Google Play (IARC).** Violence, sexuality, language, controlled substances, gambling and fear: none. Users can interact or exchange content: **No** unless other users can see memories. Location shared with other users: **No**. Unrestricted internet access: **No**.
-
-## 8. Store listing (draft)
-
-- App Store name: Companion Atlas (15 characters, limit 30).
-- Subtitle: "Your memories on a 3D globe" (27 characters, limit 30).
-- Keywords (limit 100): `globe,map,memories,travel,photos,scrapbook,story,places,timeline,geo,journal,3d` (79 characters).
-- Category: Travel, with Photo & Video as the secondary category. **Decide.**
-- Google Play short description (limit 80): "Your located memories and stories on a 3D globe, with a time scrubber." (70 characters)
-- Google Play category: Travel & Local. **Decide.**
-- Full description (both stores):
-
-> Companion Atlas places your memories on a 3D globe. Photos, videos and notes appear where they happened, and a time scrubber moves you through them in order.
->
-> Build a scrapbook of places and stories, import KML and GeoJSON files, and present scenes as a guided journey.
->
-> To see your own memories, sign in to your Companion Memory account. Without an account, the app opens a bundled sample journey on an offline base map, so you can explore it straight away.
->
-> Imagery, place search and weather come from third-party services. The privacy policy lists what is sent to them.
-
-Match the sign-in sentence to the decision in section 1, item 1.
-
-- Price: free. **Owner:** confirm. The repository is licensed PolyForm Noncommercial 1.0.0, so confirm that a free listing with no ads or purchases fits that licence.
-- Support URL, website, privacy policy URL, and contact email: **Owner, TODO.**
-
-## 9. Screenshots and graphics
-
-**iPhone (App Store Connect; Apple's screenshot-specifications page, read 2026-11-01).**
-
-- iPhone with Dynamic Island (medium display), **required**: 1179 x 2556 or 1206 x 2622, portrait.
-- iPhone with Dynamic Island (large display), recommended: 1290 x 2796 or 1320 x 2868, portrait. Supplying these means the Face ID (large) size is not required.
-- iPhone with Face ID (large display), required only if no Dynamic Island (large) screenshots are supplied: 1284 x 2778 or 1242 x 2688.
-- Up to 10 screenshots per size. JPEG or PNG, no alpha channel.
-- Apple's note on the iPhone Duo sizes says that from April 2027, screenshots will be required for apps built with the iOS 27.1 SDK or later.
-
-**iPad (required, because the app runs on iPad).** iPad 13-inch: 2064 x 2752 or 2048 x 2732 (portrait), or 2752 x 2064 or 2732 x 2048 (landscape). If iPad is dropped (section 1, item 8), these are not needed.
-
-**Google Play (Play's graphic requirements, read 2026-11-01).**
-
-- Phone screenshots: 2 to 8. JPEG or 24-bit PNG, no alpha. Each side 320 to 3840 px, and the longer side no more than twice the shorter.
-- Tablet screenshots (7-inch and 10-inch): optional. 1080 to 7680 px, 16:9 or 9:16, at least 4 if you add them.
-- Feature graphic: 1024 x 500, JPEG or 24-bit PNG, no alpha.
-- Store icon: 512 x 512, 32-bit PNG with alpha, up to 1024 KB.
-
-## 10. CI secrets
-
-`.github/workflows/mobile-build.yml` reads none and builds only unsigned artifacts. The release
-workflows read these only when a run asks them to sign or upload; put them in the repository or in
-its `production` environment.
-
-- Android: `ATLAS_UPLOAD_STORE_FILE` (the upload keystore, base64), `ATLAS_UPLOAD_STORE_PASSWORD`,
-  `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD`; for uploads,
-  `PLAY_SERVICE_ACCOUNT_JSON` (a service account with release permission for this app).
-- Apple, `mobile-release.yml`: `APPLE_TEAM_ID`, `IOS_DIST_CERT_P12_BASE64`,
-  `IOS_DIST_CERT_PASSWORD` and `IOS_PROVISIONING_PROFILE_BASE64` (an App Store profile for
-  `com.companionintelligence.atlas`); for uploads, `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID` and
-  `APPSTORE_PRIVATE_KEY` (an App Store Connect API key).
-- Desktop signing in `native-release.yml`: listed at the top of that workflow.
-
-## 11. Verification log (2026-11-01)
-
-| Command or check | Result |
-|---|---|
-| Root `npm install` with `NODE_AUTH_TOKEN` from `gh auth token`, set only in the environment of a script | **Pass** (704 packages). npm rewrote the root `package-lock.json`; restored with `git checkout`, so it is not part of this change. |
-| `git submodule update --init third_party/ci-common` | **Pass** (the recorded commit is unchanged) |
-| `npm ci` in `viewer-react/mobile` | **Pass** (101 packages) |
-| `npm run build` in `viewer-react/mobile` (root build, then `cap sync`) | **Pass**. `viewer-react/dist/cesium/Assets/approximateTerrainHeights.json` is present. |
-| `npx cap sync`, run again after the final edits, then `git status` | **Pass**. Only the intended files change. |
-| `npm ls` for the Capacitor packages | **Pass**. Core, Android, iOS and CLI are 8.6.0; splash-screen is 8.0.2; status-bar is 8.0.4. |
-| `plutil -lint` on `project.pbxproj`, `Info.plist`, `PrivacyInfo.xcprivacy` | **Pass** |
-| `xcodebuild -list` and `-showBuildSettings` | **Pass**. Both configurations: `MARKETING_VERSION` 1.0, `CURRENT_PROJECT_VERSION` 1, bundle ID, deployment target 15.0, device family 1,2. |
-| Simulator Debug build (section 3.2) | **Pass** |
-| Device Release build with no signing (section 3.2) | **Pass** |
-| Simulator run: Debug app installed and launched on iPhone 17e (iOS 27.0) | **Pass** for launch and render. The viewer showed the sample story. The launch screen was not captured, because the screenshot was taken 25 seconds after launch. |
-| `./gradlew assembleDebug --no-daemon` | **Pass** |
-| `./gradlew bundleRelease --no-daemon`, unsigned | **Pass**. AAB 10 MB, no `.so` files. |
-| `./gradlew bundleRelease assembleRelease`, throwaway keystore | **Pass**. Signature files present in the AAB; `apksigner verify --print-certs` passes for the APK. |
-| R8 mapping check (section 4.1) | **Pass** |
-| Release APK on the API 36.1 emulator (`Medium_Phone_API_36.1`) | **Pass** for install, launch and render. The release build rendered the viewer with the sample story ("Demo data" badge, memory counters, timeline). A "System UI isn't responding" dialog appeared during the emulator's cold boot. The keyguard service had waited 20 seconds under a host load average of 9.8, the stall began before the app launched, and the app process logged no ANR. The dialog was not dismissed. The test APK was uninstalled and the emulator stopped afterwards. |
-| Pre-push hook (lint, typecheck, test) | See the pull request for the result of the push. |
-
-## 12. Not verified
-
-- Physical devices: no iPhone, iPad or Android phone was used.
-- The sign-in and account-deletion flows with a live Memory server: not run. Only the unauthenticated 401 from the Atlas API was checked.
-- Camera and microphone prompts from the file picker on iOS: the simulator has no camera.
-- Apple's upload validation and Google's pre-launch report: neither was run, because both need the accounts.
-- App Review and Play review judgments, including Guideline 4.2 and Play's WebView policy: these were read from the policies, not tested by reviewers.
-- The April 2027 iOS 27 SDK requirement: stated on the submission page and absent from the upcoming-requirements page. Check again before April 2027.
-- Device location and nearby alerts on a phone: that tracking stops when the app is backgrounded (the
-  page's visibility is the signal), how iOS shows a notification raised while the app is open, the
-  Android 13+ notification prompt, and the location prompts. Only the web and build paths were checked.
-- The launcher icon's appearance under real launcher masks: built to the 66 dp safe zone, but not seen on a device.
-- Android's build metadata: AGP embeds the git commit in the AAB (`base/root/META-INF/version-control-info.textproto`). It is harmless; set `vcsInfo.include` to false if you prefer not to ship it.
-
-## 13. Review notes (draft, not for submission)
-
-Draft for the owner to review before anything is sent to Apple or Google. Sections 1 and 4 still hold the open decisions.
-
-**Native value (App Review Guideline 4.2).** Companion Atlas is a native shell (Capacitor 8) around the viewer. The build adds these capabilities, which a browser tab does not have:
-
-- **Show my location** uses the platform location service (`@capacitor/geolocation`). It runs only while the app is in the foreground, draws a marker on the globe, and keeps the last fix in memory. The fix is not stored, logged or sent.
-- **Nearby memories** uses local notifications (`@capacitor/local-notifications`). With Nearby on, the app notifies once per memory within 300 m, and only in the foreground. The notification reads "Memory nearby" and does not name the memory.
-- **In-app account deletion** for Companion Memory accounts, from the sign-in screen (`DELETE /account`).
-- **Works offline at first launch.** The viewer ships inside the app (Capacitor `webDir` is the built bundle), and the bundled sample journey opens without a network.
-- **Native shell:** splash screen, status bar, system bars, pinch-zoom, and the system photo and video picker.
-
-Not claimed: "View in AR". The iOS app does not offer it, because WKWebView has no WebXR.
-
-**Google Play WebView policy.** The app does not load a website. Its content is the bundled viewer, served from the app's own origin (`https://localhost` on Android, from `androidScheme: 'https'`). It calls Companion Memory and the Atlas API, but the sample journey works without them. The native features above are what a reviewer should be pointed at.
-
-**Before submission (owner):**
-- Section 1, item 2 says "Nothing else is native". It predates the location and notification work (#73), so it is out of date and needs a rewrite.
-- Real GPS and real device notifications are not verified. Nearby alerts have only run in the simulator, and no memory was located there.
-- Reviewers need a test account on a live Companion Memory server. That account is not in this repository.
+| 15 January 2027 | Meta Horizon | Immersive apps created from this day must target Android API 34 | The package does (`scripts/patch-quest-twa.mjs`). Create the record before then all the same |
+| 27 January 2027 | Google Play | Declaration for precise location | Text above |
+| 1 February 2027 | Google Play | 16 KB memory pages | No native code; the release checks it |
+| 1 February 2027 | Google Play | Trader declaration | **Owner** |
+| 1 February 2027 | Apple | Developer ID certificates from Apple's first authority expire | Sign with one from the G2 authority; the release warns about an older one |
+| 15 February 2027 | Google Play | A limit on memory use, for example 2 GB on phones with 4 GB | Not measured yet |
+| April 2027 | Apple | Built with the iOS 27 SDK; pictures for iPhone Duo with the 27.1 SDK | The release uses Xcode 27 |
+| April 2027 | Google Play | Three foldable pictures (section 2), and an app that fills a foldable's screen and keeps its state when the phone folds | To do. Not tried on a foldable yet |
+| April 2027 | Google Play | A sign-in that comes back on a new phone without a tap (Restore Credentials) | To do. Today a sign-in stays on one phone (section 5) |
+| August 2027 | Google Play | Target API 37. From then on Google requires its location button wherever a precise position is needed only for a moment | Now 36. "Show my location" uses an approximate position, so nothing needs the button |

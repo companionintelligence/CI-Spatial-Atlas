@@ -1,6 +1,5 @@
 # Companion Atlas — UX Redesign: "your memories in space & time"
 
-> **Private & Confidential — Property of Lifescope Inc.**
 > Direction doc + build plan for the total UI/UX rethink. Grounded in: the
 > **XR Time Machine** product vision (ci.computer), **CI-Common** (`@companionintelligence/ui`
 > + tokens), **CI-Server MemoryPage** (Map/Timeline/Gallery/Graph), the two XR viewers
@@ -107,10 +106,10 @@ Status as of 2026-08-30: A/C delivered, B/D partial.
 - **Phase B — Memory data. ✅ delivered.** The viewer connects to a live CI-Server: `memoryToStory`
   maps the located `search()` result (`includeTypes:["event"]`, `hasLocation:true`) into a Story, and
   `fetchMemoryStory` does the transport with a Portal OIDC bearer, session cookie, or scoped API key.
-  Point the viewer with `?memory=<ci-server-url>` plus `?apiKey=<key>` (or `VITE_MEMORY_URL` /
-  `VITE_MEMORY_API_KEY`) and the globe renders real memories — title, narrative, place, time, and
+  Point the viewer with `?memory=<ci-server-url>&apiKey=<key>` (or `VITE_MEMORY_URL` /
+  `VITE_MEMORY_API_KEY`; the viewer takes a key out of the address once read) and the globe renders real memories — title, narrative, place, time, and
   presigned media all flow through. Pagination across CI-Server's 100-row limit and idempotent
-  write-back (`createEvent`) are implemented; bbox/time-window server-side filtering remains future
+  write-back (`createEvent`, `updateEvent`) are implemented; bbox/time-window server-side filtering remains future
   work.
 - **Phase C — Time Machine. ✅ delivered.** Scrubber (density histogram + keyboard-operable playhead)
   driving the Cesium `Clock` via `storyToCzml`; sky-follows-the-moment lighting; journey arc,

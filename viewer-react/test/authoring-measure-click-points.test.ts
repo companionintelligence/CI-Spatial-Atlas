@@ -1,5 +1,5 @@
 /**
- * "Click points" measuring, and the note text a two-step click used to lose.
+ * Measuring between pins, and the note text a two-step click used to lose.
  *
  * Two independent defects, tested together because both are about a click
  * doing the wrong thing to a piece of typed-in state:
@@ -7,7 +7,7 @@
  *   - Measuring between two placed pins used to mean re-clicking the globe
  *     near each one and hoping the terrain under your cursor matched — off by
  *     however much the pin's own screen-space offset and the slope added.
- *     "Click points" mode reads the pin's own position instead, so the
+ *     "Pins" mode reads the pin's own position instead, so the
  *     assertions here prove exactness by making the terrain under the cursor
  *     and the pin it is rendered over disagree by a wide margin, then
  *     checking which one the reading used.
@@ -149,6 +149,69 @@ afterEach(() => {
   controller.destroy();
 });
 
+describe('a key while a shape is being drawn', () => {
+  /** What `document.querySelector` finds: an open panel, or nothing. */
+  let panel: object | null;
+  const press = (key: string, target: unknown = null, defaultPrevented = false) => {
+    let kept = false;
+    fire(windowStub, 'keydown', { key, target, defaultPrevented, preventDefault() { kept = true; } });
+    return kept;
+  };
+  class Element { constructor(readonly button: boolean) {} closest() { return this.button ? this : null; } }
+  beforeEach(() => {
+    panel = null;
+    // Cesium keeps its hidden box of credits in the page: a dialog that is always there.
+    const credits = '[role="dialog"]:not(.cesium-credit-lightbox)';
+    Object.assign(g.document as object, {
+      querySelector: (selector: string) => (selector.replace(credits, '').includes('[role="dialog"]') ? {} : panel),
+    });
+    g.Element = Element;
+    controller.setMode('line');
+    click(0, 0);
+    click(1, 0);
+  });
+  afterEach(() => { delete g.Element; });
+
+  it('closes an open panel with Escape before it drops the points', () => {
+    panel = {};
+    expect(press('Escape')).toBe(false);
+    expect(controller.getDraft().vertexCount).toBe(2);
+    panel = null;
+    // The search box is gone from the page by the time this key gets here.
+    expect(press('Escape', null, true)).toBe(false);
+    expect(controller.getDraft().vertexCount).toBe(2);
+    expect(press('Escape')).toBe(true);
+    expect(controller.getDraft().vertexCount).toBe(0);
+  });
+
+  it.each([
+    ['closes the card of a memory', '.atlas-inspector'],
+    ['brings the controls back that somebody hid', '.atlas-app.is-quiet'],
+  ])('%s before it drops the points', (_what, open) => {
+    Object.assign(g.document as object, { querySelector: (selector: string) => (selector.split(', ').includes(open) ? {} : null) });
+    expect(press('Escape')).toBe(false);
+    expect(controller.getDraft().vertexCount).toBe(2);
+  });
+
+  it('finishes the shape with Enter after a click on "Undo point", which has the focus since then', () => {
+    click(2, 0);
+    click(3, 0);
+    const undoPoint = new Element(true);
+    fire(windowStub, 'pointerdown', { target: undoPoint });
+    controller.undoVertex();
+    expect(press('Enter', new Element(true))).toBe(false);
+    expect(press('Enter', undoPoint)).toBe(true);
+    expect(controller.getItems()).toHaveLength(1);
+  });
+
+  it('leaves Enter to the button that has the focus', () => {
+    expect(press('Enter', new Element(true))).toBe(false);
+    expect(controller.getItems()).toHaveLength(0);
+    expect(press('Enter', new Element(false))).toBe(true);
+    expect(controller.getItems()).toHaveLength(1);
+  });
+});
+
 describe('measure mode defaults to free draw', () => {
   it('starts in free mode', () => {
     expect(controller.getMeasureMode()).toBe('free');
@@ -217,6 +280,31 @@ describe('"click points" reads a pin\'s own position, not the terrain under the 
     controller.setMeasureMode('points');
     expect(controller.getDraft().vertexCount).toBe(0);
     expect(controller.getDraft().warning).toBeNull();
+  });
+});
+
+describe('a note whose place was chosen before its words', () => {
+  it('waits there, and stops asking for the words once they are written', () => {
+    controller.setMode('note');
+    click(2, 2);
+    expect(controller.getDraft()).toMatchObject({ vertexCount: 1, warning: 'A note needs some text.' });
+    controller.setNoteText('   ');
+    expect(controller.getDraft().warning).toBe('A note needs some text.');
+    controller.setNoteText('We');
+    expect(controller.getDraft()).toMatchObject({ vertexCount: 1, warning: null });
+    controller.setNoteText('We found the old boathouse.');
+    expect(controller.finish()).toMatchObject({ type: 'note', text: 'We found the old boathouse.' });
+    expect(controller.getDraft().vertexCount).toBe(0);
+  });
+
+  it('leaves the reason of another tool alone', () => {
+    controller.setMode('line');
+    click(1, 1);
+    controller.finish();
+    const { warning } = controller.getDraft();
+    expect(warning).toBeTruthy();
+    controller.setNoteText('Words for later');
+    expect(controller.getDraft().warning).toBe(warning);
   });
 });
 

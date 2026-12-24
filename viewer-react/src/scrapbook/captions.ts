@@ -1,9 +1,8 @@
 import { displayPlaceName } from '../model/browse.js';
-import type { AtlasMemory } from '../model/atlasModel.js';
+import { whenLine, type AtlasMemory } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import type { NearbyPlace } from '../memory/nearbyPlaces.js';
 import { localInference } from './ollamaCaption.js';
-import { whenLine } from '../model/atlasModel.js';
 
 export interface Caption { id: string; text: string }
 export const maxCaptionLength = 600;
@@ -55,13 +54,13 @@ export function captionSeed(memory: AtlasMemory, weather?: MemoryWeather | null,
     parts.push(brief ? town : site);
   }
   const subject = parts.join(' · ');
-  const when = memory.timeEstimated && !memory.undated ? memory.whenDate + ' (estimated)' : whenLine(memory);
+  // Of a day that the source wrote, only the hour is unknown.
+  const when = memory.undated ? '' : memory.timeEstimated ? memory.whenDate + (memory.day ? '' : ' (estimated)') : whenLine(memory);
   const conditions = !weather || weather.illustrative ? '' :
-    ' · ' + (weather.overrideClock ? 'weather at ' + weather.overrideClock + ' · ' : '') +
+    (when && ' · ') + (weather.overrideClock ? 'weather at ' + weather.overrideClock + ' · ' : '') +
     (weather.attribution ? 'approx. ' : '') + Math.round(weather.tempC) + '°C' +
     (weather.code >= 0 ? ', ' + weather.label.toLowerCase() : '');
-  const source = conditions && weather?.attribution
-    ? 'Weather · ' + (weather.day || weather.source === 'meteostat' ? 'Meteostat' : 'Open-Meteo') + ' · CC BY 4.0' : '';
+  const source = conditions && weather?.attribution ? 'Weather · Meteostat · CC BY 4.0' : '';
   const credit = [source, nearbyCredit(nearby?.[0])].filter(Boolean).join('\n');
   const note = displayPlaceName(memory.narrative?.slice(0, maxCaptionLength * 4).trim()) ?? '';
   const quotes = brief ? highlight(subject, note) : note;
@@ -98,7 +97,7 @@ function separateFacts(text: string) {
   const notes: string[] = [], facts: string[] = [];
   for (const line of lines) {
     // Protect date, local time, estimates and nearby credits from inference.
-    if (/^(?:Nearby|Weather|Wikipedia contributors) · |^[A-Z][a-z]{2} \d{1,2}, \d{4} (?:· |\()/.test(line)) facts.push(line);
+    if (/^(?:Nearby|Weather|Wikipedia contributors) · |^[A-Z][a-z]{2} (?:\d{1,2}, \d{1,6}|\d{4})(?: BC)?(?:$| · | \()|^\d{1,6}(?: BC)?$/.test(line)) facts.push(line);
     else notes.push(line);
   }
   return { body: notes.join('\n').trim(), footer: facts.length ? '\n' + facts.join('\n') : '' };

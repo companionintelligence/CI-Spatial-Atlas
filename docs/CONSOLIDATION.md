@@ -1,6 +1,5 @@
 # Companion Atlas — Consolidation Plan (CI-Earth-2 → Companion-Atlas)
 
-> **Private & Confidential — Property of Lifescope Inc. Do not distribute.**
 > Status: **in progress.** The unified schema **package** (Phase 0) is **built and
 > verified in isolation** on this branch (`tsc` clean + 23 Vitest tests green);
 > wiring the server and viewer to it is a later, breaking step (see Phase 0
@@ -129,18 +128,14 @@ source of truth (it becomes so once the server + viewer adopt it — Phase 0 rem
 ## Phase 3 — Live backend (close the scaffold + security gaps)
 Both builds' backends are typed scaffolds with the same holes. Fix them here:
 - [ ] **Persistence:** replace `server/src/store.ts` `InMemoryStore` with the
-      declared Postgres + Redis (BullMQ) + MinIO (already in `docker-compose.yml`).
+      declared Postgres + Redis (BullMQ) + an S3 store (`storage` in `docker-compose.yml`).
       Pick the ORM/migrations tool to match the suite (**CI-Hub uses Drizzle**);
       define DDL for the **full** canonical `Story` (incl. `items[]`, `layers[]`,
       `view`, `scenes[]` — not just top-level columns), add migrations, and back
       `JobStore` with Redis/BullMQ.
-- [ ] **Security (blocker):** `server/src/auth.ts` currently **decodes JWTs without
-      verifying the signature** (its own header says "DO NOT ship as-is").
-      Implement real Companion OIDC verification (issuer/audience/signature) via
-      `openid-client` before any non-dev deployment.
-- [ ] **Memory connector:** implement `CiMemoryConnector.query()`/`saveStory()`
-      (today no-ops) using `mediaItemsFromMemory` — promoting PR #8 from
-      frontend-only to the real server path. Also seed → `atlas_query_memory`.
+- [x] **Security:** `server/src/auth.ts` verifies Companion OIDC tokens (issuer, audience, signature).
+- [x] **Memory connector:** `CiMemoryConnector.query()` and `saveStoryMemory()` do real work, for
+      `atlas_query_memory` and for publishing.
 - [ ] Wire the viewer to the API (today it only `fetch`es a published `Story` JSON).
 
 ---
@@ -183,5 +178,5 @@ CI-Earth-2 has an **open PR #8** with the only live Companion Memory work. Order
 ## Open decisions (for the team)
 1. Resium spike sign-off (gates Phase 1). 2. Backend topology: this repo's single
    `server/` vs CI-Earth-2's `mcp-server` + `processing-server` split (recommend
-   single API + separate GPU worker). 3. Hosting: self-hosted MinIO/Postgres vs
+   single API + separate GPU worker). 3. Hosting: self-hosted object store and Postgres vs
    managed (S3/RDS). 4. Where the GPU worker runs.

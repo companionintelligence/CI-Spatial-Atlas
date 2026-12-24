@@ -78,6 +78,7 @@ describe('oidcConfigFromEnv', () => {
   });
   it('defaults audience to companion-atlas and splits a csv', () => {
     expect(oidcConfigFromEnv({ COMPANION_OIDC_ISSUER: 'x' })?.audience).toEqual(['companion-atlas']);
+    expect(oidcConfigFromEnv({ COMPANION_OIDC_ISSUER: 'x', COMPANION_OIDC_AUDIENCE: '' })?.audience).toEqual(['companion-atlas']);
     expect(oidcConfigFromEnv({ COMPANION_OIDC_ISSUER: 'x', COMPANION_OIDC_AUDIENCE: 'a, b' })?.audience).toEqual(['a', 'b']);
   });
 });

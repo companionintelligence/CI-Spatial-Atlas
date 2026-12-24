@@ -1,4 +1,5 @@
-import type { Camera } from '@companion-atlas/story';
+import type { Camera, GeoPoint } from '@companion-atlas/story';
+import { haversineMetres } from '../location/logic.js';
 import type { MeasureUnits } from './measure.js';
 
 /**
@@ -137,11 +138,10 @@ export function poseFromCamera(camera: Camera | null | undefined): CameraPose | 
   const lon = loc?.lon ?? camera.lon;
   const lat = loc?.lat ?? camera.lat;
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
-  const height = loc?.height ?? camera.height ?? camera.range ?? DEFAULT_HEIGHT_M;
   return {
     longitude: (lon as number) / DEG,
     latitude: (lat as number) / DEG,
-    height: Number.isFinite(height) ? (height as number) : DEFAULT_HEIGHT_M,
+    height: reachable(loc?.height ?? camera.height ?? camera.range) ?? DEFAULT_HEIGHT_M,
     heading: normalizeHeadingDeg(camera.heading ?? 0) / DEG,
     pitch: clampPitchDeg(camera.pitch ?? -90) / DEG,
     roll: (camera.roll ?? 0) / DEG,
@@ -151,6 +151,48 @@ export function poseFromCamera(camera: Camera | null | undefined): CameraPose | 
 /** The framing `AtlasApp.flyTo` uses for a memory, reused so a story with no
  *  camera height does not put the viewer underground. */
 export const DEFAULT_HEIGHT_M = 1_800_000;
+
+/** How many metres away a camera is, or nothing where the globe is out of sight. An absurd height stops Cesium. */
+export const reachable = (metres: number | undefined): number | undefined =>
+  (metres != null && Math.abs(metres) < 1e9 ? metres : undefined);
+
+const EARTH_RADIUS_M = 6_371_000;
+
+/**
+ * The place a saved view shows: where the middle of the picture meets the ground, or the point under
+ * the camera when it looks past the globe. A round Earth without hills is close enough for a pin.
+ */
+export function placeInView(camera: Camera | null | undefined): GeoPoint | undefined {
+  if (camera?.location) return camera.location;
+  if (!hasLonLat(camera)) return undefined;
+  const { lat, lon } = camera;
+  // With a distance, this is the point that the view turns around, and not where the camera is.
+  if (camera.range != null) return { lat, lon };
+  const tilt = (90 + clampPitchDeg(camera.pitch ?? -90)) / DEG; // from straight down
+  const reach = (1 + (camera.height ?? DEFAULT_HEIGHT_M) / EARTH_RADIUS_M) * Math.sin(tilt);
+  if (tilt >= Math.PI / 2 || !(reach >= 0 && reach < 1)) return { lat, lon };
+
+  const along = Math.asin(reach) - tilt; // the way over the ground, as an angle at the Earth's center
+  const heading = (camera.heading ?? 0) / DEG;
+  const from = lat / DEG;
+  const to = Math.asin(Math.sin(from) * Math.cos(along) + Math.cos(from) * Math.sin(along) * Math.cos(heading));
+  const east = Math.atan2(
+    Math.sin(heading) * Math.sin(along) * Math.cos(from), Math.cos(along) - Math.sin(from) * Math.sin(to),
+  );
+  return { lat: round(to * DEG, LONLAT_DP), lon: round(((lon + east * DEG + 540) % 360) - 180, LONLAT_DP) };
+}
+
+/** Whether a saved view has a place in sight: it is no farther from the middle of the picture than the camera is. */
+export function looksAt(camera: Camera, at: GeoPoint): boolean {
+  const middle = placeInView(camera);
+  if (!middle) return false;
+  const away = camera.range ?? (hasLonLat(camera)
+    ? Math.hypot(haversineMetres(camera, middle), camera.height ?? DEFAULT_HEIGHT_M) : 0);
+  return haversineMetres(middle, at) <= away;
+}
+
+const hasLonLat = (camera: Camera | null | undefined): camera is Camera & { lat: number; lon: number } =>
+  Number.isFinite(camera?.lat) && Number.isFinite(camera?.lon);
 
 /**
  * A one-line human summary of a captured camera, for the toolbar's

@@ -37,7 +37,9 @@ function stubTransport(res: { status: number; body: string }) {
   return { transport, sent };
 }
 
-const jpeg = { name: 'holiday.jpg', size: 8, type: 'image/jpeg' };
+/** The start and the end of a JPEG, with a comment between them that no upload should carry. */
+const PHOTO = new Uint8Array([0xff, 0xd8, 0xff, 0xfe, 0, 5, 0x47, 0x50, 0x53, 0xff, 0xd9]);
+const jpeg = new File([PHOTO], 'holiday.jpg', { type: 'image/jpeg' });
 const created = JSON.stringify({
   key: 'u/user_alice-0123456789abcdef/00112233445566778899aabbccddeeff.jpg',
   url: 'http://api.test/api/media/o/u/user_alice-0123456789abcdef/00112233445566778899aabbccddeeff.jpg',
@@ -54,14 +56,32 @@ describe('sending a file', () => {
     expect(outcome.ok && outcome.media.kind).toBe('image');
   });
 
-  it('POSTs the raw file to /media with its own content type', async () => {
+  it('POSTs the photo, less its hidden details, to /media with its own content type', async () => {
     // No multipart wrapper: the server's allowlist reads `Content-Type`
     // directly, and base64 would inflate a video by a third.
     const { transport, sent } = stubTransport({ status: 201, body: created });
     await uploadMedia(jpeg, cfg, { transport });
     expect(sent[0]!.url).toBe('http://api.test/api/media');
     expect(sent[0]!.headers['content-type']).toBe('image/jpeg');
-    expect(sent[0]!.body).toBe(jpeg);
+    expect(new Uint8Array(await (sent[0]!.body as Blob).arrayBuffer())).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+  });
+
+  it('sends nothing when it cannot take the hidden details out, and says so', async () => {
+    const { transport, sent } = stubTransport({ status: 201, body: created });
+    const outcome = await uploadMedia(new File(['ftypavif'], 'holiday.avif', { type: 'image/avif' }), cfg, { transport });
+    expect(sent).toEqual([]);
+    expect(!outcome.ok && outcome.failure.code).toBe('unsupported_type');
+    expect(!outcome.ok && outcome.failure.message).toContain('holiday.avif');
+  });
+
+  it('sends nothing when it was cancelled before the transfer began', async () => {
+    const { transport, sent } = stubTransport({ status: 201, body: created });
+    const cancel = new AbortController();
+    const upload = uploadMedia(jpeg, cfg, { transport, signal: cancel.signal });
+    cancel.abort();
+    const outcome = await upload;
+    expect(sent).toEqual([]);
+    expect(!outcome.ok && outcome.failure.code).toBe('aborted');
   });
 
   it('sends the bearer token when the app has one, and no header when it has not', async () => {
@@ -76,7 +96,7 @@ describe('sending a file', () => {
 
   it('names a content type when the browser reported none', async () => {
     const { transport, sent } = stubTransport({ status: 201, body: created });
-    await uploadMedia({ ...jpeg, type: '' }, cfg, { transport });
+    await uploadMedia(new File([PHOTO], 'holiday.jpg'), cfg, { transport });
     expect(sent[0]!.headers['content-type']).toBe('application/octet-stream');
   });
 

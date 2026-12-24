@@ -12,13 +12,14 @@
  * nothing to do with reading a dropped file.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Story } from '@companion-atlas/story';
+import { storyEntities, type Story } from '@companion-atlas/story';
 import { INTEROP_ACCEPT } from './detectFormat.js';
 import { importFiles, type ImportedFile } from './importFile.js';
 import { downloadKml, downloadStoryJson } from './exportFile.js';
 import { summarise } from './useImported.js';
 import type { MemorySource } from '../memory/client.js';
 import type { MemoryImport } from '../memory/import.js';
+import { nativePlatform } from '../native/bridge.js';
 import { ShareIcon, UploadIcon, DownloadIcon } from '../ui/icons.js';
 import { MemoryExportSection, MemoryImportSection } from './MemorySections.js';
 import { MediaUploadSection } from './MediaUploadSection.js';
@@ -38,17 +39,24 @@ const ATLAS_API = atlasApiFromEnv(
 export interface InteropPanelProps {
   open: boolean;
   onClose: () => void;
-  /** The story as currently rendered, including anything already imported. */
+  /** The story as currently rendered, including anything already imported. None while the files of a kept map load. */
   story: Story | null;
   files: ImportedFile[];
+  /** The files belong to a map kept on this device, and are kept with it. */
+  kept?: boolean;
+  /** A journey is played, so `story` has its stops and nothing else. */
+  inJourney?: boolean;
   onImported: (files: ImportedFile[]) => void;
-  onRemoveFile: (fileName: string) => void;
+  onRemoveFile: (file: ImportedFile) => void;
   onClearImported: () => void;
+  /** An export to their Memory took these files along. */
+  onFilesSaved?: (files: readonly ImportedFile[]) => void;
   /** Fly the globe to everything that just arrived. */
   onFrameImported?: () => void;
   /** The connected CI-Server, or null. Null disables the two Memory sections
    *  rather than hiding the import one — "you could do this if you connected"
-   *  is information; a missing section is not. */
+   *  is information; a missing section is not. A build that cannot connect
+   *  (no `onConnectMemory`) leaves them out. */
   memory: MemorySource | null;
   /**
    * A completed Companion Memory import. **Required**, because the whole point
@@ -64,6 +72,8 @@ export interface InteropPanelProps {
    */
   onMemoryImported: (result: MemoryImport) => void;
   onConnectMemory?: () => void;
+  /** Play a journey that Atlas saved to the Memory earlier. */
+  onOpenStory?: (story: Story) => void;
   /** Link to store on an exported story event. Already scrubbed of `?memory=`
    *  and `?token=` — a share URL is a public artifact. */
   shareUrl?: () => string | undefined;
@@ -81,12 +91,14 @@ export interface InteropPanelProps {
 }
 
 export function InteropPanel({
-  open, onClose, story, files, onImported, onRemoveFile, onClearImported, onFrameImported,
-  memory, onMemoryImported, onConnectMemory, shareUrl, uploadPosition, onShare,
+  open, onClose, story, files, kept = false, inJourney = false, onImported, onRemoveFile, onClearImported, onFilesSaved, onFrameImported,
+  memory, onMemoryImported, onConnectMemory, onOpenStory, shareUrl, uploadPosition, onShare,
 }: InteropPanelProps) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [compact, setCompact] = useState(false);
+  const [askToRemove, setAskToRemove] = useState(false);
+  useEffect(() => setAskToRemove(false), [files, open]);
   const compactTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenFileCount = useRef(files.length);
   const wasOpen = useRef(open);
@@ -116,7 +128,8 @@ export function InteropPanel({
   useEffect(() => cancelCompactTimer, [cancelCompactTimer]);
   // Above the `!open` early return: a closed panel must still be allowed to
   // hold a running import, or closing the drawer would cancel one mid-page.
-  const transfer = useMemoryTransfer(memory?.historyScope ? null : memory, { onImported: onMemoryImported, shareUrl });
+  const transfer = useMemoryTransfer(memory?.historyScope ? null : memory,
+    { onImported: onMemoryImported, files, onFilesSaved, shareUrl });
 
   const take = useCallback(
     async (list: FileList | File[] | null) => {
@@ -153,6 +166,8 @@ export function InteropPanel({
 
   const imported = files.filter((f) => !f.error);
   const failed = files.filter((f) => f.error);
+  // A journey, or a story written as scenes. Its KML would be a file without a single place.
+  const onlyScenes = !!story?.scenes.length && storyEntities(story).length === 0;
 
   return (
     <aside
@@ -201,7 +216,7 @@ export function InteropPanel({
       <section className="io-section">
         <h3>Bring data in</h3>
         <p className="io-hint">
-          Drop or choose KML, GPX, GeoJSON, or an Atlas story.
+          KML, KMZ, GPX, GeoJSON or an Atlas story.{kept && ' Files stay on this device until you remove them.'}
         </p>
         {/* The button below is the control: it opens this picker. The input is
             only the mechanism, so it is kept out of the tab order and the
@@ -214,7 +229,9 @@ export function InteropPanel({
           className="io-file"
           tabIndex={-1}
           aria-hidden="true"
-          accept={INTEROP_ACCEPT}
+          // Android greys out map files whose type it does not know, so there the list is open and
+          // the importer says which files it cannot read.
+          accept={nativePlatform() === 'android' ? undefined : INTEROP_ACCEPT}
           multiple
           onChange={(e) => void take(e.target.files)}
         />
@@ -225,26 +242,31 @@ export function InteropPanel({
 
       {ATLAS_API && <MediaUploadSection api={ATLAS_API} onUploaded={took} position={uploadPosition} />}
 
-      {memory?.historyScope ? (
-        <p className="io-hint">Your approved connection shows located history on the globe. To import more from Memory or save to it, connect with a separate Memory account.</p>
-      ) : <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} />}
-
       {files.length > 0 && (
         <section className="io-section">
           <div className="io-section-head">
             <h3>Imported</h3>
-            <button className="io-link" onClick={onClearImported}>Remove all</button>
+            <button className="io-link" onClick={() => {
+              if (kept && imported.length > 1) setAskToRemove(true); else onClearImported();
+            }}>Remove all</button>
           </div>
-          <p className="io-summary">{summarise(files)}</p>
-          {imported.length > 0 && (
-            <p className="io-note warn">Imports are not kept after you close or reload this page. Export story JSON below to keep them.</p>
+          {askToRemove && (
+            <div className="io-section" role="group" aria-label="Remove all files">
+              <p className="io-hint">Take {imported.length} files off your map? Your original files stay where they are.</p>
+              <div className="io-actions">
+                <button className="atlas-btn" onClick={onClearImported}>Remove all files</button>
+                <button className="atlas-btn" autoFocus onClick={() => setAskToRemove(false)}>Keep them</button>
+              </div>
+            </div>
           )}
+          <p className="io-summary">{summarise(files)}</p>
           <ul className="io-list">
             {files.map((f) => (
-              <li key={f.fileName} className={f.error ? 'io-item bad' : 'io-item'}>
+              <li key={f.key} className={f.error ? 'io-item bad' : 'io-item'}>
                 <div className="io-item-main">
                   <span className="io-name" title={f.fileName}>{f.fileName}</span>
                   <span className="io-meta">
+                    {f.notKept && 'Couldn’t be kept on this device: export your map before you close Atlas · '}
                     {f.error ?? (f.story?.scenes.length
                       ? `${f.story.scenes.length} ${f.story.scenes.length === 1 ? 'scene' : 'scenes'} · STORY`
                       : `${f.items.length} ${f.items.length === 1 ? 'feature' : 'features'} · ${f.format.toUpperCase()}`)}
@@ -253,7 +275,7 @@ export function InteropPanel({
                 <button
                   className="io-remove"
                   aria-label={`Remove ${f.fileName}`}
-                  onClick={() => onRemoveFile(f.fileName)}
+                  onClick={() => onRemoveFile(f)}
                 >✕</button>
               </li>
             ))}
@@ -261,16 +283,28 @@ export function InteropPanel({
           {imported.length > 0 && failed.length > 0 && (
             <p className="io-hint">The files that worked are already on the globe.</p>
           )}
+          {!kept && imported.some((f) => !f.saved) && (
+            <p className="io-note warn">These files are not kept after you close or reload Atlas. {inJourney
+              ? 'To export what they added to the map, go back to all memories first.'
+              : 'Export story JSON below to keep what they added to the map.'}</p>
+          )}
         </section>
       )}
+
+      {memory?.historyScope ? (
+        <p className="io-hint">Your approved connection shows located history on the globe. To import more from Memory or save to it, connect with a separate Memory account.</p>
+      ) : (memory || onConnectMemory) && <MemoryImportSection transfer={transfer} onConnect={onConnectMemory} onOpenStory={onOpenStory} />}
 
       <section className="io-section">
         <h3>Take data out</h3>
         <p className="io-hint">
-          KML for Google Earth; story JSON for the full Atlas story.
+          {kept && 'This map is only on this device. Export it to share it or keep a copy. '}
+          {kept && !story ? 'Loading your files…'
+            : onlyScenes ? 'This story is made of scenes, which KML can’t hold. Story JSON has all of it.'
+              : 'KML for Google Earth, without scenes; story JSON for the full Atlas story.'}
         </p>
         <div className="io-actions">
-          <button className="atlas-btn" disabled={!story} onClick={() => story && downloadKml(story)}>
+          <button className="atlas-btn" disabled={!story || onlyScenes} onClick={() => story && downloadKml(story)}>
             <DownloadIcon />Export KML
           </button>
           <button className="atlas-btn" disabled={!story} onClick={() => story && downloadStoryJson(story)}>
@@ -291,7 +325,7 @@ export function DropOverlay({ visible }: { visible: boolean }) {
     <div className="atlas-dropzone" role="presentation">
       <div className="dz-card">
         <strong>Drop to import</strong>
-        <span>KML, GPX, GeoJSON or an Atlas story</span>
+        <span>KML, KMZ, GPX, GeoJSON or an Atlas story</span>
       </div>
     </div>
   );

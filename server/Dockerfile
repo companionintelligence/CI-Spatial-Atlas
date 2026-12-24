@@ -49,19 +49,11 @@ COPY viewer-react/package.json viewer-react/
 RUN npm ci --no-audit --no-fund --omit=dev --workspace server \
     && mkdir -p server/node_modules
 
-FROM ${ATLAS_REGISTRY}/denoland/deno:debian-2.9.5@sha256:b429777c3dcff34a6488f365a1537db1640b2d48379b60f5e6206be034472463 AS runtime
+FROM ${ATLAS_REGISTRY}/denoland/deno:debian-2.9.9@sha256:e67caa938875cd44bfa65eb1eca61b5a3f8468da63180d0bdbec293523af3458 AS runtime
 WORKDIR /app/server
 ENV NODE_ENV=production
+ENV HOST=0.0.0.0
 ENV ATLAS_DB_PATH=/data/atlas.db
-# ffmpeg + exiftool are used by the ingest stage to sample video frames and
-# read EXIF/GPMF telemetry before handing dense work to the GPU worker
-# (server/src/pipeline.ts — currently orchestration stubs, not wired up to
-# either CLI yet). perl is already present in this base image and is what
-# the vendored exiftool-vendored.pl npm package (a pipeline.ts dependency
-# for its real implementation) shells out to.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg libimage-exiftool-perl \
-    && rm -rf /var/lib/apt/lists/*
 # Same layout as the npm workspace: hoisted packages in /app/node_modules, the
 # story-schema workspace at /app/packages/story-schema (linked from
 # /app/node_modules/@companion-atlas/story), the server in /app/server.
@@ -70,16 +62,20 @@ COPY --from=deps /app/server/node_modules ./node_modules
 COPY --from=build /app/packages/story-schema/package.json /app/packages/story-schema/package.json
 COPY --from=build /app/packages/story-schema/dist /app/packages/story-schema/dist
 COPY --from=build /app/server/dist ./dist
-COPY server/package.json ./
+COPY server/package.json server/start.sh ./
 RUN mkdir -p /data
 VOLUME ["/data"]
 EXPOSE 8787
-# No --allow-run is granted: pipeline.ts's exiftool-vendored calls are still
-# stubs (see comment above), so the running server never shells out today.
-# When that's wired up, scope subprocess access to the vendored binary's
-# resolved path instead of widening this to -A — verified locally that
+# The container starts as root only to hand /data to the deno user, and start.sh
+# then runs the server as that user, with these permissions and no others.
+#
+# --allow-run is not among them: pipeline.ts's exiftool-vendored calls are still
+# stubs, so the running server never shells out today, and the image carries
+# neither ffmpeg nor exiftool. When that's wired up, install them here and scope
+# subprocess access to the vendored binary's resolved path instead of widening
+# this to -A — verified locally that
 #   --allow-run="<path to node_modules/exiftool-vendored.pl/bin/exiftool>"
 # is sufficient (no need to grant "perl" itself), plus --allow-sys=cpus,uid,gid
 # and --allow-read covering that same path and /usr/bin/perl (see PR
 # description for the full verification transcript).
-CMD ["deno", "run", "--allow-net", "--allow-env", "--allow-read=.,/data", "--allow-write=/data", "--allow-sys", "dist/index.js"]
+CMD ["/bin/sh", "start.sh"]

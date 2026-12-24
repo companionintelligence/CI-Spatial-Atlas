@@ -46,6 +46,9 @@ capture/
 !.claude/settings.json
 !.claude/hooks/
 
+# Written by `npm run account:new`.
+/.companion-atlas-account.json
+
 # macOS Finder per-directory view state (icon positions, sort order).
 # Per-user, per-machine UI metadata - never belongs in the repo.
 .DS_Store

@@ -1,8 +1,10 @@
 import * as Cesium from 'cesium';
 import type { Story } from '@companion-atlas/story';
-import { julianMs } from './julianMs.js';
+import { toCartesians } from '../authoring/pick.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
+import { clockMs } from '../model/cesiumClock.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../story/travel.js';
+import { routeLines } from '../story/routeLines.js';
 import { canTrace, estimatedPosition, isScrapbook } from '../story/travelDisplay.js';
 
 /** The existing CZML layer owns timed tracks. Never draw a second invented
@@ -13,69 +15,46 @@ export function scrapbookPlan(story: Story | null, memories: AtlasMemory[], live
   return travelLegs(memories);
 }
 
-/** When each recorded track in the story was being made. */
-export function recordedSpans(story: Story) {
-  return (story.items ?? []).flatMap((item) => {
-    if (item.type !== 'track') return [];
-    let startMs = Infinity;
-    let stopMs = -Infinity;
-    for (const sample of item.path) {
-      const ms = Date.parse(sample.time);
-      if (ms < startMs) startMs = ms;
-      if (ms > stopMs) stopMs = ms;
-    }
-    return stopMs > startMs ? [{ startMs, stopMs }] : [];
-  });
-}
-
 const TRACE_HEIGHT = 30;
 
+type Located = AtlasMemory & { lat: number; lon: number };
+
 /** One dashed polyline per uninterrupted run. A missing location, a time
- * jump or an explicit skip must split geometry, even on a round trip. */
-export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[]) {
-  const amber = Cesium.Color.fromCssColorString('#c5e8dc');
-  const at = (m: AtlasMemory) => Cesium.Cartesian3.fromDegrees(m.lon!, m.lat!, TRACE_HEIGHT);
-  let last: AtlasMemory | undefined;
-  let positions: Cesium.Cartesian3[] = [];
-  let runs = 0;
-  const flush = () => {
-    if (positions.length) ds.entities.add({
-      id: 'atlas-estimate-' + runs++,
-      name: 'Estimated connection',
-      polyline: {
-        positions, width: 3, arcType: Cesium.ArcType.GEODESIC,
-        granularity: Cesium.Math.toRadians(0.15),
-        material: new Cesium.PolylineDashMaterialProperty({
-          color: amber, gapColor: Cesium.Color.TRANSPARENT, dashLength: 14,
-        }),
-        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12_800_000),
-      },
-    });
-    positions = [];
-  };
-  for (const leg of legs) {
-    if (!canTrace(leg)) continue;
-    if (leg.from !== last) {
-      flush();
-      positions.push(at(leg.from));
-    }
-    positions.push(at(leg.to));
-    last = leg.to;
-  }
-  flush();
-  if (!runs) return;
+ * jump or an explicit skip must split geometry, even on a round trip.
+ * `everyStop`: see `routeLines`. */
+export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[], everyStop = false) {
+  // The land can be dark or light, so the line and the traveler have a color for each.
+  const mint = Cesium.Color.fromCssColorString('#c5e8dc');
+  const dark = Cesium.Color.fromCssColorString('#041620');
+  const material = new Cesium.PolylineDashMaterialProperty({
+    color: mint, gapColor: dark.withAlpha(0.5), dashLength: 14,
+  });
+  const runs = routeLines(
+    legs.filter(canTrace).map((leg) => [leg.from as Located, leg.to as Located] as const), everyStop);
+  if (!runs.length) return;
+  runs.forEach((run, i) => ds.entities.add({
+    id: `atlas-estimate-${i}`,
+    name: 'Estimated connection',
+    polyline: {
+      positions: toCartesians(run, TRACE_HEIGHT),
+      width: 3, arcType: Cesium.ArcType.GEODESIC,
+      granularity: Cesium.Math.toRadians(0.15),
+      material,
+      distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12_800_000),
+    },
+  }));
   ds.entities.add({
     id: 'atlas-traveler', name: 'Estimated position',
     position: new Cesium.CallbackPositionProperty((time, result) => {
       if (!time) return;
-      const ms = julianMs(time);
+      const ms = clockMs(time);
       const leg = activeLeg(legs, ms);
       const p = estimatedPosition(leg, ms);
       if (!p || !leg) return;
       return Cesium.Cartesian3.fromDegrees(p.lon, p.lat, TRACE_HEIGHT, undefined, result);
     }, false),
     point: {
-      pixelSize: 12, color: Cesium.Color.WHITE, outlineColor: amber, outlineWidth: 4,
+      pixelSize: 14, color: mint, outlineColor: dark, outlineWidth: 3,
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
     },
   });

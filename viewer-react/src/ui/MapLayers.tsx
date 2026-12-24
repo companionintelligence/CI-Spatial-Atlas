@@ -1,6 +1,7 @@
 import { OfflineMaps, type OfflineProps } from '../offline/OfflineMaps.js';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type SVGProps } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction, type SVGProps } from 'react';
 import { BASEMAPS, DEFAULT_BASEMAP } from '../renderers/basemaps.js';
+import type { SatelliteSource } from '../renderers/openMaps.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import { CloudIcon, DownloadIcon, BuildingIcon, LayersIcon, PlusIcon, SearchIcon, SunIcon } from './icons.js';
 import {
@@ -16,20 +17,23 @@ import {
   type LayerFormat,
 } from '../layers/index.js';
 import { LAYER_CATALOG } from '../layers/catalog.js';
+import { byMouse } from './keyboardPlace.js';
+import { usePressOutside } from './pressOutside.js';
+import { safeHref } from './safeUrl.js';
 import '../layers/layers.css';
 import './MapLayers.css';
 
 /** The optional layer manager adds display, overlay stack and catalog tabs. */
 export function MapLayers({
-  open, basemap, satelliteSource = 'esri', sunLighting, buildings, buildingsAvailable, buildingsError, sceneMode = '3d',
+  open, basemap, satelliteSource, sunLighting, buildings, buildingsAvailable, buildingsError, sceneMode = '3d',
   onBasemap, onToggleSun, onToggleBuildings, onToggle, onClose,
-  layers, display, weatherEffects, onWeather, offline, catalog = LAYER_CATALOG,
+  layers, failedLayers, display, weatherEffects, onWeather, offline, catalog = LAYER_CATALOG,
 }: {
   open: boolean;
   offline?: OfflineProps;
   basemap: string;
   /** The imagery provider actually supplying the default Satellite map. */
-  satelliteSource?: 'ion' | 'esri';
+  satelliteSource?: SatelliteSource;
   sunLighting: boolean;
   buildings: boolean;
   /** The viewer can load buildings through Google Maps or Cesium ion. */
@@ -43,6 +47,8 @@ export function MapLayers({
   onClose: () => void;
   /** The layer stack. Omit to render the original basemap-only popover. */
   layers?: LayerControl;
+  /** The ids of the layers whose source has not answered. */
+  failedLayers?: ReadonlySet<string>;
   display?: ReactNode;
   weatherEffects?: boolean;
   onWeather?: () => void;
@@ -51,23 +57,23 @@ export function MapLayers({
 }) {
   const popRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<PanelTab>('basemap');
+  // Here, because the form goes away with its tab.
+  const [typed, setTyped] = useState(NO_LAYER_YET);
 
   const [manage, setManage] = useState(false);
+  const close = useCallback(() => { onClose(); if (!byMouse()) popRef.current?.querySelector('button')?.focus(); }, [onClose]);
+  // The pressed row goes away with its page, so the keyboard goes on from the button that leads back.
+  const showOffline = (show: boolean) => {
+    setManage(show);
+    requestAnimationFrame(() => popRef.current?.querySelector<HTMLElement>(show ? '.offline-back' : '.offline-entry')?.focus());
+  };
+  usePressOutside(open, target => popRef.current?.contains(target) ?? false, onClose);
   useEffect(() => {
     if (!open) { setManage(false); return; }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); popRef.current?.querySelector('button')?.focus(); } };
-    const onDown = (e: PointerEvent) => {
-      if (!popRef.current?.contains(e.target as Node)) onClose();
-    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
     window.addEventListener('keydown', onKey);
-    // `pointerdown` on the document also fires for the Cesium canvas, so a click
-    // on the globe dismisses the panel the same way clicking off any menu does.
-    window.addEventListener('pointerdown', onDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onDown);
-    };
-  }, [open, onClose]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, close]);
 
   return (
     <div className="atlas-layers" ref={popRef}>
@@ -86,8 +92,8 @@ export function MapLayers({
 
       {open && (
         <div className={`atlas-layers-pop${layers ? ' has-manager' : ''}`} role="dialog" aria-label="Map layers">
-          <div className="atlas-menu-head"><strong>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={onClose}>×</button></div>
-          {manage && offline ? <OfflineMaps {...offline} back={() => setManage(false)} /> : <>
+          <div className="atlas-menu-head"><strong>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={close}>×</button></div>
+          {manage && offline ? <OfflineMaps {...offline} back={() => showOffline(false)} /> : <>
           {layers && (
             <div className="laym-tabs" role="tablist" aria-label="Layer panels"
               onKeyDown={event => {
@@ -128,7 +134,7 @@ export function MapLayers({
                 <span className="lay-hint">{weatherEffects ? 'At the selected place and hour' : 'Show weather at the selected time'}</span>
               </button>}
               {offline && <button type="button" className={`lay-row offline-entry${offline.active ? ' active' : ''}`}
-                onClick={() => setManage(true)}>
+                onClick={() => showOffline(true)}>
                 <DownloadIcon /><span className="lay-label">Offline maps</span>
                 <span className="lay-hint">{offline.active ? 'Viewing a saved area · Manage maps' : 'Save an area to your server'}</span>
               </button>}
@@ -140,7 +146,7 @@ export function MapLayers({
           {layers && tab === 'layers' && (
             <div role="tabpanel" aria-label="Layers">
               {offline?.active && <p>Layers are paused while viewing a saved area. Choose an online basemap to show them.</p>}
-              <LayerStackPanel control={layers} />
+              <LayerStackPanel control={layers} failed={failedLayers} typed={typed} onTyped={setTyped} />
             </div>
           )}
 
@@ -183,7 +189,7 @@ function Tab({ id, current, onSelect, count, children }: {
 /** Basemap controls and the current satellite provider. */
 function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildingsAvailable, buildingsError, globe, onBasemap, onToggleSun, onToggleBuildings }: {
   basemap: string;
-  satelliteSource: 'ion' | 'esri';
+  satelliteSource?: SatelliteSource;
   sunLighting: boolean;
   buildings: boolean;
   buildingsAvailable: boolean;
@@ -213,7 +219,8 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
   );
   return (
     <>
-      <button
+      {/* Hidden where no provider is set up: there is nothing the person using it can do about that. */}
+      {(buildingsAvailable || buildingsError) && <button
         className={`lay-row${buildings ? ' active' : ''}`}
         aria-pressed={buildings}
         disabled={!buildingsAvailable || !globe}
@@ -223,10 +230,9 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
         <span className="lay-label">3D buildings</span>
         <span className="lay-hint" aria-live="polite">
           {!globe ? 'Switch to 3D to see buildings'
-            : buildingsError ?? (!buildingsAvailable ? 'Connect Google Map Tiles or Cesium ion for Rooftop'
-              : buildings ? 'Google Photorealistic 3D Tiles' : 'Google Maps · Photorealistic 3D Tiles')}
+            : buildingsError ?? (buildings ? 'Google Photorealistic 3D Tiles' : 'Google Maps · Photorealistic 3D Tiles')}
         </span>
-      </button>
+      </button>}
 
       <div className="lay-head">Basemap</div>
       {buildings && <p className="lay-switch-note">Choose a map below to turn off 3D buildings.</p>}
@@ -265,7 +271,7 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
 
 // ---- the stack -------------------------------------------------------------
 
-function LayerStackPanel({ control }: { control: LayerControl }) {
+function LayerStackPanel({ control, failed, typed, onTyped }: { control: LayerControl; failed?: ReadonlySet<string> } & LayerFormProps) {
   const [query, setQuery] = useState('');
   const shown = useMemo(
     () => control.stack.filter((l) => matchesQuery(l, query)),
@@ -274,7 +280,7 @@ function LayerStackPanel({ control }: { control: LayerControl }) {
 
   return (
     <>
-      <AddLayerForm control={control} />
+      <AddLayerForm control={control} typed={typed} onTyped={onTyped} />
 
       {control.count > 0 && (
         <>
@@ -297,7 +303,7 @@ function LayerStackPanel({ control }: { control: LayerControl }) {
       {control.outsideWindow.length > 0 && (
         <p className="laym-note">
           {control.outsideWindow.length} layer{control.outsideWindow.length === 1 ? '' : 's'} switched on
-          {' '}but outside the current time — the globe hides them until the clock reaches their window.
+          {' '}but outside the current time. The globe hides them until the clock reaches their window.
         </p>
       )}
 
@@ -315,6 +321,7 @@ function LayerStackPanel({ control }: { control: LayerControl }) {
               key={layer.id}
               layer={layer}
               control={control}
+              failed={failed?.has(layer.id)}
               /* A filtered list's neighbors may be separated by hidden layers. */
               atTop={i === 0 || !!query.trim()}
               atBottom={i === shown.length - 1 || !!query.trim()}
@@ -326,16 +333,19 @@ function LayerStackPanel({ control }: { control: LayerControl }) {
   );
 }
 
-function LayerRow({ layer, control, atTop, atBottom }: {
+function LayerRow({ layer, control, failed, atTop, atBottom }: {
   layer: AtlasLayer;
   control: LayerControl;
+  failed?: boolean;
   atTop: boolean;
   atBottom: boolean;
 }) {
   const meta = FORMAT_META[layer.format];
-  const outside = !isAvailableAt(layer, control.timeMs);
+  const outside = !isAvailableAt(layer, control.timeMs, control.lon);
   const window = describeAvailability(layer.availability);
   const percent = Math.round(layer.opacity * 100);
+  // A layer can come with somebody else's story.
+  const source = safeHref(layer.attribution?.url);
 
   return (
     <li className={`laym-row${layer.visible ? '' : ' is-hidden'}${outside && layer.visible ? ' is-outside' : ''}`}>
@@ -358,10 +368,16 @@ function LayerRow({ layer, control, atTop, atBottom }: {
         {outside && layer.visible && <span className="laym-pill is-outside">Outside the current time</span>}
         {layer.attribution?.text && (
           <span className="laym-credit">
-            {layer.attribution.url
-              ? <a href={layer.attribution.url} target="_blank" rel="noreferrer noopener">{layer.attribution.text}</a>
+            {source
+              ? <a href={source} target="_blank" rel="noreferrer noopener">{layer.attribution.text}</a>
               : layer.attribution.text}
             {layer.attribution.licence && <> · <span className="laym-licence">{layer.attribution.licence}</span></>}
+          </span>
+        )}
+        {failed && layer.visible && !outside && (
+          <span className="laym-failed" role="status">
+            Nothing from this layer has loaded. Check its address, and whether it covers this part of the map.
+            {' '}Its server may also not let other sites read it.
           </span>
         )}
       </span>
@@ -372,13 +388,13 @@ function LayerRow({ layer, control, atTop, atBottom }: {
             pointer drag to call when one is added. */}
         <button
           className="laym-btn" type="button" disabled={atTop}
-          aria-label={`Move ${layer.name} up — draw it in front`}
+          aria-label={`Move ${layer.name} up, in front`}
           title="Move up (in front)"
           onClick={() => control.raise(layer.id)}
         ><ChevronUpIcon /></button>
         <button
           className="laym-btn" type="button" disabled={atBottom}
-          aria-label={`Move ${layer.name} down — draw it behind`}
+          aria-label={`Move ${layer.name} down, behind`}
           title="Move down (behind)"
           onClick={() => control.lower(layer.id)}
         ><ChevronDownIcon /></button>
@@ -404,9 +420,15 @@ function LayerRow({ layer, control, atTop, atBottom }: {
 
 // ---- add by URL ------------------------------------------------------------
 
-function AddLayerForm({ control }: { control: LayerControl }) {
-  const [url, setUrl] = useState('');
-  const [format, setFormat] = useState<LayerFormat | 'auto'>('auto');
+const NO_LAYER_YET = { url: '', credit: '', format: 'auto' as LayerFormat | 'auto' };
+interface LayerFormProps {
+  /** What the form holds. */
+  typed: typeof NO_LAYER_YET;
+  onTyped: Dispatch<SetStateAction<typeof NO_LAYER_YET>>;
+}
+
+function AddLayerForm({ control, typed, onTyped }: { control: LayerControl } & LayerFormProps) {
+  const { url, credit, format } = typed;
   const [error, setError] = useState<{ problem: string; suggestion: string } | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
 
@@ -414,14 +436,13 @@ function AddLayerForm({ control }: { control: LayerControl }) {
     e.preventDefault();
     setError(null);
     setWarnings([]);
-    const result = await control.addByUrl(url, { format });
+    const result = await control.addByUrl(url, { format, credit });
     if (!result.ok) { setError({ problem: result.problem, suggestion: result.suggestion }); return; }
     // Clear the field on success only: a rejected URL is usually one edit away
     // from a good one, and retyping it is the last thing the user wants to do.
-    setUrl('');
-    setFormat('auto');
+    onTyped(NO_LAYER_YET);
     setWarnings(result.warnings);
-  }, [control, url, format]);
+  }, [control, url, credit, format, onTyped]);
 
   return (
     <form className="laym-form" onSubmit={submit}>
@@ -431,17 +452,24 @@ function AddLayerForm({ control }: { control: LayerControl }) {
         value={url}
         placeholder="https://…/{z}/{x}/{y}.png, tileset.json, .geojson…"
         aria-label="Layer URL"
-        onChange={(e) => setUrl(e.target.value)}
+        onChange={(e) => { const url = e.target.value; onTyped((now) => ({ ...now, url })); }}
+      />
+      <input
+        type="text"
+        value={credit}
+        placeholder="Credit, if its owner asks for one"
+        aria-label="Credit"
+        onChange={(e) => { const credit = e.target.value; onTyped((now) => ({ ...now, credit })); }}
       />
       <div className="laym-form-row">
         <select
           value={format}
           aria-label="Layer kind"
-          onChange={(e) => setFormat(e.target.value as LayerFormat | 'auto')}
+          onChange={(e) => { const format = e.target.value as LayerFormat | 'auto'; onTyped((now) => ({ ...now, format })); }}
         >
           <option value="auto">Detect the kind from the URL</option>
           {LAYER_FORMATS.map((f) => (
-            <option key={f} value={f}>{FORMAT_META[f].label} — {FORMAT_META[f].hint}</option>
+            <option key={f} value={f}>{FORMAT_META[f].label}: {FORMAT_META[f].hint}</option>
           ))}
         </select>
         <button className="laym-add" type="submit" disabled={control.busy || !url.trim()}>
@@ -482,7 +510,7 @@ function CatalogPanel({ control, catalog }: { control: LayerControl; catalog: Ca
         <input
           type="search"
           value={query}
-          placeholder="Search open data — satellite, topo, night, NASA…"
+          placeholder="Satellite, topo, night, NASA…"
           aria-label="Search the layer catalog"
           onChange={(e) => setQuery(e.target.value)}
         />

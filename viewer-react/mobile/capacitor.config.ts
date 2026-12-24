@@ -12,20 +12,23 @@ import type { CapacitorConfig } from '@capacitor/cli';
  * is for the web image: VITE_CESIUM_ION_TOKEN, VITE_GOOGLE_MAPS_API_KEY,
  * VITE_MEMORY_URL, ... (see viewer-react/.env.example). The app has no address
  * bar, so the `?memory=` / `?story=` URL parameters the browser build accepts
- * have no equivalent inside it: a shell that should show real memories needs
+ * have no equivalent inside it: a shell that should open a Memory by itself needs
  * VITE_MEMORY_URL set when the web bundle is built. Without it the shell opens
- * the bundled sample story, labelled as demo data.
+ * the bundled story, labelled "Sample journey", or the person's own map.
  */
 const config: CapacitorConfig = {
   appId: 'com.companionintelligence.atlas',
   appName: 'Companion Atlas',
   webDir: '../dist',
+  // Public map servers ask an app to say what it is.
+  appendUserAgent: 'CompanionAtlas (+https://atlas.ci.computer)',
   server: {
     // Android serves the bundle from https://localhost (iOS: capacitor://localhost).
     // Companion-Memory allows both out of the box (nativeAppOrigins in
-    // backend/apps/api/src/main.ts, with credentials), so a Memory server needs no
+    // backend/apps/api/src, with credentials), so a Memory server needs no
     // CORS_ALLOWED_ORIGINS entry for this shell.
     androidScheme: 'https',
+    // No errorPath: Capacitor would show that page after any failed or cancelled load, on iOS too.
   },
   // Atlas night-space background (--teal-950 in CI-Common tokens) behind the web view,
   // so the safe-area strips and any overscroll are the app colour, not white.
@@ -44,17 +47,26 @@ const config: CapacitorConfig = {
   android: {
     // Same reason as ios.zoomEnabled: the Android default is false.
     zoomEnabled: true,
+    // The first Chrome with color-mix(), which the interface colours are made of. An older
+    // web view draws panels with no background over the globe, so MainActivity shows
+    // android/app/src/main/assets/update-webview.html there instead.
+    minWebViewVersion: 111,
   },
   plugins: {
     SplashScreen: {
-      // Atlas night-space background (--teal-950 in CI-Common tokens). The globe
-      // takes a moment to boot (Cesium workers + imagery), so hold the splash a
-      // little longer than the 500 ms default instead of flashing a blank page.
+      // Atlas night-space background (--teal-950 in CI-Common tokens).
       backgroundColor: '#041620',
-      launchShowDuration: 1500,
+      // The longest it stays, for a slow phone. The page takes it away as soon as its own loading
+      // screen is there (viewer-react/src/native/splash.ts).
+      launchShowDuration: 3000,
       launchAutoHide: true,
       launchFadeOutDuration: 300,
       showSpinner: false,
+    },
+    LocalNotifications: {
+      // The mark in the status bar, white there, and its colour in the opened alert (Android).
+      smallIcon: 'ic_stat_atlas',
+      iconColor: '#00a9a7',
     },
     StatusBar: {
       // Capacitor DARK = light glyphs, for a dark app. (backgroundColor is gone on

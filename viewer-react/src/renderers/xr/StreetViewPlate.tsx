@@ -1,28 +1,29 @@
 /** An explicit Street View control attached to the off hand on Google maps. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Group, Matrix4, Mesh, Quaternion, Raycaster, Vector3 } from 'three';
+import { Group, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { streetViewAvailable, streetViewMessage, streetViewPanoramaUrl } from '../../memory/streetview.js';
 import { useStreetView } from '../../story/useStreetView.js';
 import { cue } from '../../story/sound.js';
 import { labelFontReady, type LabelCard } from './labelCard.js';
 import { curvedPlateGeometry } from './curvedPlate.js';
+import { carriesCard, park, UP } from './headFrame.js';
 import { drawPeekPlate } from './peekPlateTexture.js';
-import { peekCredit, peekHand } from './streetViewPeek.js';
-import { advancePinTrigger, type PinTriggerState } from './pinRayPick.js';
+import { peekCredit } from './streetViewPeek.js';
+import { hearsInput, isOutsideLoop, rayOnPanel, useRayTarget } from './rayInput.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 
 export const PLATE_NAME = 'atlas-street-view-plate';
 const PLATE_WIDTH = 0.28;
 const HAND_OFFSET = new Vector3(0, -0.115, 0.02);
-const PARKED = new Vector3(0.46, 1.24, -0.92);
-const UP = new Vector3(0, 1, 0);
-const _handPos = new Vector3();
-const _handQuat = new Quaternion();
+/** Right of the globe and low, across from the list, when no hand carries it. */
+const PARKED = new Vector3(0.7, -0.34, -0.87);
+/** Where a flat window shows it. */
+const IN_WINDOW = new Vector3(0.46, 1.24, -0.92);
+const _hand = new Quaternion();
 const _offset = new Vector3();
 const _look = new Matrix4();
-const _ray = new Raycaster();
 
 export interface StreetViewPlateProps {
   world: WorldHandle;
@@ -52,14 +53,19 @@ function StreetControl({ memory, world, hand, onOpenStreet, immersive }: {
   const { shot, status } = useStreetView(open ? memory : null, { width: 640, height: 400 });
   const [card, setCard] = useState<LabelCard | null>(null);
   const group = useRef<Group>(null);
-  const target = useRef<Mesh>(null);
-  const handedness = useRef<XRHandedness[]>([]);
-  const triggers = useRef(new WeakMap<XRInputSource, PinTriggerState>());
+  const face = useRef<Mesh>(null);
   function toggle() {
     if (onOpenStreet) { onOpenStreet(memory); return; }
     cue(open ? 'return' : 'open');
     setOpen(value => !value);
   }
+  useRayTarget(world.rays, {
+    order: 20,
+    solid: true,
+    // It bows by less than a pointing hand shakes, so a flat face will do.
+    aim: ray => card && rayOnPanel(ray, face.current, PLATE_WIDTH, PLATE_WIDTH / card.aspect) ? memory.id : null,
+    select: toggle,
+  });
 
   // Selecting a pin only reveals the control. No coordinates leave the app
   // for Street View until the wearer deliberately selects that control.
@@ -110,79 +116,32 @@ function StreetControl({ memory, world, hand, onOpenStreet, immersive }: {
   useFrame((state, _delta, frame) => {
     const node = group.current;
     if (!node) return;
-    node.visible = true;
 
-    // Ride the off hand when there is one. Grip poses and the head are read in
-    // the same reference space, so no XR-origin transform is needed here — the
-    // same assumption `world.head` already makes.
-    let held = false;
+    // Grip poses and the head are read in the same reference space, so no
+    // XR-origin transform is needed here: the same assumption `world.head`
+    // already makes.
     const session = state.gl.xr.getSession?.();
+    // As for the list: a system menu takes the hands away, and it stays where it was.
+    if (session && !hearsInput(session)) return;
     const space = state.gl.xr.getReferenceSpace?.();
-    if (session && frame && space) {
-      // `XRInputSourceArray` is iterable but not an Array, so no map/find here.
-      const present = handedness.current;
-      present.length = 0;
-      for (const input of session.inputSources) present.push(input.handedness);
-      const wanted = peekHand(present, hand);
-      let source: XRInputSource | undefined;
-      for (const input of session.inputSources) {
-        if (input.handedness !== wanted) continue;
-        source = input;
-        break;
-      }
-      const grip = source?.gripSpace ? frame.getPose(source.gripSpace, space) : undefined;
-      if (grip) {
-        _handPos.set(grip.transform.position.x, grip.transform.position.y, grip.transform.position.z);
-        _handQuat.set(
-          grip.transform.orientation.x,
-          grip.transform.orientation.y,
-          grip.transform.orientation.z,
-          grip.transform.orientation.w,
-        );
-        node.position.copy(_handPos).add(_offset.copy(HAND_OFFSET).applyQuaternion(_handQuat));
-        held = true;
-      }
-    }
-    if (!held) node.position.copy(PARKED);
+    if (session && frame && space && carriesCard(session, frame, space, hand, node.position, _hand)) {
+      node.position.add(_offset.copy(HAND_OFFSET).applyQuaternion(_hand));
+      node.scale.setScalar(1);
+    } else if (session) park(node, PARKED, world.seat, world.head);
+    else node.position.copy(IN_WINDOW);
 
     // Turn to face the head rather than inherit the wrist's roll. A plate that
     // rolls with the forearm is unreadable at exactly the moment you lift your
     // hand to read it.
     _look.lookAt(world.head, node.position, UP);
     node.quaternion.setFromRotationMatrix(_look);
-
-    // Give the wrist menu and comfort panel priority. Claim a plate press
-    // before sky scrubbing and pin picking, and require release on the plate.
-    const mesh = target.current;
-    if (!session || !space || !frame || !mesh) return;
-    mesh.updateWorldMatrix(true, false);
-    for (const input of session.inputSources) {
-      const ray = frame.getPose(input.targetRaySpace, space);
-      const prior = triggers.current.get(input);
-      const button = input.gamepad?.buttons[0];
-      const down = !!button && (button.pressed || button.value > 0.6);
-      const blocked = world.uiHands.has(input.handedness);
-      let hit = false;
-      if (ray && !blocked) {
-        const { position, orientation } = ray.transform;
-        _ray.ray.origin.set(position.x, position.y, position.z);
-        _ray.ray.direction.set(0, 0, -1).applyQuaternion(_handQuat.set(
-          orientation.x, orientation.y, orientation.z, orientation.w));
-        hit = _ray.intersectObject(mesh, false).length > 0;
-      }
-      if (hit || prior?.armedId) world.uiHands.add(input.handedness);
-      // A trigger already down when the control appeared is not a selection.
-      const result = advancePinTrigger(prior ?? { held: down, armedId: null }, down, hit ? memory.id : null, blocked);
-      triggers.current.set(input, result.state);
-      if (result.selectedId) toggle();
-    }
   }, -94);
 
   if (!card || !geometry) return null;
   return (
     <group ref={group} name={PLATE_NAME} userData={{ memoryId: memory.id, status, open }}>
-      <mesh ref={target} geometry={geometry} renderOrder={30} frustumCulled={false}
-        onClick={event => { event.stopPropagation(); if (world.dragged <= 6) toggle(); }}>
+      <mesh ref={face} geometry={geometry} renderOrder={30} frustumCulled={false}
+        onClick={event => { event.stopPropagation(); if (world.dragged <= 6 && isOutsideLoop(event)) toggle(); }}>
         <meshBasicMaterial map={card.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
       </mesh>
     </group>

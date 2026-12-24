@@ -31,8 +31,9 @@
  * piece of local state is the announcement text, plus the id being dragged —
  * neither is anything the app needs to know about.
  */
-import { useCallback, useState, type SVGProps } from 'react';
+import { useCallback, useEffect, useRef, useState, type SVGProps } from 'react';
 import type { Scene } from '@companion-atlas/story';
+import { UndoLine } from '../ui/UndoLine.js';
 import type { SceneProblem } from './index.js';
 import './scenes.css';
 
@@ -52,6 +53,9 @@ export interface SceneListProps {
    */
   onCaptureScene?: () => void;
   onRemove: (id: string) => void;
+  /** The scene that was deleted last, and the way back for it. */
+  removed?: Scene | null;
+  onPutBack?: () => void;
   /** One step through the deck. `+1` is later in the story. */
   onMove: (id: string, delta: 1 | -1) => void;
   /** Drop a scene at an explicit position. Omit to disable pointer dragging. */
@@ -60,6 +64,8 @@ export interface SceneListProps {
    *  alternative is finding out at save time. */
   problems?: readonly SceneProblem[];
   onClose?: () => void;
+  /** Something about the whole map that has to be known before going on. */
+  notice?: string;
 }
 
 /**
@@ -100,16 +106,24 @@ export function SceneList({
   onCreate,
   onCaptureScene,
   onRemove,
+  removed,
+  onPutBack,
   onMove,
   onMoveTo,
   problems = [],
   onClose,
+  notice,
 }: SceneListProps) {
   const [announcement, setAnnouncement] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
 
   const count = scenes.length;
   const broken = new Set(problems.map((p) => p.sceneId));
+
+  // A new scene goes to the end of the list, which can be out of sight.
+  const selectedRow = useRef<HTMLLIElement>(null);
+  const selectedAt = scenes.findIndex((s) => s.id === selectedId);
+  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest' }); }, [selectedId, selectedAt]);
 
   const move = useCallback(
     (scene: Scene, index: number, delta: 1 | -1) => {
@@ -145,19 +159,24 @@ export function SceneList({
           <button type="button" className="sc-close" aria-label="Close scene authoring" onClick={onClose}>✕</button>
         ) : null}
       </header>
+      {notice && <p className="sc-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{notice}</span></p>}
 
       <div className="sc-row-actions sc-new">
         {onCaptureScene ? (
           <button type="button" className="sc-action primary" title="Scene from this view" onClick={onCaptureScene}>
             <CameraViewIcon aria-hidden="true" />
-            <span className="lbl">Scene from this view</span>
+            <span>Scene from this view</span>
           </button>
         ) : null}
         <button type="button" className="sc-action" title="Blank scene" onClick={onCreate}>
           <PlusIcon aria-hidden="true" />
-          <span className="lbl">Blank scene</span>
+          <span>Blank scene</span>
         </button>
       </div>
+
+      {removed && onPutBack && <UndoLine key={removed.id} onUndo={onPutBack}
+        text={removed.title?.trim() ? `“${removed.title.trim()}” was deleted.` : 'The scene was deleted.'}
+        label={`Undo deleting ${removed.title?.trim() || 'the scene'}`} />}
 
       {count === 0 ? (
         /* The empty state is the only screen that has to teach, because nothing
@@ -166,7 +185,7 @@ export function SceneList({
            is right there and the framing is the part nobody guesses. */
         <p className="sc-empty">
           No scenes yet. Frame the globe on the place your story starts, then add
-          a <b>scene from this view</b> — it keeps the camera exactly as you left
+          a <b>scene from this view</b>. It keeps the camera exactly as you left
           it. Give it a title and a few lines, add the next one, and press play.
         </p>
       ) : (
@@ -177,6 +196,7 @@ export function SceneList({
             return (
               <li
                 key={scene.id}
+                ref={selected ? selectedRow : undefined}
                 className={`sc-item${selected ? ' selected' : ''}${dragId === scene.id ? ' dragging' : ''}`}
                 draggable={!!onMoveTo}
                 onDragStart={(e) => {

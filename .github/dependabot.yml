@@ -1,0 +1,49 @@
+# Weekly pull requests for newer versions, grouped to keep them few. A major version comes on its own,
+# because it needs reading first. Security updates come one by one, once Dependabot alerts are on in the
+# repository settings.
+#
+# Update these by hand:
+# - the base images of viewer-react/Dockerfile and server/Dockerfile. Dependabot cannot read a FROM line
+#   that starts with a build argument.
+# - Gradle, the Android libraries and the Swift packages. They move with Capacitor.
+# - Rust: viewer-react/desktop/src-tauri/rust-toolchain.toml, and the two desktop workflows with it.
+version: 2
+
+updates:
+  # The web app, the story schema and the server, which share the root lockfile.
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    groups:
+      minor-and-patch:
+        update-types: ['minor', 'patch']
+
+  # The phone and desktop shells. An update here needs a build of the app, so it stays apart.
+  - package-ecosystem: 'npm'
+    directories:
+      - '/viewer-react/mobile'
+      - '/viewer-react/desktop'
+    schedule:
+      interval: 'weekly'
+    groups:
+      capacitor:
+        patterns: ['@capacitor/*']
+      minor-and-patch:
+        update-types: ['minor', 'patch']
+
+  - package-ecosystem: 'cargo'
+    directory: '/viewer-react/desktop/src-tauri'
+    schedule:
+      interval: 'weekly'
+    groups:
+      minor-and-patch:
+        update-types: ['minor', 'patch']
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    groups:
+      minor-and-patch:
+        update-types: ['minor', 'patch']

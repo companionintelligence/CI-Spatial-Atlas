@@ -3,9 +3,12 @@ import type { Camera } from '@companion-atlas/story';
 import { hiddenInEmbed } from './embedMode.js';
 import {
   DEFAULT_EMBED_HEIGHT, DEFAULT_EMBED_WIDTH, MAX_EMBED_DIMENSION,
-  MIN_EMBED_HEIGHT, MIN_EMBED_WIDTH, embedLink, iframeSnippet, shareLink,
+  MIN_EMBED_HEIGHT, MIN_EMBED_WIDTH, clampDimension, embedLink, iframeSnippet, shareLink,
 } from './embedUrl.js';
 import { copyWithFallback, type ClipboardLike, type CopyStatus } from './clipboard.js';
+import { systemShare, type ShareableLink } from '../native/atlasShell.js';
+import { isInstalledApp } from '../native/bridge.js';
+import { ShareIcon } from '../ui/icons.js';
 import './embed.css';
 
 /** Copy — two offset sheets. Not `ShareIcon`, which already means "a link to
@@ -52,11 +55,11 @@ export interface SharePanelProps {
   unsavedScenes?: number;
   /** Injected in tests; defaults to `navigator.clipboard` at call time. */
   clipboard?: ClipboardLike | null;
+  /** Injected in tests; defaults to the system share sheet, where there is one. */
+  sendLink?: ((link: ShareableLink) => Promise<void>) | null;
   /** Injected in tests; defaults to `navigator.platform`, for the ⌘C/Ctrl+C hint. */
   platform?: string;
 }
-
-const clamp = (n: number, min: number) => Math.max(min, Math.min(MAX_EMBED_DIMENSION, Math.round(n)));
 
 /**
  * Share this view — as a link, or as an `<iframe>` to paste into a page.
@@ -76,11 +79,12 @@ const clamp = (n: number, min: number) => Math.max(min, Math.min(MAX_EMBED_DIMEN
  */
 export function SharePanel({
   open, onClose, href, camera, timeMs, privateSource, storyTitle, unsavedScenes = 0,
-  clipboard, platform,
+  clipboard, sendLink = systemShare(), platform,
 }: SharePanelProps) {
-  const [width, setWidth] = useState(DEFAULT_EMBED_WIDTH);
-  const [height, setHeight] = useState(DEFAULT_EMBED_HEIGHT);
-  const [status, setStatus] = useState<CopyStatus | null>(null);
+  // As typed until the field is left: corrected at every key, the 8 of an 800 would be a 320 already.
+  const [width, setWidth] = useState<number | string>(DEFAULT_EMBED_WIDTH);
+  const [height, setHeight] = useState<number | string>(DEFAULT_EMBED_HEIGHT);
+  const [status, setStatus] = useState<Pick<CopyStatus, 'text' | 'ok'> | null>(null);
   const linkRef = useRef<HTMLInputElement>(null);
   const embedRef = useRef<HTMLTextAreaElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -94,7 +98,7 @@ export function SharePanel({
     [href, camera, timeMs, privateSource],
   );
   const snippet = useMemo(
-    () => (embed.ok ? iframeSnippet(embed.url, { width, height, title: storyTitle }) : ''),
+    () => (embed.ok ? iframeSnippet(embed.url, { width: Number(width), height: Number(height), title: storyTitle }) : ''),
     [embed, width, height, storyTitle],
   );
 
@@ -139,6 +143,18 @@ export function SharePanel({
     [link, snippet, clipboard, platform],
   );
 
+  const send = async () => {
+    if (!sendLink || !link.ok) return;
+    try {
+      // The app's name, not the story's: a private story's title stays on this device.
+      await sendLink({ title: 'Companion Atlas', url: link.url });
+    } catch (err) {
+      // Closing the sheet without choosing anything is not a failure.
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setStatus({ ok: false, text: 'Couldn’t open the share sheet. Copy the link instead.' });
+    }
+  };
+
   if (!open) return null;
 
   return (
@@ -165,20 +181,25 @@ export function SharePanel({
             <CopyIcon />Copy link
           </button>
         </div>
+        {sendLink && (
+          <button className="atlas-btn primary" disabled={!link.ok} onClick={() => void send()}>
+            <ShareIcon />Share link
+          </button>
+        )}
         <p className="share-note">{privateSource
-          ? 'Recipients see the demo map at this position and time. Private memories, your Memory address, and your token are not included.'
-          : 'Opens the sample map at this camera and moment.'}</p>
+          ? 'Whoever opens it sees the sample trip at this place and time. Your memories, your Memory address and your sign-in are not included.'
+          : 'Opens the map at this place and time.'}</p>
         {unsavedScenes > 0 && (
           <p className="share-refusal" role="note">
-            A link carries a view, not a document. The {unsavedScenes} {unsavedScenes === 1 ? 'scene' : 'scenes'} you
-            have written {unsavedScenes === 1 ? 'is' : 'are'} still only in this browser — save the story to Companion
-            Memory, or download it, before sharing, or the person who opens this
-            will not see {unsavedScenes === 1 ? 'it' : 'them'}.
+            {unsavedScenes === 1
+              ? 'The scene you wrote is only on this device, so the link does not show it. To share it, '
+              : `The ${unsavedScenes} scenes you wrote are only on this device, so the link does not show them. To share them, `}
+            export the story and send the file.
           </p>
         )}
       </section>
 
-      <details className="share-section share-embed">
+      {!isInstalledApp() && <details className="share-section share-embed">
         <summary className="share-label" id="share-embed-label">Embed on a page</summary>
         {!embed.ok ? (
           <p className="share-refusal" role="note">{embed.message}</p>
@@ -186,7 +207,7 @@ export function SharePanel({
           <>
             <div className="share-sizes" role="group" aria-label="Frame size">
               {PRESETS.map((p) => {
-                const active = p.width === width && p.height === height;
+                const active = p.width === Number(width) && p.height === Number(height);
                 return (
                   <button
                     key={p.label}
@@ -208,7 +229,8 @@ export function SharePanel({
                   max={MAX_EMBED_DIMENSION}
                   value={width}
                   aria-label="Embed width in pixels"
-                  onChange={(e) => setWidth(clamp(Number(e.target.value) || DEFAULT_EMBED_WIDTH, MIN_EMBED_WIDTH))}
+                  onChange={(e) => setWidth(e.target.value)}
+                  onBlur={() => setWidth(clampDimension(Number(width), DEFAULT_EMBED_WIDTH, MIN_EMBED_WIDTH))}
                 />
               </label>
               <label className="share-dim">
@@ -220,7 +242,8 @@ export function SharePanel({
                   max={MAX_EMBED_DIMENSION}
                   value={height}
                   aria-label="Embed height in pixels"
-                  onChange={(e) => setHeight(clamp(Number(e.target.value) || DEFAULT_EMBED_HEIGHT, MIN_EMBED_HEIGHT))}
+                  onChange={(e) => setHeight(e.target.value)}
+                  onBlur={() => setHeight(clampDimension(Number(height), DEFAULT_EMBED_HEIGHT, MIN_EMBED_HEIGHT))}
                 />
               </label>
             </div>
@@ -240,12 +263,12 @@ export function SharePanel({
               </button>
             </div>
             <p className="share-note">
-              The embed is a reading surface: it hides {hiddenInEmbed().join(', ')}, and keeps the globe,
+              The embed is for reading. It hides {hiddenInEmbed().join(', ')}, and keeps the globe,
               the timeline and the story.
             </p>
           </>
         )}
-      </details>
+      </details>}
 
       {/* One status line for both controls, named by the copy message itself.
           `role="status"` so the outcome is announced, not only seen. */}

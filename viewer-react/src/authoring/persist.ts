@@ -7,13 +7,12 @@ import { authoredItems, upsertItem } from './store.js';
  * Same pattern as `layers/store.ts` and `scrapbook/useScrapbook.ts`: one
  * versioned key prefix, a scope suffix, a read that tolerates anything and
  * still returns a usable value, and a write that shrugs off a quota error.
- * Three things about *this* data made the choices differ, and all three are the
- * reason drawn shapes get persisted at all while imported geometry does not.
+ * Three things about *this* data made the choices differ from the other two.
  *
- * **Why localStorage is the right home, when it was the wrong one for imports.**
- * `interop/useImported.ts` deliberately keeps imported features in memory only,
- * because a dropped GeoJSON is routinely tens of megabytes and localStorage caps
- * out around 5 MB per origin — a persisted import would look successful and then
+ * **Why localStorage is the right home, when it is the wrong one for imports.**
+ * `story/myMap.ts` keeps imported files in IndexedDB, because a dropped GeoJSON
+ * is routinely tens of megabytes and localStorage caps out around 5 MB per
+ * origin — a file kept there would look saved and then
  * vanish on reload. Hand-drawn shapes are the opposite end of the size
  * distribution: a marker is ~100 bytes, and a polygon someone clicked out by
  * hand is tens of vertices, not tens of thousands. A whole session of drawing
@@ -124,9 +123,9 @@ export function readItems(
 }
 
 /**
- * Persist one scope's drawn shapes.
+ * Persist one scope's drawn shapes. False when this device did not take them.
  *
- * Silent on failure: a full quota or a private-mode window must not take the
+ * It does not throw: a full quota or a private-mode window must not take the
  * drawing tools down with it, and the shapes are still on the globe and still
  * in `exportStory` for this session either way. An empty array is *written*,
  * not removed — deleting the last shape is a deliberate act and must survive a
@@ -137,12 +136,13 @@ export function writeItems(
   scope: string | null,
   items: readonly Item[],
   storage: AuthoringStorage | null = defaultStorage(),
-): void {
-  if (!storage) return;
+): boolean {
+  if (!storage) return false;
   try {
     storage.setItem(keyFor(scope), JSON.stringify({ v: 1, items }));
+    return true;
   } catch {
-    /* quota, private mode, or storage disabled — the session still works */
+    return false; // quota, private mode, or storage disabled
   }
 }
 
@@ -164,7 +164,7 @@ export function clearItems(
  * carries, with the stored bucket merged on top.
  *
  * Stored wins on an id collision. Both describe the same drawn shape — the ids
- * are allocated by `nextItemId` and travel with the item into `Scene.itemIds` —
+ * are allocated by `newItemId` and travel with the item into `Scene.itemIds` —
  * and the stored copy is the one that can hold edits made after the last save,
  * because saving is a button and drawing is not. Anything in the story that was
  * never drawn in this browser survives rather than being replaced by an empty

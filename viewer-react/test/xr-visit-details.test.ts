@@ -5,6 +5,7 @@ import type { AtlasMemory } from '../src/model/atlasModel.js';
 import { VisitDetails } from '../src/renderers/xr/VisitDetails.js';
 import { captionExcerpt, clockWeather, visitNote } from '../src/renderers/xr/visitNote.js';
 import { paintVisitPhoto } from '../src/renderers/xr/memoryPhoto.js';
+import { all, mount } from './mount.js';
 
 const memory: AtlasMemory = {
   id: 'item', title: 'First day', lat: 40.71, lon: -74, gradient: '', tod: 'day',
@@ -42,6 +43,32 @@ describe('XR visit details', () => {
     expect(html).not.toContain('Wikipedia');
     expect(html).not.toContain('Draft a scrapbook caption');
   });
+  it('leaves the caption with one Escape, and closes with the next', () => {
+    class TextArea {}
+    vi.stubGlobal('HTMLTextAreaElement', TextArea);
+    const onDismiss = vi.fn();
+    const { page, unmount } = mount(createElement(VisitDetails, { memory, offline: true, onDismiss }));
+    const panel = all(page, 'aside')[0]!;
+    panel.focus = vi.fn();
+    const escape = (target: unknown) => panel.props.onKeyDown({ key: 'Escape', target, currentTarget: panel, stopPropagation() {} });
+    escape(new TextArea());
+    // On the panel itself: the next Escape is heard there, and no other key closes it.
+    expect(panel.focus).toHaveBeenCalledOnce();
+    expect(panel.props.tabIndex).toBe(-1);
+    expect(onDismiss).not.toHaveBeenCalled();
+    escape(panel);
+    expect(onDismiss).toHaveBeenCalledOnce();
+    unmount();
+  });
+  it('credits a sample photo and links to the page it came from', () => {
+    const details = (url: string) => renderToStaticMarkup(createElement(VisitDetails, {
+      memory: { ...memory, media: { url } }, offline: true, onDismiss() {},
+    }));
+    const html = details('/stories/hallgrimskirkja.jpg');
+    expect(html).toContain('Photo: Steinninn, CC\u00a0BY\u00a04.0');
+    expect(html).toContain('href="https://commons.wikimedia.org/wiki/File:Hallgrimskirkja_mai_2026.jpg"');
+    expect(details('https://media.example.org/still.jpg')).not.toContain('Photo:');
+  });
   it('uses sourced place notes, labels nearby suggestions and limits the rows on the headset', () => {
     expect(visitNote(undefined, 'About the park.', [suggestion])?.lines).toEqual(['About the park.']);
     const note = visitNote(undefined, undefined, [{ ...suggestion, excerpt: 'An unusually long description of the city '.repeat(20) }]);
@@ -49,6 +76,11 @@ describe('XR visit details', () => {
     expect(note?.lines).toHaveLength(4);
     expect(note?.lines.at(-1)).toBe('Wikipedia · CC BY-SA 4.0');
     expect(note?.lines[2]).toMatch(/…$/);
+    // A long name takes the line below, also where the article has no description.
+    const long = { ...suggestion, title: 'Parliament of the United Kingdom', excerpt: '' };
+    expect(visitNote(undefined, undefined, [long])).toEqual({ heading: 'Nearby', lines: ['Parliament of the United Kingdom', 'Wikipedia · CC BY-SA 4.0'] });
+    expect(visitNote(undefined, undefined, [{ ...long, excerpt: 'Supreme legislative body' }])?.lines.slice(0, -1).join(' '))
+      .toBe('Parliament of the United Kingdom: Supreme legislative body');
     const short = 'The first building opened in 1900.';
     expect(visitNote(undefined, short + ' The next year brought more visitors.'.repeat(4))?.lines.join(' ')).toBe(short);
     expect(visitNote()).toBeNull();
@@ -56,6 +88,7 @@ describe('XR visit details', () => {
   it('preserves the edited words without repeating the generated title, date or credit lines', () => {
     const caption = 'First day · New York\nMay 5, 2025 · 9 AM solar\nA postcard.\nWeather · Meteostat · CC BY 4.0';
     expect(captionExcerpt(caption, memory.title, memory.whenDate)).toBe('A postcard.');
+    expect(captionExcerpt('First day · New York\nMay 5, 2025\nA postcard.', memory.title, memory.whenDate)).toBe('A postcard.');
     expect(captionExcerpt('I remember this walk.', memory.title, memory.whenDate)).toBe('I remember this walk.');
   });
   it('displays complete daily extrema with station attribution and omits unreported conditions', () => {

@@ -7,7 +7,7 @@
  * decisions that are specific to *this* data:
  *
  * **localStorage is the right home.** The size objection that rules it out for
- * imported geometry (`interop/useImported.ts` — a dropped GeoJSON is routinely
+ * imported geometry (`story/myMap.ts` — a dropped GeoJSON is routinely
  * tens of megabytes against a ~5 MB origin cap) does not apply: a scene is a
  * title, a paragraph of Markdown, six numbers of camera and a handful of ids.
  * A long story is a few kilobytes. Drawn shapes made the same call for the same
@@ -137,9 +137,9 @@ export function readScenes(
 }
 
 /**
- * Persist one scope's deck.
+ * Persist one scope's deck. False when this device did not take it.
  *
- * Silent on failure: a full quota or a private-mode window must not take the
+ * It does not throw: a full quota or a private-mode window must not take the
  * scene editor down with it, and the deck is still in memory and still in
  * `exportStory` for this session either way. An empty array is *written*, not
  * removed — deleting the last scene is a deliberate act and must survive a
@@ -150,15 +150,16 @@ export function writeScenes(
   scope: string | null,
   bucket: { scenes: readonly Scene[]; adoptedFrom?: string | null },
   storage: SceneStorage | null = defaultStorage(),
-): void {
-  if (!storage) return;
+): boolean {
+  if (!storage) return false;
   try {
     storage.setItem(
       keyFor(scope),
       JSON.stringify({ v: 1, scenes: bucket.scenes, adoptedFrom: bucket.adoptedFrom ?? null }),
     );
+    return true;
   } catch {
-    /* quota, private mode, or storage disabled — the session still works */
+    return false; // quota, private mode, or storage disabled
   }
 }
 

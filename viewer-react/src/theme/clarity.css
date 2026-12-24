@@ -3,17 +3,12 @@
 .atlas-insp-label, .io-section h3, .lay-head { font-size: 11px; letter-spacing: .04em; }
 .atlas-meta-row, .atlas-insp-body, .sb-empty, .io-hint { font-size: 12.5px; line-height: 1.5; }
 .atlas-btn { font-size: 12.5px; }
-.atlas-btn.primary, .tm-play { box-shadow: none; }
+.tm-play { box-shadow: none; }
 .atlas-app .atlas-inspector .atlas-insp-actions { order: 0; }
 .atlas-app .atlas-inspector .atlas-insp-actions .atlas-btn { flex: 1 1 0; }
-.atlas-app .atlas-interop .io-head { position: sticky; top: 0; z-index: 2; padding: 8px; margin: -8px; border-radius: 9px; background: var(--atlas-card); }
 
 /* A scrapbook is a short workspace with real text labels and no dead action
    stack in its empty state. */
-.sb-vis { border-radius: 12px; }
-.sb-vis button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px; border-radius: 9px; }
-.sb-vis button svg { width: 18px; height: 18px; }
-.sb-vis .lbl { display: inline; position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: nowrap; font-size: 10.5px; }
 .sb-empty { padding: 10px 2px; }
 .sb-browse { display: block; margin-top: 12px; min-height: 40px; padding: 0 13px; border: 1px solid var(--atlas-line-2); border-radius: 9px; background: var(--tint); color: var(--atlas-fg-hi); font: 700 12px Manrope, sans-serif; cursor: pointer; }
 .sb-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 6px; }
@@ -22,7 +17,10 @@
 .atlas-people .sb-empty { margin-bottom: 4px; }
 
 .lay-extra { margin-top: 9px; }
-.lay-extra summary { padding: 7px 0; cursor: pointer; color: var(--atlas-fg); font-size: 12px; font-weight: 700; }
+.lay-extra summary { display: flex; align-items: center; gap: 9px; padding: 7px 0; list-style: none; cursor: pointer; color: var(--atlas-fg); font-size: 12px; font-weight: 700; }
+.lay-extra summary::-webkit-details-marker { display: none; }
+.lay-extra summary::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.lay-extra[open] summary::after { transform: translateY(1px) rotate(225deg); }
 .lay-extra .lay-grid { margin-top: 7px; }
 .atlas-app .atlas-vis-pop { width: min(300px, calc(100vw - 112px)); }
 .atlas-menu-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
@@ -31,29 +29,6 @@
 .atlas-menu-head button:hover { background: var(--tint); color: var(--atlas-fg-hi); }
 .atlas-app:has(.atlas-layers-pop, .atlas-vis-pop) .atlas-place-chip { visibility: hidden; }
 .laym-tab { min-height: 36px; font-size: 12px; }
-/* The connect modal is a true full-window scrim. Its primary approval flow is
-   visible; the direct-address path is a disclosure below it. */
-.atlas-connect-scrim { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: 16px; background: rgba(2, 10, 15, .76); }
-.atlas-connect-card { width: min(480px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px; border: 1px solid var(--atlas-line-2); border-radius: 18px; background: var(--atlas-card); box-shadow: var(--atlas-shadow); }
-.atlas-connect-head { display: flex; align-items: flex-start; gap: 12px; }
-.atlas-connect-head > div { flex: 1; }
-.atlas-connect-head h2 { margin: 0; font-size: 21px; color: var(--atlas-fg-hi); }
-.atlas-connect-lede { margin: 7px 0 18px; color: var(--atlas-fg-dim); font-size: 13px; line-height: 1.5; }
-.atlas-connect-close { width: 40px; height: 40px; flex: none; border: 0; border-radius: 9px; background: transparent; color: var(--atlas-fg-dim); font: 24px/1 Manrope, sans-serif; cursor: pointer; }
-.atlas-connect-close:hover { background: var(--tint); color: var(--atlas-fg-hi); }
-.atlas-connect-card > section { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 15px; border: 1px solid var(--atlas-line); border-radius: 12px; background: rgba(255,255,255,.03); }
-.atlas-connect-card > section .atlas-auth-note { margin: 0; font-size: 12.5px; }
-.atlas-connect-card > section .atlas-btn { flex: none; padding-inline: 18px; }
-.atlas-direct-connect { margin-top: 16px; border-top: 1px solid var(--atlas-line); padding-top: 14px; }
-.atlas-direct-connect summary { cursor: pointer; color: var(--atlas-fg); font-size: 13px; font-weight: 700; }
-.atlas-direct-connect .atlas-auth-form { margin-top: 12px; padding: 0; border: 0; background: none; box-shadow: none; }
-.atlas-direct-connect .atlas-auth-note { margin: 0; font-size: 12px; }
-.atlas-connect-card .atlas-auth-actions { justify-content: flex-start; }
-.atlas-connect-card .atlas-auth-actions .atlas-btn { flex: none; min-width: 0; }
-.atlas-connect { width: min(480px, 100%); margin: 0; padding: 22px; border-radius: 18px; background: var(--atlas-card); }
-.atlas-connect h2 { font-size: 20px; line-height: 1.25; }
-.atlas-connect .atlas-auth-note { font-size: 12px; overflow-wrap: anywhere; }
-.atlas-connect .atlas-auth-actions { justify-content: flex-start; flex-wrap: wrap; }
 
 .pr-layout-card-left .pr-card, .pr-layout-card-right .pr-card { bottom: auto; max-height: min(56dvh, 560px); }
 .pr-card-text { padding: 18px 20px 20px; }
@@ -95,19 +70,26 @@
   --serif: var(--font-sans);
 }
 .atlas-app, .atlas-app:not(.is-embed) {
-  grid-template: "stage" minmax(0,1fr) / minmax(0,1fr);
+  --bars-x: calc(var(--atlas-inset-left) + var(--atlas-inset-right));
+  --bars-y: calc(var(--atlas-inset-top) + var(--atlas-inset-bottom));
+  grid-template: "stage" calc(100% + var(--bars-y)) / minmax(0,1fr);
   --edge: clamp(26px, 3vw, 62px);
   --mast-y: calc(var(--atlas-inset-top) + 22px);
   --content-y: calc(var(--mast-y) + 64px);
   --atlas-deck-bottom: calc(var(--atlas-credit-height, 26px) + max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)));
   --deck-clear: calc(var(--atlas-deck-bottom) + var(--atlas-deck-height) + 14px);
   --available: calc(100dvh - var(--content-y) - var(--deck-clear));
-  padding: 0;
+  --card-width: clamp(340px, 30vw, 392px);
+  /* "Room for the words", below, asks for the height inside the padding: without the phone's own bars. The
+     map lies under those too. */
+  container: atlas / size;
+  padding: 0 0 var(--bars-y);
   color-scheme: dark;
   letter-spacing: normal;
   accent-color: var(--atlas-amber);
   scrollbar-color: var(--atlas-line-2) transparent;
 }
+.atlas-app.is-embed { padding: 0; } /* It has a grid of its own. */
 .atlas-app button, .atlas-app summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .atlas-app :focus-visible { outline: 2px solid var(--atlas-amber); outline-offset: 2px; }
 /* Cesium sets inline offsets on resize. Reserve additional space below the
@@ -122,12 +104,10 @@
   align-items: center;
   min-height: 26px;
   line-height: 12px;
-  /* However many credits or however long, they scroll rather than cover the map. */
-  max-height: 5.5rem;
-  overflow: auto;
 }
-/* Logos keep their shape. Zero specificity, so a rule for one logo still wins. */
-:where(.cesium-credit-wrapper img) { max-height: 28px; max-width: 160px; }
+/* Credits come with the data, at any length and with a logo of any size. */
+.atlas-globe .cesium-credit-textContainer { max-height: 30dvh; padding: 4px; margin: -4px; overflow-y: auto; }
+.atlas-globe .cesium-credit-wrapper img { max-width: 160px; max-height: 32px; }
 .atlas-globe .cesium-credit-logoContainer img {
   max-height: clamp(16px, 5vw, 21px);
   width: auto;
@@ -135,19 +115,32 @@
   filter: none;
 }
 .atlas-globe .cesium-credit-expand-link { white-space: nowrap; }
+@media (max-width: 760px) {
+  /* The logo and the link share a line, and the providers get the full width below it. */
+  .atlas-app .atlas-globe .cesium-widget-credits { flex-wrap: wrap; justify-content: space-between; }
+  .atlas-globe .cesium-credit-textContainer:not(:empty) { order: 1; flex: 0 0 100%; text-align: center; text-wrap: balance; }
+  .atlas-globe .cesium-credit-expand-link { padding-block: 6px; }
+}
+/* The phone's clock and the name of the app are white, and the map below them can be as light as snow. */
+.atlas-globe::after {
+  content: ''; position: absolute; inset: 0 0 auto; height: calc(var(--mast-y) + 76px); pointer-events: none;
+  background: linear-gradient(#03101a99, #03101a73 45%, #03101a00);
+}
+/* Without the top bar there is only the clock. */
+.atlas-app:is(.is-quiet, .is-embed, :has(.atlas-presenter)) .atlas-globe::after { height: calc(1.6 * var(--atlas-inset-top)); }
 .atlas-mast {
   position: absolute; inset: var(--mast-y) calc(var(--edge) + var(--atlas-inset-right)) auto calc(var(--edge) + var(--atlas-inset-left));
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
   z-index: var(--z-chrome); pointer-events: none;
 }
 .atlas-mast > * { pointer-events: auto; }
-.atlas-signature, .atlas-tools :is(button.atlas-nav-action, .atlas-icon-btn, summary), .atlas-more nav button, .atlas-connect-action,
+.atlas-signature, .atlas-tools :is(button.atlas-nav-action, .atlas-icon-btn, summary), .atlas-more nav :is(button, a), .atlas-connect-action,
 .atlas-journal button, .route-intro button, .atlas-load button, .dismiss-memory {
   appearance: none; display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; border: 0; background: transparent; color: inherit; gap: 8px;
   font: 600 13px/1.3 var(--font-sans); padding: 0;
 }
-.atlas-signature { justify-self: start; gap: 10px; color: var(--atlas-fg-hi); font: 700 25px/1 var(--font-sans); letter-spacing: -.045em; text-shadow: 0 1px 9px #0009; }
+.atlas-signature { justify-self: start; gap: 10px; color: var(--atlas-fg-hi); font: 700 25px/1 var(--font-sans); letter-spacing: -.045em; filter: drop-shadow(0 0 1px #000c) drop-shadow(0 1px 7px #000c); }
 .atlas-signature svg { width: 40px; height: 40px; color: var(--atlas-amber); }
 .atlas-tools, .atlas-account, .atlas-projection, .atlas-more { display: flex; align-items: center; }
 .atlas-tools, .atlas-globe-controls, .atlas-projection {
@@ -161,15 +154,16 @@
 .atlas-tools .atlas-icon-btn::after { display: none; }
 .atlas-tools summary { list-style: none; padding: 0 10px; }
 .atlas-tools summary::-webkit-details-marker { display: none; }
-.atlas-tools :is(.atlas-nav-action, .atlas-icon-btn, summary, nav button):is(:hover,[aria-pressed=true],[aria-expanded=true]),
+.atlas-tools :is(.atlas-nav-action, .atlas-icon-btn, summary, nav button, nav a):is(:hover,[aria-pressed=true],[aria-expanded=true]),
 .atlas-more[open] summary, .atlas-journal button:hover, .atlas-journal button[aria-current] { background: var(--tint); color: var(--atlas-amber); }
 .atlas-tools b { margin-left: auto; font-size: 11px; color: var(--atlas-amber); }
 .atlas-more { position: relative; }
 .atlas-more nav {
-  position: absolute; top: calc(100% + 14px); right: -4px; width: 262px;
+  position: absolute; z-index: 1; /* Above the 3D button, which follows it in the bar. */
+  top: calc(100% + 14px); right: -4px; width: 262px;
   display: grid; padding: 6px; max-height: calc(100dvh - var(--content-y) - 12px); overflow: auto;
 }
-.atlas-more nav button { justify-content: start; padding: 0 14px; gap: 12px; min-height: 44px; border-radius: 11px; }
+.atlas-more nav :is(button, a) { justify-content: start; text-align: start; text-decoration: none; padding: 5px 14px; gap: 12px; min-height: 44px; border-radius: 11px; }
 .atlas-more .atlas-install-help { margin: 6px 14px 10px; font: 500 13px/1.55 var(--font-sans); white-space: normal; }
 #atlas-xr-flat-controls button.atlas-install { display: flex; margin-top: 8px; }
 .atlas-account { gap: 8px; justify-self: end; }
@@ -189,12 +183,12 @@
 .atlas-projection .atlas-scenemode { margin: 0; border: 0; background: none; padding: 0; }
 .atlas-projection .atlas-scenemode-btn { height: 33px; min-width: 44px; border-radius: 10px; font-size: 12px; font-weight: 600; }
 .atlas-projection .atlas-scenemode-btn.active { background: var(--tint); color: var(--atlas-amber); box-shadow: none; }
+.atlas-projection .atlas-scenemode-cycle { border: 0; background: none; color: var(--atlas-fg-hi); font: 700 13px/1 var(--atlas-mono); }
 .atlas-projection .atlas-scenemode-cycle::after { display: none; }
-.atlas-app:has(.atlas-presenter) :is(.atlas-mast, .atlas-globe-controls, .route-intro, .atlas-load),
+.atlas-app:has(.atlas-presenter) :is(.atlas-mast, .atlas-globe-controls, .route-intro, .atlas-load, .atlas-inspector.memory-detail),
 .atlas-app.is-quiet > :not(.atlas-stage, .atlas-starfield, .atlas-stars, .atlas-aurora),
 .atlas-app.is-quiet .atlas-stage > :not(.atlas-globe, .atlas-globe-controls),
 .atlas-app.is-quiet .atlas-globe-controls > :not(.globe-control-clean) { display: none; }
-
 
 .route-intro {
   position: absolute; left: calc(var(--edge) + var(--atlas-inset-left)); bottom: calc(var(--deck-clear) + 24px);
@@ -206,8 +200,12 @@
 .route-intro h1 {
   font: 700 clamp(30px,3.4vw,56px)/1.08 var(--font-sans); letter-spacing: -.04em; color: var(--atlas-fg-hi); margin: 12px 0;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+  padding-bottom: .1em; /* Room for the tails of g and y inside the clamp. */
+  /* The clamp also cuts a text shadow, which then shows as a dark box on the map. */
+  text-shadow: none; filter: drop-shadow(0 1px 3px #000) drop-shadow(0 2px 14px #03050a);
 }
 .route-intro button { display: flex; pointer-events: auto; text-shadow: inherit; }
+.browse-moments { text-align: start; }
 .browse-moments b { font: 19px var(--font-sans); }
 .route-intro .start-journey {
   margin-top: 21px; color: var(--atlas-ink); background: var(--atlas-amber);
@@ -221,8 +219,31 @@
   max-width: min(510px,90vw); width: max-content; font: 600 12px/1.4 var(--font-sans);
   z-index: var(--z-chip); background: var(--atlas-glass); padding: 8px 14px; border: 1px solid var(--atlas-line); border-radius: 14px;
 }
-.atlas-load button { color: var(--atlas-amber); margin-left: 10px; }
-.atlas-app:has(.atlas-place-chip, .atlas-journey-chip) .atlas-load { top: calc(var(--content-y) + 48px); }
+.atlas-load button { color: var(--atlas-amber); }
+/* A wide space and no margin, so the button starts at the edge when it comes below the words. */
+.atlas-load .gap { word-spacing: 7px; }
+.atlas-app:has(.atlas-place-chip, .atlas-journey-chip) .atlas-load { top: calc(var(--content-y) + max(48px, 2.6lh)); }
+.atlas-app:has(.travel-readout) .atlas-load { top: calc(var(--content-y) + max(64px, 2.9lh)); }
+/* An open card or panel would hide it: it goes beside that (in one line at 820 px), or below the small
+   card of a phone. */
+@container atlas (760px < width < 52lh) {
+  .atlas-app:has(.atlas-inspector, .atlas-journal, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-draw, .atlas-device-note) .atlas-load {
+    left: auto; right: calc(var(--edge) + var(--atlas-inset-right)); transform: none; padding-right: 6px;
+    max-width: min(510px, calc(100vw - var(--bars-x) - 2 * var(--edge) - var(--card-width) - 6px));
+  }
+  /* It stands below what Atlas says about the position. */
+  .atlas-app:has(.atlas-device-note) .atlas-load { top: calc(var(--content-y) + 4.2lh); }
+  /* What Atlas says about a flight stands above "3D". */
+  .atlas-app:has(.atlas-inspector) .rooftop-status {
+    left: auto; right: calc(var(--edge) + var(--atlas-inset-right)); bottom: calc(var(--deck-clear) + 112px); translate: none;
+    max-width: calc(100vw - var(--bars-x) - 2 * var(--edge) - var(--card-width) - 6px);
+  }
+}
+@media (max-width: 549px), (max-width: 760px) and (min-height: 591px) {
+  .atlas-app:has(.atlas-inspector) .atlas-load { top: calc(var(--content-y) + max(70px, 2.6lh)); }
+  .atlas-app:has(.travel-readout):has(.atlas-inspector) .atlas-load { top: calc(var(--content-y) + max(132px, 5.6lh)); }
+  .atlas-app:has(.atlas-inspector:not(.mobile-peek), .atlas-draw) .atlas-load { visibility: hidden; }
+}
 .geo-print {
   --paper-w: 105px; --tail: 23px;
   position: absolute; display: block; border: none; background: none;
@@ -243,16 +264,17 @@
   background: var(--primary); color: var(--primary-foreground); box-shadow: 0 3px 18px #0008, 0 1px 4px #0006; transition: transform .18s ease-out;
 }
 .print-paper img { width: 100%; aspect-ratio: 1.55; object-fit: cover; display: block; border-radius: 2px; }
-.print-paper span { display: block; padding: 5px 1px 0; font: 600 13px/1.25 var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.print-paper span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 5px 1px 0; font: 600 13px/1.25 var(--font-sans); overflow: hidden; overflow-wrap: anywhere; }
 .geo-print:is(:hover,:focus-visible,.hover) { z-index: 5; }
 .geo-print:is(:hover,:focus-visible,.hover) .print-paper { transform: scale(1.13); }
-
 
 /* Inspect one thing at a time without blocking the transport. */
 .atlas-more nav, .atlas-app .atlas-journal, .atlas-app .atlas-layers-pop,
 .atlas-app :is(.atlas-inspector, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .cmdk) {
   background: var(--atlas-glass); border: 1px solid var(--atlas-line-2); border-radius: 18px; box-shadow: var(--atlas-shadow);
 }
+/* The menu can open over a panel, whose words must not show through it. */
+.atlas-more nav { background: var(--background); }
 .atlas-app .atlas-layers-pop {
   position: fixed; top: var(--content-y); left: 50%; right: auto; transform: translateX(-50%);
   width: min(434px, 94vw); max-height: var(--available); overflow-y: auto; padding: 14px 18px 18px;
@@ -295,7 +317,11 @@
 .atlas-app .atlas-btn { min-height: 40px; font-size: 13px; }
 .atlas-app .laym-tab { font-size: 12px; min-height: 40px; }
 .atlas-app .atlas-layers-pop .vis-row { display: flex; align-items: center; gap: 10px; min-height: 43px; font-size: 13px; cursor: pointer; }
-.atlas-app .atlas-layers-pop input[type=checkbox] { width: 18px; height: 18px; }
+.atlas-app .atlas-layers-pop .vis-note { margin: -6px 0 8px; padding-left: 36px; font-size: 11.5px; line-height: 1.4; color: var(--atlas-fg-dim); }
+.atlas-app .atlas-layers-pop .vis-note[role="status"] { color: var(--atlas-fg); }
+.atlas-app .atlas-layers-pop input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 0; }
+/* On a dark page, browsers fill an empty box with a gray that looks checked. */
+.atlas-app input[type=checkbox]:not(:checked) { appearance: none; border: 2px solid var(--atlas-fg-dim); border-radius: 4px; }
 .atlas-app .atlas-layers-pop .lay-row { display: grid; grid-template-columns: 21px 1fr; text-align: left; align-items: center; margin: 8px 0; width: 100%; border: 1px solid var(--atlas-line); border-radius: 12px; cursor: pointer; padding: 10px; gap: 3px 10px; font: 600 13px/1.3 var(--font-sans); background: transparent; color: inherit; }
 .atlas-app .lay-row .lay-hint { grid-column: 2; font-size: 11px; color: var(--atlas-fg-dim); }
 .atlas-app .lay-row.active { color: var(--atlas-amber); background: var(--tint); border-color: var(--ring); }
@@ -324,39 +350,44 @@
   .atlas-connect-action { width: 44px; padding: 0; }
   .atlas-tools { padding: 2px; justify-content: space-evenly; gap: 0; border-radius: 14px; justify-self: center; width: 100%; max-width: 340px; }
   .atlas-tools :is(button.atlas-nav-action, .atlas-icon-btn, summary) { padding: 0; min-width: 44px; height: 44px; }
-  .atlas-more nav { position: fixed; top: var(--content-y); right: 12px; max-width: calc(100vw - 24px); }
+  .atlas-more nav {
+    position: fixed; top: var(--content-y); right: calc(12px + var(--atlas-inset-right));
+    max-width: calc(100vw - 24px - var(--atlas-inset-left) - var(--atlas-inset-right));
+  }
   .atlas-tools svg, .atlas-account svg { width: 20px; height: 20px; }
   .atlas-app .atlas-projection { left: calc(50% - 169px); right: auto; bottom: var(--deck-clear); padding: 2px; }
   .atlas-app .atlas-scenemode { display: none; }
   .atlas-app .atlas-scenemode-cycle { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; }
   .atlas-app:not(:has(.globe-control-tilt)) .atlas-projection { left: calc(50% - 122px); }
-  .route-intro { top: calc(var(--content-y) + 8px); left: 18px; bottom: auto; max-width: 80vw; }
+  .atlas-app:has(.atlas-draw) .atlas-projection { visibility: hidden; }
+  .route-intro { top: calc(var(--content-y) + 8px); left: calc(18px + var(--atlas-inset-left)); bottom: auto; max-width: 80vw; }
   .route-intro h1 { font-size: 30px; margin: 5px 0; -webkit-line-clamp: 1; }
-  .route-intro > span { font-size: 9px; }
+  .route-intro > span { font-size: 11px; }
   .route-intro > span::before { width: 16px; }
-  .route-intro .start-journey { position: fixed; top: calc(var(--content-y) + 11px); right: 14px; margin: 0; padding: 0 13px; font-size: 12px; }
+  .route-intro .start-journey { position: fixed; top: calc(var(--content-y) + 11px); right: calc(14px + var(--atlas-inset-right)); margin: 0; padding: 0 13px; font-size: 12px; }
   .route-intro .browse-moments { font-size: 12px; }
+  /* The button is as tall as a finger is wide, without making the notice taller. */
+  .atlas-load { padding-block: 5px; }
+  .atlas-load button { margin-block: -14px; }
   .geo-print { --paper-w: 74px; --tail: 15px; }
   .print-paper { padding: 4px 4px 5px; }
-  .print-paper span { font-size: 13px; padding-top: 3px; }
+  .print-paper span { margin-top: 3px; }
   .atlas-app .atlas-journal, .atlas-app :is(.atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-layers-pop) {
     inset: var(--content-y) calc(10px + var(--atlas-inset-right)) auto calc(10px + var(--atlas-inset-left));
     width: auto; margin-inline: auto; transform: none; max-width: 430px;
   }
-  .atlas-app:has(.atlas-journal, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-layers-pop) :is(.atlas-projection,.atlas-globe-controls) { visibility: hidden; }
+  .atlas-app:has(.atlas-journal, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-layers-pop) :is(.atlas-projection,.atlas-globe-controls,.atlas-load) { visibility: hidden; }
   .atlas-app .atlas-inspector:is(.mobile-peek,.mobile-expanded) {
-    inset: var(--content-y) 10px auto; margin-inline: auto; width: auto;
+    inset: var(--content-y) calc(10px + var(--atlas-inset-right)) auto calc(10px + var(--atlas-inset-left)); margin-inline: auto; width: auto;
     max-width: 420px; max-height: min(60dvh, var(--available)); display: flex;
   }
   .atlas-app .atlas-inspector.mobile-peek { max-height: 80px; }
   .atlas-app .atlas-inspector .atlas-insp-peek { padding: 8px 53px 8px 14px; min-height: 52px; background: var(--atlas-card); display: flex; }
   .atlas-app .atlas-inspector .atlas-insp-peek-arrow { color: var(--atlas-amber); }
   .atlas-app .atlas-menu-head button, .atlas-app .laym-tab, .atlas-app .sb-actions .atlas-btn { min-height: 44px; }
-  .atlas-connect-card { padding: 18px; }
   .cmdk-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 3px 10px; }
   .cmdk-ico { grid-row: 1 / 3; align-self: center; }
   .cmdk-label, .cmdk-sub { grid-column: 2; margin-left: 0; line-height: 1.25; white-space: normal; }
-  .pr-layout-card-left .pr-card, .pr-layout-card-right .pr-card { max-height: min(44dvh, 360px); }
   .pr-contents-btn span { display: inline; }
 }
 @media (max-width: 355px) {
@@ -365,27 +396,56 @@
   .route-intro .start-journey { font-size: 11px; padding: 0 10px; }
 }
 @media (max-height: 590px) {
-  .route-intro { display: none; }
+  /* A phone on its side: the title, then its buttons in one column beside the globe. */
+  .route-intro > span, .route-intro p { display: none; }
+  .route-intro h1, .route-intro.sample h1 { font-size: 20px; margin: 0 0 2px; -webkit-line-clamp: 2; }
+  .route-intro .start-journey { position: static; margin-top: 4px; }
   .atlas-app .atlas-inspector.mobile-peek { max-width: 310px; right: auto; }
   .atlas-app .atlas-inspector.mobile-expanded { max-height: var(--available); }
   .atlas-app .atlas-journal, .atlas-app .atlas-layers-pop,
   .atlas-app :is(.atlas-sbdrawer,.atlas-interop,.atlas-scenes) { max-height: calc(100dvh - var(--content-y) - 6px); z-index: var(--z-drawer); }
 }
+/* Upright, what the map says follows the title and its buttons, however long they are. "Street" and
+   "Aerial" stand at the right. */
+@media (max-width: 549px), (max-width: 760px) and (min-height: 591px) {
+  .atlas-stage:has(> .route-intro) {
+    display: flex; flex-direction: column; align-items: start; gap: 10px;
+    padding: calc(var(--content-y) + 8px) calc(36px + 2lh + var(--atlas-inset-right)) calc(var(--deck-clear) + 58px) calc(18px + var(--atlas-inset-left));
+  }
+  .atlas-stage:has(> .route-intro) > :is(.route-intro, .atlas-load, .atlas-journey-chip) { position: relative; inset: auto; transform: none; }
+  .atlas-stage:has(> .route-intro) > :is(.atlas-load, .atlas-journey-chip) { max-width: 100%; }
+  /* A long text scrolls in its card, above the map's buttons. */
+  .atlas-app .atlas-inspector:is(.place-card, .note-card) {
+    max-height: max(min(300px, var(--available) - 58px), var(--available) - 172px);
+  }
+}
 
 .atlas-boot { background: var(--atlas-bg); color: var(--atlas-fg); }
 .atlas-boot .msg { display: grid; justify-items: center; gap: 14px; }
-.atlas-app .time-deck { max-width: min(1420px, calc(100vw - 2 * var(--edge))); }
+.atlas-app .time-deck { max-width: min(1420px, calc(100vw - 2 * var(--edge))); height: auto; min-height: 80px; }
+.atlas-app .time-transport button { min-width: max-content; }
+/* The date grows with its words, and does not jump while they change. */
+@media (min-width: 761px) { .atlas-app .time-deck .time-date { width: max-content; min-width: calc(78px + 4.174lh); } }
+@media (min-width: 761px) and (max-width: 950px) { .atlas-app .time-deck .time-date { min-width: calc(42px + 4.174lh); } }
+.time-deck .time-jump {
+  width: min(100%, max(392px, 17lh));
+  max-height: calc(100dvh - var(--content-y) - var(--atlas-deck-height) - var(--atlas-deck-bottom) - 10px);
+}
 
-
-.atlas-app .atlas-interop .io-head { margin: 0; padding: 0 0 6px; border-radius: 0; }
+.atlas-app .atlas-interop { padding: 14px; gap: 22px; }
+.atlas-app .atlas-interop.is-compact { gap: 10px; }
+/* It stays while the panel scrolls, so it covers the panel's padding too. */
+.atlas-app .atlas-interop .io-head { position: sticky; top: -14px; z-index: 2; margin: -14px -14px -10px; padding: 14px 14px 6px; background: var(--background); }
+.atlas-app .atlas-interop .io-section { gap: 10px; }
+.atlas-app .atlas-interop .io-link { margin-block: -16px; }
 .atlas-app .sb-head b, .atlas-app .io-head b { font: 700 18px var(--font-sans); letter-spacing: -.01em; }
 .atlas-app .sb-empty { display: block; font-size: 13px; line-height: 1.55; }
 .atlas-app .sb-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .atlas-app .sb-actions .atlas-btn { padding: 6px; flex-direction: row; font-size: 11px; }
 .atlas-app .sb-action-short { display: none; }
-.atlas-app .sb-action-full, .atlas-app .sb-vis .lbl { display: inline; position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: 11px; }
-.atlas-app .sb-vis button { min-height: 52px; }
-.atlas-globe .cesium-widget-credits { opacity: .94; text-shadow: 0 1px 3px black; }
+.atlas-app .sb-action-full { display: inline; position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: 11px; }
+/* The credits stand on the map itself, and have to be readable over snow and sand too. */
+.atlas-globe .cesium-widget-credits { opacity: 1; color: var(--atlas-fg); text-shadow: 0 0 2px black, 0 0 4px black, 0 1px 6px black; }
 .atlas-globe .cesium-credit-logoContainer { filter: none; }
 .atlas-app .atlas-interop :is(.io-section, .io-head, .io-hint) { flex-shrink: 0; }
 .atlas-app .atlas-interop .io-hint { display: block; font-size: 12px; }
@@ -399,36 +459,56 @@
 .atlas-app .lay-row .lay-label { padding-right: 28px; }
 
 .atlas-presenter .pr-card .pr-title { font: 700 23px/1.2 var(--font-sans); letter-spacing: -.025em; }
-.atlas-presenter .pr-bar { bottom: max(28px, calc(env(safe-area-inset-bottom, 0px) + 24px)); }
-.atlas-presenter .pr-card { background: var(--atlas-glass); }
+.atlas-presenter .pr-layout-fullscreen .pr-card .pr-title { font-size: clamp(26px, 4.2vw, 44px); }
+/* The controls keep clear of the map credits, which can wrap onto more lines. */
+.atlas-presenter { --pr-bar-clear: calc(var(--atlas-deck-bottom) + var(--pr-bar-h) + var(--pr-gutter)); }
+.atlas-presenter .pr-bar { bottom: calc(var(--atlas-deck-bottom) + 2px); }
 .atlas-presenter .pr-contents-btn span { display: inline; }
 @media (max-width: 720px) {
-  .atlas-presenter .pr-card { bottom: auto; max-height: min(43dvh, 344px); }
+  .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right, .pr-layout-split) .pr-card { max-height: min(43dvh, 344px); }
+  .atlas-presenter .pr-layout-card-bottom .pr-card { max-height: calc(50dvh - var(--pr-bar-clear) - 24px); }
   .atlas-presenter .pr-card .pr-card-img { height: clamp(80px, 15vh, 132px); }
+  .atlas-presenter .pr-layout-card-bottom .pr-card-img { width: 30%; height: auto; }
   .atlas-presenter .pr-card .pr-card-text { padding: 12px 16px 14px; gap: 9px; }
   .atlas-presenter .pr-card .pr-title { font-size: 22px; }
   .atlas-presenter .pr-md { font-size: 13px; line-height: 1.43; }
-  .route-intro { max-width: calc(100vw - 155px); }
+  .route-intro { max-width: calc(100vw - 86px - 3lh); } /* Beside the start button. */
   .route-intro h1 { font-size: clamp(26px,7.9vw,32px); }
   .route-intro .browse-moments { white-space: nowrap; }
   .atlas-signature svg { filter: drop-shadow(0 1px 4px #070b0f); }
 }
 @media (max-height: 590px) and (min-width: 500px) {
-  .atlas-presenter .pr-card { max-width: 36vw; max-height: calc(100dvh - 100px); }
-  .atlas-presenter .pr-card .pr-card-img { height: 84px; }
+  /* A phone held sideways has no room for a band at the foot, so all three cards stand at a side. */
+  .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right, .pr-layout-card-bottom) .pr-card {
+    flex-direction: column; max-width: 36vw; max-height: calc(100dvh - var(--pr-top) - var(--pr-bar-clear) - 6px);
+  }
+  .atlas-presenter .pr-layout-card-right .pr-card { /* Below the exit control. */
+    left: auto; top: calc(62px + var(--atlas-inset-top)); max-height: calc(100dvh - 68px - var(--atlas-inset-top) - var(--pr-bar-clear));
+  }
+  .atlas-presenter .pr-layout-split .pr-card {
+    inset: 0 auto var(--pr-bar-clear) 0; width: calc(36vw + var(--atlas-inset-left)); max-height: none;
+    padding: var(--atlas-inset-top) 0 0 var(--atlas-inset-left); border-width: 0 1px 1px 0; border-radius: 0;
+  }
+  .atlas-presenter .pr-layout-split .pr-card-text { padding-bottom: 16px; }
+  .atlas-presenter .pr-layout-fullscreen .pr-card {
+    width: min(720px, 100% - 2 * (var(--pr-right) + 52px)); max-height: calc(100% - var(--pr-bar-clear) - var(--pr-gutter) * 2);
+  }
+  .atlas-presenter .pr-slide .pr-card .pr-card-img { width: 100%; height: 84px; }
 }
 @media (max-width: 355px) {
-  .route-intro > span { font-size: 8px; }
+  .route-intro > span { font-size: 11px; }
   .route-intro .browse-moments { font-size: 11px; gap: 5px; }
 }
 
 .atlas-orbital-light { position: absolute; inset: 0; pointer-events: none; width: 100%; height: 100%; }
-.atlas-app:has(.atlas-share) :is(.atlas-mast, .atlas-inspector, .atlas-globe-controls, .route-intro, .atlas-overlay, .time-deck) { visibility: hidden; }
+.atlas-app:has(.atlas-share) :is(.atlas-mast, .atlas-inspector, .atlas-globe-controls, .route-intro, .atlas-overlay, .atlas-load, .time-deck) { visibility: hidden; }
 .atlas-app .atlas-share {
-  left: 50%; top: 50%; transform: translate(-50%,-50%); right: auto; max-height: calc(100dvh - 36px);
+  left: 50%; top: 50%; transform: translate(-50%,-50%); right: auto; max-width: calc(100vw - 8px);
+  max-height: calc(100dvh - 2 * max(18px, var(--atlas-inset-top), var(--atlas-inset-bottom)));
   padding: 20px; border-radius: 18px; background: var(--atlas-card); box-shadow: 0 0 0 100vmax #030711ad;
 }
 .atlas-share .share-title { font: 700 19px var(--font-sans); }
+.atlas-share .share-dim input { width: max(68px, 4ch + 20px); }
 .atlas-app .atlas-cmdk { background: var(--atlas-card); border-radius: 18px; }
 .atlas-app .cmdk-item:is(:hover,[aria-selected=true]) { background: var(--tint); }
 .atlas-account .atlas-sound[aria-pressed=true] { color: var(--atlas-amber); }
@@ -440,11 +520,36 @@
   .atlas-mast:has(.atlas-account .atlas-icon-btn:not(.atlas-sound)) .atlas-signature { display: none; }
   .atlas-mast:has(.atlas-account .atlas-icon-btn:not(.atlas-sound)) { grid-template-columns: 1fr auto; }
 }
-@media (max-height: 590px) and (min-width: 660px) {
-  .atlas-app:not(.is-embed, .is-quiet) .atlas-globe-controls { transform: none; right: 16px; left: auto; }
-  .atlas-app:not(.is-embed) .atlas-projection { right: 16px; bottom: calc(var(--deck-clear) + 56px); left: auto; }
+@media (max-height: 590px) and (min-width: 550px) {
+  .atlas-app:not(.is-embed, .is-quiet) .atlas-globe-controls { transform: none; right: calc(16px + var(--atlas-inset-right)); left: auto; }
+  .atlas-app:not(.is-embed) .atlas-projection { right: calc(16px + var(--atlas-inset-right)); bottom: calc(var(--deck-clear) + 56px); left: auto; }
   .atlas-mast { justify-items: start; }
   .atlas-tools { max-width: 248px; justify-self: start; margin-left: 8px; }
+  .route-intro { max-width: min(40vw, 250px); }
+  /* The title, a card or the journey has the left side, and the map's controls have the right one below this. */
+  .atlas-app:has(.route-intro, .atlas-inspector, .atlas-draw, .travel-readout) .atlas-load, .atlas-app .route-intro ~ .atlas-journey-chip {
+    --beside: min(40vw, 260px);
+    top: calc(var(--content-y) - 8px); right: calc(16px + var(--atlas-inset-right)); left: auto; transform: none;
+    max-width: calc(100vw - var(--bars-x) - var(--beside) - 44px);
+  }
+  .atlas-app:has(.atlas-inspector, .atlas-draw, .travel-readout) .atlas-load { --beside: min(50vw, 364px); }
+  .atlas-app.is-embed:has(.atlas-inspector) .atlas-load { top: var(--content-y); }
+  /* What Atlas says about a flight comes in the place of that notice. */
+  .atlas-app:not(.is-embed) .rooftop-status {
+    top: calc(var(--content-y) - 8px); right: calc(16px + var(--atlas-inset-right)); bottom: auto; left: auto; translate: none;
+    max-width: calc(100vw - var(--bars-x) - min(50vw, 364px) - 44px);
+  }
+  .atlas-app:has(.rooftop-status) .atlas-place-chip { visibility: hidden; }
+  .atlas-app:has(.atlas-load, .rooftop-status) .travel-readout { left: calc(10px + var(--atlas-inset-left)); transform: none; width: min(50vw, 364px); }
+  .atlas-app:has(.atlas-place-chip) .atlas-load {
+    left: calc(16px + var(--atlas-inset-left)); transform: none; max-width: calc(100vw - var(--bars-x) - 240px);
+  }
+  .atlas-app:has(.atlas-device-note) .atlas-load { top: calc(var(--content-y) + 4px); }
+  .route-intro ~ .atlas-load:has(~ .atlas-journey-chip) { display: none; }
+  /* What the map's buttons leave to a card or a panel at the left. */
+  .atlas-app:not(.is-embed) { --beside-map: max(260px, 100vw - var(--bars-x) - 303px); }
+  .atlas-app .atlas-inspector:is(.place-card, .note-card) { max-width: min(46vw, var(--beside-map, 100vw)); }
+  .atlas-app:has(.travel-readout) .atlas-inspector.mobile-peek { max-width: min(50vw, 364px, var(--beside-map, 100vw)); }
 }
 
 .rooftop-status {
@@ -456,24 +561,42 @@
 .rooftop-status button { border: none; background: none; color: var(--atlas-amber); cursor: pointer; margin-left: 8px; }
 @media (max-width: 1040px) { .rooftop-status { bottom: calc(var(--deck-clear) + 57px); } }
 
+/* On a phone the title, the start button and the memory card fill the room below the header, so what
+   Atlas says about the position goes above the map's controls. Held sideways, the top right is free. */
+@media (max-width: 760px) {
+  .atlas-app .atlas-device-note {
+    position: fixed; top: auto; right: auto; left: calc(10px + var(--atlas-inset-left)); bottom: calc(var(--deck-clear) + 56px);
+    max-width: min(280px, calc(100vw - 112px - var(--atlas-inset-left) - var(--atlas-inset-right)));
+  }
+  .atlas-app:has(.atlas-journal, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-inspector.mobile-expanded) .atlas-device-note[role="status"] { visibility: hidden; }
+}
+@media (max-height: 590px) and (min-width: 550px) {
+  .atlas-app .atlas-device-note {
+    position: fixed; top: var(--mast-y); right: calc(16px + var(--atlas-inset-right)); bottom: auto; left: auto; max-width: min(300px, 40vw);
+  }
+}
+
 .atlas-globe .cesium-widget canvas.atlas-orbital-light[hidden] { display: none; }
+.atlas-layers-pop .laym-add { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .atlas-layers-pop .laym-add:not(:disabled) { background: var(--atlas-amber); color: var(--atlas-ink); border: 0; }
 .atlas-layers-pop .laym-cat-row { gap: 5px 12px; padding: 12px; background: var(--atlas-bg-2); }
 .atlas-layers-pop .laym-cat-row .laym-add { min-height: 38px; min-width: 48px; }
 .atlas-layers-pop .laym-cat-row .laym-desc, .atlas-layers-pop .laym-credit { font-size: 11.5px; }
 .atlas-layers-pop .laym-name { font-size: 13px; }
-.atlas-layers-pop .laym-search input { font-size: 13px; min-height: 40px; }
+.atlas-layers-pop .laym-search { margin-bottom: 10px; }
+.atlas-layers-pop .laym-search svg { left: 12px; width: 15px; height: 15px; }
+.atlas-layers-pop .laym-search input { padding-left: 36px; font-size: 13px; min-height: 40px; }
 .atlas-app .atlas-layers-pop .lay-head { margin: 16px 0 9px; letter-spacing: .11em; }
 .atlas-app .atlas-layers-pop .lay-opt { padding: 9px 10px; }
 @media (max-width: 355px) { .atlas-tools { max-width: 222px; } }
 
 /* Shared browsing controls across the journal and the map search. */
 .browse-switch {
-  display: flex; gap: 3px; padding: 3px; margin: 10px 0; border-radius: 13px;
+  display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; margin: 10px 0; border-radius: 13px;
   background: var(--background); border: 1px solid var(--atlas-line);
 }
 .atlas-app .browse-switch button {
-  min-width: 0; flex: 1; border: 0; border-radius: 10px; padding: 0 3px; cursor: pointer;
+  flex: 1; border: 0; border-radius: 10px; padding: 0 3px; cursor: pointer;
   min-height: 40px; background: transparent; color: var(--muted-foreground); font: 650 13px var(--font-sans);
 }
 .atlas-app .browse-switch button:hover { background: var(--popover); color: var(--foreground); }
@@ -504,14 +627,14 @@
 .atlas-cmdk .cmdk-item.active { background: var(--popover); }
 .atlas-lightbox .lb-figure { max-height: calc(95dvh - var(--atlas-inset-top) - var(--atlas-inset-bottom)); min-width: min(94vw, 355px); }
 .atlas-lightbox .lb-media { min-height: 0; max-height: 68dvh; border: none; }
-.lb-actions { display: flex; align-items: center; gap: 6px; font: 12px var(--font-sans); }
+.lb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font: 12px var(--font-sans); }
 .lb-actions button { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 10px; background: var(--card); color: var(--foreground); font: 650 13px var(--font-sans); border: 0; border-radius: 12px; cursor: pointer; }
 .lb-actions button:last-child { margin-left: auto; background: var(--primary); color: var(--primary-foreground); }
 .lb-actions button:disabled { opacity: .4; cursor: default; }
 .lb-actions svg { width: 18px; height: 18px; }
 .lb-close { z-index: 1; }
 .lb-cap { max-height: 23dvh; overflow: auto; overflow-wrap: anywhere; flex-shrink: 0; }
-.lb-cap p { color: var(--foreground); font: 14px/1.5 var(--font-sans); margin: 6px 0; max-width: 70ch; }
+.lb-cap p { color: var(--foreground); font: 14px/1.5 var(--font-sans); margin: 6px 0; max-width: 70ch; white-space: pre-line; }
 @media (max-width: 370px) {
   .lb-actions { gap: 2px; }
   .lb-actions button:last-child svg { display: none; }
@@ -532,11 +655,12 @@
 @media (max-width: 760px) {
   .route-intro.sample h1 { font-size: clamp(19px, 5.75vw, 27px); max-width: calc(100vw - 154px); -webkit-line-clamp: 2; }
 }
-@media (max-width: 360px) {
-  .atlas-insp-peek-date { display: none; }
-}
 
 @media (max-width: 760px), (max-height: 590px) {
+  .atlas-app:has(.travel-readout) .atlas-inspector:is(.mobile-peek, .mobile-expanded) {
+    --strip: max(62px, 2lh);
+    top: calc(var(--content-y) + var(--strip)); max-height: calc(var(--available) - var(--strip));
+  }
   .atlas-app:has(.atlas-inspector.mobile-expanded) :is(.atlas-projection, .atlas-globe-controls) { visibility: hidden; }
 }
 
@@ -549,9 +673,226 @@
 }
 .atlas-presenter .pr-eyebrow { color: var(--primary); font: 600 12px/1.3 var(--font-sans); letter-spacing: .01em; }
 .atlas-presenter .pr-position { padding-inline: 4px; font: 600 12px var(--font-sans); font-variant-numeric: tabular-nums; }
-.atlas-presenter .pr-contents { bottom: calc(90px + var(--atlas-inset-bottom)); max-height: calc(100dvh - 150px - var(--atlas-inset-bottom) - var(--atlas-inset-top)); }
+.atlas-presenter .pr-contents { bottom: var(--pr-bar-clear); max-height: calc(100dvh - 60px - var(--pr-bar-clear) - var(--atlas-inset-top)); }
 @media (max-width: 720px) {
-  .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right) .pr-card { top: calc(10px + var(--atlas-inset-top)); }
-  .atlas-presenter .pr-exit { top: calc(16px + var(--atlas-inset-top)); right: 15px; }
-  .atlas-presenter .pr-card:not(:has(img)) .pr-card-head { padding-right: 38px; }
+  .atlas-presenter .pr-exit { top: calc(16px + var(--atlas-inset-top)); right: calc(15px + var(--atlas-inset-right)); }
+  .atlas-presenter :is(.pr-layout-card-left, .pr-layout-card-right, .pr-layout-split) .pr-card:not(:has(img)) .pr-card-head { padding-right: 38px; }
+}
+
+/* In their native look, date and time fields get a width of WebKit's own on an iPhone, over the
+ * field beside them. Without it, an empty one would lose its height. */
+.atlas-app :is(input[type=date], input[type=time], input[type=datetime-local]) { appearance: none; }
+.atlas-app ::-webkit-date-and-time-value { min-height: 1lh; text-align: inherit; }
+
+.atlas-app input:placeholder-shown { text-overflow: ellipsis; }
+
+/* ---- Room for the words ----------------------------------------------------
+ * Android draws words up to twice as large. Only `lh`, the height of a line as it is drawn, tells:
+ * `em` and `rem` stay as they are. A phone of 360 by 740 is 16 by 32 lines at the usual size, of 23px.
+ * The app's own line is a number, because Chrome does not ask again when the font arrives. */
+.atlas-app { line-height: 1.353; }
+:where(.atlas-app > *) { line-height: normal; }
+/* A tablet or a computer: the time bar gets a second row. */
+@container atlas (760px < width < 33lh) {
+  .atlas-app .time-deck {
+    grid-template: "date date transport" auto "rate ruler light" auto / auto minmax(0, 1fr) 44px; padding-block: 6px;
+  }
+  .time-date::after { display: none; }
+  .atlas-app .time-transport { justify-self: end; gap: 10px; }
+  .atlas-connect-action { width: 44px; padding: 0; }
+  .atlas-connect-action span { display: none; }
+}
+@container atlas (760px < width < 22lh) { .atlas-origin { display: none; } }
+@media (min-height: 591px) {
+  @container atlas (760px < width < 18lh) { .globe-control-tilt span { display: none; } }
+  /* The map's buttons reach below the title and the cards at the left, which end above them. A tall title
+     comes up to the messages, which go beside it. */
+  @container atlas (760px < width < 33lh) {
+    .route-intro { bottom: calc(var(--deck-clear) + 50px); max-width: min(50vw, 490px); }
+    .atlas-app :is(.route-intro, .atlas-inspector) { max-height: calc(var(--available) - 50px); }
+    .atlas-app:has(.route-intro) :is(.atlas-load, .rooftop-status), .atlas-app .route-intro ~ .atlas-journey-chip {
+      top: var(--content-y); right: calc(var(--edge) + var(--atlas-inset-right)); bottom: auto; left: auto; transform: none; translate: none;
+      max-width: min(510px, calc(100vw - var(--bars-x) - 2 * var(--edge) - min(50vw, 490px) - 12px));
+    }
+    .globe-views-hint { left: auto; right: 0; bottom: calc(100% + 60px); } /* Above "3D", not over the card. */
+  }
+  /* On a low one, the buttons of the start card come before its text. */
+  @container atlas (760px < width < 33lh) and (height < 21lh) {
+    .route-intro { display: grid; justify-items: start; }
+    .route-intro > span { display: none; }
+    .route-intro h1 { font-size: 24px; margin-block: 0 2px; }
+    .route-intro p { order: 1; }
+    .route-intro .start-journey { margin-top: 10px; }
+  }
+  /* An unfolded phone or a small tablet: "3D" goes to the left side, the map's other buttons to the right. */
+  @container atlas ((440px < width < 19lh) or (550px <= width < 24lh)) and (width <= 760px) {
+    .atlas-app:not(.is-embed, .is-quiet) .atlas-projection { left: calc(10px + var(--atlas-inset-left)); }
+    .atlas-app:not(.is-embed, .is-quiet) .atlas-globe-controls { left: auto; right: calc(10px + var(--atlas-inset-right)); transform: none; }
+    .atlas-stage:has(> .route-intro) { padding-right: calc(104px + var(--atlas-inset-right)); }
+    .atlas-app .atlas-device-note { max-width: calc(100vw - var(--bars-x) - 124px); }
+    .atlas-app .time-transport { gap: 10px; }
+  }
+}
+/* The small card of a memory leaves the date to the time bar. */
+@container atlas (width < 15.7lh) or ((width < 32lh) and (height < 15lh)) { .atlas-insp-peek-date { display: none; } }
+/* Narrow for its words: what stood side by side goes below one another. */
+@container atlas (width < 13.5lh) {
+  .atlas-stage:has(> .route-intro) {
+    padding-inline: calc(18px + var(--atlas-inset-left)) calc(18px + var(--atlas-inset-right)); padding-bottom: calc(var(--deck-clear) + 124px);
+    gap: 0;
+  }
+  .atlas-stage > .route-intro, .atlas-stage > .route-intro h1 { max-width: none; }
+  .route-intro > span { display: none; }
+  .route-intro p { font-size: 14px; margin-block: 6px; }
+  .route-intro .start-journey { position: static; margin-top: 10px; }
+  .route-intro .browse-moments { white-space: normal; }
+  .atlas-app .atlas-projection { left: calc(10px + var(--atlas-inset-left)); bottom: calc(var(--deck-clear) + 56px); }
+  .atlas-app:not(.is-embed, .is-quiet) .atlas-globe-controls { left: auto; right: calc(10px + var(--atlas-inset-right)); transform: none; }
+  .globe-views { flex-direction: row; }
+  .globe-control-tilt svg { display: block; }
+  .globe-control-tilt span { display: none; }
+  .atlas-app .time-deck {
+    grid-template: "date date light" auto "transport transport transport" auto "rate ruler ruler" auto / auto minmax(0, 1fr) 44px;
+  }
+  .atlas-app .time-deck .time-date { width: auto; }
+  .atlas-app .time-transport { grid-area: transport; justify-self: stretch; }
+  .atlas-app .time-transport button { flex: 1; }
+  .atlas-app .time-ruler { height: 52px; }
+  .time-deck .time-jump form { grid-template-columns: minmax(0, 1fr) auto; }
+  .time-deck .time-jump form :is(label, input[type=date]) { grid-column: 1 / -1; }
+  .time-jump form :is(label:nth-of-type(2), input[type=time], button) { order: 1; }
+  .time-deck .time-jump form button { padding-inline: 10px; }
+  .atlas-app .laym-tabs { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+  .atlas-app:has(.atlas-place-chip) .atlas-load { top: calc(var(--content-y) + 92px); }
+  .atlas-app .atlas-inspector:is(.place-card, .note-card) { max-height: calc(var(--available) - 120px); }
+  .globe-views-hint { right: 0; bottom: -58px; max-width: calc(100vw - var(--bars-x) - 80px); } /* Over the map's buttons, not the start card's. */
+  .atlas-app:not(.is-embed) :is(.atlas-device-note, .rooftop-status) {
+    left: calc(10px + var(--atlas-inset-left)); bottom: calc(var(--deck-clear) + 116px); max-width: calc(100vw - var(--bars-x) - 20px); translate: none;
+  }
+  .atlas-app:has(.atlas-device-note, .rooftop-status) .atlas-stage:has(> .route-intro) { padding-bottom: calc(var(--deck-clear) + 116px + 3.4lh); }
+}
+/* Low for its words: the time bar is one row of buttons without their names. */
+@container atlas (height < 15.3lh) and (width >= 550px) {
+  .atlas-app .time-deck {
+    grid-template: "date transport ruler rate light" auto / auto auto minmax(0, 1fr) auto 44px;
+    gap: 0 6px; min-height: 0; padding: 3px 9px;
+  }
+  .atlas-app .time-deck .time-date { grid-area: date; width: max(126px, 5.4lh); }
+  .atlas-app .time-transport { grid-area: transport; }
+  .atlas-app .time-transport button { width: 44px; min-height: 44px; }
+  .atlas-app .time-transport span { display: none; }
+  .atlas-app .time-ruler { height: 44px; }
+  /* A single moment cannot be played, so its words get the room of the speed. */
+  .time-deck:has(.time-still) .time-rate { display: none; }
+}
+/* There the tabs of a memory stay in one row. The name of the city takes two lines. */
+@container atlas (height < 15.3lh) and (550px <= width < 27lh) {
+  .memory-detail .memory-tabs button { padding-inline: 4px; }
+  .memory-tabs button:first-child { flex: none; }
+}
+@media (max-height: 590px) {
+  @container atlas (height < 15.3lh) and (width >= 550px) {
+    .route-intro { max-width: 40vw; max-height: calc(var(--available) - 8px); }
+    .route-intro h1, .route-intro.sample h1 { font-size: 20px; }
+    .atlas-app:has(.route-intro) :is(.atlas-load, .atlas-journey-chip) { --beside: 40vw; }
+    /* Or its end lies under "Street". */
+    .atlas-app .atlas-place-chip { left: calc(16px + var(--atlas-inset-left)); transform: none; }
+    .globe-views-hint { right: 0; bottom: -58px; } /* Over the map's buttons, not the title. */
+    /* The messages about a flight and an import reach down to these. */
+    .atlas-app:has(.rooftop-status) :is(.atlas-projection, .globe-views),
+    .atlas-app:has(.route-intro ~ .atlas-journey-chip) :is(.atlas-projection, .atlas-globe-controls) { visibility: hidden; }
+  }
+}
+@container atlas (height < 9lh) {
+  .atlas-app:has(.rooftop-status) .atlas-globe-controls,
+  .atlas-app:has(.atlas-device-note) :is(.atlas-projection, .globe-views) { visibility: hidden; }
+  .route-intro ~ .atlas-journey-chip { max-height: calc(var(--available) + 8px); align-items: start; overflow-y: auto; }
+}
+/* A small phone with large text, or half of a phone's screen: the title and its buttons come before the
+   map's own, and a message before the title. */
+@container atlas ((width < 550px) and (height < 430px)) or ((width < 13.5lh) and ((height < 540px) or (height < 15.3lh))) {
+  .atlas-stage:has(> .route-intro) { padding-bottom: var(--deck-clear); }
+  .atlas-app:has(.route-intro) :is(.atlas-projection, .atlas-globe-controls) { visibility: hidden; }
+  .atlas-app:has(.atlas-journey-chip) .route-intro { display: none; }
+  .route-intro ~ .atlas-journey-chip { align-items: start; overflow-y: auto; }
+  .atlas-app:not(.is-embed) :is(.atlas-device-note, .rooftop-status) { bottom: var(--deck-clear); }
+  .atlas-app:has(.atlas-device-note, .rooftop-status) .atlas-stage:has(> .route-intro) { padding-bottom: calc(var(--deck-clear) + 3.4lh); }
+  .atlas-app:has(.rooftop-status) :is(.atlas-projection, .atlas-globe-controls) { visibility: hidden; }
+}
+/* Half of a phone's screen: the small card of a memory needs the room of "Street" and "Aerial", which it has
+   itself, and the name of a place ends beside them. In a third of the screen they all go. */
+@container atlas (width < 550px) and (height < 390px) {
+  .atlas-app:has(.memory-detail) .globe-views { visibility: hidden; }
+  .atlas-app .atlas-place-chip { left: calc(10px + var(--atlas-inset-left)); transform: none; max-width: calc(50vw + 80px); }
+}
+@container atlas (width < 550px) and (height < 320px) {
+  .atlas-app:has(.memory-detail, .atlas-place-chip) :is(.atlas-projection, .atlas-globe-controls) { visibility: hidden; }
+}
+/* Half of a phone's screen, or a small one on its side: a paused journey shows its memory only. */
+@container atlas (height < 300px) or (height < 9lh) or ((width < 550px) and (height < 430px)) or ((width < 13.5lh) and (height < 600px)) {
+  .atlas-app:has(.atlas-inspector) .travel-readout[data-playing="false"] { visibility: hidden; }
+  .atlas-app:has(.travel-readout[data-playing="false"]) .atlas-inspector:is(.mobile-peek, .mobile-expanded) {
+    --beside-map: 100vw; /* It ends above the map's buttons. */
+    top: var(--content-y); max-height: var(--available);
+  }
+}
+@container atlas (width < 13.5lh) and (height < 540px) {
+  .atlas-app:has(.atlas-inspector) .globe-views, .atlas-app:has(.atlas-inspector, .atlas-place-chip) .atlas-projection { visibility: hidden; }
+  .atlas-app .time-deck { grid-template: "date date transport" auto "rate ruler light" auto / auto minmax(0, 1fr) 44px; }
+  .atlas-app .time-deck .time-date { grid-column: 1 / -1; justify-self: start; max-width: calc(100% - 132px); }
+  .atlas-app .time-transport { justify-self: end; }
+  .atlas-app .time-transport button { flex: none; width: 44px; }
+  .atlas-app .time-transport span { display: none; }
+  .time-stamp > * { overflow: hidden; text-overflow: ellipsis; }
+}
+/* A place, a note or the drawing tools take the room of the map's buttons where there is little. */
+@container atlas (height < 300px) or ((width < 550px) and (height < 430px)) or ((width < 13.5lh) and (height < 21lh)) {
+  .atlas-app:has(.place-card, .note-card, .atlas-draw) :is(.atlas-projection, .atlas-globe-controls) { visibility: hidden; }
+  .atlas-app .atlas-inspector:is(.place-card, .note-card) { max-height: var(--available); }
+}
+/* The title scrolls, and fades out where there is more. */
+@container atlas (width < 13.5lh) or (760px < width < 33lh) or (height < 15.3lh) or ((width < 550px) and (height < 430px)) {
+  .route-intro { overflow-y: auto; pointer-events: auto; padding-bottom: 20px; mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
+}
+@container atlas (width < 13.5lh) or ((760px < width < 33lh) and (height >= 15.3lh)) {
+  .memory-tabs { flex-wrap: wrap; }
+  .lb-cap { max-height: 40dvh; }
+}
+/* With less room, what the map says about its pictures gives way to other messages and to the title. */
+@container atlas (width < 13.5lh) or (550px <= width < 24lh) or (760px < width < 33lh) or (height < 15.3lh) or ((width < 550px) and (height < 650px)) {
+  .atlas-app:has(.atlas-device-note, .atlas-journey-chip:not(.travel-readout)) .atlas-load { display: none; }
+  .time-ruler .time-tick { max-width: 100%; overflow: clip visible; text-overflow: ellipsis; }
+}
+@container atlas (width < 13.5lh) { .atlas-app:has(.route-intro) .atlas-load { display: none; } }
+@container atlas (width < 13.5lh) or ((width < 550px) and (height < 550px)) {
+  .atlas-app:has(.travel-readout) .atlas-load { display: none; }
+}
+@container atlas (height < 13.5lh) or ((width < 13.5lh) and (height < 15.3lh)) or ((width < 550px) and (height < 480px)) {
+  .atlas-app:not(.is-embed) .atlas-load { display: none; }
+}
+
+/* ---- Touch ----------------------------------------------------------------
+ * Last, so it wins over the panels' own compact sizes. iOS zooms the page in on
+ * a field with text under 16px and leaves it there. */
+@media (pointer: coarse), (hover: none) {
+  .atlas-app :is(input:not([type=range], [type=checkbox], [type=radio]), select, textarea) { font-size: 16px !important; }
+  .atlas-app :is(.laym-eye, .laym-btn, .io-close, .io-remove, .io-link, .sc-close, .sc-mini, .sb-close, .lb-close, .dismiss-memory, .draw-action, .draw-unit, .draw-measure-mode-btn) {
+    min-width: 44px; min-height: 44px;
+  }
+  .atlas-app :is(.sc-action, .sc-input, .io-input, .atlas-interop .atlas-btn) { min-height: 44px; }
+  .atlas-load button { min-height: 44px; padding-inline: 8px; margin-left: -8px; }
+  .rooftop-status button { min-height: 44px; margin-block: -14px; }
+  .share-close { width: 44px; height: 44px; margin-block: -8px; }
+  .atlas-app .memory-detail .memory-head button,
+  .atlas-app .atlas-interop :is(.io-minimize, .io-peek button) { min-height: 44px; }
+  .atlas-app .memory-detail .memory-head :is(.dismiss-memory, .memory-collapse) { width: 44px; height: 44px; }
+  /* A layer's name needs the width its larger buttons take, so they go below it. */
+  .atlas-app .laym-row { grid-template-columns: 44px 1fr; grid-template-areas: 'eye name' 'eye meta' '. actions' 'slider slider'; }
+  .atlas-app .laym-actions { justify-self: end; }
+  /* Keys that a touch screen doesn't have. */
+  .atlas-app kbd { display: none; }
+}
+/* These links lie right below each other. A phone held sideways has no room for more. */
+@media (pointer: coarse), (hover: none) {
+  @container atlas (height >= 18.5lh) { .route-intro .browse-moments { min-height: 36px; } }
 }

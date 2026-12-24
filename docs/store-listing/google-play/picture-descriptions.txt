@@ -1,0 +1,6 @@
+The sample journey on a globe by day, with clouds and photo cards for San Francisco and Paris.
+A memory in Sydney beside its place on the map: a photo of the Harbour Bridge, the date, the weather that day and a short note.
+A guided journey at its stop in Auckland, with a photo of the harbor bridge and a few words over the satellite map.
+A recorded walk along the coast of San Francisco, opened from a GPX file on a map that stays on the device.
+The Map panel, with satellite, streets, terrain and an offline globe to choose from, and switches for daylight and weather.
+The list of memories, showing the photos of the journey city by city.

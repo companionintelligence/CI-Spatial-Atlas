@@ -143,6 +143,26 @@ describe('reading grabs from a WebXR session', () => {
     expect(held[0]!.position.x).toBeCloseTo(0.205, 6);
   });
 
+  it('leaves out a hand that is choosing from a panel, until its fingers close again', () => {
+    const at = (gap: number) => ({
+      thumb: { position: [0.2, 1.2, -0.3] as [number, number, number] },
+      index: { position: [0.2 + gap, 1.2, -0.3] as [number, number, number] },
+      wrist: { position: [0.2, 1.1, -0.2] as [number, number, number] },
+    });
+    const hand = makeSource({ handedness: 'right', hand: at(0.01) });
+    const fingers = (gap: number) => Object.assign((hand as unknown as { __poses: object }).__poses, { hand: at(gap) });
+    const held = (onPanel: boolean) => readGrabPoses(session([hand]), makeFrame([hand]), SPACE, undefined, [], () => onPanel).length;
+
+    expect(held(true)).toBe(0);
+    // Fingers this far apart keep hold of a globe, and must not take hold of one.
+    fingers(0.03);
+    expect(held(false)).toBe(0);
+    fingers(0.01);
+    expect(held(false)).toBe(1);
+    fingers(0.03);
+    expect(held(false)).toBe(1);
+  });
+
   it('brings poses across the XR origin transform', () => {
     const origin = new Group();
     origin.position.set(10, 0, 0);

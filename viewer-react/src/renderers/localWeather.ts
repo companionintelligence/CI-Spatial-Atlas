@@ -85,24 +85,44 @@ function precipitation(viewer: Cesium.Viewer, preset: HistoricalAtmospherePreset
   };
 }
 
+/** What a Cesium scene hands its objects each frame, as far as the clouds need it. */
+interface Frame { commandList: { boundingVolume?: Cesium.BoundingSphere }[] }
+
+/**
+ * Cesium's clouds, with the bounds it leaves out. A device that sorts see-through things by distance,
+ * as many iPhones and a few Android phones do, fails on a thing without bounds, and the whole map stops.
+ */
+export function boundedClouds(clouds: Cesium.CloudCollection, bounds: Cesium.BoundingSphere) {
+  const drawn = clouds as unknown as { update(frame: Frame): void };
+  return {
+    update(frame: Frame) {
+      const first = frame.commandList.length;
+      drawn.update(frame);
+      for (const command of frame.commandList.slice(first)) command.boundingVolume = bounds;
+    },
+    isDestroyed: () => clouds.isDestroyed(),
+    destroy: () => clouds.destroy(),
+  };
+}
+
 export function mountLocalWeather(
   viewer: Cesium.Viewer, preset: HistoricalAtmospherePreset, lat: number, lon: number,
   reducedMotion: boolean, sunLighting: boolean, stage: SkyStage | null = null,
 ): () => void {
   const { scene } = viewer;
-  const { skyAtmosphere: sky, fog, globe } = scene;
+  const { skyAtmosphere: sky, globe } = scene;
   const stock = {
     brightness: sky?.brightnessShift ?? 0, saturation: sky?.saturationShift ?? 0,
-    density: fog.visualDensityScalar, minimum: fog.minimumBrightness,
     light: scene.light, scattering: globe.atmosphereLightIntensity,
   };
   const light = new Cesium.SunLight();
   const target = Cesium.Cartesian3.fromDegrees(lon, lat);
   const enu = Cesium.Transforms.eastNorthUpToFixedFrame(target);
   // Billboards stand in for the marched clouds where the sky pass cannot run.
-  const clouds = !stage && preset.cloudCover > 0.15
-    ? scene.primitives.add(new Cesium.CloudCollection({ noiseDetail: 8, show: false })) : null;
+  const clouds = !stage && preset.cloudCover > 0.15 ? new Cesium.CloudCollection({ noiseDetail: 8, show: false }) : null;
+  let cloudLayer: ReturnType<typeof boundedClouds> | undefined;
   if (clouds) {
+    const positions: Cesium.Cartesian3[] = [];
     // Deterministic golden-angle spacing leaves the stop itself visible.
     // Local tangent-plane coordinates also work at the poles.
     const count = Math.round(43 * preset.cloudCover);
@@ -111,15 +131,21 @@ export function mountLocalWeather(
       const radius = 2_400 + 32_000 * Math.sqrt((i + 0.5) / count) * (0.79 + 0.21 * Math.sin(i * 127));
       const offset = new Cesium.Cartesian3(
         Math.cos(angle) * radius, Math.sin(angle) * radius, 1_800 + (i % 4) * 500);
-      const width = 3_800 + (i % 5) * 1_300, height = 1_000 + (i % 4) * 400;
+      const width = 5_000 + (i % 5) * 1_700, height = 2_200 + (i % 4) * 900;
+      positions.push(Cesium.Matrix4.multiplyByPoint(enu, offset, offset));
       clouds.add({
-        position: Cesium.Matrix4.multiplyByPoint(enu, offset, offset),
+        position: offset,
         scale: new Cesium.Cartesian2(width, height),
-        maximumSize: new Cesium.Cartesian3(width, height, height),
-        color: Cesium.Color.WHITE.withAlpha(0.49),
+        // Not meters: how much of Cesium's cloud pattern one cloud shows. Meters drew ellipses full of fine lines.
+        maximumSize: new Cesium.Cartesian3(width / 250, height / 250, height / 250),
+        color: Cesium.Color.WHITE.withAlpha(0.7),
         slice: 0.25 + (i % 5) * 0.08,
       });
     }
+    const bounds = Cesium.BoundingSphere.fromPoints(positions);
+    // Half of the widest cloud, and a little more.
+    bounds.radius += 6_500;
+    cloudLayer = scene.primitives.add(boundedClouds(clouds, bounds));
   }
   let particles: { draw(weight: number): void; destroy(): void } | null = null;
   let disposed = false;
@@ -150,7 +176,7 @@ export function mountLocalWeather(
       clouds.show = weight > 0;
       for (let i = 0; i < clouds.length && weight > 0; i++) {
         const cloud = clouds.get(i);
-        const opacity = weight * (0.32 + (i % 4) * 0.07);
+        const opacity = weight * (0.6 + (i % 4) * 0.07);
         if (Math.abs(cloud.color.alpha - opacity) > 0.025) {
           cloud.color = Cesium.Color.WHITE.withAlpha(opacity);
         }
@@ -160,10 +186,8 @@ export function mountLocalWeather(
       sky.brightnessShift = stock.brightness + weight * preset.sky.brightnessShift;
       sky.saturationShift = stock.saturation + weight * preset.sky.saturationShift;
     }
-    fog.visualDensityScalar = stock.density * Cesium.Math.lerp(1, preset.fog.visualDensityMultiplier, weight);
-    fog.minimumBrightness = Cesium.Math.lerp(stock.minimum, preset.fog.minimumBrightness, weight);
     const factor = Cesium.Math.lerp(1, preset.sunlightMultiplier, weight);
-    globe.atmosphereLightIntensity = stock.scattering * factor;
+    globe.atmosphereLightIntensity = stock.scattering * factor * Cesium.Math.lerp(1, preset.haze, weight);
     light.intensity = 2 * factor;
     scene.light = sunLighting && weight > 0 ? light : stock.light;
   });
@@ -174,10 +198,8 @@ export function mountLocalWeather(
     particles?.destroy();
     stage?.setLocal(null);
     if (viewer.isDestroyed()) return;
-    if (clouds) scene.primitives.remove(clouds);
+    if (cloudLayer) scene.primitives.remove(cloudLayer);
     if (sky) { sky.brightnessShift = stock.brightness; sky.saturationShift = stock.saturation; }
-    fog.visualDensityScalar = stock.density;
-    fog.minimumBrightness = stock.minimum;
     globe.atmosphereLightIntensity = stock.scattering;
     scene.light = stock.light;
     scene.requestRender();

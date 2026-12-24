@@ -5,9 +5,10 @@
  * Photorealistic 3D Tiles). Search does not have to: Photon, Nominatim and
  * Pelias all answer the same question from OpenStreetMap data, all three are
  * self-hostable, and none of them needs a key. That matters more here than for
- * imagery, because a search box is where the user's *typing* goes — every
- * keystroke of "the hospital where dad was" would otherwise be egress to a
- * third party under their terms, tied to the browsing session.
+ * imagery, because a search box is where the user's *typing* goes: "the
+ * hospital where dad was". So nothing is sent until the person asks for places,
+ * the search says where it goes (`ui/PlaceSearchNotice.tsx`), and a deployment
+ * can answer it on its own server.
  *
  * Photon (Komoot) is the default: it is built for exactly this — type-ahead
  * over OSM, tolerant of half-typed words, no key, CORS open, and a documented
@@ -84,9 +85,8 @@ export interface GeoPlace {
    * whenever it exists therefore ends up inside the roof on exactly the search
    * the distinction was invented for.
    *
-   * So the box is data and the decision is a separate question: ask
-   * `isFramableBounds` before framing, and fall back to the point at a fixed
-   * altitude when it says no.
+   * So the box is data and the decision is a separate question: `placeView`
+   * says whether to frame it or to look at the point.
    */
   bounds?: GeoBounds;
   /** OSM-ish class: "city", "restaurant", "administrative". For an icon or a filter. */
@@ -95,14 +95,16 @@ export interface GeoPlace {
 }
 
 /**
- * The smallest box worth pointing a camera at, in degrees — ~550 m of latitude.
+ * The smallest box worth pointing a camera at, in degrees — ~1.1 km of latitude.
  *
- * Chosen as "a city block or larger". Below it the interesting thing on screen
- * is the surroundings, not the footprint, and a camera framed to a 10 m
+ * Chosen as "a neighbourhood or larger". Below it the interesting thing on
+ * screen is the surroundings, not the footprint, and a camera framed to a 10 m
  * rectangle sits at roof height (or under the terrain, which is worse: the
- * globe fills the screen with brown and the user cannot tell they arrived).
+ * globe fills the screen with brown and the user cannot tell they arrived). A
+ * box of a few hundred metres brings it lower than the open satellite map has
+ * detail for.
  */
-export const MIN_FRAME_SPAN_DEG = 0.005;
+export const MIN_FRAME_SPAN_DEG = 0.01;
 
 /**
  * Is this box something a camera can usefully frame?
@@ -129,6 +131,26 @@ export function isFramableBounds(b: GeoBounds | undefined): boolean {
   const height = b.north - b.south;
   if (!(width > 0) || !(height > 0)) return false;
   return width >= MIN_FRAME_SPAN_DEG || height >= MIN_FRAME_SPAN_DEG;
+}
+
+/**
+ * How to look at a place: at its box, or from a height in meters above it. Undefined is from close by, as for an address.
+ * A box needs a side of more than `smallest` degrees.
+ */
+export function placeView({ bounds: b, kind = '', lat, lon }: GeoPlace, smallest = 0): GeoBounds | number | undefined {
+  if (b && isFramableBounds(b)) {
+    const [wide, tall] = [b.east - b.west, b.north - b.south];
+    // The box of the United States goes all the way around the Earth, and those of Norway and Tokyo go far out to
+    // sea, for their islands. The middle of such a box is somewhere else.
+    const aside = wide > 180
+      || (tall > 5 && (Math.abs(lon - (b.west + b.east) / 2) > wide / 4 || Math.abs(lat - (b.south + b.north) / 2) > tall / 4));
+    if (aside) return Math.max(Math.min(tall, 60) * 133_000, 28_000);
+    if (Math.max(wide, tall) > smallest) return b;
+  }
+  // Photon has no box for these.
+  if (/^(continent|ocean)$/.test(kind)) return 9_000_000;
+  if (kind === 'sea') return 3_000_000;
+  return /^(city|town|administrative|region|state|country)$/.test(kind) ? 28_000 : undefined;
 }
 
 export interface GeocodeOptions {
@@ -282,6 +304,7 @@ function buildUrl(
 ): string {
   const url = new URL(cfg.endpoint, globalThis.location?.href ?? 'http://localhost');
   const p = url.searchParams;
+  const near = regionOf(opts.near);
   if (cfg.provider === 'nominatim') {
     p.set('q', query);
     // jsonv2 over json: it carries `name` and `category` separately from
@@ -291,11 +314,11 @@ function buildUrl(
     p.set('limit', String(limit));
     p.set('addressdetails', '0');
     if (lang) p.set('accept-language', lang);
-    if (opts.near) {
+    if (near) {
       // viewbox is x1,y1,x2,y2 = lon,lat,lon,lat. Unbounded: a bias, not a filter —
       // a search for a city you are not looking at must still find it.
-      const { lat, lon } = opts.near;
-      p.set('viewbox', `${lon - 1},${lat + 1},${lon + 1},${lat - 1}`);
+      const { lat, lon } = near;
+      p.set('viewbox', [lon - 1, lat + 1, lon + 1, lat - 1].map(tenth).join(','));
       p.set('bounded', '0');
     }
     if (cfg.email) p.set('email', cfg.email);
@@ -303,21 +326,32 @@ function buildUrl(
     p.set('text', query);
     p.set('size', String(limit));
     if (lang) p.set('lang', lang);
-    if (opts.near) {
-      p.set('focus.point.lat', String(opts.near.lat));
-      p.set('focus.point.lon', String(opts.near.lon));
+    if (near) {
+      p.set('focus.point.lat', String(near.lat));
+      p.set('focus.point.lon', String(near.lon));
     }
   } else {
     p.set('q', query);
     p.set('limit', String(limit));
-    if (lang) p.set('lang', lang);
-    if (opts.near) {
-      p.set('lat', String(opts.near.lat));
-      p.set('lon', String(opts.near.lon));
+    if (photonSpeaks(lang)) p.set('lang', lang);
+    if (near) {
+      p.set('lat', String(near.lat));
+      p.set('lon', String(near.lon));
+      // How much being well known counts beside being near. With Photon's own 0.2, somebody who looks at Paris
+      // finds six cafés named New York, and not the city.
+      p.set('location_bias_scale', '0.6');
     }
   }
   return url.toString();
 }
+
+const tenth = (degrees: number): number => Math.round(degrees * 10) / 10;
+
+/** Often where one of the person's own photos was taken. The search needs only the region. */
+const regionOf = (near: GeocodeOptions['near']) => near && { lat: tenth(near.lat), lon: tenth(near.lon) };
+
+/** Photon refuses a search in any other language. Without one, it answers with local names. */
+const photonSpeaks = (lang?: string): lang is string => lang === 'en' || lang === 'de' || lang === 'fr';
 
 const browserLang = (): string | undefined => {
   const l = globalThis.navigator?.language;
@@ -534,7 +568,9 @@ function parse(provider: GeocoderProvider, payload: unknown, limit: number): Geo
   const out: GeoPlace[] = [];
   for (const [i, row] of rows.entries()) {
     const place = parseRow(row, i);
-    if (place) out.push(place);
+    // A city and the region named after it read the same ("Lisbon, Portugal"), and the city comes
+    // first. A second row that nobody can tell from it only takes another place's room.
+    if (place && !out.some(({ label }) => label === place.label)) out.push(place);
     if (out.length >= limit) break;
   }
   return out;
@@ -559,8 +595,8 @@ function parse(provider: GeocoderProvider, payload: unknown, limit: number): Geo
 const cache = new Map<string, GeoPlace[]>();
 const CACHE_MAX = 50;
 
-const cacheKey = (cfg: GeocoderConfig, query: string, limit: number, lang?: string) =>
-  `${cfg.provider}|${cfg.endpoint}|${limit}|${lang ?? ''}|${query.toLowerCase()}`;
+const cacheKey = (cfg: GeocoderConfig, query: string, limit: number, lang?: string, near?: GeocodeOptions['near']) =>
+  [cfg.provider, cfg.endpoint, limit, lang, near?.lat, near?.lon, query.toLowerCase()].join('|');
 
 function remember(key: string, places: GeoPlace[]): void {
   cache.set(key, places);
@@ -584,6 +620,18 @@ function remember(key: string, places: GeoPlace[]): void {
  * floor; calling this per keystroke is what gets an origin blocked.
  */
 export async function geocode(query: string, opts: GeocodeOptions = {}): Promise<GeoPlace[]> {
+  try {
+    return await findPlaces(query, opts);
+  } catch {
+    // Includes AbortError. A superseded keystroke is not a failure, and the
+    // caller that aborted is not waiting on this answer anyway — see
+    // `createPlaceSearch`, which distinguishes the two for the UI.
+    return [];
+  }
+}
+
+/** The same search for somebody who pressed a button: it throws when it did not work. */
+export async function findPlaces(query: string, opts: GeocodeOptions = {}): Promise<GeoPlace[]> {
   const q = query.trim();
   if (q.length < MIN_QUERY_LENGTH) return [];
 
@@ -605,46 +653,40 @@ export async function geocode(query: string, opts: GeocodeOptions = {}): Promise
   const limit = Math.max(1, Math.min(opts.limit ?? DEFAULT_LIMIT, 20));
   const lang = opts.lang ?? browserLang();
 
-  const key = cacheKey(cfg, q, limit, lang);
+  const key = cacheKey(cfg, q, limit, lang, regionOf(opts.near));
   const hit = cache.get(key);
   // A copy: list UIs sort and splice what they are handed, and the cached array
   // would otherwise come back reordered — or emptied — for the next caller.
   if (hit) return hit.slice();
 
-  try {
-    const res = await fetch(buildUrl(q, cfg, opts, limit, lang), {
-      signal: opts.signal,
-      // `accept` is CORS-safelisted, so it adds no preflight. Any other header
-      // would, and the public instances answer preflights from unknown origins
-      // with a 403 — see the header note.
-      headers: { accept: 'application/json' },
-      // No credentials: this is a third party being asked where a place is, and
-      // it has no business receiving this app's cookies.
-      credentials: 'omit',
-    });
-    if (!res.ok) return [];
-    const places = parse(cfg.provider, await res.json(), limit);
-    remember(key, places);
-    return places.slice();
-  } catch {
-    // Includes AbortError. A superseded keystroke is not a failure, and the
-    // caller that aborted is not waiting on this answer anyway — see
-    // `createPlaceSearch`, which distinguishes the two for the UI.
-    return [];
-  }
+  const res = await fetch(buildUrl(q, cfg, opts, limit, lang), {
+    signal: opts.signal,
+    // `accept` is CORS-safelisted, so it adds no preflight. Any other header
+    // would, and the public instances answer preflights from unknown origins
+    // with a 403 — see the header note.
+    headers: { accept: 'application/json' },
+    // No credentials: this is a third party being asked where a place is, and
+    // it has no business receiving this app's cookies.
+    credentials: 'omit',
+  });
+  if (!res.ok) throw new Error(`The place search answered ${res.status}`);
+  const places = parse(cfg.provider, await res.json(), limit);
+  remember(key, places);
+  return places.slice();
 }
 
 /**
  * What is at this coordinate — the inverse of `geocode`.
  *
- * Returns null rather than throwing for every failure, including an unconfigured
- * or unreachable geocoder: a dropped pin that does not learn its address is
- * still a perfectly good pin at a known latitude and longitude, and the caller
- * shows the coordinates either way.
+ * Null means that nothing is there. A lookup that did not work throws, because
+ * the person can try that one again.
  *
  * Not cached. Forward search is typed a character at a time and repeats
  * constantly; a reverse lookup happens once per placed pin, at a coordinate
  * that is never bit-for-bit the same twice, so a cache would only ever grow.
+ *
+ * Four decimals leave the device, about eleven metres: enough for an address,
+ * and no more than the panel shows.
  */
 export async function reverseGeocode(
   lat: number,
@@ -664,40 +706,36 @@ export async function reverseGeocode(
   const url = new URL(endpoint, globalThis.location?.href ?? 'http://localhost');
   const p = url.searchParams;
   if (provider === 'pelias') {
-    p.set('point.lat', String(lat));
-    p.set('point.lon', String(lon));
+    p.set('point.lat', lat.toFixed(4));
+    p.set('point.lon', lon.toFixed(4));
     p.set('size', '1');
     if (lang) p.set('lang', lang);
   } else {
     // Photon and Nominatim share the plain lat/lon spelling.
-    p.set('lat', String(lat));
-    p.set('lon', String(lon));
+    p.set('lat', lat.toFixed(4));
+    p.set('lon', lon.toFixed(4));
     if (provider === 'nominatim') {
       p.set('format', 'jsonv2');
       p.set('addressdetails', '0');
       if (lang) p.set('accept-language', lang);
       if (provider === base.provider && base.email) p.set('email', base.email);
-    } else if (lang) {
+    } else if (photonSpeaks(lang)) {
       p.set('lang', lang);
     }
   }
 
-  try {
-    const res = await fetch(url.toString(), {
-      signal: opts.signal,
-      headers: { accept: 'application/json' },
-      credentials: 'omit',
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
-    // Nominatim's reverse answers with a bare object where its search answers
-    // with an array; the other two return a FeatureCollection either way. Wrap
-    // it so the one parser handles all three.
-    const payload = provider === 'nominatim' && !Array.isArray(body) ? [body] : body;
-    return parse(provider, payload, 1)[0] ?? null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(url.toString(), {
+    signal: opts.signal,
+    headers: { accept: 'application/json' },
+    credentials: 'omit',
+  });
+  if (!res.ok) throw new Error(`The address lookup answered ${res.status}`);
+  const body = await res.json();
+  // Nominatim's reverse answers with a bare object where its search answers
+  // with an array; the other two return a FeatureCollection either way. Wrap
+  // it so the one parser handles all three.
+  const payload = provider === 'nominatim' && !Array.isArray(body) ? [body] : body;
+  return parse(provider, payload, 1)[0] ?? null;
 }
 
 export interface PlaceSearch {

@@ -8,19 +8,24 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Item, type Scene, type Story } from '@companion-atlas/story';
-import { activeMemoryAt, deriveModel, nearestMemory, placeSummaries, sceneStops } from '../src/model/atlasModel.js';
+import { activeMemoryAt, deriveModel as derive, nearestMemory, placeSummaries } from '../src/model/atlasModel.js';
 import { importText } from '../src/interop/importFile.js';
 import { resolveImportedStory } from '../src/interop/useImported.js';
 import { buildMemoryLayer } from '../src/renderers/CesiumStoryViewer.js';
 import { selectMemories } from '../src/renderers/xr/memoryIndex.js';
-import { openingMoment } from '../src/renderers/xr/journeyPlayback.js';
+import { openingMoment, opensAt } from '../src/renderers/xr/journeyPlayback.js';
+import { journeyLinks } from '../src/renderers/xr/pathData.js';
 import { sceneMediaPool } from '../src/scenes/sceneMedia.js';
+import { exactTimes } from '../src/story/exactTimes.js';
 import { importedOverlayIds } from '../src/story/localStory.js';
 import { latestLocated } from '../src/story/resume.js';
 import { travelLegs } from '../src/story/travel.js';
 import { AtlasJournal } from '../src/ui/AtlasJournal.js';
 import { TimeMachine } from '../src/ui/TimeMachine.js';
 import { rulerLabels, timeStops } from '../src/ui/timeScale.js';
+
+/** The model of a story as it is after it came in: with the instant of every time. */
+const deriveModel = (story: Story) => derive(exactTimes(story));
 
 beforeEach(() => { process.env.TZ = 'America/Los_Angeles'; });
 afterEach(() => { delete process.env.TZ; });
@@ -63,6 +68,34 @@ describe('stops dated but not timed', () => {
       media: { url: 'https://example.test/p.jpg' },
     }] });
     expect(pool.candidates[0]!.detail).toContain('Mar 19, 1923');
+  });
+});
+
+describe('a tour whose scenes have no dates', () => {
+  const stop = (id: string, location: At, time?: string): Scene => ({ id, title: id, time, camera: { location, range: 2600 } });
+  const scenes = [stop('rome', ROME), stop('naples', NAPLES), stop('palermo', PALERMO)];
+  const timeline = { start: '2026-01-01', stop: '2026-02-01' };
+  const way = (story: Partial<Story>) => {
+    const { memories } = deriveModel({ ...base, ...story });
+    const { entities } = buildMemoryLayer(memories, null, true);
+    const lines = entities.values.flatMap(({ polyline }) => polyline?.positions?.getValue(Cesium.JulianDate.now()) ? [polyline.positions.getValue(Cesium.JulianDate.now()).length] : []);
+    return { lines, links: journeyLinks(memories).length, traveler: !!entities.getById('atlas-traveler') };
+  };
+
+  it('is one line in the order of its author, also with a clock of its own', () => {
+    expect(way({ scenes })).toEqual({ lines: [3], links: 2, traveler: false });
+    expect(way({ scenes, timeline })).toEqual({ lines: [3], links: 2, traveler: false });
+    // Between two dates, nobody knows where one without a date belongs.
+    expect(way({ scenes: [stop('rome', ROME, '2026-01-05T10:00:00Z'), scenes[1]!, stop('palermo', PALERMO, '2026-01-07T10:00:00Z')] }))
+      .toEqual({ lines: [2], links: 1, traveler: true });
+  });
+
+  it('starts from the beginning of the clock in the headset', () => {
+    const model = deriveModel({ ...base, scenes, timeline });
+    const { startMs, stopMs } = model.timeline;
+    expect(stopMs).toBeGreaterThan(startMs);
+    expect(opensAt(model.memories[0]!, model.timeline)).toEqual({ id: 'rome', timeMs: startMs });
+    expect(openingMoment(model.memories, model.timeline, null).timeMs).toBe(startMs);
   });
 });
 
@@ -123,7 +156,7 @@ describe('the time bar beside untimed waypoints and a recorded track', () => {
 
   it('keeps its times', () => {
     const { startMs, stopMs } = model.timeline;
-    const labels = rulerLabels(timeStops(model.memories, startMs, stopMs), startMs, stopMs, 900);
+    const labels = rulerLabels(timeStops(model.memories.filter((m) => !m.undated), startMs, stopMs), startMs, stopMs, 900);
     expect(labels.some((l) => /\d:\d\d/.test(l.label))).toBe(true);
     expect(at(stopMs)).not.toContain('Date unknown');
   });
@@ -159,9 +192,11 @@ describe('a saved local story with photos attached to scenes', () => {
     ({ id, type: 'photo', title: id, position, media: { url: `https://example.test/${id}.jpg` }, source: { kind: 'upload' } });
   const reopen = (items: Item[], scenes: Scene[]) => {
     const file = importText('x.story.json', JSON.stringify({ ...base, id: 'local-imports', items, scenes }));
-    const { baseStory, standaloneStory } = resolveImportedStory(sample, true, { files: [file], items: file.items, layers: [] });
+    const { baseStory, importedItems } = resolveImportedStory(sample, true, [file]);
     const model = deriveModel(baseStory!);
-    return { model, overlay: importedOverlayIds(file.items, standaloneStory && model.pinnedItemIds) };
+    // Photos are in the overlay too, for the Images checkbox.
+    const shown = new Set(model.memories.map((m) => m.id));
+    return { model, overlay: importedOverlayIds(importedItems, model).filter((id) => !shown.has(id)) };
   };
 
   it('keeps both when the scene has no view', () => {
@@ -193,11 +228,12 @@ describe('a saved local story with photos attached to scenes', () => {
     expect(overlay).toEqual([]);
   });
 
-  it.each([-20, -55, -90])('keeps a view with nothing attached on the map when pitched %d', (pitch) => {
+  it.each([[-20, 0.37], [-55, 0.09], [-90, 0]])('puts the pin of a view with nothing attached where it looks when pitched %d', (pitch, north) => {
     const [m] = deriveModel({ ...base, scenes: [
       { id: 'v', title: 'View', camera: { ...ALPS, height: 14800, heading: 0, pitch } },
     ] }).memories;
-    expect([m!.lat, m!.lon]).toEqual([ALPS.lat, ALPS.lon]);
+    expect(m!.lat! - ALPS.lat).toBeCloseTo(north, 2);
+    expect(m!.lon).toBeCloseTo(ALPS.lon, 6);
   });
 
   it('keeps a photo’s date when the scene over it has none', () => {
@@ -214,30 +250,5 @@ describe('a saved local story with photos attached to scenes', () => {
       { id: 'v', title: 'View', time: '2026-07-01T00:00:00Z', camera: { lat: 35.68, lon: 139.69, height: 9000, pitch: -20 } },
     ] }).memories;
     expect([m!.whenDate, m!.whenTime]).toEqual(['Jul 1, 2026', '9:00 AM']);
-  });
-});
-
-describe('a journey made of chosen scenes', () => {
-  it('takes only those scenes from a local export', () => {
-    const story: Story = { ...base, id: 'local-imports', items: [marker('a', ROME, '2026-01-01'), marker('b', NAPLES, '2026-01-02')] };
-    const chosen: Scene[] = [{ id: 'only', title: 'Only this', camera: { location: PALERMO } }];
-    expect(sceneStops(story, chosen).map((m) => m.id)).toEqual(['only']);
-  });
-});
-
-describe('the route drawn between stops', () => {
-  const { memories } = modelOf(
-    marker('chalet', ALPS, '2026-03-01T08:30:00Z'), marker('summit', { lat: 45.92, lon: 6.87 }, '2026-03-01T10:00:00Z'),
-    marker('rome', ROME, '2026-06-01'), marker('naples', NAPLES, '2026-06-02'), marker('palermo', PALERMO, '2026-06-03'),
-  );
-  const walk = [{ startMs: Date.parse('2026-03-01T08:00:00Z'), stopMs: Date.parse('2026-03-01T11:00:00Z') }];
-  const points = (ds: Cesium.CustomDataSource) => ds.entities.values
-    .filter((e) => String(e.id).startsWith('atlas-route'))
-    .map((e) => (e.polyline!.positions!.getValue(Cesium.JulianDate.now()) as unknown[]).length);
-
-  it('leaves out only the part a recorded track already shows', () => {
-    // chalet → summit is on the track; summit → Rome → Naples → Palermo is not.
-    expect(points(buildMemoryLayer(memories, null, true, undefined, walk))).toEqual([4]);
-    expect(points(buildMemoryLayer(memories, null, true))).toEqual([5]);
   });
 });

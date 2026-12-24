@@ -11,7 +11,7 @@ type Hour = [epochHour: number, temperature: number | null, condition: number | 
   oktas: number | null, windKmh: number | null, precipitation: number | null];
 type Series = { station: Station; providers: string[]; hours: Hour[] };
 type IndexRow = [...Station, startYear: number, endYear: number | null];
-type Point = Pick<AtlasMemory, 'id' | 'timeMs' | 'lat' | 'lon' | 'weather' | 'timeEstimated' | 'dateText' | 'media' | 'itemType' | 'weatherPhotoId' | 'timeZone'>;
+type Point = Pick<AtlasMemory, 'id' | 'timeMs' | 'lat' | 'lon' | 'weather' | 'timeEstimated' | 'media' | 'itemType' | 'weatherPhotoId' | 'timeZone'>;
 const HOUR = 3_600_000;
 const samples = trip.series as unknown as Record<string, Series>;
 const credit = {
@@ -240,8 +240,7 @@ export function weatherAt(point: Point, instant = point.timeMs): MemoryWeather |
   const sameHour = Math.floor(point.timeMs / HOUR) === Math.floor(instant / HOUR);
   const attached = weatherFromMetadata(point.weather);
   const local = sameHour ? attached : null;
-  // A date alone names no hour to read the station at.
-  if (!located(point) || point.timeEstimated || point.dateText || !Number.isFinite(instant)) return local;
+  if (!located(point) || point.timeEstimated || !Number.isFinite(instant)) return local;
   const number = /^sb-postcard-(\d{3})$/.exec(point.id)?.[1];
   if (number && attached?.illustrative) {
     const station = trip.chapters[Math.floor((Number(number) - 1) / 15)];
@@ -432,7 +431,7 @@ async function stationYear(station: Station, year: number) {
 }
 
 export async function lookUpWeather(point: Point): Promise<boolean> {
-  if (!located(point) || point.timeEstimated || point.dateText || !Number.isFinite(point.timeMs) || point.timeMs > Date.now()) return false;
+  if (!located(point) || point.timeEstimated || !Number.isFinite(point.timeMs) || point.timeMs > Date.now()) return false;
   const year = new Date(point.timeMs).getUTCFullYear();
   const nearby = await nearbyStations(point.lat, point.lon, year);
   for (const { station, km } of nearby) {

@@ -15,8 +15,9 @@
  * would silently produce an empty file for exactly the pipeline-built stories
  * users most want to share.
  */
+import { hasHeights, liesOnGround } from './ground.js';
 import { cssToKmlColor } from './kml.js';
-import { storyEntities } from './normalize.js';
+import { dayOnly, instantMs, storyEntities } from './normalize.js';
 import type { GeoPath, GeoPoint, Item, Story, TimeSpec, TrackSample } from './schema.js';
 
 export interface KmlExportOptions {
@@ -157,26 +158,36 @@ function safeUrlAttr(raw: string | undefined, schemes: Set<string>): string | nu
   return schemes.has(m[1]!.toLowerCase()) ? escapeHtml(url) : null;
 }
 
+/**
+ * Words as a `<description>`, which is HTML in KML. Words that would be a tag or an
+ * entity there are written as HTML. Otherwise Google Earth hides `<john@example.com>`,
+ * and a typed `<b>` does not come back. Others stay as they are, because Google Earth
+ * keeps the lines of a text without HTML.
+ */
+const descriptionXml = (words: string): string =>
+  /<[a-z/!?]|&#?\w+;/i.test(words) ? cdata(escapeHtml(words)) : escapeXml(words);
+
 /** Normalise to a full RFC-3339 instant, matching what the CZML converter does.
- *  KML's `<when>`/`<begin>` accept truncated forms, but emitting whatever the
- *  source happened to hold makes round-trip comparisons meaningless. */
-function iso(d: string): string {
-  const t = new Date(d);
-  return Number.isNaN(t.getTime()) ? d : t.toISOString();
+ *  A day, a month or a year stays one. KML knows them too, and an hour that
+ *  nobody wrote would come back as one that somebody did. A text without a date
+ *  gives '' and not itself: a story can come from anyone, and it can be markup. */
+function iso(d: string | undefined): string {
+  const ms = d ? instantMs(d) : NaN;
+  if (Number.isNaN(ms)) return '';
+  // XML has four digits for a year before 1, where `Date` has six.
+  return (dayOnly(d)?.text ?? new Date(ms).toISOString()).replace(/^-00(?=\d{4})/, '-');
 }
 
-/** `TimeSpec` → `<TimeStamp>` (an instant) or `<TimeSpan>` (an interval). */
+/** `TimeSpec` → `<TimeStamp>` (an instant) or `<TimeSpan>` (an interval, which may have only one end). */
 function timeXml(time: TimeSpec | undefined, indent: string): string {
   if (!time) return '';
-  if (typeof time === 'string') return `${indent}<TimeStamp><when>${iso(time)}</when></TimeStamp>\n`;
-  const start = time.start ?? time.at;
-  const end = time.end ?? time.stop;
-  if (start && end) {
-    return `${indent}<TimeSpan><begin>${iso(start)}</begin><end>${iso(end)}</end></TimeSpan>\n`;
-  }
-  const at = time.at ?? start;
-  if (!at) return '';
-  return `${indent}<TimeStamp><when>${iso(at)}</when></TimeStamp>\n`;
+  const span: Exclude<TimeSpec, string> = typeof time === 'string' ? { at: time } : time;
+  const at = iso(span.at);
+  const begin = iso(span.start) || at;
+  const end = iso(span.end ?? span.stop);
+  if (at && !end) return `${indent}<TimeStamp><when>${at}</when></TimeStamp>\n`;
+  if (!begin && !end) return '';
+  return `${indent}<TimeSpan>${begin && `<begin>${begin}</begin>`}${end && `<end>${end}</end>`}</TimeSpan>\n`;
 }
 
 /**
@@ -192,9 +203,6 @@ function coordList(path: GeoPath, withHeight: boolean): string {
 function pointCoord(p: GeoPoint): string {
   return p.height != null ? `${p.lon},${p.lat},${p.height}` : `${p.lon},${p.lat}`;
 }
-
-const hasHeights = (path: { height?: number }[]): boolean =>
-  path.some((p) => p.height != null && p.height !== 0);
 
 /** KML rings must repeat the opening vertex. `GeoPath` stores them open — see
  *  the note on `GeoPath` — so close them on the way out. */
@@ -254,7 +262,7 @@ function polyStyleXml(item: Extract<Item, { type: 'polygon' }>): string {
   if (item.fillOpacity === 0) out += '      <fill>0</fill>\n';
   if (item.outlineWidth === 0) out += '      <outline>0</outline>\n';
   out += '    </PolyStyle>\n';
-  return lineStyleXml(item.outlineColor ?? item.fillColor, item.outlineWidth) + out;
+  return lineStyleXml(item.outlineColor ?? item.fillColor ?? '#ffffff', item.outlineWidth) + out;
 }
 
 function iconStyleXml(color: string | undefined): string {
@@ -275,7 +283,7 @@ function placemarkHead(
   let out = `  <Placemark id="${xmlId(item.id)}">\n`;
   if (item.title) out += `    <name>${escapeXml(item.title)}</name>\n`;
   if (description?.html) out += `    <description>${cdata(description.html)}</description>\n`;
-  else if (plain) out += `    <description>${escapeXml(plain)}</description>\n`;
+  else if (plain) out += `    <description>${descriptionXml(plain)}</description>\n`;
   out += timeXml(item.time, '    ');
   if (styleId) out += `    <styleUrl>#${styleId}</styleUrl>\n`;
   return out;
@@ -304,7 +312,7 @@ function mediaBalloon(item: Extract<Item, { type: 'photo' | 'video' }>): string 
   // through the same escape as everything else rather than being trusted
   // because "it is only a title".
   if (src) parts.push(`<img src="${src}" alt="${escapeHtml(item.title ?? '')}" style="max-width:320px"/>`);
-  if (caption) parts.push(`<p>${escapeHtml(caption)}</p>`);
+  if (caption) parts.push(`<p>${escapeHtml(caption).replace(/\r\n?|\n/g, '<br>')}</p>`);
   // A video can't play in a KML balloon; a link is the honest fallback.
   if (item.type === 'video') {
     const href = safeUrlAttr(item.media.url, LINK_SCHEMES);
@@ -370,13 +378,11 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
       }
       case 'line': {
         const styleId = styles.add(lineStyleXml(item.color, item.width));
-        const withHeight = hasHeights(item.positions);
-        const clamped = item.clampToGround ?? !withHeight;
         placemarks.push(
           placemarkHead(item, styleId) +
             '    <LineString>\n' +
-            altitudeXml(clamped, true) +
-            `      <coordinates>${coordList(item.positions, withHeight && !clamped)}</coordinates>\n` +
+            altitudeXml(liesOnGround(item), true) +
+            `      <coordinates>${coordList(item.positions, hasHeights(item.positions))}</coordinates>\n` +
             '    </LineString>\n  </Placemark>\n',
         );
         break;
@@ -386,9 +392,9 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
         const withHeight = hasHeights(item.positions);
         const clamped = item.clampToGround ?? !withHeight;
         let geom = '    <Polygon>\n' + altitudeXml(clamped, true);
-        geom += `      <outerBoundaryIs><LinearRing><coordinates>${coordList(closeRing(item.positions), withHeight && !clamped)}</coordinates></LinearRing></outerBoundaryIs>\n`;
+        geom += `      <outerBoundaryIs><LinearRing><coordinates>${coordList(closeRing(item.positions), withHeight)}</coordinates></LinearRing></outerBoundaryIs>\n`;
         for (const hole of item.holes ?? []) {
-          geom += `      <innerBoundaryIs><LinearRing><coordinates>${coordList(closeRing(hole), withHeight && !clamped)}</coordinates></LinearRing></innerBoundaryIs>\n`;
+          geom += `      <innerBoundaryIs><LinearRing><coordinates>${coordList(closeRing(hole), withHeight)}</coordinates></LinearRing></innerBoundaryIs>\n`;
         }
         geom += '    </Polygon>\n';
         placemarks.push(placemarkHead(item, styleId) + geom + '  </Placemark>\n');
@@ -399,7 +405,7 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
         // Sort a copy: the CZML converter does the same, and an out-of-order
         // `<when>` list makes Google Earth's time slider jump backwards.
         const path = [...item.path].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-        placemarks.push(placemarkHead(item, styleId) + trackGeometry(path, trackAs) + '  </Placemark>\n');
+        placemarks.push(placemarkHead(item, styleId) + trackGeometry(path, trackAs, liesOnGround({ ...item, path })) + '  </Placemark>\n');
         break;
       }
       case 'model':
@@ -429,14 +435,15 @@ export function storyToKml(story: Story, opts: KmlExportOptions = {}): string {
     '<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">\n' +
     '<Document>\n' +
     `  <name>${escapeXml(name)}</name>\n` +
-    (description ? `  <description>${escapeXml(description)}</description>\n` : '') +
+    (description ? `  <description>${descriptionXml(description)}</description>\n` : '') +
     styles.render() +
     placemarks.join('') +
     '</Document>\n</kml>\n'
   );
 }
 
-function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString'): string {
+/** On the ground a reader ignores the heights, but they stay in the file. */
+function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString', onGround: boolean): string {
   const withHeight = hasHeights(path);
   if (trackAs === 'LineString') {
     // The fallback: one interval for the whole path, every intermediate
@@ -445,9 +452,9 @@ function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString'):
     const last = path[path.length - 1]!;
     const coords = path.map((s) => (withHeight ? `${s.lon},${s.lat},${s.height ?? 0}` : `${s.lon},${s.lat}`)).join(' ');
     return (
-      `    <TimeSpan><begin>${iso(first.time)}</begin><end>${iso(last.time)}</end></TimeSpan>\n` +
+      timeXml({ start: first.time, end: last.time }, '    ') +
       '    <LineString>\n' +
-      altitudeXml(!withHeight, true) +
+      altitudeXml(onGround, true) +
       `      <coordinates>${coords}</coordinates>\n` +
       '    </LineString>\n'
     );
@@ -455,7 +462,7 @@ function trackGeometry(path: TrackSample[], trackAs: 'gx:Track' | 'LineString'):
   // The gx:Track content model is all `<when>` then all `<gx:coord>`; Google
   // Earth also tolerates them interleaved, but the grouped form is what the
   // gx schema and libkml expect, so emit that.
-  let out = '    <gx:Track>\n' + altitudeXml(!withHeight, false);
+  let out = '    <gx:Track>\n' + altitudeXml(onGround, false);
   for (const s of path) out += `      <when>${iso(s.time)}</when>\n`;
   // `gx:coord` is SPACE separated — unlike `<coordinates>` two lines above.
   for (const s of path) out += `      <gx:coord>${withHeight ? `${s.lon} ${s.lat} ${s.height ?? 0}` : `${s.lon} ${s.lat}`}</gx:coord>\n`;

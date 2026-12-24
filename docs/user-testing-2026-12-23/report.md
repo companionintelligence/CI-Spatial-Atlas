@@ -42,6 +42,37 @@ Checked with automated tests (the viewer's in three time zones), then in headles
 
 Findings 6 to 9 and 12 to 22 are open.
 
+## Version 1.0.0
+
+1.0.0 was in the making at the same time and had solved some of the findings in its own way. It takes over the fixes above, sometimes in another form, and settles most of the rest. This table is the state of 1.0.0 before its release.
+
+| Finding | In 1.0.0 |
+|---|---|
+| 1. Import lost on reload | Fixed. On your own map, files stay on the device and are there at the next start. Over a connected Memory or a linked story they are not kept, and Atlas says so. |
+| 2. `compose` deletes scenes | Fixed as above. |
+| 3. Wrong dates and times | Fixed, for the other spellings and for GPX files too. A time with no offset becomes the exact time at its place when the story comes in, so everyone sees the same moment. |
+| 4. Undated stops vanish | Fixed, also in VR. A GeoJSON `year` is read. **Play journey** in the scrapbook visits undated stops too, slide by slide. On a map without any date, the time bar says so once. |
+| 5. GPX tracks invisible | Fixed. A route beside a recording is hidden only where the recording went the same way. |
+| 6. Share your own story | Open. A map leaves Atlas as a file. |
+| 7. Photos as a story | Open. |
+| 8. Start from nothing | Fixed: **Start my own map**. |
+| 9. HTML in descriptions | Fixed. |
+| 10. Saved story reopens wrong | Fixed, also beside a second file. |
+| 11. Unknown fields | Fixed. The scene has no invented date, and the answer of the API lists the fields that it ignored. |
+| 12. Newer files, latitude 140 | Fixed. Both get a message. |
+| 13. Set-up text for visitors | Fixed. Atlas says that photos and videos can't be added here, and folds the details for the person who runs the server away. |
+| 14. Keyboard and credit link | Fixed. **Play journey** comes right after the menu. |
+| 15. Import errors on a phone | Fixed. |
+| 16. Two speed labels | Fixed. |
+| 17. Clear | Fixed: **Undo**. The choice of who may see a journey is gone. |
+| 18. Seven seconds a slide | Open. |
+| 19. Stops at sea | Open. |
+| 20. No title | Fixed. A shared story opens with its title and all its places in view. |
+| 21. Captions | Fixed. |
+| 22. Note text | Fixed. |
+
+Checked like the fixes above, and in an emulated Quest 3. Real phones and headsets, uploads and Companion Memory are not checked yet.
+
 ## Bottom line
 
 Atlas is good at **showing** a finished story and weak at letting someone **make, keep and share** their own. Of ten sessions, two reached their goal, six got partway and two failed. The worst problems lose work or show it wrongly: imports vanish on reload, stops without a full date disappear, dates move by a day, recorded hiking tracks are mostly invisible, and one API call deletes hand-written scenes.

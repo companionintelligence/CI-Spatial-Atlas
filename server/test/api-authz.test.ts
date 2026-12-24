@@ -11,15 +11,21 @@
  *   3. an authenticated caller cannot touch somebody else's story.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { loadStory } from '@companion-atlas/story';
 import type { FastifyInstance } from 'fastify';
 
 import { buildApi } from '../src/api.js';
 import { createConnectors } from '../src/connectors.js';
+import { newObjectKey } from '../src/object-store.js';
+import { ignoredIn, isAddMediaBody, isAddSceneBody } from '../src/request-bodies.js';
 import { InMemoryStore } from '../src/store.js';
+import { BODIES_WITH_MORE, PUBLISH_TEXTS, READABLE_BODIES, UNREADABLE_BODIES } from './bodies.js';
+import { fakeObjectStore, type FakeObjectStore } from './fake-object-store.js';
 import { startIssuer, type Issuer } from './jwks-harness.js';
 
 let issuer: Issuer;
 let store: InMemoryStore;
+let objects: FakeObjectStore;
 let app: FastifyInstance;
 
 /** Authorization headers for the three callers used throughout. */
@@ -42,11 +48,13 @@ afterAll(async () => {
 beforeEach(async () => {
   await app?.close();
   store = new InMemoryStore();
+  objects = fakeObjectStore();
   app = buildApi({
     store,
     connectors: createConnectors(),
     viewerBaseUrl: 'http://viewer.test',
     apiBaseUrl: 'http://api.test/api',
+    objectStore: objects,
     logger: false,
   });
   await app.ready();
@@ -95,12 +103,58 @@ describe('public read paths stay open', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it('GET /api/stories lists only what the anonymous caller may read', async () => {
-    await seed('user_alice', 'private');
+  it('GET /api/stories tells a stranger about the public stories only', async () => {
+    const hidden = [await seed('user_alice', 'private'), await seed('user_alice', 'unlisted')];
     const open = await seed('user_alice', 'public');
-    const res = await app.inject({ method: 'GET', url: '/api/stories' });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().map((s: { id: string }) => s.id)).toEqual([open.id]);
+    const listed = async (headers = {}) =>
+      (await app.inject({ method: 'GET', url: '/api/stories', headers })).json().map((s: { id: string }) => s.id).sort();
+
+    expect(await listed()).toEqual([open.id]);
+    expect(await listed(mallory)).toEqual([open.id]);
+    expect(await listed(alice)).toEqual([...hidden, open].map((s) => s.id).sort());
+    expect(await listed(admin)).toHaveLength(3);
+  });
+
+  it('GET /api/stories goes on after the story it is told', async () => {
+    for (let i = 0; i < 3; i++) await seed('user_alice', 'public');
+    const list = async (query = '') => (await app.inject({ method: 'GET', url: `/api/stories${query}` })).json();
+
+    const [first, ...rest] = await list();
+    const after = `after=${encodeURIComponent(`${first.updatedAt},${first.id}`)}`;
+    expect(await list(`?${after}`)).toEqual(rest);
+    // Asked for twice, or for nothing sensible, it is still a list and not a 500.
+    expect(await list(`?${after}&${after}`)).toEqual(rest);
+    expect(await list('?after=nonsense')).toEqual([first, ...rest]);
+  });
+});
+
+describe('a shared story does not say whose account it is', () => {
+  const PHOTO = { id: 'm1', kind: 'image' as const, uri: 'https://example.test/a.jpg', exif: { SerialNumber: '12345' } };
+
+  it.each(['/api/public/stories/', '/api/stories/'])('GET %s:id', async (path) => {
+    const story = await store.createStory({
+      title: 'Trip',
+      author: 'user_alice',
+      media: [PHOTO],
+      access: { visibility: 'unlisted', oidcSubject: 'user_alice' },
+    });
+    const read = async (headers = {}) => (await app.inject({ method: 'GET', url: path + story.id, headers })).body;
+
+    for (const stranger of [await read(), await read(mallory)]) {
+      expect(JSON.parse(stranger)).toMatchObject({ id: story.id, media: [{ id: 'm1', uri: PHOTO.uri }] });
+      expect(stranger).not.toMatch(/user_alice|SerialNumber/);
+    }
+    expect(JSON.parse(await read(alice))).toMatchObject({ author: 'user_alice', media: [PHOTO] });
+  });
+
+  it('keeps a name that somebody chose to put on it', async () => {
+    const { id } = await store.createStory({
+      title: 'Trip',
+      author: 'Alice Example',
+      access: { visibility: 'public', oidcSubject: 'user_alice' },
+    });
+    const res = await app.inject({ method: 'GET', url: `/api/public/stories/${id}` });
+    expect(res.json()).toMatchObject({ author: 'Alice Example', access: { visibility: 'public' } });
   });
 });
 
@@ -211,6 +265,143 @@ describe('DELETE /api/stories/:id — previously unauthorised entirely', () => {
   });
 });
 
+it.each(WRITES.slice(1))('%s answers 404 when the story is deleted in between', async (_label, method, path, payload) => {
+  const story = await seed('user_alice');
+  const read = store.getStory.bind(store);
+  store.getStory = async (id) => {
+    const found = await read(id);
+    await store.deleteStory(id);
+    return found;
+  };
+  const res = await app.inject({ method, url: `/api/stories/${story.id}${path}`, headers: alice, payload });
+  expect(res.statusCode).toBe(404);
+});
+
+describe('deleting takes the uploads along', () => {
+  /** A file of this person's in the object store, and its address. */
+  async function uploaded(subject: string) {
+    const key = newObjectKey(subject, 'image/jpeg');
+    await objects.put(key, Buffer.from([1]), 'image/jpeg');
+    return { key, uri: `http://api.test/api/media/o/${key}` };
+  }
+  const withPhotos = (owner: string, uris: string[]) =>
+    store.createStory({
+      title: 'Trip',
+      media: uris.map((uri, i) => ({ id: `m${i}`, kind: 'image', uri })),
+      access: { visibility: 'private', oidcSubject: owner },
+    });
+
+  it('of a story, but not one that is in another story too, or that is somebody else’s', async () => {
+    const [only, shared, hers] = [await uploaded('user_alice'), await uploaded('user_alice'), await uploaded('user_mallory')];
+    const story = await withPhotos('user_alice', [only.uri, shared.uri, hers.uri]);
+    await withPhotos('user_alice', [shared.uri]);
+
+    const res = await app.inject({ method: 'DELETE', url: `/api/stories/${story.id}`, headers: alice });
+    expect(res.statusCode).toBe(204);
+    expect(objects.keys().sort()).toEqual([shared.key, hers.key].sort());
+  });
+
+  it('of an account, with its stories, and nothing of anybody else', async () => {
+    await uploaded('user_alice');
+    const hers = await uploaded('user_mallory');
+    const mine = await seed('user_alice', 'public');
+    const theirs = await seed('user_mallory');
+
+    expect((await app.inject({ method: 'DELETE', url: '/api/account' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'DELETE', url: '/api/account', headers: alice })).statusCode).toBe(204);
+    expect(objects.keys()).toEqual([hers.key]);
+    expect(await store.getStory(mine.id)).toBeNull();
+    expect(await store.getStory(theirs.id)).not.toBeNull();
+  });
+
+  it('or keeps everything and says so, when the object store is down', async () => {
+    const story = await withPhotos('user_alice', [(await uploaded('user_alice')).uri]);
+    objects.failWith(new Error('connection refused'));
+
+    for (const url of [`/api/stories/${story.id}`, '/api/account']) {
+      const res = await app.inject({ method: 'DELETE', url, headers: alice });
+      expect(res.statusCode).toBe(502);
+      expect(res.json()).toMatchObject({ error: 'storage_unavailable' });
+    }
+    expect(await store.getStory(story.id)).not.toBeNull();
+  });
+});
+
+describe('a body that is not what the route takes is a 400', () => {
+  it.each([
+    ['media', {}],
+    ['media', { sources: 'https://example.test/a.jpg' }],
+    ['media', { sources: [1] }],
+    ...UNREADABLE_BODIES,
+    ['scenes', {}],
+    ['scenes', { title: ' ' }],
+  ])('POST /api/stories/:id/%s with %j', async (route, payload) => {
+    const story = await seed('user_alice');
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/${route}`, payload, headers: alice });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'invalid_body' });
+    expect(await store.getStory(story.id)).toEqual(story);
+  });
+});
+
+it.each([
+  ['sources', isAddMediaBody],
+  ['mediaIds', isAddSceneBody],
+])('a list of %s is read as far as the first wrong one, because each costs memory', (name, accepts) => {
+  const list = Object.defineProperty([1, 2], 1, { get: () => { throw new Error('read on'); } });
+  expect(accepts({ title: 'Geyser', [name]: list })).toBe(false);
+});
+
+it.each(BODIES_WITH_MORE)('POST /api/stories/%s with %j ignores %j, and says so', async (route, payload, ignored) => {
+  const url = route ? `/api/stories/${(await seed('user_alice')).id}/${route}` : '/api/stories';
+  const res = await app.inject({ method: 'POST', url, payload, headers: alice });
+  expect([res.statusCode, res.json().ignored]).toEqual([201, ignored]);
+});
+
+it('names no more than twenty of them', () => {
+  const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`x${i}`, 1]));
+  expect(ignoredIn('scene', { title: 'Geyser', ...many }).ignored).toHaveLength(20);
+  expect(ignoredIn('media', { sources: Array.from({ length: 50 }, () => ({ uri: 'https://example.test/a.jpg', lat: 1 })) }).ignored).toHaveLength(20);
+});
+
+it('what the routes take opens in the viewer', async () => {
+  const story = await seed('user_alice');
+  for (const [route, payload] of READABLE_BODIES) {
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/${route}`, payload, headers: alice });
+    expect(res.statusCode, `${route} ${JSON.stringify(payload)}`).toBeLessThan(300);
+  }
+  const shared = loadStory((await app.inject({ method: 'GET', url: `/api/public/stories/${story.id}` })).json());
+  expect(shared.media).toMatchObject([
+    { uri: 'https://example.test/a.jpg', location: { lat: 64, lon: -21 } },
+    { uri: 'https://example.test/b.jpg', location: { lat: 65, lon: -18 }, capturedAt: '2026-03-11T09:00:00Z', caption: 'Geyser' },
+    { uri: 'https://example.test/c.jpg' },
+  ]);
+  expect(shared.scenes).toHaveLength(5);
+});
+
+describe('composing', () => {
+  it('makes a scene of each photo with a place, and no clock', async () => {
+    const story = await seed('user_alice');
+    const sources = [
+      { uri: 'https://example.test/b.jpg', capturedAt: '2026-03-12', location: { lat: 65, lon: -18 } },
+      { uri: 'https://example.test/a.jpg', capturedAt: '2026-03-11', location: { lat: 64, lon: -21 }, caption: 'Geyser' },
+      'https://example.test/nowhere.jpg',
+    ];
+    await app.inject({ method: 'POST', url: `/api/stories/${story.id}/media`, payload: { sources }, headers: alice });
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/compose`, headers: alice });
+    expect(res.json()).toMatchObject({ scenes: [{ title: 'Geyser', time: '2026-03-11' }, { title: 'Stop 2', time: '2026-03-12' }] });
+    expect(res.json()).not.toHaveProperty('timeline');
+  });
+
+  it('keeps the scenes that somebody wrote when no photo has a place', async () => {
+    const story = await seed('user_alice');
+    await app.inject({ method: 'POST', url: `/api/stories/${story.id}/scenes`, payload: { title: 'Arrival' }, headers: alice });
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/compose`, headers: alice });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ scenes: [{ title: 'Arrival' }] });
+  });
+});
+
 describe('ownerless stories and `*` scope', () => {
   it('a `*`-scoped subject may write a story it does not own', async () => {
     const story = await seed('user_alice');
@@ -243,6 +434,14 @@ describe('publish', () => {
     expect(res.statusCode).toBe(200);
     const after = await store.getStory(story.id);
     expect(after?.access).toMatchObject({ visibility: 'public', oidcSubject: 'user_alice' });
+  });
+
+  it.each(PUBLISH_TEXTS)('with the text %j answers %i', async (payload, status, answer) => {
+    const story = await seed('user_alice');
+    const headers = payload === undefined ? alice : { ...alice, 'content-type': 'text/plain;charset=UTF-8' };
+    const res = await app.inject({ method: 'POST', url: `/api/stories/${story.id}/publish`, payload, headers });
+    expect(res.statusCode).toBe(status);
+    expect(res.json()).toMatchObject(answer);
   });
 
   it('an ownerless story adopts the publisher as its owner', async () => {

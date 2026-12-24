@@ -31,8 +31,8 @@
  * or test, or opts in explicitly.
  *
  * ── Authorisation ─────────────────────────────────────────────────────────
- * Verification answers *who is calling*; these three predicates answer *what
- * they may do*. Ownership is the primitive: a story's owner is
+ * Verification answers *who is calling*; these predicates answer *what they
+ * may do*. Ownership is the primitive: a story's owner is
  * `access.oidcSubject`, set from the verified subject at create time.
  *
  *   isAuthenticated(ctx)      ctx is a verified subject, not the ANONYMOUS
@@ -41,6 +41,9 @@
  *   canRead(vis, owner, ctx)  public/unlisted are world-readable (the viewer
  *                             fetches them unauthenticated); private needs the
  *                             owner or `*`.
+ *   canList(vis, owner, ctx)  may a list show it: public, or yours. An unlisted
+ *                             story opens for whoever has its link, and only
+ *                             the link says it exists.
  *   canWrite(owner, ctx)      mutate/delete: the owner, or `*`. An *ownerless*
  *                             story (no `access.oidcSubject`) is writable only
  *                             by `*` — fail closed, since we cannot attribute it.
@@ -84,7 +87,8 @@ export function oidcConfigFromEnv(env: NodeJS.ProcessEnv = process.env): OidcCon
   const jwksUri =
     env.COMPANION_OIDC_JWKS_URI?.trim() ||
     (base.endsWith('/api/auth') ? `${base}/jwks` : `${base}/api/auth/jwks`);
-  const audience = (env.COMPANION_OIDC_AUDIENCE ?? 'companion-atlas')
+  // Blank is unset: that is what docker-compose.yml passes on.
+  const audience = (env.COMPANION_OIDC_AUDIENCE?.trim() || 'companion-atlas')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
@@ -239,8 +243,8 @@ export function devAuthBypassAllowed(env: NodeJS.ProcessEnv = process.env): bool
  *
  * Called once at startup from `server/src/index.ts`, the HTTP entry point. It is
  * deliberately *not* called by `mcp-stdio.ts`: over stdio the local process is
- * the trust boundary (whoever can spawn it can already read the store) and the
- * store is per-process, so `devSubjectContext()` is correct there by design.
+ * the trust boundary (whoever can spawn it can already read the store, a file of
+ * their own), so `devSubjectContext()` is correct there by design.
  *
  * @throws Error with an operator-actionable message when the bypass would be
  *         active outside a development or test environment.
@@ -278,6 +282,14 @@ function warnMlDsaRequired(): void {
   console.warn(
     '[auth] Refused a token that is not signed ML-DSA-65. Sign in again to get one. If your Portal has no ML-DSA-65 key, set PORTAL_ML_DSA_REQUIRED=off.',
   );
+}
+
+/**
+ * The address to listen on. With authentication off every request runs as the developer, so only this
+ * computer may ask. A container has to answer from outside itself, so the image sets HOST.
+ */
+export function listenHost(env: NodeJS.ProcessEnv = process.env): string {
+  return env.HOST || (oidcConfigFromEnv(env) ? '0.0.0.0' : '127.0.0.1');
 }
 
 /**
@@ -324,6 +336,11 @@ export function canRead(visibility: string | undefined, owner: string | undefine
   if (visibility === 'public' || visibility === 'unlisted') return true;
   if (!isAuthenticated(ctx)) return false;
   return owner === ctx.subject || ctx.scopes.includes('*');
+}
+
+/** True when a list may show the story to the given auth context. */
+export function canList(visibility: string | undefined, owner: string | undefined, ctx: AuthContext): boolean {
+  return visibility === 'public' || canWrite(owner, ctx);
 }
 
 /**

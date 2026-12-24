@@ -8,10 +8,12 @@
  * exactly as good as that metadata, and these tests pin both the parts that
  * survive and the parts that provably don't.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { STORY_SCHEMA_ID, loadStory, type Story } from '@companion-atlas/story';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STORY_SCHEMA_ID, buildScrapbookStory, loadStory, resolveInstant, timelineBounds, type Item, type Story } from '@companion-atlas/story';
+import { fetchMemoryStory, saveStoryToMemory } from '../src/memory/client.js';
 import { exportStoryToMemory, planExport, placesFromStory } from '../src/memory/export.js';
 import { importFromMemory, resetMemoryCapabilities } from '../src/memory/import.js';
+import { withLocalScrapbookPhotos } from '../src/model/atlasModel.js';
 import { startFakeMemory, type FakeMemoryServer } from './memory-server.js';
 
 let mem: FakeMemoryServer;
@@ -75,8 +77,18 @@ function sampleStory(): Story {
   });
 }
 
+const NOTE = 'We waited an hour for a table and it was worth it.';
+
+/** The same story with other words in its note. */
+const withNote = (story: Story, text: string): Story => ({
+  ...story, items: story.items!.map((item) => (item.type === 'note' ? { ...item, text } : item)),
+});
+
 beforeEach(() => { resetMemoryCapabilities(); });
-afterEach(async () => { await mem?.close(); });
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await mem?.close();
+});
 
 describe('export: the plan (pure, no network)', () => {
   it('writes authored entities and leaves borrowed memories alone', () => {
@@ -94,7 +106,6 @@ describe('export: the plan (pure, no network)', () => {
     const photo = plan.media.find((e) => e.sourceId === 'pacific-journey:photo-1')!;
     expect(photo.eventType).toBe('atlas-media');
     expect(photo.locationCoordinates).toEqual({ type: 'Point', coordinates: [-122.4098, 37.8083] });
-    expect(photo.sharingLevel).toBe('household'); // unlisted → household
     expect((photo.metadata as Record<string, unknown>).people).toEqual(['person-1', 'person-2']);
     expect((photo.metadata as Record<string, unknown>).exif).toMatchObject({ iso: 100 });
   });
@@ -103,10 +114,57 @@ describe('export: the plan (pure, no network)', () => {
     const plan = planExport(sampleStory());
     const text = plan.lossy.join('\n');
 
-    expect(text).toMatch(/Media bytes are not uploaded/i);
-    expect(text).toMatch(/anchored at one point/i);
-    expect(text).toMatch(/sharingLevel "household"/i);
-    expect(text).toMatch(/not self-contained/i);
+    expect(text).toMatch(/saved as links to where they are now, not copied, except pictures stored inside a story file/i);
+    expect(text).toMatch(/at one place/i);
+    expect(text).toMatch(/not complete on its own/i);
+  });
+
+  it('gives a note its words, and a title from its first line', () => {
+    const words = (over: Partial<Extract<Item, { type: 'note' }>>) => {
+      const note = { id: 'n', type: 'note' as const, text: '', position: { lat: 1, lon: 2 }, ...over };
+      const { title, description } = planExport({ ...sampleStory(), media: [], items: [note] }).media[0]!;
+      return { title, description };
+    };
+    // Memory shows both, so words that fit in the title are not said twice.
+    expect(words({ text: NOTE })).toEqual({ title: NOTE, description: undefined });
+    expect(words({ text: 'Dinner\r\nWe waited an hour.\n' })).toEqual({ title: 'Dinner', description: 'Dinner\r\nWe waited an hour.' });
+    expect(words({ title: 'Dinner', text: NOTE })).toEqual({ title: 'Dinner', description: NOTE });
+    const long = words({ text: '🍜'.repeat(200) });
+    expect(long).toEqual({ title: `${'🍜'.repeat(79)}…`, description: '🍜'.repeat(200) });
+  });
+
+  it('sends the instant that the map shows, never a time that Memory would read in its own time zone', () => {
+    const pin = (time: Item['time']): Item => ({ id: 'a', type: 'marker', title: 'A', time, position: { lat: 37.8, lon: -122.4 } });
+    const sent = (time: Item['time']) => {
+      const [event] = planExport({ ...sampleStory(), media: [], scenes: [], items: [pin(time)] }).media;
+      return [event!.startTime, event!.endTime];
+    };
+    const instant = new Date(resolveInstant('2026-03-11T06:30:00')).toISOString();
+    expect(sent('2026-03-11T06:30:00')).toEqual([instant, undefined]);
+    expect(sent({ start: '2026-03-11T06:30:00', end: '2026-03-11T06:30:00' })).toEqual([instant, instant]);
+    expect(sent('2026-03-11T06:30-07:00')).toEqual(['2026-03-11T13:30:00.000Z', undefined]);
+  });
+
+  it('sends a day without an hour as that day at its place, and no date where nobody knows one', () => {
+    const pin = (id: string, time: Item['time'], lon = -122.4): Item => ({ id, type: 'marker', title: id, time, position: { lat: 37.8, lon } });
+    const { media } = planExport({ ...sampleStory(), media: [], scenes: [], items: [
+      pin('bridge', '2024-05-01'), pin('tower', '2024-05-01', 139.7), pin('noon', '2024-05-01T12:00:00Z'),
+      pin('one day', { start: '2024-05-01', end: '2024-05-01' }), pin('open end', { start: '2024-05-01T10:00:00Z', end: '9999-12-31T23:59:59Z' }),
+      pin('zero', '0001-01-01T00:00:00Z'),
+    ] });
+    expect(media.map((event) => [event.title, event.startTime, event.endTime]).slice(0, 5)).toEqual([
+      ['bridge', '2024-05-01T18:00:00.000Z', undefined], ['tower', '2024-05-01T04:00:00.000Z', undefined],
+      ['noon', '2024-05-01T12:00:00.000Z', undefined], ['one day', '2024-05-01T18:00:00.000Z', '2024-05-01T18:00:00.000Z'],
+      ['open end', '2024-05-01T10:00:00.000Z', undefined],
+    ]);
+    // Atlas itself reads the day from the item, and has no hour for it either.
+    expect((media[0]!.metadata as { item: Item }).item.time).toBe('2024-05-01');
+    expect(media.map((event) => event.eventType)).toEqual([...Array(5).fill('atlas-media'), 'atlas-place']);
+  });
+
+  it('is private to its owner, whatever the story itself says', () => {
+    const plan = planExport({ ...sampleStory(), visibility: 'public', access: { visibility: 'public' } });
+    expect([...plan.media, plan.story].map((event) => event.sharingLevel)).toEqual(['private', 'private', 'private']);
   });
 
   it('copies borrowed memories too when asked for a self-contained export', () => {
@@ -124,6 +182,15 @@ describe('export: the plan (pure, no network)', () => {
     expect(places[0]).toMatchObject({ id: 'p-adler', name: 'Adler Theater' });
     expect(places[0]!.visitStats.visitCount).toBe(2);
     expect(places[0]!.latitude).toBeCloseTo(37.7952, 3);
+  });
+
+  it('has a place on the date line there, and not on the other side of the Earth', () => {
+    const middle = (...lons: number[]) => placesFromStory({ ...sampleStory(), scenes: [], items: lons.map((lon, i) => (
+      { id: `f${i}`, type: 'marker' as const, placeName: 'Taveuni', position: { lat: -16.8, lon } })), media: [] })[0]!.longitude!;
+    expect(Math.abs(middle(179.9, -179.9))).toBeCloseTo(180, 6);
+    expect(middle(-179.9, -179.9, 179.8)).toBeCloseTo(-180, 6);
+    expect(middle(8.5, 8.7)).toBeCloseTo(8.6, 6);
+    expect(middle(-0.1, 0.3)).toBeCloseTo(0.1, 6);
   });
 });
 
@@ -166,17 +233,171 @@ describe('story → memory → story', () => {
   it('updates instead of duplicating when the same story is exported twice', async () => {
     mem = await startFakeMemory();
     const story = sampleStory();
+    const edited = {
+      ...withNote(story, 'The table was worth it.'),
+      title: 'Pacific Journey (edited)',
+      scenes: [...story.scenes, { ...story.scenes[0]!, id: 'scene-2', narrative: 'Day two was all wind.' }],
+    };
 
     const first = await exportStoryToMemory({ url: mem.url }, story);
-    const second = await exportStoryToMemory({ url: mem.url }, { ...story, title: 'Pacific Journey (edited)' });
+    const second = await exportStoryToMemory({ url: mem.url }, edited);
 
-    // Idempotent on (sourceType, sourceSystem, sourceId) — three rows, twice.
+    // Idempotent on (sourceSystem, sourceId) — three rows, twice.
     expect(mem.created).toHaveLength(3);
-    expect(second.storyEventId).toBe(first.storyEventId);
+    expect(second).toMatchObject({ ok: true, storyEventId: first.storyEventId, mediaEventIds: first.mediaEventIds });
 
     const back = await importFromMemory({ url: mem.url });
-    expect(back.stories).toHaveLength(1);
-    expect(back.stories[0]?.title).toBe('Pacific Journey (edited)');
+    expect(back.stories).toEqual([edited]);
+    expect(back.story.items?.find((item) => item.id === 'note-1')).toMatchObject({ text: 'The table was worth it.' });
+  });
+
+  it('moves a pin that was moved in Atlas, also after Memory has linked it to a place', async () => {
+    mem = await startFakeMemory();
+    const story = sampleStory();
+    await exportStoryToMemory({ url: mem.url }, story);
+    const note = mem.events.find((row) => row.sourceId === 'pacific-journey:note-1')!;
+    note.location = { id: 'pl1', name: 'Adler Theater' };
+    note.metadata = { ...note.metadata, promote: { stage: 'promote.place' } };
+    await exportStoryToMemory({ url: mem.url }, story);
+
+    const position = { lat: 41.8757, lon: -87.6244 };
+    const items = story.items!.map((item) => (item.type === 'note' ? { ...item, position, placeId: undefined } : item));
+    await exportStoryToMemory({ url: mem.url }, { ...story, items });
+    expect(note.locationCoordinates).toEqual({ type: 'Point', coordinates: [-87.6244, 41.8757] });
+    // Memory's note is still there. What Atlas had written, and has no more, is not.
+    expect(note.metadata).toMatchObject({ promote: { stage: 'promote.place' }, item: { position } });
+    expect(note.metadata).not.toHaveProperty('placeId');
+  });
+
+  it('brings back what was deleted in Memory when the story is exported again', async () => {
+    mem = await startFakeMemory();
+    await exportStoryToMemory({ url: mem.url }, sampleStory());
+    for (const row of mem.events) row.deleted = true;
+    const edited = withNote(sampleStory(), 'Still worth it.');
+
+    expect(await exportStoryToMemory({ url: mem.url }, edited)).toMatchObject({ ok: true, failed: [] });
+
+    const back = await importFromMemory({ url: mem.url });
+    expect(back.stories).toEqual([edited]);
+    expect(back.story.items).toHaveLength(2);
+    expect(mem.created).toHaveLength(3);
+  });
+
+  it('shows an exported note with its words at the next start, and no pin for the story', async () => {
+    mem = await startFakeMemory();
+    const story = withNote(sampleStory(), `Adler\n${NOTE}`);
+    await exportStoryToMemory({ url: mem.url }, story);
+
+    const next = async () => (await fetchMemoryStory({ url: mem.url })).items!
+      .map((item) => ({ title: item.title, description: item.description }));
+    expect(await next()).toEqual([
+      { title: 'Sunset at the pier', description: 'The light went orange all at once.' },
+      { title: 'Adler', description: `Adler\n${NOTE}` },
+    ]);
+
+    // Cut down to one line, it does not keep the words it had.
+    await exportStoryToMemory({ url: mem.url }, withNote(story, 'Adler'));
+    expect(await next()).toContainEqual({ title: 'Adler', description: undefined });
+
+    // What the person writes about it in Memory stays, whatever Atlas saves later.
+    mem.events.find((row) => row.sourceId === 'pacific-journey:note-1')!.description = 'With Anna.';
+    await exportStoryToMemory({ url: mem.url }, withNote(story, `Adler\n${NOTE}`));
+    expect(await next()).toContainEqual({ title: 'Adler', description: 'With Anna.' });
+  });
+
+  it('gives a note without a date the day it was drawn, and shows it as a place without one', async () => {
+    mem = await startFakeMemory();
+    const position = { lat: 37.8, lon: -122.4 };
+    const note: Item = {
+      id: 'draw-note-3f9a2c01', type: 'note', text: 'Meet here', position, source: { kind: 'manual', drawnAt: '2026-05-04T10:00:00.000Z' },
+    };
+    const old: Item = { id: 'draw-marker-1', type: 'marker', title: 'Blue door', position, source: { kind: 'manual' } };
+    const story = { ...sampleStory(), media: [], items: [note, old] };
+    const before = new Date().toISOString();
+    const saved = await exportStoryToMemory({ url: mem.url }, story);
+
+    const [first, second] = mem.events;
+    expect([first!.eventType, second!.eventType]).toEqual(['atlas-place', 'atlas-place']);
+    expect(first!.startTime).toBe('2026-05-04T10:00:00.000Z');
+    expect(second!.startTime! >= before).toBe(true);
+    expect(saved.lossy).toContainEqual(expect.stringContaining('on the day you drew or saved them'));
+
+    const shown = (await fetchMemoryStory({ url: mem.url })).items!;
+    expect(shown.map(({ title, time, source }) => [title, time, source?.sourceId]).sort()).toEqual([
+      ['Blue door', undefined, 'pacific-journey:draw-marker-1'], ['Meet here', undefined, 'drawing:draw-note-3f9a2c01'],
+    ]);
+    // Imported, each is again what it was.
+    expect((await importFromMemory({ url: mem.url })).story.items).toEqual([note, old]);
+
+    // Up to 0.3.3 it was a memory of the day on which the story begins.
+    first!.eventType = 'atlas-media';
+    await exportStoryToMemory({ url: mem.url }, story);
+    expect(first!.eventType).toBe('atlas-place');
+  });
+
+  it('has one event for a drawing that is in two stories', async () => {
+    mem = await startFakeMemory();
+    const note = (id: string): Item => ({ id, type: 'note', text: 'Meet here', position: { lat: 1, lon: 2 }, source: { kind: 'manual' } });
+    for (const id of ['companion-memory', 'scrapbook-2-abc']) {
+      const items = [note('draw-note-3f9a2c01'), note('draw-note-1'), note('blue-door')];
+      await exportStoryToMemory({ url: mem.url }, { ...sampleStory(), id, media: [], items });
+    }
+    // The other ids can stand for another note in another story.
+    expect(mem.events.filter((row) => row.eventType === 'atlas-place').map((row) => row.sourceId).sort()).toEqual([
+      'companion-memory:blue-door', 'companion-memory:draw-note-1', 'drawing:draw-note-3f9a2c01',
+      'scrapbook-2-abc:blue-door', 'scrapbook-2-abc:draw-note-1',
+    ]);
+  });
+
+  it('saves a journey with the photos that are stored in it, and beside them when all are too large at once', async () => {
+    const stops = ['a', 'b'].map((id, i) => ({ id, title: id, lat: 37 + i, lon: -122, timeMs: Date.UTC(2024, 4, 1 + i) }));
+    const save = async (photo: string) => {
+      mem = await startFakeMemory();
+      const url = `data:image/jpeg;base64,/9j/${photo}`;
+      const journey = withLocalScrapbookPhotos(buildScrapbookStory(stops), new Map([['sb-a', { url }], ['sb-b', { url }]]));
+      const { ok, failed, lossy } = await exportStoryToMemory({ url: mem.url }, journey);
+      const { story, stories } = await importFromMemory({ url: mem.url });
+      const places = story.items!.map((item) => item.type === 'photo' && item.media.url === url);
+      return { ok, failed, first: lossy[0], places, stops: stories[0]!.scenes.map((scene) => scene.mediaIds), media: stories[0]!.media!.length };
+    };
+    expect(await save('AAAA')).toMatchObject({ ok: true, failed: [], places: [true, true], stops: [['sb-media-a'], ['sb-media-b']], media: 2 });
+    // Each fits, but not both in the story. And none would fit twice in its own event.
+    const large = await save('A'.repeat(6 * 1024 * 1024));
+    expect(large).toMatchObject({ ok: true, failed: [], places: [true, true], stops: [[], []], media: 0 });
+    expect(large.first).toBe('The photos inside this story are too large to send with it, so it was saved without them.');
+  });
+
+  it('does so for a map whose places hold their pictures, and saves those places only once', async () => {
+    mem = await startFakeMemory();
+    const url = `data:image/jpeg;base64,/9j/${'A'.repeat(6 * 1024 * 1024)}`;
+    const photo = (title: string, lat: number) => ({ id: title, title, type: 'photo', time: '2024-05-01T10:00:00Z', position: { lat, lon: 2 }, media: { url } });
+    const album = loadStory({ schema: STORY_SCHEMA_ID, id: 'album', title: 'Album', scenes: [], items: [photo('Pier', 1), photo('Mill', 2)] });
+    const { ok, failed, lossy } = await exportStoryToMemory({ url: mem.url }, album);
+    expect({ ok, failed, first: lossy[0] }).toEqual({ ok: true, failed: [], first: 'The photos inside this story are too large to send with it, so it was saved without them.' });
+    const { story, stories } = await importFromMemory({ url: mem.url });
+    expect(story.items!.map((item) => item.type === 'photo' && item.media.url === url)).toEqual([true, true]);
+    expect(stories[0]!.items!.map(({ type, title }) => [type, title])).toEqual([['marker', 'Pier'], ['marker', 'Mill']]);
+    // Saved again, they would replace the ones with a picture.
+    expect(planExport(stories[0]!).media).toEqual([]);
+  });
+
+  it('does not copy the photos of a journey, which are memories already', () => {
+    const photo = (id: string) => ({ id, title: 'Pier', timeMs: 0, lat: 1, lon: 2, media: { url: 'https://memory.test/static/1.jpg' } });
+    const journey = buildScrapbookStory([photo('mem:e1'), photo('from-a-file')]);
+    expect(planExport(journey).media.map((event) => event.sourceId)).toEqual([`${journey.id}:sb-media-from-a-file`]);
+  });
+
+  it('puts what Atlas saved on the time bar, also when the archive has other dates', async () => {
+    mem = await startFakeMemory({
+      events: [{ id: 'e1', title: 'Ferry', startTime: '2026-04-01T19:00:00.000Z', locationCoordinates: { type: 'Point', coordinates: [-122.4, 37.8] } }],
+    });
+    await exportStoryToMemory({ url: mem.url }, sampleStory());
+    const { story } = await importFromMemory({ url: mem.url });
+    expect(timelineBounds(story)).toEqual({ start: '2019-06-01T02:00:00.000Z', stop: '2026-04-01T19:00:00.000Z' });
+  });
+
+  it('says nothing about dates where everything has one', () => {
+    expect(planExport(sampleStory()).lossy.join(' ')).not.toContain('needs a date');
   });
 
   it('round-trips a story whose entities all came from memory', async () => {
@@ -201,6 +422,60 @@ describe('story → memory → story', () => {
     // The story document survives whole even when no media event was written —
     // its entities are expected to still be in the archive they came from.
     expect(back.stories[0]).toEqual(borrowed);
+  });
+});
+
+describe('saving a journey', () => {
+  const stop = (id: string, day: number) => ({ id, title: id, timeMs: Date.UTC(2019, 5, day), lat: 37.8, lon: -122.4 });
+  const journey = (over: Partial<Story> = {}) => ({ ...buildScrapbookStory([stop('pier', 1), stop('hills', 2)]), ...over });
+
+  it('replaces the version that Memory has, and leaves the words that a person added there', async () => {
+    mem = await startFakeMemory();
+    const first = await saveStoryToMemory({ url: mem.url }, journey());
+    mem.events[0]!.description = 'Our first trip together.';
+
+    const edited = journey({ title: 'Two days by the sea', scenes: [...journey().scenes].reverse() });
+    expect(await saveStoryToMemory({ url: mem.url }, edited)).toEqual({ id: first.id, title: 'Two days by the sea' });
+
+    expect(mem.events).toHaveLength(1);
+    expect(mem.events[0]!.description).toBe('Our first trip together.');
+    expect((await importFromMemory({ url: mem.url })).stories).toEqual([edited]);
+  });
+
+  it('keeps the later of two versions when the first save is slow', async () => {
+    mem = await startFakeMemory();
+    const online = globalThis.fetch;
+    let requests = 0;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const slow = ++requests === 1;
+      const answer = await online(input, init);
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 100));
+      return answer;
+    });
+    await Promise.all(['First', 'Second'].map((title) => saveStoryToMemory({ url: mem.url }, journey({ title }))));
+    expect((await importFromMemory({ url: mem.url })).stories.map((story) => story.title)).toEqual(['Second']);
+  });
+
+  it('goes on with the next save after a minute when one gets no answer', async () => {
+    mem = await startFakeMemory();
+    const online = globalThis.fetch;
+    let requests = 0;
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) =>
+      (++requests === 1 ? new Promise(() => {}) : online(input, init)));
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    void saveStoryToMemory({ url: mem.url }, journey({ title: 'First' }));
+    const second = saveStoryToMemory({ url: mem.url }, journey({ title: 'Second' }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    expect(await second).toMatchObject({ title: 'Second' });
+  });
+
+  it('brings a deleted journey back', async () => {
+    mem = await startFakeMemory();
+    await saveStoryToMemory({ url: mem.url }, journey());
+    mem.events[0]!.deleted = true;
+    await saveStoryToMemory({ url: mem.url }, journey({ title: 'Back again' }));
+    expect((await importFromMemory({ url: mem.url })).stories.map((story) => story.title)).toEqual(['Back again']);
   });
 });
 
@@ -248,6 +523,47 @@ describe('export: degraded servers', () => {
     expect(back.stories[0]).toEqual(original);
   });
 
+  it('counts only what Memory has in full when the connection drops half way', async () => {
+    mem = await startFakeMemory();
+    const { url } = mem;
+    const online = globalThis.fetch;
+    /** Off after this many requests. Each item takes two, and so does the story. */
+    const exportWith = (requests: number) => {
+      vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+        if (requests-- > 0) return online(input, init);
+        throw new TypeError('Failed to fetch');
+      });
+      return exportStoryToMemory({ url }, sampleStory());
+    };
+
+    // The second item was created, and its update was not confirmed.
+    const early = await exportWith(3);
+    expect(early).toMatchObject({ ok: false, mediaEventIds: ['ev1'], failed: [{ id: 'pacific-journey:photo-1' }] });
+    expect(early.error).toMatch(/^Only 1 item was saved, not the story\. Couldn't reach Companion Memory/);
+
+    const late = await exportWith(5);
+    expect(late).toMatchObject({ ok: false, mediaEventIds: ['ev1', 'ev2'], failed: [] });
+    expect(late.error).toMatch(/^Only 2 items were saved, not the story\./);
+
+    const none = await exportWith(0);
+    expect(none).toMatchObject({ ok: false, mediaEventIds: [] });
+    expect(none.error).toMatch(/^Couldn't reach Companion Memory/);
+  });
+
+  it('stops at once when it is canceled, and does not call the item it was writing refused', async () => {
+    mem = await startFakeMemory();
+    const ctl = new AbortController();
+    const online = globalThis.fetch;
+    let requests = 0;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      if (++requests === 3) ctl.abort();
+      return online(input, init);
+    });
+    const r = await exportStoryToMemory({ url: mem.url }, sampleStory(), { signal: ctl.signal });
+    expect(r).toMatchObject({ ok: false, mediaEventIds: ['ev1'], failed: [], error: 'Only 1 item was saved, not the story. Export canceled.' });
+    expect(requests).toBe(3);
+  });
+
   it('warns, once, when the server has no createPlace mutation', async () => {
     mem = await startFakeMemory({ supportsCreatePlace: false });
 
@@ -256,7 +572,7 @@ describe('export: degraded servers', () => {
     expect(r.ok).toBe(true);
     expect(r.placeIds).toEqual([]);
     expect(r.warnings.filter((w) => /createPlace/.test(w))).toHaveLength(1);
-    expect(r.lossy.join('\n')).toMatch(/travel as story metadata/i);
+    expect(r.lossy.join('\n')).toMatch(/kept inside the story/i);
   });
 
   it('creates Place rows on a server that does have the mutation', async () => {

@@ -1,9 +1,10 @@
 /** Located Story lines that the immersive globe can draw in player space. */
-import { storyEntities, type Story } from '@companion-atlas/story';
+import { liesOnGround, storyEntities, type Story } from '@companion-atlas/story';
 import { EARTH_RADIUS_M } from './worldTransform.js';
 import type { AtlasMemory } from '../../model/atlasModel.js';
 import { travelLegs, type TravelLeg } from '../../story/travel.js';
 import { canTrace, isScrapbook, travelLabel } from '../../story/travelDisplay.js';
+import { lineBetween, wayThrough, type Stop } from '../../story/routeLines.js';
 
 export interface PathPoint { lat: number; lon: number; height?: number }
 export interface StoryPath {
@@ -34,9 +35,9 @@ function sampled(points: readonly PathPoint[]): PathPoint[] {
 export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory[], legs?: TravelLeg[]): StoryPath[] {
   const result: StoryPath[] = [];
   let segments = 0;
-  const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2) => {
+  const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2, onGround = false) => {
     if (raw.length < 2 || segments >= MAX_SEGMENTS) return;
-    const points = sampled(raw);
+    const points = onGround ? sampled(raw).map(({ lat, lon }) => ({ lat, lon })) : sampled(raw);
     const needed = points.length - 1 + Number(closed);
     if (segments + needed > MAX_SEGMENTS) return;
     result.push({ id, title: title || 'Imported route', color: color && HEX.test(color) ? color : '#e8f2f4', points, closed, width });
@@ -44,12 +45,12 @@ export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory
   };
 
   for (const item of storyEntities(story)) {
-    if (item.type === 'track') add(item.id, item.title, item.color, item.path, false, 3);
-    if (item.type === 'line') add(item.id, item.title, item.color, item.positions, false, item.width ?? 2);
+    if (item.type === 'track') add(item.id, item.title, item.color, item.path, false, 3, liesOnGround(item));
+    if (item.type === 'line') add(item.id, item.title, item.color, item.positions, false, item.width ?? 2, liesOnGround(item));
     if (item.type === 'polygon') {
       if ((item.outlineWidth ?? 2) > 0) {
-        add(item.id, item.title, item.outlineColor, item.positions, true, item.outlineWidth ?? 2);
-        item.holes?.forEach((ring, i) => add(`${item.id}:hole:${i}`, item.title, item.outlineColor, ring, true, item.outlineWidth ?? 2));
+        add(item.id, item.title, item.outlineColor, item.positions, true, item.outlineWidth ?? 2, item.clampToGround);
+        item.holes?.forEach((ring, i) => add(`${item.id}:hole:${i}`, item.title, item.outlineColor, ring, true, item.outlineWidth ?? 2, item.clampToGround));
       }
     }
   }
@@ -97,8 +98,15 @@ function* connections(memories: readonly AtlasMemory[], scrapbook: boolean, legs
     }
     return;
   }
-  const places = memories.filter((m) => m.lat != null && m.lon != null && !m.undated).sort((a, b) => a.timeMs - b.timeMs);
-  for (let i = 1; i < places.length; i++) yield { from: places[i - 1]!, to: places[i]! };
+  const places = wayThrough(memories.filter((m): m is AtlasMemory & Stop => m.lat != null && m.lon != null));
+  const line = lineBetween(places);
+  // From the newest one back, so that a way taken often is there for its last time.
+  const ways = [];
+  for (let i = places.length - 1; i > 0; i--) {
+    const way = line(places[i - 1]!, places[i]!);
+    if (way) ways.push({ from: way[0], to: way[1] });
+  }
+  yield* ways.reverse();
 }
 
 /** Ground-level ends for nearby paths. A fixed 80 km offset hides the
@@ -107,12 +115,14 @@ export function journeyHeight(leg: TravelLeg, fraction: number) {
   return Math.sin(Math.PI * fraction) * Math.min(400_000, leg.distanceKm * 35);
 }
 
-/** Link dated places with a raised great-circle arc when no GPS path exists. */
+/** Link dated places with a raised great-circle arc when no GPS path exists.
+ * Every arc moves with the globe, so a long history keeps only its newest ones. */
 export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false, legs?: TravelLeg[]): StoryPath[] {
   const result: StoryPath[] = [];
-  let i = 0;
-  for (const { from, to, leg } of connections(memories, scrapbook, legs)) {
-    i++;
+  const all = [...connections(memories, scrapbook, legs)];
+  let segments = 0;
+  for (let i = all.length; i > 0; i--) {
+    const { from, to, leg } = all[i - 1]!;
     const aLat = from.lat! * Math.PI / 180;
     const aLon = from.lon! * Math.PI / 180;
     const bLat = to.lat! * Math.PI / 180;
@@ -122,6 +132,8 @@ export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false
     const angle = Math.acos(Math.max(-1, Math.min(1, a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!)));
     if (!leg && angle < 1e-4) continue;
     const steps = Math.max(12, Math.min(96, Math.ceil(angle * 64)));
+    segments += steps;
+    if (segments > MAX_SEGMENTS) break;
     const sine = Math.sin(angle);
     const points: PathPoint[] = [];
     for (let j = 0; j <= steps; j++) {
@@ -140,5 +152,5 @@ export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false
     const title = leg ? travelLabel(leg) : 'Approximate journey between memories';
     result.push({ id: `journey:${i}`, title, color: '#c5e8dc', points, closed: false, width: 3, inferred: true });
   }
-  return result;
+  return result.reverse();
 }

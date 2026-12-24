@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Companion Atlas in VR</title>
+    <meta name="description" content="Companion Atlas in a VR headset: hold a globe of memories, places and stories in your hands." />
+    <!-- The page that opens in VR by itself, for the headset apps. Search leads people to the map. -->
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#041620" />
+    <link rel="manifest" href="/headset/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192" />
+    <style>@keyframes atlas-boot-breathe { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }</style>
+  </head>
+  <body>
+    <div id="root">
+      <!-- As in the other index.html: painted before the bundle loads, and replaced by React. -->
+      <div class="atlas-boot" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#041620;color:#fff9ec;font:500 14px/1.4 Manrope,'Avenir Next',system-ui,sans-serif">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+          <img src="/icons/icon.svg" width="56" height="56" alt="" style="animation:atlas-boot-breathe 2.4s ease-in-out infinite"/>
+          <span>Loading Companion Atlas…</span>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/renderers/xr/headsetMain.tsx"></script>
+  </body>
+</html>

@@ -59,7 +59,7 @@ describe('travel inputs in the Atlas model', () => {
     // It sits at the end of the clock, matching where it is listed.
     expect(memories[1]).toMatchObject({ id: 'untimed', timeMs: Date.parse(stop), undated: true, timeEstimated: true });
     for (const build of [buildScrapbookStory, curateJourney]) {
-      expect(deriveModel(build(memories)).memories[1]).toMatchObject({ id: 'sb-untimed', timeEstimated: true });
+      expect(deriveModel(build(memories)).memories[1]).toMatchObject({ id: 'sb-untimed', undated: true, timeEstimated: true });
     }
   });
 

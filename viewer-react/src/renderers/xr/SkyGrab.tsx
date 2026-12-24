@@ -18,6 +18,8 @@
  *    is geometric — the line from the head through the hand has to *miss* the
  *    globe — so "pointing at a pin" and "reaching into the sky" can never both
  *    be true of the same hand.
+ *  - **A hand's pinch** takes hold of the planet wherever it closes, and so does
+ *    looking and pinching. It never reaches the sky as well.
  *
  * The angle is measured about the Earth's own spin axis, not the player's
  * vertical, because that is the circle the sun actually travels; `skyTime.ts`
@@ -27,6 +29,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Color, DirectionalLight, FrontSide, Mesh, Quaternion, Ray, ShaderMaterial, Sphere, Vector3 } from 'three';
 import { EARTH_RADIUS_M } from './worldTransform.js';
+import { hearsInput, pressGrabs, pressIsOnTarget } from './rayInput.js';
 import type { WorldHandle } from './useGlobeLocomotion.js';
 import {
   advanceSkyDrag,
@@ -121,7 +124,7 @@ export function useSkyGrab(world: WorldHandle, opts: SkyGrabOptions): void {
       onHands?.(0);
     };
 
-    if (world.inStreet || !session || !frame || !space) {
+    if (world.inStreet || !session || !frame || !space || !hearsInput(session)) {
       release();
       return;
     }
@@ -146,18 +149,13 @@ export function useSkyGrab(world: WorldHandle, opts: SkyGrabOptions): void {
     for (const wanted of ['left', 'right', 'none'] as const) {
       for (const source of session.inputSources) {
         if (source.handedness !== wanted || held === 2) continue;
-        if (!triggerDown(source) || gripDown(source)) continue;
+        if (!triggerDown(source) || gripDown(source) || pressGrabs(source)) continue;
         // A hand pointing at a panel is not reaching for the sky. The globe
-        // silhouette test below cannot tell the difference — a hand held down
+        // silhouette test below cannot tell the difference: a hand held down
         // by the off wrist is ~58 degrees off-axis and misses the globe just as
-        // cleanly as a hand raised to the stars — so pressing a wrist-menu row
-        // or a comfort toggle used to begin a sky drag on the same press. That
-        // was not cosmetic: one frame of drag, or simply releasing, moves
-        // `activeMs` off null, and nothing ever sets it back, so the scene
-        // stayed clamped to a 30-day window with ~283 of 290 pins gone for the
-        // rest of the session. The panels claim their hand ahead of this hook
-        // by frame priority.
-        if (world.uiHands.has(source.handedness)) continue;
+        // cleanly as a hand raised to the stars, and one frame of a drag is
+        // enough to clamp the scene to a 30-day window.
+        if (pressIsOnTarget(world.rays, source)) continue;
         const pose = frame.getPose(source.gripSpace ?? source.targetRaySpace, space);
         if (!pose) continue;
         _hand.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z);
@@ -248,7 +246,7 @@ export function SkyLight({ world, timeMs, intensityMultiplier = 1 }: { world: Wo
  * The night side of the planet.
  *
  * A directional light shades nothing here: the raster tiles arrive on basic
- * materials, so the Esri globe is unlit by construction. The terminator has to
+ * materials, so the satellite globe is unlit by construction. The terminator has to
  * be *drawn*, and a thin shell over the surface is both cheaper than
  * re-materialising every streamed tile and the same thing Cesium's globe shader
  * does one level down.

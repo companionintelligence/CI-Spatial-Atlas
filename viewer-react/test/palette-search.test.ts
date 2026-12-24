@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import type { GeoPlace } from '../src/memory/geocode.js';
+import type { FilePlace } from '../src/story/filePlaces.js';
+import { all, mount, words } from './mount.js';
 
 /**
  * The ⌘K palette, now that it searches places as well as memories.
@@ -175,6 +179,110 @@ describe('merging memories and places', () => {
     const { paletteItems, paletteGroups } = await load();
     const groups = paletteGroups(paletteItems([memory('a', 'Trip')], [], ''));
     expect(groups.map((g) => g.key)).toEqual(['memory']);
+  });
+});
+
+describe('what somebody types stays here until they ask for places', () => {
+  it('offers to look the words up, and sends them once that is chosen', async () => {
+    const { placeLookup } = await load();
+    expect(placeLookup('both', 'paris', null)).toBe('offer');
+    expect(placeLookup('both', 'paris', 'paris')).toBe('send');
+    // One more letter is a new question.
+    expect(placeLookup('both', 'parish', 'paris')).toBe('offer');
+  });
+
+  it('searches while typing only where the person chose places', async () => {
+    const { placeLookup } = await load();
+    expect(placeLookup('place', 'par', null)).toBe('send');
+    expect(placeLookup('memory', 'paris', 'paris')).toBe('no');
+  });
+
+  it('never sends one letter, or a map position', async () => {
+    const { placeLookup } = await load();
+    for (const scope of ['both', 'place'] as const) {
+      expect(placeLookup(scope, 'p', 'p')).toBe('no');
+      for (const text of ['48', '48.85', '48.85, 2.29', '-21.9', '48N 2E', '48 2']) expect(placeLookup(scope, text, text), text).toBe('no');
+    }
+  });
+
+  it('looks up a postcode or a house number', async () => {
+    const { placeLookup } = await load();
+    for (const text of ['94103', '10115', 'SE1 5EW', '1600', '114 55']) expect(placeLookup('both', text, text), text).toBe('send');
+  });
+
+  it('puts the offer where the places will be, and Enter takes it when no memory matches', async () => {
+    const { lookupItem, paletteGroups, paletteItems, paletteKey } = await load();
+    const offer = lookupItem(' paris ');
+    expect(offer.label).toBe('Look up “paris” on the map');
+    const groups = paletteGroups([...paletteItems([memory('a', 'Paris, 2019')], [], 'paris'), offer]);
+    expect(groups.map((g) => g.label)).toEqual(['Memories', 'Places']);
+    expect(paletteKey('Enter', 0, [offer])).toEqual({ type: 'run', item: offer });
+  });
+
+  it('says where a lookup goes and credits OpenStreetMap, unless it only searches memories', async () => {
+    const { CommandPalette } = await load();
+    const nothing = () => {};
+    const palette = (onSelectPlace?: () => void) => renderToStaticMarkup(createElement(CommandPalette, {
+      open: true, memories: [], onClose: nothing, onSelect: nothing, onSelectPlace,
+    }));
+    const html = palette(nothing);
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Places come from Photon, using OpenStreetMap. What you look up is sent there.');
+    expect(html).toContain('href="https://photon.komoot.io/"');
+    expect(html).toContain('href="https://www.openstreetmap.org/copyright"');
+    expect(palette()).not.toContain('Photon');
+  });
+});
+
+describe('places on the map that are no memories', () => {
+  const own = (id: string, name: string, description?: string): FilePlace => ({
+    id, name, description, latitude: 1, longitude: 2, visitStats: { visitCount: 0 },
+    item: { id, type: 'marker', position: { lat: 1, lon: 2 } },
+  });
+  const ours = [own('cafe', 'Harbor cafe', 'Lemon cake'), own('mill', 'Old mill')];
+
+  it('are found by their name and their text, above what the map service knows', async () => {
+    const { lookupItem, ownPlaceItems, paletteGroups, paletteItems } = await load();
+    expect(ownPlaceItems(ours, 'lemon').map((item) => [item.id, item.label, item.sub])).toEqual([['o:cafe', 'Harbor cafe', 'Pin · Lemon cake']]);
+    expect(ownPlaceItems(ours, '').length).toBe(2);
+    const groups = paletteGroups([...paletteItems([memory('a', 'Harbor day')], [], 'harbor'), ...ownPlaceItems(ours, 'harbor'), lookupItem('harbor')]);
+    expect(groups.map((g) => [g.label, g.rows.map((row) => row.item.kind)])).toEqual([['Memories', ['memory']], ['Places', ['own', 'lookup']]]);
+  });
+
+  it('are an answer, so the search does not say that there is none', async () => {
+    const { ownPlaceItems, paletteStatus } = await load();
+    const rows = ownPlaceItems(ours, 'mill');
+    expect(paletteStatus(rows, 'idle')).toBeUndefined();
+    expect(paletteStatus(rows, 'none')).toBe('No other places found.');
+    expect(paletteStatus(rows, 'unreachable')).toMatch(/^No other places found/);
+  });
+
+  /** The search window, with two places on the map. */
+  async function open() {
+    vi.stubGlobal('document', { activeElement: null, getElementById: () => null });
+    const { CommandPalette } = await load();
+    const onSelectOwnPlace = vi.fn();
+    const { page } = mount(createElement(CommandPalette, {
+      open: true, memories: [], ownPlaces: ours, onClose: () => {}, onSelect: () => {}, onSelectOwnPlace, onSelectPlace: () => {},
+    }));
+    const dialog = all(page, 'div').find((node) => node.props.onKeyDown)!;
+    const press = (key: string, more: object = {}) =>
+      dialog.props.onKeyDown({ key, keyCode: 13, nativeEvent: { isComposing: false }, target: { closest: () => null }, preventDefault: vi.fn(), ...more });
+    return { page, press, onSelectOwnPlace };
+  }
+
+  it('are opened with Enter', async () => {
+    const { page, press, onSelectOwnPlace } = await open();
+    expect(words(page)).toContain('Harbor cafe');
+    press('Enter');
+    expect(onSelectOwnPlace).toHaveBeenCalledExactlyOnceWith(ours[0]);
+  });
+
+  it('are not opened by the Enter that takes a word from the list of a Japanese keyboard', async () => {
+    const { press, onSelectOwnPlace } = await open();
+    press('Enter', { nativeEvent: { isComposing: true } });
+    // Safari has ended the word by the time it reports the key, and marks it with this code.
+    press('Enter', { keyCode: 229 });
+    expect(onSelectOwnPlace).not.toHaveBeenCalled();
   });
 });
 
@@ -382,9 +490,11 @@ describe('searching, empty, and unreachable are three different things', () => {
     // …but a search still running is announced even with rows already up, or
     // an empty Places group looks like an answer.
     expect(paletteStatus(items, 'searching')).toBe('Searching places…');
+    // …and so is finding none: a memory is no answer to a lookup.
+    expect(paletteStatus(items, 'none')).toBe('No matching places.');
   });
 
-  it('does not claim to have searched places for a query too short to send', async () => {
+  it('does not claim to have searched places for a query it did not send', async () => {
     const { paletteStatus } = await load();
     expect(paletteStatus([], 'idle')).toBe('No matches');
   });

@@ -281,7 +281,7 @@ export function draftLayer(input: LayerDraftInput): LayerDraftResult {
   if (!url) {
     return fail(
       'No URL yet.',
-      'Paste a tile template, a service endpoint or a data file — for example https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'Paste a tile template, a service endpoint or a data file, for example https://tiles.example.org/{z}/{x}/{y}.png',
     );
   }
 
@@ -293,7 +293,7 @@ export function draftLayer(input: LayerDraftInput): LayerDraftResult {
   } catch {
     return fail(
       `“${truncate(url)}” is not a complete web address.`,
-      'Include the scheme and host, e.g. https://example.org/tiles/{z}/{x}/{y}.png — a path on its own has nothing to fetch from.',
+      'Include the scheme and host, e.g. https://example.org/tiles/{z}/{x}/{y}.png. A path on its own has nothing to fetch from.',
     );
   }
 
@@ -310,7 +310,7 @@ export function draftLayer(input: LayerDraftInput): LayerDraftResult {
   // blocks them silently, which looks exactly like a layer that "does not work".
   // Warn rather than refuse: on an http dev server it is fine.
   if (scheme === 'http' && globalThis.location?.protocol === 'https:') {
-    warnings.push('This is an http:// URL on an https page — the browser will block it. Ask the host for an https address.');
+    warnings.push('This is an http:// URL on an https page, so the browser will block it. Ask the host for an https address.');
   }
 
   const requested = input.format && input.format !== 'auto' ? input.format : undefined;
@@ -330,7 +330,7 @@ export function draftLayer(input: LayerDraftInput): LayerDraftResult {
     }
     if (/\.(png|jpe?g|webp|gif|tiff?)(\?|$)/.test(lower)) {
       return fail(
-        'That is a single image, not a tile source — Atlas has nowhere to put one picture on a globe.',
+        'That is a single image, not a tile source. Atlas has nowhere to put one picture on a globe.',
         'Use the tile template it comes from (…/{z}/{x}/{y}.png), or publish the image as a georeferenced WMS/WMTS.',
       );
     }
@@ -348,10 +348,10 @@ export function draftLayer(input: LayerDraftInput): LayerDraftResult {
     // Honest about what the renderer can do: the Cesium path mounts splats as
     // 3D Tiles (see `czml.ts`, which hands both kinds to `Cesium3DTileset`), so
     // a bare splat dump will not draw and must be packaged first.
-    warnings.push('Cesium draws Gaussian splats packaged as 3D Tiles. A raw .splat/.ply file will not render — convert it to a tileset.json first.');
+    warnings.push('Cesium draws Gaussian splats packaged as 3D Tiles. A raw .splat/.ply file will not render. Convert it to a tileset.json first.');
   }
   if (!input.attribution?.text) {
-    warnings.push('No attribution set. Most open sources require a credit line — add one before sharing a story that uses this layer.');
+    warnings.push('It has no credit. Most open sources ask for one. To give it one, remove the layer and add it again with a credit.');
   }
 
   const name = (input.name ?? '').trim() || nameFromUrl(url);
@@ -382,7 +382,7 @@ function validateForFormat(url: string, format: LayerFormat, options: LayerOptio
       if (!XYZ_TOKENS.test(url)) {
         return fail(
           `This is set to ${FORMAT_META[format].label}, but the URL has no {z}/{x}/{y} placeholders, so every tile request would ask for the same picture.`,
-          'Use the template form, e.g. https://tile.openstreetmap.org/{z}/{x}/{y}.png — the tile server’s docs usually show it.',
+          'Use the template form, e.g. https://tiles.example.org/{z}/{x}/{y}.png. The tile server’s docs usually show it.',
         );
       }
       if (/\{s\}/i.test(url) && !options?.subdomains) {
@@ -405,7 +405,7 @@ function validateForFormat(url: string, format: LayerFormat, options: LayerOptio
       }
       if (restful && !options?.wmtsLayer) {
         return fail(
-          'A RESTful WMTS template needs the layer identifier as well as the URL — the server cannot infer it.',
+          'A RESTful WMTS template needs the layer identifier as well as the URL. The server cannot infer it.',
           'Set the layer name from the service’s WMTSCapabilities.xml (for example “MODIS_Terra_CorrectedReflectance_TrueColor”).',
         );
       }
@@ -421,7 +421,7 @@ function validateForFormat(url: string, format: LayerFormat, options: LayerOptio
       }
       if (XYZ_TOKENS.test(url)) {
         return fail(
-          'This is set to WMS, but the URL is a tile template — WMS renders an arbitrary bounding box, it does not take {z}/{x}/{y}.',
+          'This is set to WMS, but the URL is a tile template. WMS renders an arbitrary bounding box and does not take {z}/{x}/{y}.',
           'Choose XYZ tiles for a template URL, or give the WMS endpoint without placeholders.',
         );
       }
@@ -432,7 +432,7 @@ function validateForFormat(url: string, format: LayerFormat, options: LayerOptio
       if (XYZ_TOKENS.test(url)) {
         return fail(
           'A 3D Tiles layer points at one tileset manifest, not at a tile template.',
-          'Use the tileset.json URL — the tileset addresses its own children from there.',
+          'Use the tileset.json URL. The tileset addresses its own children from there.',
         );
       }
       return null;

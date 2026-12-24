@@ -10,6 +10,7 @@
  *
  *   mediaUpload.ts   what may be uploaded, what a failure means, what state the
  *                    UI is in — all pure.
+ *   cleanPhoto.ts    what is taken out of a photo before it is sent.
  *   uploadClient.ts  the two network calls, over an injectable transport.
  *   useMediaUpload.ts a React hook over the two, for a panel to call.
  *
@@ -31,8 +32,8 @@
  *
  *   not_configured      the deployment has no object store — nothing the user
  *                       can do; an operator sets S3_* (most developers running
- *                       this repo are in exactly this state, because MinIO
- *                       exists only in docker-compose.yml)
+ *                       this repo are in exactly this state, because an object
+ *                       store exists only in docker-compose.yml)
  *   unauthenticated     the API wants a token this viewer has not got
  *   too_large           pick a smaller file, and here is the actual limit
  *   unsupported_type    pick a different file, and here are the types
@@ -118,7 +119,7 @@ export function validateFile(file: UploadableFile, capability: UploadCapability 
     return { code: 'not_configured', message: capability.reason ?? STORAGE_NOT_CONFIGURED };
   }
   if (file.size === 0) {
-    return { code: 'empty', message: `“${file.name}” is empty — there is nothing to upload.` };
+    return { code: 'empty', message: `“${file.name}” is empty, so there is nothing to upload.` };
   }
   if (capability && file.size > capability.maxBytes) {
     return {
@@ -171,11 +172,10 @@ const round = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 export const STORAGE_NOT_CONFIGURED =
   'This Atlas server has no media storage configured, so files cannot be uploaded to it. ' +
   'An operator sets S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY and S3_SECRET_KEY on the API ' +
-  '(`docker compose up minio` provides the store locally).';
+  '(`docker compose up storage` provides the store locally).';
 
 export const NOT_SIGNED_IN =
-  'Uploads from this viewer are sent without a sign-in token, so the Atlas API refused the request. ' +
-  'Against a development API running with authentication disabled, uploads work without one.';
+  'The server refused this file. It takes photos and videos only with a sign-in, which Atlas does not send yet.';
 
 /**
  * Turn an HTTP status and whatever body came with it into one honest failure.
@@ -220,7 +220,7 @@ export function describeFailure(status: number, body: string): UploadFailure {
         code: 'storage_unavailable',
         message:
           serverMessage ??
-          'The Atlas server could not reach its media storage. Nothing was stored — try again, and tell an operator if it keeps happening.',
+          'The Atlas server could not reach its media storage. Nothing was stored. Try again, and tell an operator if it keeps happening.',
         status,
       };
     default:

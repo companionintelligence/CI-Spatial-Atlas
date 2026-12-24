@@ -7,10 +7,10 @@
  * else's Companion Memory. A boolean per surface is a thing a test can assert
  * exhaustively; an inline `&&` buried in a 1000-line component is not.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CREDENTIAL_PARAMS, TRANSIENT_PARAMS,
-  atlasChrome, carriesCredentials, flagIsOn, hiddenInEmbed, isEmbedded,
+  atlasChrome, carriesCredentials, flagIsOn, hiddenInEmbed, isEmbedded, isFramed,
   memoryCredentialsAllowed, stripForSharing, type ChromeSurface,
 } from '../src/embed/embedMode.js';
 
@@ -40,6 +40,34 @@ describe('reading the switch', () => {
   it('treats a value-less flag as present', () => {
     expect(flagIsOn('')).toBe(true);
     expect(flagIsOn(null)).toBe(false);
+  });
+});
+
+describe('a page another site frames', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const page = (top?: unknown) => {
+    const self = { location: { origin: 'https://atlas.example' } } as { location: { origin: string }; self?: unknown; top?: unknown };
+    self.self = self;
+    self.top = top ?? self;
+    vi.stubGlobal('window', self);
+  };
+
+  it('is an embed even without the switch', () => {
+    expect(atlasChrome('?story=/s.json', true).embedded).toBe(true);
+    expect(memoryCredentialsAllowed('?memory=https://evil.example&token=abc', true)).toBe(false);
+  });
+
+  it('is told apart from a page of its own and from a frame on the same site', () => {
+    page();
+    expect(isFramed()).toBe(false);
+    page({ location: { origin: 'https://atlas.example' } });
+    expect(isFramed()).toBe(false);
+    // Browsers throw on reading another site's window, which is an answer too.
+    page({ get location() { throw new Error('cross-origin'); } });
+    expect(isFramed()).toBe(true);
+    page({ location: { origin: 'https://blog.example' } });
+    expect(isFramed()).toBe(true);
   });
 });
 
@@ -130,7 +158,7 @@ describe('credentials', () => {
     // `code`/`state` matter as much as `token`: a link copied straight after
     // signing in would otherwise publish a live single-use credential, and the
     // existing `safeShareUrl` deletes neither.
-    const url = new URL('https://atlas.example/?story=/s.json&memory=https://m&token=jwt&code=abc&state=xyz&view=1,2');
+    const url = new URL('https://atlas.example/?story=/s.json&memory=https://m&token=jwt&apiKey=k&code=abc&state=xyz&view=1,2');
     stripForSharing(url);
     for (const p of CREDENTIAL_PARAMS) expect(url.searchParams.get(p), p).toBeNull();
     expect(url.searchParams.get('story')).toBe('/s.json');
@@ -154,6 +182,7 @@ describe('credentials', () => {
   it('can say whether the current view carries any', () => {
     expect(carriesCredentials('?story=/s.json')).toBe(false);
     expect(carriesCredentials('?token=jwt')).toBe(true);
+    expect(carriesCredentials('?apiKey=k')).toBe(true);
     expect(carriesCredentials('?code=abc')).toBe(true);
   });
 });

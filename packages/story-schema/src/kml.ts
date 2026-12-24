@@ -19,8 +19,15 @@
  * a dropped .kml must not require a round-trip to the API.
  */
 import { XMLParser } from 'fast-xml-parser';
+import { hasHeights } from './ground.js';
+import { dateIn, decodeText, pointAt } from './mapFile.js';
+import { decodeEntities, plainText } from './plainText.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPath, GeoPoint, Item, Story as StoryT, TimeSpec, TrackSample } from './schema.js';
+import { uniqueIds } from './uniqueIds.js';
+
+/** For the bytes of a file that is not read here, such as the map inside a KMZ. */
+export { decodeText };
 
 export interface KmlImportOptions {
   /** Prefix for generated ids when a Placemark carries no `id` attribute. Default `kml`. */
@@ -72,7 +79,7 @@ function asText(input: string | Uint8Array | ArrayBuffer): string {
   }
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (isZip(bytes)) throw new KmzUnsupportedError();
-  return new TextDecoder('utf-8').decode(bytes);
+  return decodeText(bytes);
 }
 
 /**
@@ -117,6 +124,10 @@ const ALWAYS_ARRAY = new Set([
  * entity table only knows the five XML ones, so `Caf&#233;` would otherwise
  * survive as literal text and come back out of `storyToKml` double-escaped as
  * `Caf&amp;#233;`. Google Earth writes accented names this way constantly.
+ *
+ * `stopNodes` leaves a `<description>` as it stands in the file, for
+ * `descriptionOf`. Parsed, a CDATA block could not be told from escaped text,
+ * and a `<br>` that nobody escaped took the rest of the document with it.
  */
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -126,12 +137,23 @@ const parser = new XMLParser({
   parseAttributeValue: false,
   htmlEntities: true,
   trimValues: true,
+  stopNodes: ['*.description'],
   isArray: (name) => ALWAYS_ARRAY.has(name),
 });
 
 type Node = Record<string, unknown>;
 
 const isNode = (v: unknown): v is Node => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function parseKml(input: string | Uint8Array | ArrayBuffer): Node {
+  const xml = asText(input);
+  try {
+    return parser.parse(xml) as Node;
+  } catch {
+    // The person who opened the file reads this. The parser says "StopNode is not closed".
+    throw new Error('This KML file is damaged. Download it again, then import it.');
+  }
+}
 
 /** A tag's text content. fast-xml-parser gives a string for a plain element and
  *  a `{ '#text': … }` object when the element also carried attributes. */
@@ -141,6 +163,26 @@ function text(v: unknown): string | undefined {
   if (Array.isArray(v)) return text(v[0]);
   if (isNode(v)) return text(v['#text']);
   return undefined;
+}
+
+/** A `<description>` as words. KML has HTML there, in CDATA blocks or escaped. */
+function descriptionOf(node: Node): string | undefined {
+  const raw = text(node.description) ?? '';
+  let html = '';
+  let isHtml = false;
+  for (let at = 0; at < raw.length; ) {
+    const open = raw.indexOf('<![CDATA[', at);
+    const outside = raw.slice(at, open < 0 ? raw.length : open);
+    // Tags that nobody escaped: this is the HTML already. A comment of the file does not count.
+    const markup = /<[^!?]/.test(outside);
+    html += markup ? outside : decodeEntities(outside);
+    isHtml ||= markup || open >= 0;
+    if (open < 0) break;
+    const close = raw.indexOf(']]>', open);
+    at = close < 0 ? raw.length : close + 3;
+    html += raw.slice(open + 9, close < 0 ? undefined : close);
+  }
+  return plainText(html, isHtml).trim() || undefined;
 }
 
 function numText(v: unknown): number | undefined {
@@ -206,9 +248,16 @@ interface KmlStyle {
   lineWidth?: number;
   fillColor?: string;
   fillOpacity?: number;
+  fill?: boolean;
+  /** For areas only. A line with the same style is still drawn. */
+  outline?: boolean;
   iconColor?: string;
 }
 
+/** XML has two ways to write no. */
+const NO = /^(?:0|false)$/i;
+
+/** What a style says, and nothing else: a width alone leaves the color to the shared style. */
 function readStyle(node: unknown): KmlStyle {
   if (!isNode(node)) return {};
   const out: KmlStyle = {};
@@ -216,28 +265,36 @@ function readStyle(node: unknown): KmlStyle {
   const lineStyle = first(node.LineStyle);
   if (isNode(lineStyle)) {
     const { color, opacity } = kmlColorToCss(text(lineStyle.color));
-    out.lineColor = color;
-    out.lineOpacity = opacity;
-    out.lineWidth = numText(lineStyle.width);
+    const width = numText(lineStyle.width);
+    if (color) {
+      out.lineColor = color;
+      out.lineOpacity = opacity;
+    }
+    if (width !== undefined) out.lineWidth = width;
   }
 
   const polyStyle = first(node.PolyStyle);
   if (isNode(polyStyle)) {
     const { color, opacity } = kmlColorToCss(text(polyStyle.color));
-    out.fillColor = color;
-    out.fillOpacity = opacity;
-    // `<fill>0</fill>` is KML's "outline only". There is no boolean for that in
-    // `Item`; opacity 0 says the same thing to every renderer and survives the
-    // round-trip back out to `<fill>0</fill>`.
-    if (text(polyStyle.fill) === '0') out.fillOpacity = 0;
-    if (text(polyStyle.outline) === '0') out.lineWidth = 0;
+    if (color) {
+      out.fillColor = color;
+      out.fillOpacity = opacity;
+    }
+    const fill = text(polyStyle.fill);
+    const outline = text(polyStyle.outline);
+    if (fill) out.fill = !NO.test(fill);
+    if (outline) out.outline = !NO.test(outline);
   }
 
   const iconStyle = first(node.IconStyle);
-  if (isNode(iconStyle)) out.iconColor = kmlColorToCss(text(iconStyle.color)).color;
+  const { color } = kmlColorToCss(isNode(iconStyle) ? text(iconStyle.color) : undefined);
+  if (color) out.iconColor = color;
 
   return out;
 }
+
+/** Many programs hide a line by its color. */
+const widthOf = (style: KmlStyle): number | undefined => (style.lineOpacity === 0 ? 0 : style.lineWidth);
 
 /**
  * Collect every `<Style id>` and `<StyleMap id>` in the document, wherever they
@@ -255,6 +312,11 @@ function collectStyles(node: unknown, styles: Map<string, KmlStyle>, maps: Map<s
   for (const s of asArray(node.Style)) {
     const id = text(isNode(s) ? s['@_id'] : undefined);
     if (id) styles.set(id, readStyle(s));
+  }
+  // Google Earth on the web has the id on an element around the style.
+  for (const c of asArray(node.CascadingStyle)) {
+    const id = text(isNode(c) ? c['@_id'] : undefined);
+    if (id) styles.set(id, readStyle(first((c as Node).Style)));
   }
   for (const m of asArray(node.StyleMap)) {
     if (!isNode(m)) continue;
@@ -309,47 +371,62 @@ function resolveStyle(
 function readTime(node: Node): TimeSpec | undefined {
   const stamp = first(node.TimeStamp);
   if (isNode(stamp)) {
-    const when = text(stamp.when);
-    if (when && !Number.isNaN(Date.parse(when))) return { at: when };
+    const when = dateIn(text(stamp.when));
+    if (when) return { at: when };
   }
   const span = first(node.TimeSpan);
   if (isNode(span)) {
-    const begin = text(span.begin);
-    const end = text(span.end);
-    const okBegin = begin && !Number.isNaN(Date.parse(begin)) ? begin : undefined;
-    const okEnd = end && !Number.isNaN(Date.parse(end)) ? end : undefined;
-    if (okBegin) return okEnd ? { start: okBegin, end: okEnd } : { start: okBegin };
+    const start = dateIn(text(span.begin));
+    const end = dateIn(text(span.end));
+    if (start) return end ? { start, end } : { start };
     // An open-start TimeSpan ("everything up to 1945") has no representation in
     // `TimeSpec`, which requires `at` or `start`. It collapses to the instant of
     // its end — LOSSY, and the only alternative was dropping the time entirely.
-    if (okEnd) return { at: okEnd };
+    if (end) return { at: end };
   }
   return undefined;
 }
 
 // ---- geometry -------------------------------------------------------------
 
+/** `Number('')` is 0, which would put a place on the equator. */
+const number = (part: string | undefined): number => (part ? Number(part) : NaN);
+
 /**
- * `<coordinates>` is `lon,lat[,alt]` tuples separated by ANY whitespace — and
- * real files put newlines and tabs between them, and sometimes a stray space
- * after a comma. Split on whitespace, then on commas, and drop anything that
- * doesn't yield two finite numbers rather than emitting NaN positions that
- * crash Cesium's bounding-sphere maths much later.
+ * `<coordinates>` is `lon,lat[,alt]` tuples separated by ANY whitespace. People
+ * and scripts write a space beside the commas as well, `-122.08, 37.42, 0`, or a
+ * comma between two tuples, `10,20, 11,21`. So at a comma the tuple goes on,
+ * unless it is full, the next word is a place of its own, or its line ends.
  */
 function parseCoordinates(raw: unknown): GeoPath {
-  const s = text(raw);
-  if (!s) return [];
   const out: GeoPath = [];
-  for (const tuple of s.split(/\s+/)) {
-    if (!tuple) continue;
-    const parts = tuple.split(',');
-    const lon = Number(parts[0]);
-    const lat = Number(parts[1]);
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-    const alt = parts.length > 2 ? Number(parts[2]) : NaN;
-    out.push(Number.isFinite(alt) ? { lat, lon, height: alt } : { lat, lon });
+  let tuple = '';
+  const end = (): void => {
+    const [lon, lat, alt] = tuple.split(',');
+    const p = pointAt(number(lat), number(lon), number(alt));
+    if (p) out.push(p);
+    tuple = '';
+  };
+  const all = text(raw) ?? '';
+  // Only behind a comma does it matter where a line ends.
+  for (const line of /,\s*\n/.test(all) ? all.split('\n') : [all]) {
+    if (tuple.endsWith(',') && tuple.split(',').length > 2) end();
+    for (const word of line.trim().split(/\s+/)) {
+      const comma = word.startsWith(',') ? 1 : 0;
+      // The third number of a tuple is its height, and two numbers are none.
+      const goesOn = (comma || tuple.endsWith(',')) && tuple.split(',').length + comma <= (/[^,],[^,]/.test(word) ? 2 : 3);
+      if (!goesOn) end();
+      tuple += goesOn ? word : word.slice(comma);
+    }
   }
+  end();
   return out;
+}
+
+/** KML draws a shape on the ground, whatever heights its points have, unless its `altitudeMode` says otherwise. */
+function onGround(shape: Node, path: GeoPath): { clampToGround?: true } {
+  const modes = asArray(shape.altitudeMode).map((mode) => text(mode) ?? '');
+  return !hasHeights(path) || modes.some((mode) => /^(absolute|relativeTo)/.test(mode)) ? {} : { clampToGround: true };
 }
 
 /** KML rings repeat the first vertex last, same as GeoJSON. See `GeoPath`. */
@@ -365,14 +442,8 @@ function openRing(ring: GeoPath): GeoPath {
  *  `<coordinates>`. Two different delimiters in the same document is exactly
  *  the sort of thing a shared parser gets wrong. */
 function parseGxCoord(raw: unknown): GeoPoint | undefined {
-  const s = text(raw);
-  if (!s) return undefined;
-  const parts = s.split(/\s+/);
-  const lon = Number(parts[0]);
-  const lat = Number(parts[1]);
-  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return undefined;
-  const alt = parts.length > 2 ? Number(parts[2]) : NaN;
-  return Number.isFinite(alt) ? { lat, lon, height: alt } : { lat, lon };
+  const [lon, lat, alt] = (text(raw) ?? '').split(/\s+/);
+  return pointAt(number(lat), number(lon), number(alt));
 }
 
 // ---- walk -----------------------------------------------------------------
@@ -388,7 +459,7 @@ interface PlacemarkContext {
 /** Convert a KML document into canonical items. Throws `KmzUnsupportedError`
  *  when handed a KMZ archive. */
 export function kmlToItems(input: string | Uint8Array | ArrayBuffer, opts: KmlImportOptions = {}): Item[] {
-  return itemsFromDoc(parser.parse(asText(input)) as Node, opts);
+  return itemsFromDoc(parseKml(input), opts);
 }
 
 /** Shared by `kmlToItems` and `kmlToStory` so a large document is parsed once —
@@ -401,17 +472,8 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
   const prefix = opts.idPrefix ?? 'kml';
   const foldersAsTags = opts.foldersAsTags ?? true;
   const items: Item[] = [];
-  const used = new Set<string>();
+  const uniqueId = uniqueIds();
   let n = 0;
-  // Derived ids stay XML NCName-safe (letters, digits, `.`, `-`, `_`): they are
-  // written straight into a Placemark's `id` attribute by `storyToKml`, and
-  // `xsd:ID` rejects `#` — so a `#`-suffixed id would export as invalid KML.
-  const uniqueId = (want: string): string => {
-    let id = want;
-    for (let i = 2; used.has(id); i += 1) id = `${want}__${i}`;
-    used.add(id);
-    return id;
-  };
 
   const emitGeometry = (geom: Node, ctx: PlacemarkContext, baseId: string, part: { i: number }): void => {
     const idFor = (): string => uniqueId(part.i === 0 ? baseId : `${baseId}-${part.i}`);
@@ -424,8 +486,9 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
       part.i += 1;
     }
 
-    for (const ls of asArray(geom.LineString)) {
-      const path = isNode(ls) ? parseCoordinates(ls.coordinates) : [];
+    for (const ls of [...asArray(geom.LineString), ...asArray(geom.LinearRing)]) {
+      if (!isNode(ls)) continue;
+      const path = parseCoordinates(ls.coordinates);
       if (path.length < 2) continue;
       items.push({
         ...base,
@@ -433,7 +496,8 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
         type: 'line',
         positions: path,
         color: ctx.style.lineColor,
-        width: ctx.style.lineWidth,
+        width: widthOf(ctx.style),
+        ...onGround(ls, path),
       });
       part.i += 1;
     }
@@ -459,9 +523,13 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
         positions: outer,
         holes: holes.length ? holes : undefined,
         fillColor: ctx.style.fillColor,
-        fillOpacity: ctx.style.fillOpacity,
+        // `<fill>0</fill>` is KML's "outline only". There is no boolean for that in
+        // `Item`; opacity 0 says the same thing to every renderer and survives the
+        // round-trip back out to `<fill>0</fill>`.
+        fillOpacity: ctx.style.fill === false ? 0 : ctx.style.fillOpacity,
         outlineColor: ctx.style.lineColor,
-        outlineWidth: ctx.style.lineWidth,
+        outlineWidth: ctx.style.outline === false ? 0 : widthOf(ctx.style),
+        ...onGround(poly, outer),
       });
       part.i += 1;
     }
@@ -472,7 +540,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
     // plays back on the Atlas clock instead of sitting still.
     for (const trk of asArray(geom.Track)) {
       if (!isNode(trk)) continue;
-      const whens = asArray(trk.when).map((w) => text(w));
+      const whens = asArray(trk.when).map((w) => dateIn(text(w)));
       const coords = asArray(trk.coord).map((c) => parseGxCoord(c));
       const path: TrackSample[] = [];
       // The two lists are positional; a mismatched pair means a truncated file,
@@ -480,27 +548,34 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
       for (let i = 0; i < Math.min(whens.length, coords.length); i += 1) {
         const when = whens[i];
         const c = coords[i];
-        if (!when || !c || Number.isNaN(Date.parse(when))) continue;
+        if (!when || !c) continue;
         path.push({ lon: c.lon, lat: c.lat, height: c.height, time: when });
       }
-      if (!path.length) continue;
-      items.push({
-        title: ctx.title,
-        description: ctx.description,
-        tags: ctx.tags,
-        id: idFor(),
-        type: 'track',
-        path,
-        color: ctx.style.lineColor,
-      });
+      const way = path.length ? [] : coords.filter((c): c is GeoPoint => !!c);
+      if (path.length) {
+        items.push({
+          title: ctx.title,
+          description: ctx.description,
+          tags: ctx.tags,
+          id: idFor(),
+          type: 'track',
+          path,
+          color: ctx.style.lineColor,
+        });
+      } else if (way.length >= 2) {
+        // Without a single time it is still the way somebody took.
+        items.push({ ...base, id: idFor(), type: 'line', positions: way, color: ctx.style.lineColor, width: widthOf(ctx.style), ...onGround(trk, way) });
+      } else continue;
       part.i += 1;
     }
 
     // A `<MultiGeometry>` holds any mix of the above. Each becomes its own
     // item — KML's "one feature, many geometries" has no equivalent in `Item`,
     // so this is LOSSY on re-export: N geometries return as N Placemarks.
-    for (const mg of asArray(geom.MultiGeometry)) {
-      if (isNode(mg)) emitGeometry(mg, ctx, baseId, part);
+    // A `<gx:MultiTrack>` is a recording with pauses, and has a `<gx:Track>` for every
+    // part. The parts stay apart too: joined, the line would go on through a pause.
+    for (const parts of [...asArray(geom.MultiGeometry), ...asArray(geom.MultiTrack)]) {
+      if (isNode(parts)) emitGeometry(parts, ctx, baseId, part);
     }
   };
 
@@ -515,7 +590,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
       const style: KmlStyle = { ...inheritedStyle, ...shared, ...inline };
       const ctx: PlacemarkContext = {
         title: text(pm.name),
-        description: text(pm.description),
+        description: descriptionOf(pm),
         tags: foldersAsTags && folders.length ? [...folders] : undefined,
         time: readTime(pm) ?? opts.defaultTime,
         style,
@@ -545,7 +620,7 @@ function itemsFromDoc(doc: Node, opts: KmlImportOptions): Item[] {
 
 /** Convert a KML document into a validated `Story` with no scenes. */
 export function kmlToStory(input: string | Uint8Array | ArrayBuffer, opts: KmlStoryOptions = {}): StoryT {
-  const doc = parser.parse(asText(input)) as Node;
+  const doc = parseKml(input);
   const items = itemsFromDoc(doc, opts);
   const root = isNode(doc.kml) ? doc.kml : doc;
   const topDoc = first(root.Document);
@@ -554,7 +629,7 @@ export function kmlToStory(input: string | Uint8Array | ArrayBuffer, opts: KmlSt
     schema: STORY_SCHEMA_ID,
     id: opts.id ?? 'kml-import',
     title: opts.title ?? (isNode(topDoc) ? text(topDoc.name) : undefined) ?? 'Imported KML',
-    description: opts.description ?? (isNode(topDoc) ? text(topDoc.description) : undefined),
+    description: opts.description ?? (isNode(topDoc) ? descriptionOf(topDoc) : undefined),
     // No `timeline` — `timelineBounds` derives the window from the imported
     // item times, which is the whole reason the KML times were read.
     items,

@@ -7,13 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finishPortalSignIn, portalSignInAvailable, startPortalSignIn } from '../src/auth/portalReturn.js';
 import { storedMemoryToken } from '../src/memory/auth.js';
 
+const MEMORY = 'https://memory.example.com';
+
 const OIDC = {
   VITE_OIDC_ISSUER: 'https://hub.ci.localhost/api/auth',
   VITE_OIDC_CLIENT_ID: 'companion-atlas',
   VITE_OIDC_REDIRECT_URI: 'https://atlas.example/',
+  VITE_MEMORY_URL: MEMORY,
 };
-
-const MEMORY = 'https://memory.example.com';
 
 // Node has no sessionStorage; the modules only use get/set/remove.
 function installSessionStorage(): Map<string, string> {
@@ -57,16 +58,35 @@ afterEach(() => {
 
 describe('portalSignInAvailable', () => {
   it('is on only when all three VITE_OIDC_* variables are set', () => {
-    expect(portalSignInAvailable({})).toBe(false);
-    expect(portalSignInAvailable({ ...OIDC, VITE_OIDC_REDIRECT_URI: '' })).toBe(false);
-    expect(portalSignInAvailable(OIDC)).toBe(true);
+    expect(portalSignInAvailable({}, MEMORY)).toBe(false);
+    expect(portalSignInAvailable({ ...OIDC, VITE_OIDC_REDIRECT_URI: '' }, MEMORY)).toBe(false);
+    expect(portalSignInAvailable(OIDC, MEMORY)).toBe(true);
+  });
+
+  it('is on only for the Memory the build names, because a link can name any other', () => {
+    expect(portalSignInAvailable(OIDC, 'https://evil.example/api')).toBe(false);
+    expect(portalSignInAvailable(OIDC, undefined)).toBe(false);
+    expect(portalSignInAvailable({ ...OIDC, VITE_MEMORY_URL: undefined }, MEMORY)).toBe(false);
+    expect(portalSignInAvailable({ ...OIDC, VITE_MEMORY_URL: undefined }, undefined)).toBe(false);
   });
 });
 
 describe('startPortalSignIn', () => {
   it('refuses to start when the build has no Portal configuration', async () => {
-    await expect(startPortalSignIn({}, MEMORY)).rejects.toThrow('Companion sign-in is not set up for this build.');
+    await expect(startPortalSignIn({}, MEMORY)).rejects.toThrow('Companion sign-in is not set up for this Memory.');
     expect(store.has('atlas.oidc.memory')).toBe(false);
+  });
+
+  it('refuses a Memory that a link named, and files no token under one', async () => {
+    await expect(startPortalSignIn(OIDC, 'https://evil.example/api')).rejects.toThrow('not set up for this Memory');
+    expect(store.size).toBe(0);
+
+    primeSignIn(store, 'https://evil.example/api');
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    expect(await finishPortalSignIn(OIDC, returnTo('code=code-evil'))).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(storedMemoryToken('https://evil.example/api')).toBeUndefined();
   });
 });
 
@@ -131,7 +151,7 @@ describe('finishPortalSignIn', () => {
         OIDC,
         'https://atlas.example/?error=invalid_client&error_description=Client%20is%20not%20registered&state=state-xyz',
       ),
-    ).rejects.toThrow('authorization failed — invalid_client — Client is not registered');
+    ).rejects.toThrow('authorization failed. invalid_client: Client is not registered');
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(storedMemoryToken(MEMORY)).toBeUndefined();
     expect(store.has('atlas.pkce.verifier')).toBe(false);
@@ -146,7 +166,7 @@ describe('finishPortalSignIn', () => {
     }));
 
     await expect(finishPortalSignIn(OIDC, returnTo('code=code-4'))).rejects.toThrow(
-      'token exchange failed (400) — invalid_grant — Code already used',
+      'token exchange failed (400). invalid_grant: Code already used',
     );
     expect(storedMemoryToken(MEMORY)).toBeUndefined();
     expect(store.has('atlas.pkce.verifier')).toBe(false);

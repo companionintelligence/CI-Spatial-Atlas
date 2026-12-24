@@ -22,16 +22,17 @@
  * the server expects. Wire them to a real queue + worker before production.
  */
 
+import type { MediaSource } from './request-bodies.js';
 import type { Derived3d, MediaItem } from './schema.js';
 import type { Job, JobStore } from './store.js';
 
 export type ReconstructBackend = 'photogrammetry' | 'gaussian-splat' | 'auto';
 
 export interface IngestInput {
-  /** Object-store URLs or `ci-memory://<id>` references. */
-  sources: string[];
-  /** Hints from the caller / agent. */
-  hints?: { defaultLocation?: { lat: number; lon: number }; capturedAt?: string };
+  /** Addresses of files, or memories with what Companion Memory knows about them. */
+  sources: MediaSource[];
+  /** Hints from the caller / agent, for a source that does not say it itself. */
+  hints?: { defaultLocation?: { lat: number; lon: number } | null; capturedAt?: string };
 }
 
 export interface IngestResult {
@@ -39,8 +40,17 @@ export interface IngestResult {
 }
 
 export interface ReconstructInput {
+  storyId: string;
   mediaIds: string[];
   backend?: ReconstructBackend;
+}
+
+/** What the end of its name says that it is. A signed address goes on after the name, and others have it last. */
+function kindOf(uri: string): MediaItem['kind'] {
+  const [path] = uri.split(/[?#]/, 1);
+  const name = /\.\w+$/.test(path) ? path : uri;
+  if (/\.(mp4|mov|avi|webm|m4v)$/i.test(name)) return 'video';
+  return path.endsWith('/') ? 'image-set' : 'image';
 }
 
 /**
@@ -54,16 +64,22 @@ export interface ReconstructInput {
  *   - reverse-geocode via the Overture/Nominatim place layer.
  */
 export async function ingest(input: IngestInput, _jobs?: JobStore): Promise<IngestResult> {
-  // TODO: dispatch to worker; this stub echoes the inputs as bare MediaItems.
-  const media: MediaItem[] = input.sources.map((uri, i) => ({
-    id: `media_${Date.now()}_${i}`,
-    kind: uri.match(/\.(mp4|mov|avi)$/i) ? 'video' : uri.endsWith('/') ? 'image-set' : 'image',
-    uri,
-    location: input.hints?.defaultLocation
-      ? { lat: input.hints.defaultLocation.lat, lon: input.hints.defaultLocation.lon }
-      : undefined,
-    capturedAt: input.hints?.capturedAt
-  }));
+  // TODO: dispatch to worker; this stub knows of a file only what the caller says.
+  const { defaultLocation, capturedAt } = input.hints ?? {};
+  const media = input.sources.map((source): MediaItem => {
+    const given = typeof source === 'string' ? { uri: source } : source;
+    return {
+      id: `media_${crypto.randomUUID()}`,
+      kind: given.kind ?? kindOf(given.uri),
+      uri: given.uri,
+      thumbnailUri: given.thumbnailUri,
+      caption: given.caption,
+      capturedAt: given.capturedAt ?? capturedAt,
+      timeEstimated: given.timeEstimated,
+      location: given.location ?? (defaultLocation ? { lat: defaultLocation.lat, lon: defaultLocation.lon } : undefined),
+      sourceMemoryId: given.sourceMemoryId
+    };
+  });
   return { media };
 }
 
@@ -82,7 +98,7 @@ export async function ingest(input: IngestInput, _jobs?: JobStore): Promise<Inge
  *   splat-transform model.ply model.3dtiles               (KHR_gaussian_splatting)
  */
 export async function reconstruct(input: ReconstructInput, jobs: JobStore): Promise<Job> {
-  const job = await jobs.enqueue('reconstruct');
+  const job = await jobs.enqueue('reconstruct', input.storyId);
   // TODO: push to the worker queue. Worker calls back jobs.update(job.id, ...)
   // with progress and finally a Derived3d result. Here we only enqueue.
   await jobs.update(job.id, {

@@ -1,16 +1,18 @@
-import { civilTime } from '../model/civilTime.js';
-import { storyFraction, storyTimeAt } from '../model/storyClock.js';
+import { dayOnlyName } from '@companion-atlas/story';
+import { civilTime, inCalendar } from '../model/civilTime.js';
+import { byTime, storyFraction, storyTimeAt } from '../model/storyClock.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
+const YEAR = 365 * DAY;
 
-export type Stop = Pick<AtlasMemory, 'timeMs' | 'id' | 'title' | 'place' | 'dateText' | 'undated'>;
+export type Stop = Pick<AtlasMemory, 'timeMs' | 'id' | 'title' | 'place' | 'timeEstimated' | 'undated' | 'day'>;
 
 /** Chronological, including simultaneous memories. Some imported stories have
  * a narrower explicit playback range than their complete list of memories. */
 export function timeStops<T extends Stop>(memories: readonly T[], start: number, stop: number): T[] {
-  return memories.filter(m => m.timeMs >= start && m.timeMs <= stop).sort((a, b) => a.timeMs - b.timeMs);
+  return memories.filter(m => m.timeMs >= start && m.timeMs <= stop).sort(byTime);
 }
 
 export function stepTime(key: string, ms: number, start: number, stop: number): number | null {
@@ -74,33 +76,46 @@ export function groupStops(stops: readonly Stop[], start: number, stop: number, 
   return groups;
 }
 
-const utc = (format: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...format });
-const yearMonth = utc({ year: 'numeric', month: 'short' });
+const utc = (options: Intl.DateTimeFormatOptions) => {
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...options });
+  return (ms: number) => format.format(ms);
+};
+const yearOnly = (ms: number) => dayOnlyName({ ms, unit: 'year' });
+const yearMonth = (ms: number) => dayOnlyName({ ms, unit: 'month' });
 const monthDay = utc({ month: 'short', day: 'numeric' });
 const hourMinute = utc({ hour: 'numeric', minute: '2-digit' });
 const seconds = utc({ hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
 /** Sparse stories get labels at actual stops. A dense archive gets a regular
  * scale. Anchor both ends and keep empty space around the endpoint labels. */
-export function rulerLabels(stops: readonly Stop[], start: number, stop: number, width: number, beats?: readonly number[], zone?: string) {
+export function rulerLabels(
+  stops: readonly Stop[], start: number, stop: number, width: number, beats?: readonly number[], zone?: string, recorded = false,
+) {
   const span = stop - start;
   if (span <= 0 || !Number.isFinite(span)) return [];
-  // When no stop has a time of day, a short trip is still labelled by date.
-  const timeless = stops.some((m) => m.dateText) && stops.every((m) => m.dateText || m.undated);
-  const format = span > 400 * DAY ? yearMonth : span > 5 * DAY || timeless ? monthDay : span < 5 * MINUTE ? seconds : hourMinute;
-  const wall = (ms: number) => zone ? ms + civilTime(ms, zone).offset : ms;
-  const dateWithTime = !timeless && span <= 5 * DAY && Math.floor(wall(start) / DAY) !== Math.floor(wall(stop) / DAY);
+  // Many map files know the days and no hours. A recorded track always has hours.
+  const daysOnly = span > 5 * DAY || (!recorded && stops.length > 0 && stops.every(m => m.timeEstimated));
+  const format = span > 100 * YEAR ? yearOnly : span > 400 * DAY ? yearMonth
+    : daysOnly ? monthDay : span < 5 * MINUTE ? seconds : hourMinute;
+  // A day without an hour stands at one that is the same day in UTC.
+  const isDay = (ms: number) => stops.some(m => m.timeMs === ms && m.timeEstimated && m.day);
+  const wall = (ms: number) => inCalendar(ms) + (zone && !isDay(ms) ? civilTime(ms, zone).offset : 0);
+  const dateWithTime = !daysOnly && Math.floor(wall(start) / DAY) !== Math.floor(wall(stop) / DAY);
   const size = dateWithTime ? 136 : format === seconds ? 108 : 84;
-  const label = (ms: number) => (dateWithTime ? monthDay.format(wall(ms)) + ' · ' : '') + format.format(wall(ms));
+  const label = (ms: number) => !daysOnly && isDay(ms) ? monthDay(wall(ms))
+    : (dateWithTime ? monthDay(wall(ms)) + ' · ' : '') + format(wall(ms));
   const intervals = Math.max(1, Math.min(8, Math.floor(width / size) - 1));
   const candidates = stops.length && stops.length <= intervals + 1
     ? stops.map(m => m.timeMs)
     : Array.from({ length: intervals - 1 }, (_, i) => beats ? storyTimeAt(beats, (i + 1) / intervals) : start + span * (i + 1) / intervals);
   const first = label(start);
   const last = label(stop);
-  const marks = [{ fraction: 0, label: first + (format === hourMinute || format === seconds ? ' ' + (zone ? civilTime(start, zone).zoneLabel : 'UTC') : '') }];
-  if (width < size * 1.55 || last === first) return marks;
+  const bothEnds = width >= size * 1.55 && last !== first;
+  // Beside two labels the name of the time zone needs more room. The date next to the ruler has it too.
+  const zoneName = (format === hourMinute || format === seconds) && !isDay(start) && !(bothEnds && width < size * 2.05)
+    ? ' ' + (zone ? civilTime(start, zone).zoneLabel : 'UTC') : '';
+  const marks = [{ fraction: 0, label: first + zoneName }];
+  if (!bothEnds) return marks;
   for (const ms of candidates) {
     const fraction = beats ? storyFraction(beats, ms) : (ms - start) / span;
     const prev = marks[marks.length - 1];

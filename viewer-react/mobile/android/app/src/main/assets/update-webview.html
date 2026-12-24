@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Update needed | Companion Atlas</title>
+    <!-- MainActivity shows this when the phone's web view is too old to draw Atlas. It has to look
+         right in that old web view, so its styles are plain, it runs no script and it loads nothing. -->
+    <style>
+      body {
+        max-width: 28rem;
+        margin: 15vh auto 2rem;
+        padding: 0 1.5rem;
+        background: #041620;
+        color: #e8f2f4;
+        font-family: system-ui, Roboto, sans-serif;
+        line-height: 1.5;
+        text-align: center;
+      }
+      h1 {
+        margin: 1rem 0 0.5rem;
+        font-size: 1.5rem;
+        line-height: 1.25;
+      }
+      a {
+        display: block;
+        margin-top: 0.75rem;
+        padding: 0.65rem 1.25rem;
+        border-radius: 0.5rem;
+        background: #c5e8dc;
+        color: #041620;
+        font-weight: 600;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="96" height="96" viewBox="0 0 100 100" fill="none" stroke="#c5e8dc" aria-hidden="true">
+      <g transform="rotate(-26 50 50)">
+        <circle cx="50" cy="50" r="36" stroke-width="4.4" />
+        <ellipse cx="50" cy="50" rx="16" ry="36" stroke-width="4.4" />
+        <ellipse cx="50" cy="50" rx="48" ry="12" stroke-width="3" />
+        <circle cx="93" cy="45" r="6" fill="#c5e8dc" stroke="none" />
+      </g>
+    </svg>
+    <h1>Update Chrome and Android System WebView</h1>
+    <p>
+      Companion Atlas draws its globe with them, and the versions on this device are too old. Update both in the
+      Play Store, then open Atlas again.
+    </p>
+    <a href="https://play.google.com/store/apps/details?id=com.android.chrome">Update Chrome</a>
+    <a href="https://play.google.com/store/apps/details?id=com.google.android.webview">Update Android System WebView</a>
+  </body>
+</html>

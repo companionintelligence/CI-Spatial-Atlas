@@ -30,6 +30,27 @@ export type AuthoringMode = 'idle' | 'marker' | 'line' | 'polygon' | 'note' | 'm
 /** The modes that actually place geometry, in toolbar order. */
 export const DRAW_MODES: readonly AuthoringMode[] = ['marker', 'line', 'polygon', 'note'];
 
+const SHAPE_WORD: Record<string, string> = { marker: 'marker', note: 'note', line: 'line', polygon: 'area' };
+
+/** What people see for each kind of drawing: a polygon is an "area" everywhere. */
+export const shapeWord = (type?: string): string => (type && SHAPE_WORD[type]) || 'shape';
+
+/** A note's on-globe label is the pin's neighbourhood, not the place to read
+ *  the whole thing — an unbounded label crowds out everything drawn near it,
+ *  and a long one runs off past a dozen other pins. The full text is one
+ *  click away (see `NoteCard`, docked the same way a place or a memory is). */
+export const NOTE_LABEL_MAX_CHARS = 20;
+
+/** Chinese, Japanese and Korean letters, which are as wide as two of the others. */
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
+
+export function cropNoteLabel(text: string, most = NOTE_LABEL_MAX_CHARS): string {
+  const letters = [...text]; // An emoji takes two places in a text, and must not be cut in half.
+  let width = 0;
+  const end = letters.findIndex((letter) => (width += WIDE.test(letter) ? 2 : 1) > most);
+  return end < 0 ? text : `${letters.slice(0, end).join('').trimEnd()}…`;
+}
+
 /**
  * `measure` is a mode, and it is deliberately NOT in `DRAW_MODES`.
  *
@@ -62,6 +83,12 @@ export const MIN_VERTICES: Record<AuthoringMode, number> = {
   line: 2,
   polygon: 3,
   measure: 2,
+};
+
+/** "An area needs at least 3 points." */
+export const needsPoints = (mode: AuthoringMode): string => {
+  const min = MIN_VERTICES[mode];
+  return `${mode === 'polygon' ? 'An' : 'A'} ${shapeWord(mode)} needs at least ${min} point${min === 1 ? '' : 's'}.`;
 };
 
 /**
@@ -266,14 +293,14 @@ export function snapshot(draft: DraftState): DraftSnapshot {
  */
 export function warningFor(mode: AuthoringMode, vertices: GeoPath): string | null {
   if (mode === 'polygon' && vertices.length >= 4 && ringSelfIntersects(vertices)) {
-    return 'This outline crosses itself — the fill will not render.';
+    return 'This outline crosses itself, so the fill will not show.';
   }
   // Different consequence, so a different sentence. Nothing renders wrong when a
   // measured ring crosses itself; there is simply no area to report, and saying
   // "the fill will not render" would point at a fill the measure tool does not
   // have.
   if (mode === 'measure' && vertices.length >= 4 && ringSelfIntersects(vertices)) {
-    return 'This outline crosses itself — there is no area to report.';
+    return 'This outline crosses itself, so there is no area to report.';
   }
   if (mode === 'line' && vertices.length >= 4 && pathSelfIntersects(vertices)) {
     // Legal, and often intentional (a loop walk). Said once, not refused.
@@ -346,7 +373,7 @@ export function finishDraft(draft: DraftState, opts: FinishOptions): DraftResult
     return {
       ok: false,
       reason: 'measure',
-      message: 'A measurement is a reading, not story content — it is never saved as an item.',
+      message: 'A measurement is a reading, not story content. It is never saved as an item.',
     };
   }
 
@@ -359,7 +386,7 @@ export function finishDraft(draft: DraftState, opts: FinishOptions): DraftResult
     return {
       ok: false,
       reason: 'too-few-vertices',
-      message: `A ${mode} needs at least ${min} point${min === 1 ? '' : 's'}.`,
+      message: needsPoints(mode),
     };
   }
 
@@ -369,7 +396,7 @@ export function finishDraft(draft: DraftState, opts: FinishOptions): DraftResult
     ...(opts.title ? { title: opts.title } : {}),
     ...(opts.description ? { description: opts.description } : {}),
     ...(opts.time ? { time: opts.time } : {}),
-    source: { kind: 'manual' as const },
+    source: { kind: 'manual' as const, drawnAt: new Date().toISOString() },
   };
 
   switch (mode) {

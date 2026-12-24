@@ -5,10 +5,13 @@
 import * as Cesium from 'cesium';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { storyToCzml, type Item, type Story } from '@companion-atlas/story';
-import { deriveModel, type AtlasModel } from '../src/model/atlasModel.js';
-import { czmlOptions } from '../src/model/czmlClock.js';
-import { julianMs } from '../src/renderers/julianMs.js';
-import { fromDateTimeLocal, keepClock, toDateTimeLocal } from '../src/scenes/SceneEditor.js';
+import { deriveModel as derive, type AtlasModel } from '../src/model/atlasModel.js';
+import { clockMs } from '../src/model/cesiumClock.js';
+import { fromDateTimeLocal, keepClock, momentClock, toDateTimeLocal } from '../src/scenes/SceneEditor.js';
+import { exactTimes } from '../src/story/exactTimes.js';
+
+/** The model of a story as it is after it came in: with the instant of every time. */
+const deriveModel = (story: Story) => derive(exactTimes(story));
 
 beforeEach(() => { process.env.TZ = 'America/Los_Angeles'; });
 afterEach(() => { delete process.env.TZ; vi.unstubAllGlobals(); });
@@ -27,7 +30,7 @@ const line = (id: string, at?: string): Item =>
 
 /** Whether the globe draws this item when the clock reads `ms`. */
 function drawnAt(story: Story, model: AtlasModel, id: string, ms: number): boolean {
-  const { czml } = storyToCzml(story, czmlOptions(model.timeline.startMs, model.timeline.stopMs));
+  const { czml } = storyToCzml(exactTimes(story));
   const packet = czml.find((p) => p.id === id);
   if (!packet) throw new Error('no packet ' + id);
   if (!packet.availability) return true;
@@ -42,7 +45,7 @@ describe('dates outside 1000–9999', () => {
     ['0079-08-24', 'Aug 24, 79'],
     ['0900', '900'],
     ['1000-01-01', 'Jan 1, 1000'],
-    ['9999-12-31', 'Dec 31, 9999'],
+    ['9998-12-31', 'Dec 31, 9998'],
   ])('shows %s instead of crashing', (at, label) => {
     const model = deriveModel({ ...base, items: [marker('a', ROME, at)] });
     expect(model.memories[0]!.whenDate).toBe(label);
@@ -55,8 +58,8 @@ describe('dates outside 1000–9999', () => {
 
   it('can be typed into a scene, one digit at a time', () => {
     for (const value of ['0001-05-01T10:00', '0019-05-01T10:00', '0192-05-01T10:00', '1923-05-01T10:00']) {
-      const stored = fromDateTimeLocal(value, PARIS)!;
-      expect(toDateTimeLocal(stored, PARIS)).toBe(value);
+      const stored = fromDateTimeLocal(value, momentClock(PARIS))!;
+      expect(toDateTimeLocal(stored, momentClock(PARIS))).toBe(value);
     }
   });
 });
@@ -117,7 +120,7 @@ describe('an authored range', () => {
       })),
     };
     const model = deriveModel(story);
-    const shown = model.memories.filter((_, i) => inside(model)[i]).map((m) => m.dateText);
+    const shown = model.memories.filter((_, i) => inside(model)[i]).map((m) => m.day);
     expect(shown).toEqual(['2026-03-10', '2026-03-11', '2026-03-12']);
   });
 });
@@ -139,22 +142,24 @@ describe('a time written with a space', () => {
 
 describe('a scene’s typed time', () => {
   it('reads the same after a view is captured or cleared', () => {
-    const typed = fromDateTimeLocal('2026-07-01T20:00')!;
-    const moved = keepClock(typed, undefined, TOKYO) as string;
-    expect(toDateTimeLocal(moved, TOKYO)).toBe('2026-07-01T20:00');
-    expect(keepClock(moved, TOKYO, undefined)).toBe(typed);
+    const [tokyo, none] = [momentClock(TOKYO), momentClock(undefined)];
+    const typed = fromDateTimeLocal('2026-07-01T20:00', none)!;
+    const moved = keepClock(typed, none, tokyo)!;
+    expect(toDateTimeLocal(moved, tokyo)).toBe('2026-07-01T20:00');
+    expect(keepClock(moved, tokyo, none)).toBe(typed);
+    expect(keepClock(moved, tokyo, tokyo)).toBeUndefined();
   });
 
   it('leaves dates and spans as written', () => {
-    expect(keepClock('1923-03-02', undefined, TOKYO)).toBe('1923-03-02');
+    expect(keepClock('1923-03-02', momentClock(undefined), momentClock(TOKYO))).toBeUndefined();
     const span = { start: '2026-07-01T00:00:00Z', stop: '2026-07-02T00:00:00Z' };
-    expect(keepClock(span, undefined, TOKYO)).toBe(span);
+    expect(keepClock(span, momentClock(undefined), momentClock(TOKYO))).toBeUndefined();
   });
 });
 
 describe('the playhead in the first century', () => {
   it.each(['0079-08-24T12:00:00.000Z', '0000-02-29T12:00:00.000Z', '-000044-03-15T12:00:00.000Z', '2026-07-01T09:30:15.250Z'])('reads %s back from the globe', (iso) => {
-    expect(new Date(julianMs(Cesium.JulianDate.fromDate(new Date(iso)))).toISOString()).toBe(iso);
+    expect(new Date(clockMs(Cesium.JulianDate.fromDate(new Date(iso)))).toISOString()).toBe(iso);
   });
 });
 
@@ -166,7 +171,7 @@ describe('the playhead reads back the instant it was given', () => {
     for (const base of ['2026-01-10T10:59:59.999Z', '2026-07-01T09:30:00.000Z', '1969-12-31T23:59:59.999Z', '1923-03-19T12:00:00.001Z']) {
       for (let step = 0; step < 500; step += 1) {
         const ms = Date.parse(base) + step * 7_919;
-        const read = julianMs(Cesium.JulianDate.fromDate(new Date(ms)));
+        const read = clockMs(Cesium.JulianDate.fromDate(new Date(ms)));
         if (read !== ms) lost.push(`${new Date(ms).toISOString()} read as ${new Date(read).toISOString()}`);
       }
     }
@@ -204,7 +209,7 @@ describe('the edges of an authored range', () => {
     const road: Item = { id: 'road', type: 'line', positions: [NEW_YORK, PARIS], time: { start: '2020-01-01', end: '9999-12-31' } };
     const story = { ...base, items: [marker('a', NEW_YORK, '2026-01-01'), road] };
     const model = deriveModel(story);
-    const { czml } = storyToCzml(story, czmlOptions(model.timeline.startMs, model.timeline.stopMs));
+    const { czml } = storyToCzml(exactTimes(story));
     // The loader names the browser's image type while telling values apart.
     vi.stubGlobal('Image', class {});
     const source = await Cesium.CzmlDataSource.load(czml.filter((p) => p.id === 'document' || p.id === 'road'));

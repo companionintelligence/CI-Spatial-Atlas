@@ -11,6 +11,7 @@ import {
   finishDraft,
   isDrawingMode,
   isMeasureMode,
+  needsPoints,
   setHover,
   setMode as setDraftMode,
   snapshot,
@@ -53,7 +54,7 @@ import {
   type HistorySummary,
 } from './history.js';
 import { DRAFT_VERTEX_PREFIX, MOVE_HANDLE_ID, VERTEX_PREFIX, parsePickedId } from './ids.js';
-import { pickEntityId, pickEntityPosition, pickGlobePoint } from './pick.js';
+import { pickEntityPosition, pickGlobePoint, pressedEntity, screenPlace } from './pick.js';
 import {
   applyStyle,
   DEFAULT_STYLE,
@@ -64,7 +65,7 @@ import {
 import {
   findItem,
   moveItem,
-  nextItemId,
+  newItemId,
   removeItem,
   setVertex,
   upsertItem,
@@ -89,7 +90,7 @@ import {
  *   - the `ScreenSpaceEventHandler` (a leaked one survives a React remount and
  *     silently double-handles every click — two vertices per click, and no
  *     error anywhere to explain it),
- *   - the window `keydown` / `pointerup` / `pointercancel` listeners,
+ *   - the window `keydown` / `pointerdown` / `pointerup` / `pointercancel` listeners,
  *   - the `CustomDataSource` and every entity in it,
  *   - the viewer's own `LEFT_DOUBLE_CLICK` action, restored to the function
  *     Cesium installed,
@@ -128,6 +129,8 @@ export interface AuthoringControllerOptions {
   onChange?: (items: Item[], change: AuthoringChange) => void;
   /** Fired when the user picks something on the globe, or clears the pick. */
   onSelect?: (selection: AuthoringSelection | null) => void;
+  /** Fired when the user picks a finished note while the tools are off. That selects nothing. */
+  onReadNote?: (note: Item & { type: 'note' }) => void;
   /** Fired as the draft changes, for the toolbar's vertex count and warning. */
   onDraft?: (draft: DraftSnapshot) => void;
   /** Fired when the retained measurement is taken, replaced or cleared. Never
@@ -143,7 +146,7 @@ export interface AuthoringControllerOptions {
   measureMode?: MeasureMode;
   /** Seed style for the first shape. */
   style?: Partial<AuthoringStyle>;
-  /** Id prefix for new items — `draw-polygon-1` by default. */
+  /** Id prefix for new items: `draw` by default, as in `draw-polygon-3f9a2c01`. */
   idPrefix?: string;
   /** Extra ids new shapes must not collide with (the loaded story's). */
   reservedIds?: () => Iterable<string>;
@@ -218,6 +221,11 @@ export interface AuthoringController {
    * place the two diverge. Read `getMeasurement()` for the result.
    */
   finish(opts?: { allowSelfIntersecting?: boolean }): Item | null;
+  /**
+   * The panel is about to close: place the shape in progress if it is complete. False when it was
+   * refused, so that the panel stays for the reason in `draft.warning`. Asked again, it lets go.
+   */
+  settle(): boolean;
   /**
    * Stage a vertex without a click — how the address box places a pin.
    *
@@ -320,7 +328,7 @@ export function createAuthoringController(
   }
 
   const {
-    onChange, onSelect, onDraft, onMeasure, onHistory,
+    onChange, onSelect, onReadNote, onDraft, onMeasure, onHistory,
     idPrefix = 'draw', renderItems = true,
   } = options;
 
@@ -354,7 +362,8 @@ export function createAuthoringController(
   let lastVertexWindow: Cesium.Cartesian2 | null = null;
   /** An in-progress drag of a handle. */
   let drag:
-    | { kind: 'vertex'; index: number }
+    /** `beside` is the way from the press to the point. A finger does not hit it exactly. */
+    | { kind: 'vertex'; index: number; beside: Cesium.Cartesian2 }
     | { kind: 'move'; last: GeoPoint }
     | null = null;
   /** The camera-controller flags a drag switches off, so they can be put back
@@ -584,7 +593,7 @@ export function createAuthoringController(
     }
     const type = mode === 'note' ? 'note' : mode === 'marker' ? 'marker' : mode;
     const result = finishDraft(draft, {
-      id: nextItemId(type as Item['type'], reservedIds(), idPrefix),
+      id: newItemId(type as Item['type'], reservedIds(), idPrefix),
       style,
       text: noteText,
       title: placeLabel.trim() || undefined,
@@ -641,9 +650,11 @@ export function createAuthoringController(
     return result.item;
   };
 
+  /** The shape that `settle` kept the panel open for. */
+  let refusedVertices: DraftState['vertices'] | null = null;
+
   const finishFailureMessage = (d: DraftState): string => {
-    const need = d.mode === 'polygon' ? 3 : d.mode === 'line' ? 2 : 1;
-    return `A ${d.mode} needs at least ${need} point${need === 1 ? '' : 's'} — ${d.vertices.length} placed.`;
+    return `${needsPoints(d.mode)} You have placed ${d.vertices.length}.`;
   };
 
   /**
@@ -700,13 +711,19 @@ export function createAuthoringController(
   // -------------------------------------------------------------------------
 
   handler.setInputAction((e: { position: Cesium.Cartesian2 }) => {
+    if (!destroyed && !enabled && !viewer.isDestroyed()) {
+      // The globe shows only the start of a note, so one can be opened without the tools too.
+      const target = parsePickedId(pressedEntity(viewer, e.position)?.id);
+      const item = target?.kind === 'item' ? findItem(items, target.id) : null;
+      if (item?.type === 'note') onReadNote?.(item);
+    }
     if (inert()) return;
 
     if (!isDrawingMode(draft.mode)) {
       // Idle: a click is a selection. Every layer's entity ids are prefixed, so
       // one pick answers "was that a drawn shape, a memory pin, a place, or
       // nothing at all".
-      const rawId = pickEntityId(viewer, e.position);
+      const rawId = pressedEntity(viewer, e.position)?.id;
       // The prefix tells us which layer owns the hit. The fallback covers the
       // `renderItems: false` wiring, where a drawn shape is rendered by the
       // story's CZML data source under its BARE item id — without it, clicking
@@ -758,7 +775,7 @@ export function createAuthoringController(
     // does. Drop it — see DOUBLE_CLICK_PIXELS.
     if (withinDoubleClick(lastVertexWindow, e.position)) return;
 
-    // "Click points": the vertex comes from whatever pin is under the cursor,
+    // "Pins": the vertex comes from whatever pin is under the cursor,
     // not from the terrain beneath it — see `measure.ts`. A click that misses
     // every pin does nothing rather than quietly falling back to a terrain
     // point, which would make the mode toggle meaningless: the very next
@@ -804,7 +821,8 @@ export function createAuthoringController(
     if (inert()) return;
 
     if (drag) {
-      const hit = pickGlobePoint(viewer, e.endPosition);
+      const hit = pickGlobePoint(viewer, drag.kind === 'move'
+        ? e.endPosition : Cesium.Cartesian2.add(e.endPosition, drag.beside, new Cesium.Cartesian2()));
       if (!hit || selection?.kind !== 'item') return;
       const item = findItem(items, selection.id);
       if (!item) return;
@@ -833,11 +851,16 @@ export function createAuthoringController(
   handler.setInputAction((e: { position: Cesium.Cartesian2 }) => {
     if (inert() || isDrawingMode(draft.mode)) return;
     if (selection?.kind !== 'item') return;
-    const target = parsePickedId(pickEntityId(viewer, e.position));
-    if (!target) return;
+    const handle = pressedEntity(viewer, e.position);
+    const target = parsePickedId(handle?.id);
+    if (!handle || !target) return;
 
     if (target.kind === 'vertex') {
-      drag = { kind: 'vertex', index: target.index };
+      const beside = screenPlace(viewer, handle, new Cesium.Cartesian2());
+      drag = {
+        kind: 'vertex', index: target.index,
+        beside: beside ? Cesium.Cartesian2.subtract(beside, e.position, beside) : new Cesium.Cartesian2(),
+      };
     } else if (target.kind === 'move') {
       const hit = pickGlobePoint(viewer, e.position);
       if (!hit) return;
@@ -915,6 +938,17 @@ export function createAuthoringController(
   // Keyboard
   // -------------------------------------------------------------------------
 
+  /** What the app opens over the map, and the view without controls. Each hears Escape itself. Cesium's box of credits is always in the page. */
+  const OPEN_PANELS = '.atlas-app.is-quiet, .atlas-inspector, dialog[open], [role="dialog"]:not(.cesium-credit-lightbox), .atlas-more[open], .atlas-share, .atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-journal';
+  /** What Enter presses. */
+  const PRESSABLE = 'button, a[href], summary, select, [role="button"]';
+
+  /** The button or link that was clicked last. */
+  let clicked: Element | null = null;
+  const onAnyPointerDown = (event: PointerEvent): void => {
+    clicked = event.target instanceof Element ? event.target.closest(PRESSABLE) : null;
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
     // `inert()` is the "only while the authoring surface is armed" gate: a
     // disarmed controller must not eat the app's Ctrl+Z, and `typingInFormField`
@@ -935,6 +969,8 @@ export function createAuthoringController(
     }
 
     if (event.key === 'Escape') {
+      // What is open closes first. The points of a shape do not come back.
+      if (event.defaultPrevented || document.querySelector(OPEN_PANELS)) return;
       if (isDrawingMode(draft.mode) && draft.vertices.length > 0) {
         draft = cancelDraft(draft);
         lastVertexWindow = null;
@@ -957,6 +993,9 @@ export function createAuthoringController(
 
     if (event.key === 'Enter') {
       if (!isDrawingMode(draft.mode)) return;
+      // A click on "Undo point" or on a color leaves the focus there, and Enter still means the shape.
+      const on = event.target instanceof Element ? event.target.closest(PRESSABLE) : null;
+      if (on && on !== clicked) return;
       event.preventDefault();
       commit();
       return;
@@ -981,6 +1020,7 @@ export function createAuthoringController(
   };
 
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('pointerdown', onAnyPointerDown, true);
 
   // -------------------------------------------------------------------------
   // Public surface
@@ -1040,6 +1080,15 @@ export function createAuthoringController(
     getMode: () => draft.mode,
 
     finish: (opts) => commit(opts),
+
+    settle() {
+      if (destroyed || isMeasureMode(draft.mode) || !canFinish(draft)) return true;
+      const { mode, vertices } = draft;
+      // A note without text is no reason to stay.
+      if (commit() || mode === 'note' || vertices === refusedVertices) return true;
+      refusedVertices = vertices;
+      return false;
+    },
 
     setPlaceLabel(label) { placeLabel = label; },
     getPlaceLabel: () => placeLabel,
@@ -1151,7 +1200,14 @@ export function createAuthoringController(
     },
     getStyle: () => ({ ...style }),
 
-    setNoteText(text) { noteText = text; },
+    setNoteText(text) {
+      noteText = text;
+      // "A note needs some text." is no longer true.
+      if (draft.mode === 'note' && draft.warning && text.trim()) {
+        draft = { ...draft, warning: null };
+        emitDraft();
+      }
+    },
     getNoteText: () => noteText,
 
     setItems(next) {
@@ -1253,6 +1309,7 @@ export function createAuthoringController(
       if (destroyed) return;
       destroyed = true;
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onAnyPointerDown, true);
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
       // `handler.destroy()` removes its own canvas listeners. Calling it on an

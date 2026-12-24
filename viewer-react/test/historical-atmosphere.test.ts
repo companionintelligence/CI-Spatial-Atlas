@@ -3,7 +3,7 @@ import { weatherScenePreset } from '../src/renderers/historicalAtmosphere.js';
 import type { MemoryWeather } from '../src/memory/weather.js';
 
 const weather = (code: number, extras: Partial<MemoryWeather> = {}): MemoryWeather => ({
-  tempC: 12, code, label: 'Test', source: 'open-meteo-reanalysis', ...extras,
+  tempC: 12, code, label: 'Test', source: 'meteostat', ...extras,
 });
 
 describe('weatherScenePreset', () => {
@@ -17,10 +17,10 @@ describe('weatherScenePreset', () => {
     expect(clear?.precipitation).toEqual({ kind: 'none', intensity: 0 });
     expect(clear?.sky.brightnessShift).toBe(0);
     expect(clear?.sunlightMultiplier).toBe(1);
-    expect(clear?.fog.visualDensityMultiplier).toBe(1);
+    expect(clear?.haze).toBe(1);
   });
 
-  it('darkens an overcast rainy sky gently without touching tile-culling density', () => {
+  it('darkens an overcast rainy sky gently', () => {
     const rainy = weatherScenePreset(weather(61, {
       cloudCoverPct: 90, precipitationMm: 4, windSpeedKmh: 22,
     }));
@@ -28,9 +28,12 @@ describe('weatherScenePreset', () => {
     expect(rainy?.precipitation).toEqual({ kind: 'rain', intensity: 0.5 });
     expect(rainy?.sky.brightnessShift).toBeGreaterThan(-0.15);
     expect(rainy?.sunlightMultiplier).toBeGreaterThan(0.5);
-    expect(rainy?.fog.visualDensityMultiplier).toBeLessThan(1.2);
+    expect(rainy?.haze).toBe(1);
     expect(rainy?.windSpeedKmh).toBe(22);
-    expect(rainy?.fog).not.toHaveProperty('density');
+  });
+
+  it.each([45, 48])('lays a haze over the land for fog (code %i)', (code) => {
+    expect(weatherScenePreset(weather(code))?.haze).toBeGreaterThan(1);
   });
 
   it('infers cloud and snow from WMO code when optional archive fields are missing', () => {

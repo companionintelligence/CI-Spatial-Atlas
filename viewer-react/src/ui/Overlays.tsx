@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
-import { pinVisible } from '../renderers/pinVisibility.js';
+import { pinVisible, viewChanges } from '../renderers/pinVisibility.js';
+import { cardLabel, cardPlace, GAP, isCompact, type Box } from './cardPlace.js';
+import { boxOf } from './mapRooms.js';
 import { PinIcon, ImagesIcon, ClockIcon } from './icons.js';
-import { mediaThumb, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
+import { mediaThumb, whenLine, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
 
 export function StatsRibbon({ stats }: { stats: AtlasModel['stats'] }) {
   const cells = [
@@ -62,11 +64,17 @@ export function PlaceChip({ memory, searchedPlace, overview = false }: {
  * Cesium and hide when the globe rotates them out of view, so what you see is
  * the data's geography rather than a fixed decorative arrangement.
  */
-export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
+export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, buttons, notice }: {
   memories: AtlasMemory[];
   hoveredId?: string | null;
   onSelect: (m: AtlasMemory) => void;
   viewer?: Cesium.Viewer | null;
+  /** The journey's title and the buttons for a place, which no card may slip under. The buttons belong to the
+   *  map's bar: on a phone they float over the globe, above it. */
+  title?: HTMLElement | null;
+  buttons?: HTMLElement | null;
+  /** What Atlas says about the map, such as that the satellite picture is unavailable. */
+  notice?: HTMLElement | null;
 }) {
   const [placed, setPlaced] = useState<{ m: AtlasMemory; x: number; y: number; below: boolean }[]>([]);
   // `memories` is a fresh array on every render, so it must not be an effect
@@ -80,29 +88,41 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
     if (!viewer || viewer.isDestroyed()) { setPlaced([]); return; }
     const scene = viewer.scene;
 
-    const view = new Cesium.Matrix4(), lens = new Cesium.Matrix4();
+    const viewChanged = viewChanges(scene);
     const anchors = new WeakMap<AtlasMemory, Cesium.Cartesian3>();
     let seen: AtlasMemory[] | null = null;
-    let mode: Cesium.SceneMode | undefined, lastWidth = 0, lastHeight = 0;
+
+    // Read when one of them or the globe changes size, or the bars below move, because measuring in
+    // every frame costs a layout.
+    const parts = [title, buttons, notice, buttons?.closest('.atlas-app')?.querySelector('.atlas-projection')].filter((part) => part != null);
+    let boxes: Box[] = [];
+    let floor: number | undefined;
+    const measure = () => {
+      // Cards keep a distance from each other, but may touch these: small phones have no room to spare.
+      boxes = parts.map((part) => {
+        const { left, right, top, bottom } = boxOf(part, scene.canvas);
+        return { left: left + GAP, right: right - GAP, top: top + GAP, bottom: bottom - GAP };
+      });
+      const bar = buttons?.parentElement;
+      floor = bar ? boxOf(bar, scene.canvas).top : undefined;
+      // Another place to keep clear of moves the cards of a still view as well.
+      seen = null;
+      project();
+    };
+    const measured = new ResizeObserver(measure);
+    // The heights of the time bar and of the map's credit are written on the app.
+    const moved = new MutationObserver(measure);
 
     const project = () => {
       if (viewer.isDestroyed()) return;
-      const { camera } = scene;
-      const projection = camera.frustum.projectionMatrix;
       // This runs after every frame. A still view cannot move a card.
-      if (seen === memoriesRef.current && mode === scene.mode && mode !== Cesium.SceneMode.MORPHING &&
-        lastWidth === scene.canvas.clientWidth && lastHeight === scene.canvas.clientHeight &&
-        Cesium.Matrix4.equals(view, camera.viewMatrix) && Cesium.Matrix4.equals(lens, projection)) return;
+      if (!viewChanged() && seen === memoriesRef.current) return;
       seen = memoriesRef.current;
-      mode = scene.mode;
-      Cesium.Matrix4.clone(camera.viewMatrix, view);
-      Cesium.Matrix4.clone(projection, lens);
       const next: { m: AtlasMemory; x: number; y: number; below: boolean }[] = [];
-      const width = lastWidth = scene.canvas.clientWidth;
-      const height = lastHeight = scene.canvas.clientHeight;
-      const compact = width <= 760 || height <= 590;
-      const cardW = compact ? 74 : 106;
-      const cardH = compact ? 74 : 102;
+      const taken = [...boxes];
+      const width = scene.canvas.clientWidth;
+      const height = scene.canvas.clientHeight;
+      const most = isCompact(width, height) ? 3 : 6;
       for (const m of seen) {
         if (m.lat == null || m.lon == null) continue;
         let carto = anchors.get(m);
@@ -110,25 +130,11 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
         if (!pinVisible(scene, carto)) continue;
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, carto);
         if (!win || win.x < 0 || win.x > width || win.y < 0 || win.y > height) continue;
-
-        // Compare final label rectangles. High-latitude labels flip below
-        // the pin, so a pin-to-pin test misses overlaps on short screens.
-        let below = win.y < (compact ? 238 : 214);
-        const centreY = (y: number, flip: boolean) => y + (flip ? 1 : -1) * (cardH / 2 + 14);
-
-        const centreX = (x: number) => Math.max(cardW/2 + 6, Math.min(x, width - cardW/2 - 6));
-        const fits = (flip: boolean) => {
-          const cy = centreY(win.y, flip);
-          return cy - cardH / 2 >= (compact ? 66 : 79) && cy + cardH / 2 <= height - (compact ? 176 : 120) &&
-            !next.some(p => Math.abs(centreX(p.x) - centreX(win.x)) < cardW + 6 &&
-              Math.abs(centreY(p.y, p.below) - cy) < cardH + 6);
-        };
-        if (!fits(below)) {
-          if (below || !fits(true)) continue;
-          below = true;
-        }
-        next.push({ m, x: win.x, y: win.y, below });
-        if (next.length >= (compact ? 3 : 6)) break;
+        const place = cardPlace(win, width, height, taken, floor);
+        if (!place) continue;
+        taken.push(place.box);
+        next.push({ m, x: win.x, y: win.y, below: place.below });
+        if (next.length >= most) break;
       }
       // Only commit when something actually moved. Setting state unconditionally
       // every frame re-renders the overlay continuously even with a still camera.
@@ -142,9 +148,12 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
     };
 
     project();
+    if (parts.length) for (const part of [...parts, scene.canvas]) measured.observe(part);
+    const app = buttons?.closest('.atlas-app');
+    if (app) moved.observe(app, { attributes: true, attributeFilter: ['style'] });
     const remove = scene.postRender.addEventListener(project);
-    return () => { remove(); };
-  }, [viewer]);
+    return () => { remove(); measured.disconnect(); moved.disconnect(); };
+  }, [viewer, title, buttons, notice]);
 
   if (!viewer) return null;
   return (
@@ -157,14 +166,14 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer }: {
             className={`geo-print${below ? ' is-below' : ''}${m.id === hoveredId ? ' hover' : ''}`}
             onClick={() => onSelect(m)}
             style={{ left: x, top: y }}
-            aria-label={`${m.place || m.title}, ${m.whenDate} ${m.whenTime}`}
+            aria-label={[m.title, m.place, whenLine(m).replace(' · ', ' ')].filter(Boolean).join(', ')}
           >
             <span className="print-paper" style={{
               left: `clamp(calc(var(--paper-w) / 2 + 6px - ${x}px), 0px, calc(100vw - ${x}px - var(--paper-w) / 2 - 6px))`,
               rotate: `${[-5, 4, -3][i % 3]}deg`,
             }}>
               {thumb && <img src={thumb} referrerPolicy="no-referrer" alt="" onError={e => { e.currentTarget.hidden = true; }}/>}
-              <span>{m.place?.split(',')[0] || m.title}</span>
+              <span>{cardLabel(m, memories)}</span>
             </span>
           </button>
         );

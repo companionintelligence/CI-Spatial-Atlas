@@ -50,9 +50,28 @@ describe('queryLocatedMedia', () => {
     expect(sent.variables.first).toBe(50);
   });
 
+  it('names a signed file of a Memory by the path that serves it', async () => {
+    const signed = '/companion/00000000-0000-4000-8000-000000000001?X-Amz-Expires=300&X-Amz-Signature=s1';
+    const fetchImpl = mockFetch({ data: { search: { edges: [{ node: {
+      __typename: 'EventType', id: 'evt_1', locationCoordinates: { type: 'Point', coordinates: [-9.1366, 38.7077] },
+      previewUrl: signed, mediaUrl: signed, mediaContentType: 'image/jpeg',
+    } }] } } });
+    const [photo] = await queryLocatedMedia({ endpoint, fetchImpl });
+    expect(photo!.uri).toBe(`http://localhost:3030/static${signed}`);
+    expect(photo!.thumbnailUri).toBe(photo!.uri);
+  });
+
   it('throws on a GraphQL error payload', async () => {
     const cfg: CiMemoryClientConfig = { endpoint, fetchImpl: mockFetch({ errors: [{ message: 'boom' }] }) };
     await expect(queryLocatedMedia(cfg)).rejects.toThrow(/boom/);
+  });
+
+  it('says that Memory did not answer when it cannot be reached, or is something else', async () => {
+    const unreachable = vi.fn(async () => { throw new TypeError('fetch failed'); });
+    const page = vi.fn(async () => new Response('<!doctype html>'));
+    for (const fetchImpl of [unreachable, page]) {
+      await expect(queryLocatedMedia({ endpoint, fetchImpl })).rejects.toThrow('Companion Memory did not answer.');
+    }
   });
 
   it('throws on a non-2xx response', async () => {
@@ -62,8 +81,8 @@ describe('queryLocatedMedia', () => {
 });
 
 describe('saveStoryMemory', () => {
-  it('sends a createEvent mutation built from the story', async () => {
-    const fetchImpl = mockFetch({ data: { createEvent: { id: 'evt_saved', title: 'T', startTime: 'x' } } });
+  it('sends a createEvent mutation built from the story, and writes the rest of it to that event', async () => {
+    const fetchImpl = mockFetch({ data: { createEvent: { id: 'evt_saved', title: 'T' }, updateEvent: { id: 'evt_saved' } } });
     const story = loadStory({
       schema: 'companion.atlas/story@1',
       id: 'story-x',
@@ -76,12 +95,14 @@ describe('saveStoryMemory', () => {
     const res = await saveStoryMemory({ endpoint, token: 't', fetchImpl }, story, 'https://atlas/?story=story-x');
     expect(res?.id).toBe('evt_saved');
 
-    const init = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as { body: string };
-    const sent = JSON.parse(init.body);
+    const [sent, update] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls
+      .map(([, init]) => JSON.parse((init as { body: string }).body));
     expect(sent.query).toContain('createEvent');
     expect(sent.variables.input.sourceSystem).toBe('companion-atlas');
     expect(sent.variables.input.sourceId).toBe('story-x');
-    expect(sent.variables.input.sharingLevel).toBe('household');
+    expect(sent.variables.input.sharingLevel).toBe('private');
     expect(sent.variables.input.locationCoordinates).toEqual({ type: 'Point', coordinates: [2, 1] });
+    expect(update.query).toContain('updateEvent');
+    expect(update.variables.input).toEqual({ id: 'evt_saved', metadata: sent.variables.input.metadata });
   });
 });

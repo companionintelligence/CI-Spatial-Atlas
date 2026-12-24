@@ -1,5 +1,7 @@
 import type { AtlasMemory } from './atlasModel.js';
+import { wallClock } from './civilTime.js';
 import type { GeoPlace } from '../memory/geocode.js';
+import type { FilePlace } from '../story/filePlaces.js';
 
 /** Search the same terms in the journal and the map. Keep names in their original script. */
 export function terms(value: string): string[] {
@@ -7,12 +9,19 @@ export function terms(value: string): string[] {
     .replace(/ß/g, 'ss').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 
+const holds = (texts: (string | undefined)[], words: string[]): boolean => {
+  const text = terms(texts.join(' ')).join(' ');
+  return words.every(word => text.includes(word));
+};
+
 export function matchesMemory(m: AtlasMemory, words: string[]): boolean {
   if (!words.length) return true;
-  const day = m.undated || !Number.isFinite(m.timeMs) ? '' : m.dateText ?? new Date(m.timeMs).toISOString().slice(0, 10);
-  const text = terms([m.title, m.place, m.narrative, m.whenDate, day, m.category, m.tags?.join(' ')].join(' ')).join(' ');
-  return words.every(word => text.includes(word));
+  const day = m.day ?? (!m.undated && Number.isFinite(m.timeMs) ? wallClock(m.timeMs).stamp.split('T')[0] : '');
+  return holds([m.title, m.place, m.narrative, m.whenDate, day, m.category, m.tags?.join(' ')], words);
 }
+
+export const matchesPlace = (p: FilePlace, words: string[]): boolean =>
+  !words.length || holds([p.name, p.description, p.item.placeName, p.item.category, p.item.tags?.join(' ')], words);
 
 /** A pasted map position should never leave the browser for geocoding. */
 export function coordinatePlace(query: string): GeoPlace | null {

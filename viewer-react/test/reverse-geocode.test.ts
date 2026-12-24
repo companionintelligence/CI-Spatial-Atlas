@@ -66,6 +66,15 @@ describe('the request each provider actually wants', () => {
     expect(u.searchParams.get('lat')).toBeNull();
   });
 
+  it('sends a place about eleven metres wide, to every provider', async () => {
+    const calls = stub({ features: [] });
+    for (const provider of ['photon', 'nominatim', 'pelias'] as const) await reverseGeocode(64.14661234, -21.94264321, { provider });
+    for (const url of calls) {
+      const p = new URL(url).searchParams;
+      expect([p.get('lat') ?? p.get('point.lat'), p.get('lon') ?? p.get('point.lon')]).toEqual(['64.1466', '-21.9426']);
+    }
+  });
+
   it('derives the reverse endpoint from a configured search endpoint', async () => {
     const calls = stub(PHOTON);
     await reverseGeocode(1, 2, { provider: 'photon', endpoint: 'https://photon.example.org/api' });
@@ -96,14 +105,11 @@ describe('no address is an answer, not a failure', () => {
     expect(await reverseGeocode(0, -30, { provider: 'photon' })).toBeNull();
   });
 
-  it('returns null on a non-ok response rather than throwing', async () => {
+  it('throws when the lookup did not work, so that it can be tried again', async () => {
     stub({}, false);
-    expect(await reverseGeocode(1, 2, { provider: 'photon' })).toBeNull();
-  });
-
-  it('returns null when the network throws', async () => {
+    await expect(reverseGeocode(1, 2, { provider: 'photon' })).rejects.toThrow();
     globalThis.fetch = vi.fn(async () => { throw new Error('offline'); }) as unknown as typeof fetch;
-    expect(await reverseGeocode(1, 2, { provider: 'photon' })).toBeNull();
+    await expect(reverseGeocode(1, 2, { provider: 'photon' })).rejects.toThrow('offline');
   });
 
   it('refuses an impossible coordinate without asking anyone', async () => {

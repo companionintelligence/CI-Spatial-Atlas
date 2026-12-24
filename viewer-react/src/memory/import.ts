@@ -34,16 +34,18 @@
  *   were the most recent ones, i.e. the ones a person would notice last.
  */
 import {
+  instantMs,
   loadStory,
   memoryToStory,
+  PLACE_EVENT,
   readGeoJsonPoint,
   STORY_SCHEMA_ID,
-  type GeoPoint,
-  type Item,
+  Item,
   type MediaItem,
   type Place,
   type Story,
 } from '@companion-atlas/story';
+import { exactTimes } from '../story/exactTimes.js';
 import { MAX_PAGE_SIZE, fetchPlaces, memoryGraphQL, memoryOrigin, type MemorySource } from './client.js';
 
 // ---------------------------------------------------------------------------
@@ -53,9 +55,10 @@ import { MAX_PAGE_SIZE, fetchPlaces, memoryGraphQL, memoryOrigin, type MemorySou
 /**
  * The `EventType` selection. Deliberately identical to `LOCATED_MEDIA_QUERY`'s
  * in `@companion-atlas/story` (that field list is the one verified against a
- * live CI-Server); this module needs its own query only because it varies two
- * things that query hardcodes — `hasLocation` (an `atlas-story` event with no
- * located entity carries no coordinates and would be filtered out) and the
+ * live CI-Server), but for `eventType`: Atlas's own rows are told apart by
+ * `sourceSystem` here. This module needs its own query only because it varies
+ * two things that query hardcodes — `hasLocation` (an `atlas-story` event with
+ * no located entity carries no coordinates and would be filtered out) and the
  * optional `metadata` field.
  */
 const EVENT_FIELDS = `
@@ -384,8 +387,8 @@ async function searchPhase(
       if (!UNKNOWN_FIELD.test(msg)) throw e; // a real failure — don't mask it as a capability gap
       metadataCapability.set(key, false);
       warnings.push(
-        'This Companion Memory does not expose `EventType.metadata`; ' +
-        'stories previously saved from Atlas will import as plain pins.',
+        'This Companion Memory does not give Atlas the metadata of its events, ' +
+        'so stories you saved from Atlas come back as plain pins.',
       );
     }
   }
@@ -433,7 +436,7 @@ function readMetadata(raw: unknown): Record<string, unknown> | undefined {
  *
  * They must not go through the generic media/marker mapping: an `atlas-story`
  * event would land on the globe as an anonymous pin at its anchor coordinate,
- * and an `atlas-media` event would lose its image entirely (CI-Server's
+ * and an `atlas-media` or `atlas-place` event would lose its image or shape (CI-Server's
  * `createEvent` has no media fields, so the URL lives in `metadata`). The
  * saved-story pass reconstructs both from their metadata instead.
  */
@@ -462,9 +465,10 @@ function placesFromEvents(edges: unknown[], known: Set<string>): Place[] {
     cur.kind ??= node.location?.placeKind ?? undefined;
     cur.visits += 1;
     const p = readGeoJsonPoint(node.locationCoordinates);
-    if (p) { cur.lat += p.lat; cur.lon += p.lon; cur.n += 1; }
+    // On the side of the date line where the others are.
+    if (p) { cur.lat += p.lat; cur.lon += p.lon + 360 * Math.round((cur.lon / (cur.n || 1) - p.lon) / 360); cur.n += 1; }
     const t = node.startTime ?? undefined;
-    if (t && node.timeSource !== 'ingest') {
+    if (t && node.timeSource !== 'ingest' && !Number.isNaN(instantMs(t))) {
       if (!cur.first || t < cur.first) cur.first = t;
       if (!cur.last || t > cur.last) cur.last = t;
     }
@@ -475,7 +479,7 @@ function placesFromEvents(edges: unknown[], known: Set<string>): Place[] {
     name: v.name,
     placeKind: v.kind as Place['placeKind'],
     latitude: v.n ? v.lat / v.n : undefined,
-    longitude: v.n ? v.lon / v.n : undefined,
+    longitude: v.n ? v.lon / v.n - 360 * Math.round(v.lon / v.n / 360) : undefined,
     visitStats: { visitCount: v.visits, firstVisitAt: v.first, lastVisitAt: v.last },
   }));
 }
@@ -512,14 +516,10 @@ function enrichMedia(media: MediaItem[], byMemoryId: Map<string, EventNode>): Me
   });
 }
 
-/** Reconstruct the canonical `Item` an `atlas-media` export parked in metadata. */
+/** The canonical `Item` that an `atlas-media` export parked in metadata. Throws where it is damaged. */
 function itemFromAtlasMedia(node: EventNode): Item | undefined {
-  const meta = readMetadata(node.metadata);
-  const raw = meta?.item;
-  if (!raw || typeof raw !== 'object') return undefined;
-  const item = raw as Item & { position?: GeoPoint };
-  if (!item.id || !item.type) return undefined;
-  return item;
+  const raw = readMetadata(node.metadata)?.item;
+  return raw ? Item.parse(raw) : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -593,7 +593,7 @@ export async function importFromMemory(
       places = await fetchPlaces({ ...src, first });
     } catch (e) {
       if (ctl.signal?.aborted) return aborted(title, places, warnings);
-      warnings.push(`Places unavailable (${scrub(e, src)}). Pins fall back to per-event labels.`);
+      warnings.push(`Places unavailable (${scrub(e, src)}). Each pin keeps its own label.`);
     }
     report('places')({ page: 1, loaded: places.length, done: true });
   }
@@ -625,7 +625,7 @@ export async function importFromMemory(
   pages += result.pages;
   if (result.truncated) {
     warnings.push(
-      `Stopped after ${result.edges.length} memories — narrow the time range or bounding box to import the rest.`,
+      `Stopped after ${result.edges.length} memories. Narrow the time range or the area to import the rest.`,
     );
   }
 
@@ -644,12 +644,14 @@ export async function importFromMemory(
   // callers that only want the archive.
   const stories: Story[] = [];
   const authored: Item[] = [];
+  /** What Atlas saved and this version of it cannot read. */
+  const unread: string[] = [];
   if (opts.includeSavedStories !== false && result.hasMetadata) {
     try {
       const saved = await searchPhase(
         src,
         // `hasLocation: null` — an unlocated story is still the author's story.
-        { ...filters, hasLocation: null, eventTypes: ['atlas-story', 'atlas-media'] },
+        { ...filters, hasLocation: null, eventTypes: ['atlas-story', 'atlas-media', PLACE_EVENT] },
         ctl,
         report('stories'),
         warnings,
@@ -661,7 +663,7 @@ export async function importFromMemory(
         const meta = readMetadata(node.metadata);
         if (meta?.story) {
           try {
-            stories.push(loadStory(meta.story));
+            stories.push(exactTimes(loadStory(meta.story)));
           } catch (e) {
             // A story document written by a newer Atlas than this viewer. Say so
             // once; don't fail an import of 900 good memories over one row.
@@ -675,14 +677,23 @@ export async function importFromMemory(
             }
           }
         } else {
-          const item = itemFromAtlasMedia(node);
-          if (item) authored.push(item);
+          try {
+            const item = itemFromAtlasMedia(node);
+            if (item) authored.push(item);
+          } catch {
+            // One bad thing must not keep all the others from arriving.
+            unread.push(`“${node.title || node.id}”`);
+          }
         }
       }
     } catch (e) {
       if (ctl.signal?.aborted) return aborted(title, places, warnings);
       // Everything real already imported; saved stories are the bonus.
       warnings.push(`Couldn't read saved Atlas stories (${scrub(e, src)}).`);
+    }
+    if (unread.length) {
+      const more = unread.length > 3 ? ` and ${unread.length - 3} more` : '';
+      warnings.push(`This version of Atlas can’t read ${unread.slice(0, 3).join(', ')}${more}.`);
     }
   }
 
@@ -718,9 +729,10 @@ export async function importFromMemory(
   // and not three layers away in a Cesium entity.
   let story: Story;
   try {
-    story = loadStory({ ...base, media, items });
+    // `base` knows only the dates of the archive, and what Atlas saved can have others.
+    story = exactTimes(loadStory({ ...base, timeline: undefined, media, items }));
   } catch (e) {
-    warnings.push(`Kept the unenriched import (${scrub(e, src)}).`);
+    warnings.push(`Some place names and photo details are missing (${scrub(e, src)}).`);
     story = base;
   }
 
@@ -753,7 +765,7 @@ function aborted(title: string, places: Place[], warnings: string[]): MemoryImpo
     placeOfMemory: new Map(),
     stats: { media: 0, markers: 0, places: places.length, stories: 0, pages: 0, truncated: false },
     warnings,
-    error: 'Import cancelled.',
+    error: 'Import canceled.',
   };
 }
 

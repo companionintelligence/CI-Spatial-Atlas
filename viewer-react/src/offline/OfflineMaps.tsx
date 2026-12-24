@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { centerSurface } from '../renderers/rooftop.js';
 import { DownloadIcon, TrashIcon } from '../ui/icons.js';
 import { changeMap, readMaps, type MapPack } from './maps.js';
+import { ownPageHref } from '../native/publicHref.js';
 import './offline.css';
 
 export interface OfflineProps {
@@ -117,6 +118,6 @@ export function OfflineMaps({ viewer, active, select, back }: OfflineProps & { b
           onClick={() => void saveOrDelete(pack)}><TrashIcon /></button>}
       </div>)}
     </>}
-    <p>Saved areas use <a href="/map-credits.html" target="_blank" rel="noreferrer">Mapterhorn imagery</a>. Buildings, Street View and live layers require an online map.</p>
+    <p>Saved areas use <a href={ownPageHref('/map-credits.html#saved-areas')} target="_blank" rel="noreferrer">Mapterhorn imagery</a>. Buildings, Street View and live layers require an online map.</p>
   </section>;
 }

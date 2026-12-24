@@ -1,0 +1,7 @@
+globe
+map viewer
+kml
+gpx
+geojson
+timeline
+travel journal

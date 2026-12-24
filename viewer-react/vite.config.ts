@@ -1,8 +1,9 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import cesium from 'vite-plugin-cesium';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cesiumOnDemand, controllerModels, hoverForPointers, licenceNotices, withoutHeadsetEmulator } from './scripts/build-plugins.js';
 import { assertPwa } from './scripts/check-pwa.mjs';
 import { contentSecurityPolicy } from './scripts/content-security-policy.mjs';
 
@@ -11,6 +12,7 @@ import { contentSecurityPolicy } from './scripts/content-security-policy.mjs';
 // default `node_modules/cesium/Build/Cesium` path then misses the runtime assets.
 const require = createRequire(import.meta.url);
 const cesiumDir = path.dirname(require.resolve('cesium/package.json'));
+const { version } = require('./package.json') as { version: string };
 // vite-plugin-cesium uses cesiumBuildRootPath for dev-serve and cesiumBuildPath
 // for the production asset copy — both must point at the resolved Cesium.
 const cesiumBuildRootPath = path.join(cesiumDir, 'Build');
@@ -19,8 +21,8 @@ const cesiumBuildPath = path.join(cesiumDir, 'Build', 'Cesium');
 // Resium/Cesium + React. `vite-plugin-cesium` copies Cesium's static assets and
 // sets CESIUM_BASE_URL; `@vitejs/plugin-react` enables JSX/Fast Refresh.
 // Dev-only proxy to Companion Memory (CI-Server). Point it at a running server
-// with VITE_DEV_MEMORY_PROXY (e.g. http://localhost:8642/api), then load Atlas
-// with `?memory=/memory` so requests go to this origin and Vite forwards them.
+// with VITE_DEV_MEMORY_PROXY (e.g. http://localhost:8642), then load Atlas with
+// `?memory=/memory/api` so requests go to this origin and Vite forwards them.
 //
 // Why a proxy rather than calling CI-Server directly: CI-Server's
 // CORS_ALLOWED_ORIGINS defaults to empty, so a cross-origin browser call from
@@ -37,6 +39,19 @@ const devAllowedHosts = (process.env.VITE_DEV_ALLOWED_HOSTS ?? '')
   .split(',')
   .map((host) => host.trim())
   .filter(Boolean);
+
+/** The two pages of this build: Atlas, and Atlas in VR (src/renderers/xr/headsetMain.tsx). */
+const page = (file: string) => fileURLToPath(new URL(file, import.meta.url));
+const PAGES = { index: page('index.html'), headset: page('headset/index.html') };
+
+/**
+ * One stylesheet for the map and the headset's flat page, in the order its rules were written for:
+ * the base, each component, then clarity.css. Split by view, the order would follow the split.
+ * What /headset/ needs stays out of it: the design tokens, and the styles beside its code.
+ */
+const stylesheet = (id: string) =>
+  // The last "src" of the address: the repository can lie in a folder of that name.
+  /\/src\/(?!theme\/theme\.css|renderers\/xr\/|.*\/src\/).+\.css$/.test(id) ? 'styles' : undefined;
 
 /**
  * The build inlines every `VITE_*` value into the JavaScript it writes, and that file is public:
@@ -93,8 +108,24 @@ export default defineConfig(({ command, mode }) => {
   if (command === 'build') refuseBundledMemoryCredentials(mode);
 
   return {
+    // Shown in About Atlas.
+    define: { __ATLAS_VERSION__: JSON.stringify(version) },
+    css: { postcss: { plugins: [hoverForPointers()] } },
+    // The oldest browsers the code works in. The phone apps ask for the same (mobile/README.md).
+    build: {
+      target: ['safari16.4', 'chrome111', 'firefox121', 'edge111'],
+      rollupOptions: { input: PAGES, output: { manualChunks: stylesheet } },
+    },
     // pwaCheck() stays last so it checks the output after every other plugin has had its say.
-    plugins: [react(), cesium({ cesiumBuildRootPath, cesiumBuildPath }), contentSecurityPolicy(), pwaCheck()],
+    plugins: [
+      react(),
+      cesiumOnDemand({ cesiumBuildRootPath, cesiumBuildPath }),
+      withoutHeadsetEmulator(),
+      controllerModels(),
+      licenceNotices(),
+      contentSecurityPolicy(),
+      pwaCheck(),
+    ],
     server: {
       host: '127.0.0.1',
       port: Number(process.env.PORT) || 4174,

@@ -13,9 +13,8 @@
 > in the root lockfile and fetched from GitHub Packages. Set `NODE_AUTH_TOKEN`
 > to a token with package read access, then run `npm ci` and `npm run build`.
 >
-> This is still a pre-release build: a physical-device matrix, screen-reader
-> audit, performance budget, and a Portal sign-in that works end to end (it
-> needs the Portal to list `companion-atlas`) remain open. The embedded Memory
+> This is still a pre-release build: a physical-device matrix, a screen-reader
+> audit and a performance budget remain open. The embedded Memory
 > sign-in (`src/memory/auth.ts`) is a recovery path for a connected CI-Server. The
 > Portal sign-in (`src/auth/portalReturn.ts`, on `src/auth/portal.ts`) is off unless
 > the build sets `VITE_OIDC_*`. See [`../docs/DISCOVERY.md`](../docs/DISCOVERY.md).
@@ -43,14 +42,19 @@
   document packet drives the Cesium `Clock`, which `src/ui/TimeMachine.tsx`
   scrubs and `AtlasApp` mirrors into React state — 4D scrubbing is live, not
   intended.
+- `src/main.tsx` — chooses the view and loads only that one. `src/mapApp.tsx` is the
+  map with everything that needs Cesium, and `src/cesiumRuntime.ts` loads Cesium for it.
+- `headset/index.html`, `src/renderers/xr/headsetMain.tsx` — `/headset/`, the page that
+  opens in VR by itself. `quest/` has the settings of the Quest app that wraps it, and
+  `scripts/patch-quest-twa.mjs` corrects what Meta's tool writes.
 - `src/renderers/XRStoryScene.tsx` — R3F `<Canvas><XR>` globe rendering
   `storyEntities(story)` as pins; ports CI-Earth-2's working WebXR path.
-- `src/renderers/rendererForDevice.ts` — `immersive-vr` support check → renderer.
+- `src/renderers/rendererForDevice.ts` — asks for `immersive-vr`, leaves out phones and
+  tablets → renderer.
   The decision itself is `src/renderers/rendererChoice.ts` (pure, unit-tested):
   `?view=ar` with `immersive-ar` support enters the same XR root in AR, and the
   flat top bar's "View in AR" control reloads with it (`src/renderers/useViewInAR.ts`).
-- `src/AtlasApp.tsx` — loads the story, switches renderer, owns the shell state,
-  and shares the story with both renderers.
+- `src/AtlasApp.tsx` — loads the story for the map and owns the shell state.
 - `src/memory/auth.ts` — obtains a short-lived CI-Server bearer after the
   in-viewer sign-in flow and keeps it scoped to the browser tab and Memory URL.
 - `src/auth/portalReturn.ts` — the Companion sign-in through the Portal: starts it from the
@@ -62,7 +66,8 @@
   unavailable stories and provides sign-in/retry recovery.
 - `src/pwa/registerServiceWorker.ts`, `public/sw.js`, `public/manifest.webmanifest`,
   `public/offline/` — installable-app support: a manifest, and a service worker that
-  caches nothing but its own offline page (see "Install as a web app" in the root README).
+  caches nothing but its own offline pages (see "Install as a web app" in the root README).
+- `scripts/build-plugins.ts` — the build steps of `vite.config.ts` that are more than a line.
 
 ## Open work
 
@@ -80,5 +85,5 @@ From [`../docs/CONSOLIDATION.md`](../docs/CONSOLIDATION.md):
    locked camera and clock, masked dynamic regions, tolerant
    `maxDiffPixelRatio`). `tests/viewer.capture.ts` is the harness to build on.
 3. Verify the published viewer and API images against the Hub install contract.
-4. Register Portal's public `companion-atlas` client, so the Portal sign-in in
-   `src/auth/portalReturn.ts` can complete (see `docs/INTEGRATION.md` §2, §7).
+4. Try the Portal sign-in and the approval with a real account, end to end. The Portal
+   knows both of Atlas's clients (see `docs/INTEGRATION.md` §2, §7).

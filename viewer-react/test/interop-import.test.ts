@@ -8,10 +8,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { detectFormat } from '../src/interop/detectFormat.js';
-import { importText, safeIdPrefix } from '../src/interop/importFile.js';
-import { withImported, summarise } from '../src/interop/useImported.js';
+import { importFiles, importText, safeIdPrefix } from '../src/interop/importFile.js';
+import { resolveImportedStory, withImported, summarise } from '../src/interop/useImported.js';
 import { fileStem } from '../src/interop/exportFile.js';
-import type { Item, Story } from '@companion-atlas/story';
+import { deriveModel } from '../src/model/atlasModel.js';
+import { storyToCzml, storyToKml, type Item, type Story } from '@companion-atlas/story';
 
 const KML = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Trip</name>
@@ -41,6 +42,7 @@ describe('detectFormat', () => {
   it('reads KML from its root element, not its extension', () => {
     expect(detectFormat('trip.txt', KML)).toBe('kml');
     expect(detectFormat('trip.kml', KML)).toBe('kml');
+    expect(detectFormat('trip.kml', '<?xml version="1.0"?><ns0:kml xmlns:ns0="http://www.opengis.net/kml/2.2">')).toBe('kml');
   });
 
   it('reads GPX by its root element even when the extension is misleading', () => {
@@ -60,7 +62,7 @@ describe('detectFormat', () => {
 
   it('catches a KMZ by its zip magic even when named .kml', () => {
     const zipHead = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
-    expect(detectFormat('tour.kml', 'PKgarbage', zipHead)).toBe('kmz');
+    expect(detectFormat('tour.kml', 'PK\x03\x04garbage', zipHead)).toBe('kmz');
   });
 
   it('does not claim arbitrary XML is KML', () => {
@@ -87,15 +89,7 @@ describe('importText', () => {
     expect(result.error).toBeUndefined();
     expect(result.format).toBe('gpx');
     expect(result.items.map((item) => item.type)).toEqual(['marker', 'track']);
-    expect(result.items[1]?.id).toBe('my-route_trk_0_seg_0');
-  });
-
-  it('reports KMZ as an error naming the fix, not as a crash', () => {
-    const zipHead = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
-    const r = importText('tour.kmz', 'PK', zipHead);
-    expect(r.items).toEqual([]);
-    expect(r.error).toMatch(/KMZ/i);
-    expect(r.error).toMatch(/doc\.kml/i);
+    expect(result.items[1]?.id).toMatch(/^my-route_trk_0_seg_0-\w+$/);
   });
 
   it('returns malformed JSON as a value, never a throw', () => {
@@ -104,12 +98,106 @@ describe('importText', () => {
     expect(r.error).toBeTruthy();
   });
 
-  it('gives each file its own id prefix so two imports cannot collide', () => {
-    const a = importText('day-one.kml', KML);
-    const b = importText('day-two.kml', KML);
+  it.each([['day-one.kml', 'day-two.kml'], ['京都.kml', '大阪.kml']])('gives %s and %s their own ids so two imports cannot collide', (first, second) => {
+    const a = importText(first, KML);
+    const b = importText(second, KML);
     const overlap = a.items.filter((x) => b.items.some((y) => y.id === x.id));
     expect(overlap).toEqual([]);
   });
+
+  it('says that a story is from a newer Atlas, and that other JSON is no map', () => {
+    const story = { schema: 'companion.atlas/story@1', id: 's', title: 'S', items: [], scenes: [] };
+    expect(importText('trip.json', JSON.stringify({ ...story, schema: 'companion.atlas/story@2' })))
+      .toMatchObject({ items: [], error: expect.stringContaining('from a newer version of Atlas') });
+    // Also where the version comes after more than Atlas reads to tell what a file is.
+    expect(importText('trip.json', JSON.stringify({ note: 'x'.repeat(5000), ...story, schema: 'companion.atlas/story@12' })).error)
+      .toContain('newer version');
+    for (const text of ['{}', '[]', '{"name":"atlas","version":"1.0.0","type":"module"}', '{"schema":"else"}']) {
+      expect([text, importText('package.json', text).error]).toEqual([text, expect.stringContaining('Not a KML')]);
+    }
+    expect(importText('trip.json', JSON.stringify(story)).error).toBeUndefined();
+    expect(importText('empty.geojson', '{"type":"FeatureCollection","features":[]}').error).toBeUndefined();
+  });
+
+  it('names what is not on the globe in a story, as with latitude and longitude swapped', () => {
+    const story = (more: object) => importText('trip.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 's', title: 'S', scenes: [], ...more })).error;
+    const market = { id: 'a', type: 'marker', title: 'Fish market' };
+    expect(story({ items: [{ ...market, position: { lat: 139.7, lon: 35.7 } }] })).toMatch(/^“Fish market” is not on the globe: latitude 139.7, longitude 35.7\./);
+    expect(story({ items: [{ id: 'way', type: 'line', positions: [{ lat: 1, lon: 2 }, { lat: 100, lon: 2 }] }] })).toContain('“way” is not on the globe');
+    expect(story({ media: [{ id: 'm', kind: 'image', uri: 'https://example.test/a.jpg', caption: 'Harbor', location: { lat: 1, lon: 5000 } }] })).toContain('longitude 5000');
+    for (const camera of [{ lat: 140, lon: 10, height: 900 }, { location: { lat: 140, lon: 10 } }]) {
+      expect(story({ scenes: [{ id: 's1', title: 'Arrival', camera }] })).toContain('“Arrival” is not on the globe');
+    }
+    // One more turn around the Earth is still a place.
+    expect(story({ items: [{ ...market, position: { lat: 35.7, lon: 139.7 - 360 } }], scenes: [{ id: 's1' }] })).toBeUndefined();
+  });
+
+  it('gives a file opened again the ids it had', () => {
+    expect(importText('trip.kml', KML)).toEqual(importText('trip.kml', KML));
+  });
+});
+
+describe('importFiles', () => {
+  const gpx = (encoding: string) => `<?xml version="1.0" encoding="${encoding}"?><gpx><wpt lat="48.1" lon="11.6"><name>Café München</name></wpt></gpx>`;
+  const kml = `<?xml version='1.0' encoding='windows-1252'?>
+<kml><Placemark><name>Café München</name><Point><coordinates>11.6,48.1</coordinates></Point></Placemark></kml>`;
+  const geojson = '{"type":"Feature","properties":{"name":"Café München"},"geometry":{"type":"Point","coordinates":[11.6,48.1]}}';
+
+  it.each<[string, Buffer]>([
+    ['iso-8859-1.gpx', Buffer.from(gpx('ISO-8859-1'), 'latin1')],
+    ['utf-16.gpx', Buffer.from(`\ufeff${gpx('UTF-16')}`, 'utf16le')],
+    ['windows-1252.kml', Buffer.from(kml, 'latin1')],
+    ['not-named.geojson', Buffer.from(geojson, 'latin1')],
+    ['utf-8.geojson', Buffer.from(`\ufeff${geojson}`)],
+  ])('reads the letters of %s', async (name, bytes) => {
+    const { files: [file] } = await importFiles([new File([new Uint8Array(bytes)], name)]);
+    expect([file!.error, file!.items.map((item) => item.title)]).toEqual([undefined, ['Café München']]);
+    // The text is what stays on the device, and what is read at the next start.
+    expect(importText(name, file!.text!)).toEqual({ ...file, text: undefined });
+  });
+
+  it('says what to do with a file that is not in degrees, and opens the others', async () => {
+    const metres = GEOJSON.replace(/-2[12](\.\d+)?,6[45](\.\d+)?/g, '691607.9,5334760.4');
+    const { files, items } = await importFiles([new File([metres], 'utm.geojson'), new File([KML], 'trip.kml')]);
+    expect(files.map((file) => file.error)).toEqual([expect.stringMatching(/WGS 84/), undefined]);
+    expect(items).toHaveLength(2);
+  });
+});
+
+describe('files on the map', () => {
+  const sample = { schema: 'companion.atlas/story@1', id: 'atlas-sample', title: 'Sample', items: [], scenes: [] } as unknown as Story;
+  const gpx = (title: string) => GPX.replace('<trk>', `<trk><name>${title}</name>`);
+  const kml = (title: string) => `<kml><Document><Placemark id="1"><name>${title}</name><Point><coordinates>10,50</coordinates></Point></Placemark></Document></kml>`;
+  const geojson = (title: string) => JSON.stringify({
+    type: 'Feature', id: 'stop', properties: { name: title }, geometry: { type: 'Point', coordinates: [10, 50] },
+  });
+
+  it.each([
+    ['2026-12-20.gpx', '2026-12-21.gpx', gpx],
+    ['京都.gpx', '大阪.gpx', gpx],
+    ['Прага.gpx', 'Вена.gpx', gpx],
+    ['Morning_Run.gpx', 'Morning_Run.gpx', gpx],
+    ['day-one.kml', 'day-two.kml', kml],
+    ['stops.geojson', 'stops.geojson', geojson],
+  ])('shows %s and %s, here and in the export', (first, second, write) => {
+    const files = [importText(first, write('first')), importText(second, write('second'))];
+    const { baseStory } = resolveImportedStory(sample, true, files);
+    const titles = (all: (string | undefined)[]) => all.filter((title) => title === 'first' || title === 'second');
+    expect(titles(baseStory!.items!.map((item) => item.title))).toEqual(['first', 'second']);
+    const placemarks = [...storyToKml(baseStory!).matchAll(/<Placemark id="([^"]*)">\s*<name>([^<]*)</g)];
+    expect(titles(placemarks.map(([, , title]) => title))).toEqual(['first', 'second']);
+    for (const [, id] of placemarks) expect(id).toMatch(/^[A-Za-z_][A-Za-z0-9._-]*$/);
+  });
+
+  it('shows a track of 36 hours, a point for each second', () => {
+    const start = Date.parse('2026-05-01T06:00:00Z');
+    const points = Array.from({ length: 130_000 }, (_, i) =>
+      `<trkpt lat="46" lon="8"><time>${new Date(start + i * 1000).toISOString()}</time></trkpt>`);
+    const file = importText('tour.gpx', `<gpx><trk><trkseg>${points.join('')}</trkseg></trk></gpx>`);
+    const { baseStory } = resolveImportedStory(sample, true, [file]);
+    expect(() => deriveModel(baseStory!)).not.toThrow();
+    expect(storyToCzml(baseStory!).czml.map((packet) => packet.id)).toContain(file.items[0]!.id);
+  }, 60_000);
 });
 
 describe('safeIdPrefix', () => {
@@ -159,6 +247,10 @@ describe('summarise', () => {
 describe('fileStem', () => {
   it('makes a filesystem-safe name and never an empty one', () => {
     expect(fileStem('Reykjavík: Day One!', 'x')).toBe('reykjavik-day-one');
+    expect(fileStem('Market → Harbor · May 1–3, 2024', 'x')).toBe('market-harbor-may-1-3-2024');
+    expect(fileStem('東京の旅 — がんばれ', 'x')).toBe('東京の旅-がんばれ');
+    expect(fileStem(' ../../etc/passwd ', 'x')).toBe('etcpasswd');
+    expect(fileStem(`${'a'.repeat(59)} b`, 'x')).toBe('a'.repeat(59));
     expect(fileStem('///', 'atlas-story')).toBe('atlas-story');
     expect(fileStem(undefined, 'atlas-story')).toBe('atlas-story');
   });

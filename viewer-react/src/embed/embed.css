@@ -136,7 +136,7 @@
   border: 1px solid var(--atlas-line);
 }
 .share-size:hover { color: var(--atlas-fg); border-color: var(--atlas-line-2); }
-.share-size.active { color: var(--atlas-ink); background: linear-gradient(135deg, var(--atlas-teal), var(--atlas-aqua-light)); border-color: transparent; }
+.share-size.active { color: var(--atlas-ink); background: var(--atlas-amber); border-color: transparent; }
 .share-size:focus-visible, .share-close:focus-visible, .share-dim input:focus-visible {
   outline: 2px solid var(--atlas-aqua-light); outline-offset: 2px;
 }

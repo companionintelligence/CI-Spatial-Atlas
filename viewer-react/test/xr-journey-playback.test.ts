@@ -4,7 +4,7 @@ import { deriveModel } from '../src/model/atlasModel.js';
 import { advanceStoryTime, storyFraction } from '../src/model/storyClock.js';
 import { estimatedPosition } from '../src/story/travelDisplay.js';
 import {
-  journeyButtons, journeyFrame, locatedStops, openingMoment, playbackFor, playbackLabel, stepStop,
+  aimForLeg, journeyButtons, journeyFrame, journeyRoute, legIndex, locatedStops, openingMoment, playbackFor, playbackLabel, stepStop, streetButtons,
 } from '../src/renderers/xr/journeyPlayback.js';
 import { journeyHeight, storyPaths } from '../src/renderers/xr/pathData.js';
 
@@ -25,6 +25,25 @@ describe('scrapbook and Memory playback in XR', () => {
     expect(openingMoment(memories, timeline, t)).toEqual({ id: 'sb-b', timeMs: t });
     expect(openingMoment(memories, timeline, null)).toEqual({ id: 'sb-c', timeMs: 71 * MIN });
     expect(openingMoment(memories, timeline, -1)).toEqual({ id: 'sb-a', timeMs: 0 });
+  });
+
+  it('opens at a place that its story\'s own clock leaves out', () => {
+    const { memories } = model;
+    const short = { startMs: 0, stopMs: 11 * MIN };
+    expect(openingMoment(memories, short, 71 * MIN)).toEqual({ id: 'sb-c', timeMs: 71 * MIN });
+    // Any other moment after the end is the end.
+    expect(openingMoment(memories, short, 70 * MIN)).toEqual({ id: 'sb-b', timeMs: 11 * MIN });
+  });
+
+  it('goes from dated stop to dated stop, not to the one without a date that comes last', () => {
+    const entries = [a, b, c, stop('someday', -43, 0, { undated: true })];
+    const mixed = buildScrapbookStory(entries);
+    const { memories } = deriveModel(mixed);
+    const stops = locatedStops(memories);
+    expect(stops.at(-1)?.id).toBe('sb-someday');
+    expect(journeyRoute(stops, playbackFor(mixed, memories, false)!.times).map((m) => m.id)).toEqual(['sb-a', 'sb-b', 'sb-c']);
+    // It would shrink a walk through one city to a dot on the whole globe.
+    expect(journeyFrame(stops)).toEqual(journeyFrame(locatedStops(model.memories)));
   });
 
   it('gives a walk and a train the same playback duration without distorting the estimates', () => {
@@ -84,6 +103,42 @@ describe('scrapbook and Memory playback in XR', () => {
     expect(frame.radius).toBeLessThan(120);
     expect(Number.isFinite(journeyFrame([memories[0]]).radius)).toBe(true);
   });
+
+  describe('around the Earth, which has no side that shows all of it', () => {
+    const at = (lat: number, lon: number) => ({ lat, lon });
+    const [sanFrancisco, newYork, london, tokyo, sydney, madrid, wellington] =
+      [at(37.8, -122.4), at(40.7, -74), at(51.5, -0.1), at(35.7, 139.7), at(-33.9, 151.2), at(40.4, -3.7), at(-41.3, 174.8)];
+
+    it('begins with its first way in the middle, and not above the average of all places', () => {
+      const world = deriveModel(buildScrapbookStory([sanFrancisco, newYork, london, tokyo, sydney].map((place, i) => stop(`w${i}`, 0, i * 600, place)))).memories;
+      const frame = journeyFrame(world, sanFrancisco, newYork);
+      expect(frame.radius).toBe(0.45);
+      expect(frame.lon).toBeGreaterThan(-105);
+      expect(frame.lon).toBeLessThan(-95);
+      // One in a part of the world stays as it was.
+      const europe = world.slice(1, 3);
+      expect(journeyFrame(europe, newYork, london)).toEqual(journeyFrame(europe));
+    });
+
+    it('turns the globe only for a way that leaves the side one sees', () => {
+      expect(aimForLeg(sanFrancisco, sanFrancisco, newYork)).toBeNull();
+      const south = aimForLeg(tokyo, tokyo, sydney)!;
+      expect(south.lat).toBeCloseTo(0.9, 0);
+      expect(south.lon).toBeCloseTo(145.5, 0);
+      // Then both ends are in view, so it does not turn again.
+      expect(aimForLeg(south, tokyo, sydney)).toBeNull();
+      // Almost opposite each other.
+      const far = aimForLeg(madrid, madrid, wellington)!;
+      expect([far.lat, far.lon]).toEqual([expect.closeTo(wellington.lat), expect.closeTo(wellington.lon)]);
+    });
+
+    it('knows the way at each moment', () => {
+      const times = [0, 10, 40, 41];
+      expect([-5, 0, 9, 10, 39, 40, 41, 99].map((ms) => legIndex(times, ms))).toEqual([0, 0, 0, 1, 1, 2, 2, 2]);
+      const many = Array.from({ length: 3000 }, (_, i) => i * 7_777_777);
+      expect(many.slice(0, -1).filter((ms, i) => legIndex(many, ms) !== i)).toEqual([]);
+    });
+  });
 });
 
 describe('Quest controller bindings', () => {
@@ -103,5 +158,24 @@ describe('Quest controller bindings', () => {
     for (const side of ['left', 'right'] as const) {
       expect(journeyButtons([pad(side, 4)], true).recenter).toBe(true);
     }
+  });
+
+  // Chrome on Android XR reports a closed fist as the button that is A or X on a controller.
+  it('does not take a closed fist for a button', () => {
+    const fist = { ...pad('right', 4), hand: new Map() };
+    expect(journeyButtons([fist], true)).toEqual({ recenter: false, play: false, comfort: false, direction: 0 });
+    const closed = { handedness: 'right' as const, hand: new Map(), gamepad: { buttons: Array.from({ length: 6 }, () => ({ pressed: true, value: 1 })) } };
+    expect(streetButtons([closed])).toEqual({ close: false, step: 0, turn: 0 });
+  });
+
+  it('walks a street with B, Y and the stick, turns with the stick and leaves with A or X', () => {
+    const street = (handedness: XRHandedness, pressed: number | null, axes: number[] = [0, 0, 0, 0]) =>
+      streetButtons([{ handedness, gamepad: { axes, buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: i === pressed, value: 0 })) } }]);
+    expect(street('right', 4).close).toBe(true);
+    expect(street('right', 5).step).toBe(1);
+    expect(street('left', 5).step).toBe(-1);
+    expect(street('left', null, [0, 0, 0.1, -0.9])).toEqual({ close: false, step: 1, turn: 0 });
+    expect(street('left', null, [0, 0, -0.9, 0.1])).toEqual({ close: false, step: 0, turn: -1 });
+    expect(street('left', null, [0, 0, 0.3, 0.3])).toEqual({ close: false, step: 0, turn: 0 });
   });
 });

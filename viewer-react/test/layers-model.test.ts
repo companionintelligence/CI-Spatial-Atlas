@@ -12,6 +12,7 @@ import { Layer as LayerSchema } from '@companion-atlas/story';
 import {
   appendLayer,
   clampOpacity,
+  dayAt,
   describeAvailability,
   isAvailableAt,
   layerKind,
@@ -156,6 +157,45 @@ describe('time availability', () => {
     // the worst failure here: there is nothing on screen to ask about.
     const broken = layer('broken', { availability: { start: '2019-13-01', stop: 'yesterday' } });
     expect(isAvailableAt(broken, T2023)).toBe(true);
+  });
+
+  it('has a daily picture for the whole of its first and last day, where the story is', () => {
+    const daily = layer('terra', {
+      availability: { start: '2000-02-24T00:00:00Z', stop: '2026-11-30T23:59:59Z' },
+      options: { followsClock: true },
+    });
+    const [hawaii, newZealand] = [-157.9, 174.8];
+    // UTC has another date at each of these times.
+    expect(isAvailableAt(daily, Date.UTC(2026, 11, 1, 6), hawaii)).toBe(true); // the evening of November 30
+    expect(isAvailableAt(daily, Date.UTC(2026, 10, 30, 22), newZealand)).toBe(false); // the morning of December 1
+    expect(isAvailableAt(daily, Date.UTC(2000, 1, 23, 22), newZealand)).toBe(true);
+    expect(isAvailableAt(daily, Date.UTC(2000, 1, 24, 6), hawaii)).toBe(false);
+    // Any other window with an hour is a matter of exact times.
+    expect(isAvailableAt(mosaic, Date.UTC(2024, 0, 1, 6), hawaii)).toBe(false);
+  });
+
+  it('is there for all of a first and last day that has no hour, where the story is', () => {
+    const [hawaii, tokyo] = [-157.9, 139.7];
+    const shown = (start: string, stop: string | undefined, atMs: number, lon?: number) =>
+      isAvailableAt(layer('days', { availability: { start, stop } }), atMs, lon);
+    const day = (hour: number) => Date.UTC(2026, 2, 16, hour);
+    // From midnight to midnight in Tokyo, and from midnight to midnight in Hawaii.
+    expect([-10, -9, 14, 15].map((hour) => shown('2026-03-16', '2026-03-16', day(hour), tokyo))).toEqual([false, true, true, false]);
+    expect([10, 11, 34, 35].map((hour) => shown('2026-03-16', '2026-03-16', day(hour), hawaii))).toEqual([false, true, true, false]);
+    expect([-1, 0, 23, 24].map((hour) => shown('2026-03-16', '2026-03-16', day(hour)))).toEqual([false, true, true, false]);
+    expect([shown('2026-02', '2026-03', Date.UTC(2026, 2, 31, 12)), shown('2025', '2026', Date.UTC(2026, 11, 31, 12)), shown('2027', undefined, day(0))])
+      .toEqual([true, true, false]);
+    // With an hour at one end only, each end is read as it is written.
+    expect([8, 9, 20].map((hour) => shown('2026-03-16T09:00:00Z', '2026-03-16', day(hour)))).toEqual([false, true, true]);
+  });
+
+  it('finds the day of a place whatever numbers a story holds', () => {
+    const evening = Date.UTC(2024, 5, 9, 22, 30);
+    expect(dayAt(evening)).toBe('2024-06-09');
+    expect(dayAt(evening, 174.8)).toBe('2024-06-10');
+    expect(dayAt(evening, 181)).toBe(dayAt(evening, -179));
+    for (const lon of [1e300, Infinity, NaN]) expect(dayAt(evening, lon)).toBe('2024-06-09');
+    expect(dayAt(8.64e15, 170)).toBe(''); // the last moment that a date can hold
   });
 
   it('reports which switched-on layers the clock excludes', () => {

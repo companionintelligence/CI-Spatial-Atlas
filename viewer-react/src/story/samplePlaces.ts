@@ -250,7 +250,7 @@ const stops: Partial<Record<number, Entry>> = {
     url: 'https://www.hallgrimskirkja.is/en-gb/kirkjuklukkur',
   },
   34: {
-    title: 'Reykjavík city centre',
+    title: 'Reykjavík city center',
     description: 'The bright color continues down the walls of many houses in central Reykjavík. Look closely for the ridges of painted corrugated iron.',
     source: 'Visit Reykjavík',
     url: 'https://visitreykjavik.is/reykjavik-city-center-guide',

@@ -23,8 +23,7 @@
  * document happens once, on the way out. `mergeAuthoredItems` is the precedent
  * to follow, not a second pattern to invent.
  */
-import type { Scene, Story, Timeline } from '@companion-atlas/story';
-import { deriveModel } from '../model/atlasModel.js';
+import { dayOnly, instantMs, sceneInstant, type Scene, type Story, type Timeline } from '@companion-atlas/story';
 import { exportableScenes } from './model.js';
 
 /** How the deck relates to the document it is being merged into. */
@@ -99,7 +98,7 @@ export function withAuthoredScenes(
     : mergeAlongside(existing, usable);
 
   if (sameScenes(existing, merged)) return story;
-  return { ...story, scenes: merged, ...withRoomFor(story, merged) };
+  return { ...story, scenes: merged, ...withRoomFor(story.timeline, merged) };
 }
 
 /** The deck is this document's: its order is the document's order, and an id it
@@ -140,8 +139,7 @@ function mergeAlongside(existing: readonly Scene[], usable: ReadonlyMap<string, 
       merged.push(scene);
     }
   }
-  merged.push(...remaining.values());
-  return merged;
+  return [...merged, ...remaining.values()];
 }
 
 /** Reference-equal, element for element. Enough to answer "did the merge change
@@ -165,22 +163,18 @@ function sameScenes(a: readonly Scene[], b: readonly Scene[]): boolean {
  * Only ever widens, and only writes the close key the document already used
  * (`stop`, or the legacy `end`) so a re-saved document's diff stays honest.
  */
-function withRoomFor(story: Story, scenes: readonly Scene[]): { timeline?: Timeline } {
-  const { timeline } = story;
+function withRoomFor(timeline: Timeline | undefined, scenes: readonly Scene[]): { timeline?: Timeline } {
   if (!timeline) return {};
-  // Read the scenes and the range the way the map will, so that a range left
-  // alone here still holds them when the document is opened. Only the clock is
-  // read: this merge is never what gets rendered.
-  const model = deriveModel({ ...story, scenes: [...scenes] });
-  const ids = new Set(scenes.map((s) => s.id));
-  const times = model.memories.filter((m) => ids.has(m.id) && !m.undated).map((m) => m.timeMs);
+  const times = scenes.map(sceneInstant).filter(Number.isFinite);
   if (times.length === 0) return {};
 
-  const { startMs, stopMs } = model.timeline;
+  const startMs = instantMs(timeline.start);
   const closeKey = timeline.stop != null ? 'stop' : 'end';
+  const closeIso = timeline.stop ?? timeline.end ?? '';
+  const stopMs = instantMs(closeIso);
 
-  const min = Math.min(...times);
-  const max = Math.max(...times);
+  const min = times.reduce((a, b) => Math.min(a, b));
+  const max = times.reduce((a, b) => Math.max(a, b));
   const widenStart = Number.isFinite(startMs) && min < startMs;
   const widenStop = Number.isFinite(stopMs) && max > stopMs;
   if (!widenStart && !widenStop) return {};
@@ -188,10 +182,17 @@ function withRoomFor(story: Story, scenes: readonly Scene[]): { timeline?: Timel
   return {
     timeline: {
       ...timeline,
-      ...(widenStart ? { start: new Date(min).toISOString() } : {}),
-      ...(widenStop ? { [closeKey]: new Date(max).toISOString() } : {}),
+      ...(widenStart ? { start: writtenLike(timeline.start, min) } : {}),
+      ...(widenStop ? { [closeKey]: writtenLike(closeIso, max) } : {}),
     } as Timeline,
   };
+}
+
+/** A story whose clock ends on a day has all of that day. An hour in its place would cut the evening off. */
+function writtenLike(text: string, ms: number): string {
+  const iso = new Date(ms).toISOString();
+  const day = dayOnly(text);
+  return day ? iso.slice(0, iso.indexOf('T') - { day: 0, month: 3, year: 6 }[day.unit]) : iso;
 }
 
 /**

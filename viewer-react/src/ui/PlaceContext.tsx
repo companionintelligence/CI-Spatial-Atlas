@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { findNearbyPlaces, useNearbyPlaces } from '../memory/nearbyPlaces.js';
 import type { SamplePlaceContext } from '../story/samplePlaces.js';
+import { FetchButton } from './FetchButton.js';
 
 function NearbyLookup({ lat, lon }: { lat: number; lon: number }) {
   const entries = useNearbyPlaces(lat, lon);
@@ -30,7 +31,7 @@ function NearbyLookup({ lat, lon }: { lat: number; lon: number }) {
         {(expanded ? entries : entries.slice(0, 1)).map(item => <article key={item.url}>
           <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
           <span> · {item.distanceM < 50 ? 'within 50 m' : item.distanceM >= 1000 ? 'about ' + (item.distanceM / 1000).toFixed(1) + ' km' : 'about ' + Math.round(item.distanceM / 10) * 10 + ' m'}</span>
-          <p>{item.excerpt}</p>
+          {item.excerpt && <p>{item.excerpt}</p>}
         </article>)}
         {entries.length > 1 && <button type="button" className="info-text-action" aria-expanded={expanded}
           onClick={() => setExpanded(open => !open)}>
@@ -39,11 +40,11 @@ function NearbyLookup({ lat, lon }: { lat: number; lon: number }) {
         <p className="info-fine">Excerpts by Wikipedia contributors · <a href="https://creativecommons.org/licenses/by-sa/4.0/"
           target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></p>
     </> : state === 'empty' ? <p role="status">No nearby articles with location data within 10 km.</p> : <>
-      <button type="button" className="info-text-action" disabled={state === 'busy'} onClick={load}>
+      <FetchButton busy={state === 'busy'} className="info-text-action" onPress={() => void load()}>
         {state === 'busy' ? 'Looking nearby…' : state === 'error' ? 'Retry nearby search' : 'Find nearby places on Wikipedia'}
-      </button>
+      </FetchButton>
       <p className="info-fine" role="status">{state === 'error' ? 'Wikipedia is unavailable right now.' :
-        'Shares this location rounded to three decimal places with Wikipedia.'}</p>
+        'Shares this location with Wikipedia, rounded to about one kilometer.'}</p>
     </>}
   </div>;
 }
@@ -58,7 +59,7 @@ export function PlaceContext({ context, description, lat, lon, offline, placeNam
 }) {
   const lookup = !offline && lat != null && lon != null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
   if (!context && !description && !lookup) return null;
-  return <section className="visit-context" aria-label="About this place">
+  return <section className="visit-context" tabIndex={-1} aria-label="About this place">
     {context ? <>
       <h3>{context.scope === 'city' ? 'About ' : ''}{context.title}</h3>
       <p>{context.description}</p>

@@ -1,5 +1,8 @@
 /** GPX 1.0/1.1 waypoints, routes and track segments → canonical Story items. */
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { groundLine } from './ground.js';
+import { dateIn, decodeText, pointAt } from './mapFile.js';
+import { plainText } from './plainText.js';
 import { STORY_SCHEMA_ID, Story } from './schema.js';
 import type { GeoPoint, Item, Story as StoryT, TrackSample } from './schema.js';
 
@@ -41,6 +44,9 @@ function text(value: unknown): string | undefined {
   return undefined;
 }
 
+/** Some apps write HTML into their descriptions. */
+const words = (value: unknown): string | undefined => plainText(text(value) ?? '') || undefined;
+
 function finite(value: unknown): number | undefined {
   const raw = typeof value === 'string' ? value.trim() : value;
   if (raw === '' || (typeof raw !== 'string' && typeof raw !== 'number')) return undefined;
@@ -50,37 +56,24 @@ function finite(value: unknown): number | undefined {
 
 /** Reject non-ISO and impossible dates instead of letting Date normalise them. */
 function timestamp(value: unknown): string | undefined {
-  const raw = text(value);
-  if (!raw) return undefined;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.exec(raw);
+  const raw = text(value) ?? '';
+  const match = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?$/i.exec(raw);
   if (!match) return undefined;
-  const [, y, mo, d, h, mi, s] = match;
-  const year = Number(y);
-  const month = Number(mo);
-  const day = Number(d);
-  const hour = Number(h);
-  const minute = Number(mi);
-  const second = Number(s);
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth || hour > 23 || minute > 59 || second > 59) return undefined;
-  const instant = new Date(raw);
-  return Number.isNaN(instant.valueOf()) ? undefined : instant.toISOString();
+  // The times of GPX are in UTC, also where a program leaves out the Z.
+  const date = dateIn(match[1] ? raw : `${raw}Z`);
+  return date && new Date(date).toISOString();
 }
 
 function point(value: unknown): { position: GeoPoint; time?: string } | undefined {
   if (!isNode(value)) return undefined;
   const lat = finite(value['@_lat']);
   const lon = finite(value['@_lon']);
-  if (lat === undefined || lon === undefined || lat < -90 || lat > 90 || lon < -180 || lon > 180) return undefined;
-  const height = finite(value.ele);
-  return {
-    position: height === undefined ? { lat, lon } : { lat, lon, height },
-    time: timestamp(value.time),
-  };
+  const position = lat !== undefined && lon !== undefined ? pointAt(lat, lon, finite(value.ele)) : undefined;
+  return position && { position, time: timestamp(value.time) };
 }
 
 function read(input: string | Uint8Array | ArrayBuffer): Node {
-  const xml = typeof input === 'string' ? input : new TextDecoder().decode(input);
+  const xml = typeof input === 'string' ? input : decodeText(input);
   // GPX carries personal routes; do not expand custom XML entities from a file.
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('GPX with a DTD or custom entities is not supported.');
   const valid = XMLValidator.validate(xml);
@@ -104,7 +97,7 @@ function itemsFromRoot(root: Node, opts: GpxImportOptions): Item[] {
       title: name,
       placeName: name,
       source: { kind: 'import' },
-      description: text(raw.desc) ?? text(raw.cmt),
+      description: words(raw.desc) ?? words(raw.cmt),
       position: value.position,
       time: value.time ? { at: value.time } : undefined,
     });
@@ -130,7 +123,8 @@ function itemsFromRoot(root: Node, opts: GpxImportOptions): Item[] {
         })),
       });
     } else if (points.length >= 2) {
-      items.push({ id, type: 'line', title, description, source: { kind: 'import' }, positions: points.map((p) => p.position) });
+      const positions = points.map((p) => p.position);
+      items.push({ id, type: 'line', title, description, source: { kind: 'import' }, positions, ...groundLine(positions) });
     } else {
       items.push({ id, type: 'marker', title, description, source: { kind: 'import' }, position: points[0]!.position });
     }
@@ -138,7 +132,7 @@ function itemsFromRoot(root: Node, opts: GpxImportOptions): Item[] {
 
   asArray(root.rte).forEach((raw, i) => {
     if (!isNode(raw)) return;
-    addPath(asArray(raw.rtept), `${prefix}_rte_${i}`, text(raw.name), text(raw.desc) ?? text(raw.cmt));
+    addPath(asArray(raw.rtept), `${prefix}_rte_${i}`, text(raw.name), words(raw.desc) ?? words(raw.cmt));
   });
 
   asArray(root.trk).forEach((raw, i) => {
@@ -151,7 +145,7 @@ function itemsFromRoot(root: Node, opts: GpxImportOptions): Item[] {
         asArray(segment.trkpt),
         `${prefix}_trk_${i}_seg_${j}`,
         segments.length > 1 && name ? `${name} · segment ${j + 1}` : name,
-        text(raw.desc) ?? text(raw.cmt),
+        words(raw.desc) ?? words(raw.cmt),
       );
     });
   });
@@ -170,7 +164,7 @@ export function gpxToStory(input: string | Uint8Array | ArrayBuffer, opts: GpxSt
     schema: STORY_SCHEMA_ID,
     id: opts.id ?? 'gpx-import',
     title: opts.title ?? text(metadata.name) ?? 'Imported GPX',
-    description: opts.description ?? text(metadata.desc),
+    description: opts.description ?? words(metadata.desc),
     items: itemsFromRoot(root, opts),
     scenes: [],
   });

@@ -1,10 +1,19 @@
+import { newMediaUrl } from '../../memory/freshMedia.js';
 import { mediaFull, mediaThumb, type AtlasMemory } from '../../model/atlasModel.js';
+import { photoCredit } from '../../ui/photoCredits.js';
 import { isInlinePhoto, safeMediaUrl } from '../../ui/safeUrl.js';
 
 /** One eligible still, requested only for a visible, selected pin. Never
  * derive a third-party thumbnail URL from a private media URL or a location. */
 export function photoSource(memory: AtlasMemory, origin: string): string | null {
   return readableStill(mediaThumb(memory), origin);
+}
+
+/** What the license of a sample photo asks for wherever the photo is shown. A person's own photo has none. */
+export function photoLine(memory: AtlasMemory): string | undefined {
+  const credit = photoCredit(mediaThumb(memory));
+  // The name of a license stays on one line.
+  return credit && `Photo: ${credit.author}, ${credit.licence.replaceAll(' ', '\u00a0')}`;
 }
 
 function readableStill(raw: string | undefined, origin: string): string | null {
@@ -42,16 +51,24 @@ async function readStill(response: Response, type: string, signal: AbortSignal) 
   }
 }
 
-/** An unreadable, expired, blocked or oversized image leaves the existing
- * text card in place. The CPU bitmap lives only until the canvas copies it. */
+/** An unreadable, blocked or oversized image leaves the existing text card in
+ * place. A Memory's link lasts five minutes, so one that has run out is renewed
+ * once. The CPU bitmap lives only until the canvas copies it. */
 export async function paintPhoto(
   src: string, signal: AbortSignal, paint: (image: ImageBitmap) => void,
 ): Promise<void> {
   let image: ImageBitmap | undefined;
   try {
-    const response = await fetch(src, {
+    const get = (url: string) => fetch(url, {
       signal, credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'cors', cache: 'no-store',
     });
+    // The refusal of an expired link carries no CORS header, so a page only sees a request that failed.
+    let response = await get(src).catch(() => null);
+    if (!response || response.status === 401 || response.status === 403) {
+      const renewed = signal.aborted ? null : await newMediaUrl(src);
+      if (renewed && !signal.aborted) response = await get(renewed);
+    }
+    if (!response) return;
     const type = response.headers.get('content-type')?.split(';')[0]?.trim() ?? '';
     if (!response.ok || !/^image\/(jpeg|png|webp|avif|gif)$/i.test(type)
       || Number(response.headers.get('content-length')) > MAX_BYTES) {

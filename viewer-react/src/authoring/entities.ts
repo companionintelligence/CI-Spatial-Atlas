@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
-import type { GeoPath, GeoPoint, Item } from '@companion-atlas/story';
+import { halfway, liesOnGround, type GeoPath, type GeoPoint, type Item } from '@companion-atlas/story';
 import {
+  cropNoteLabel,
   editableVertices,
   itemAnchor,
   previewPath,
@@ -97,6 +98,59 @@ const css = (hex: string | undefined, fallback: Cesium.Color): Cesium.Color => {
   }
 };
 
+/** The words beside a pin. */
+export const pinLabel = (text: string): Cesium.LabelGraphics.ConstructorOptions => ({
+  text,
+  font: '600 13px Manrope, sans-serif',
+  fillColor: FG,
+  showBackground: true,
+  backgroundColor: INK.withAlpha(0.72),
+  backgroundPadding: new Cesium.Cartesian2(8, 5),
+  pixelOffset: new Cesium.Cartesian2(0, -16),
+  verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+  disableDepthTestDistance: ON_TOP,
+});
+
+/** What a marker or a note looks like, without the words. */
+export function pinGraphics(
+  item: Item & { type: 'marker' | 'note' }, selected: boolean, icon: string | null | undefined,
+): Pick<Cesium.Entity.ConstructorOptions, 'point' | 'billboard'> {
+  if (item.type === 'note') {
+    return {
+      point: {
+        pixelSize: selected ? 10 : 7,
+        color: selected ? MINT : AQUA_LIGHT,
+        outlineColor: INK,
+        outlineWidth: 2,
+        disableDepthTestDistance: ON_TOP,
+      },
+    };
+  }
+  // Mirrors `czml.ts`: a billboard needs a loadable image, so an icon
+  // that did not resolve falls back to a point rather than making
+  // Cesium's `fetchImage` log a rejection for every marker on screen.
+  const image = resolveIconUrl(icon, item.color ?? '#72ddd4');
+  return image
+    ? {
+        billboard: {
+          image,
+          width: selected ? 34 : 28,
+          height: selected ? 34 : 28,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          disableDepthTestDistance: ON_TOP,
+        },
+      }
+    : {
+        point: {
+          pixelSize: selected ? 15 : 11,
+          color: css(item.color, AQUA_LIGHT),
+          outlineColor: selected ? MINT : INK,
+          outlineWidth: 2,
+          disableDepthTestDistance: ON_TOP,
+        },
+      };
+}
+
 /**
  * Draw one committed item.
  *
@@ -105,55 +159,20 @@ const css = (hex: string | undefined, fallback: Cesium.Color): Cesium.Color => {
  * `lineWidth`, and the WebGL spec permits an implementation to support only
  * width 1 — which ANGLE (i.e. every Windows browser) and most mobile drivers
  * do. So `outlineWidth: 4` silently renders as a hairline on the majority of
- * machines, including in the CZML the schema already emits. The only portable
- * way to get a thick polygon edge is to draw the ring again as a polyline,
+ * machines, and not at all on the ground. The only portable way to get a thick
+ * polygon edge is to draw the ring again as a polyline, as `czml.ts` does too,
  * which is what `outlineEntityId` is for. It also makes an outline-only polygon
  * (`fillOpacity: 0`, how KML's `<fill>0</fill>` arrives) clickable, since a
  * fully transparent fill is not pickable.
  */
-/** A note's on-globe label is the pin's neighbourhood, not the place to read
- *  the whole thing — an unbounded label crowds out everything drawn near it,
- *  and a long one runs off past a dozen other pins. The full text is one
- *  click away (see `NoteCard`, docked the same way a place or a memory is). */
-export const NOTE_LABEL_MAX_CHARS = 20;
-
-export function cropNoteLabel(text: string): string {
-  return text.length > NOTE_LABEL_MAX_CHARS
-    ? `${text.slice(0, NOTE_LABEL_MAX_CHARS).trimEnd()}…`
-    : text;
-}
-
 export function addItemEntities(ds: Cesium.CustomDataSource, item: Item, selected: boolean): void {
   switch (item.type) {
     case 'marker': {
-      const color = css(item.color, AQUA_LIGHT);
-      const image = resolveIconUrl(item.icon, item.color ?? '#72ddd4');
       ds.entities.add({
         id: itemEntityId(item.id),
         name: item.title ?? item.id,
         position: toCartesian(item.position),
-        // Mirrors `czml.ts`: a billboard needs a loadable image, so an icon
-        // that did not resolve falls back to a point rather than making
-        // Cesium's `fetchImage` log a rejection for every marker on screen.
-        ...(image
-          ? {
-              billboard: {
-                image,
-                width: selected ? 34 : 28,
-                height: selected ? 34 : 28,
-                verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                disableDepthTestDistance: ON_TOP,
-              },
-            }
-          : {
-              point: {
-                pixelSize: selected ? 15 : 11,
-                color,
-                outlineColor: selected ? MINT : INK,
-                outlineWidth: 2,
-                disableDepthTestDistance: ON_TOP,
-              },
-            }),
+        ...pinGraphics(item, selected, item.icon),
       });
       break;
     }
@@ -162,29 +181,13 @@ export function addItemEntities(ds: Cesium.CustomDataSource, item: Item, selecte
         id: itemEntityId(item.id),
         name: item.title ?? item.id,
         position: toCartesian(item.position),
-        point: {
-          pixelSize: selected ? 10 : 7,
-          color: selected ? MINT : AQUA_LIGHT,
-          outlineColor: INK,
-          outlineWidth: 2,
-          disableDepthTestDistance: ON_TOP,
-        },
-        label: {
-          text: cropNoteLabel(item.text),
-          font: '600 13px Manrope, sans-serif',
-          fillColor: FG,
-          showBackground: true,
-          backgroundColor: INK.withAlpha(0.72),
-          backgroundPadding: new Cesium.Cartesian2(8, 5),
-          pixelOffset: new Cesium.Cartesian2(0, -16),
-          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-          disableDepthTestDistance: ON_TOP,
-        },
+        ...pinGraphics(item, selected, null),
+        label: pinLabel(cropNoteLabel(item.text)),
       });
       break;
     }
     case 'line': {
-      const clamp = item.clampToGround ?? !hasHeights(item.positions);
+      const clamp = liesOnGround(item);
       ds.entities.add({
         id: itemEntityId(item.id),
         name: item.title ?? item.id,
@@ -202,7 +205,7 @@ export function addItemEntities(ds: Cesium.CustomDataSource, item: Item, selecte
       break;
     }
     case 'polygon': {
-      const clamp = item.clampToGround ?? !hasHeights(item.positions);
+      const clamp = liesOnGround(item);
       const fillOpacity = item.fillOpacity ?? 0.35;
       const outlineWidth = item.outlineWidth ?? 2;
       const hierarchy = new Cesium.PolygonHierarchy(
@@ -341,13 +344,13 @@ export function updateDraftEntities(
   if (entities.line.polyline) {
     // A one-point polyline is not a polyline; Cesium logs nothing and draws
     // nothing, but an empty array is cheaper than a degenerate one.
-    entities.line.polyline.positions = new Cesium.ConstantProperty(positions.length >= 2 ? positions : []);
+    entities.line.polyline.positions = new Cesium.ConstantProperty(path.length >= 2 ? positions : []);
   }
   if (entities.fill.polygon) {
     // Measure closes into a ring for the same reason polygon does: it reports an
     // area once there are three points, and an area for a shape the user cannot
     // see is a number they have no way to check.
-    const showFill = RING_PREVIEW_MODES.includes(draft.mode) && positions.length >= 3;
+    const showFill = RING_PREVIEW_MODES.includes(draft.mode) && path.length >= 3;
     entities.fill.polygon.show = new Cesium.ConstantProperty(showFill);
     entities.fill.polygon.hierarchy = new Cesium.ConstantProperty(
       new Cesium.PolygonHierarchy(showFill ? positions : []),
@@ -405,19 +408,17 @@ export function updateMeasureEntities(
   if (!measurement) return;
 
   const points = measurement.points;
-  const positions = toCartesians(points, PREVIEW_LIFT_M);
-  if (positions.length < 2) return;
+  if (points.length < 2) return;
 
   // A ring only when there is an area to justify one — see `measurementOf`. A
   // closing segment drawn under a measurement that reports no area would be a
   // line the user did not click and that no number refers to.
   const ring = measurement.areaMeters > 0;
-  const linePositions = ring ? toCartesians(closeRing(points), PREVIEW_LIFT_M) : positions;
 
   ds.entities.add({
     id: MEASURE_LINE_ID,
     polyline: {
-      positions: linePositions,
+      positions: toCartesians(ring ? closeRing(points) : points, PREVIEW_LIFT_M),
       width: 2.5,
       material: new Cesium.PolylineDashMaterialProperty({ color: DUSK, dashLength: 10 }),
       clampToGround: false,
@@ -429,7 +430,7 @@ export function updateMeasureEntities(
     ds.entities.add({
       id: MEASURE_FILL_ID,
       polygon: {
-        hierarchy: new Cesium.PolygonHierarchy(positions),
+        hierarchy: new Cesium.PolygonHierarchy(toCartesians(points, PREVIEW_LIFT_M)),
         material: DUSK.withAlpha(0.12),
         perPositionHeight: true,
         outline: false,
@@ -490,9 +491,7 @@ function labelAnchor(points: GeoPath): GeoPoint | null {
   const mid = points.length / 2;
   const lo = points[Math.floor(mid) - 1]!;
   const hi = points[Math.floor(mid)]!;
-  return points.length % 2 === 1
-    ? points[Math.floor(mid)]!
-    : { lon: (lo.lon + hi.lon) / 2, lat: (lo.lat + hi.lat) / 2 };
+  return points.length % 2 === 1 ? points[Math.floor(mid)]! : halfway(lo, hi);
 }
 
 /** Remove every entity whose id starts with `prefix`. Iterates over a COPY of
@@ -503,11 +502,4 @@ export function removeByPrefix(ds: Cesium.CustomDataSource, prefix: string): voi
   for (const entity of [...ds.entities.values]) {
     if (entity.id.startsWith(prefix)) ds.entities.remove(entity);
   }
-}
-
-/** Did the author actually supply elevations? Drives the clamp default, exactly
- *  as `czml.ts` does — restated rather than imported because that copy is not
- *  exported and the two must not silently diverge on a schema change. */
-function hasHeights(path: GeoPath): boolean {
-  return path.some((p) => p.height != null && p.height !== 0);
 }

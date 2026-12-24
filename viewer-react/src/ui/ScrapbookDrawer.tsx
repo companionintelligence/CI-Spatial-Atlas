@@ -1,26 +1,18 @@
 import { memo } from 'react';
-import type { Scene, Visibility } from '@companion-atlas/story';
+import type { Scene } from '@companion-atlas/story';
 import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
+import { memoryLine } from '../story/filePlaces.js';
 import type { TravelLeg } from '../story/travel.js';
 import { canTrace, chosenMode, legMetrics, travelLabel, type TravelChoice } from '../story/travelDisplay.js';
-import { SparkIcon, PlayIcon, PlusIcon, LockIcon, HomeIcon, GlobeIcon, SaveIcon, DownloadIcon, TrashIcon } from './icons.js';
+import { UndoLine } from './UndoLine.js';
+import { SparkIcon, PlayIcon, SaveIcon, DownloadIcon, TrashIcon } from './icons.js';
 import './scrapbook-travel.css';
 
 export type SaveState =
   | { s: 'idle' }
   | { s: 'saving' }
-  /** `visibility` is snapshotted at save time — the banner must describe what was
-   *  actually shared, not whatever the radio group says now. */
-  | { s: 'done'; id: string; visibility: Visibility }
+  | { s: 'done'; id: string; withoutPhotos?: boolean }
   | { s: 'error'; msg: string };
-
-const VIS_LABEL: { v: Visibility; label: string }[] = [
-  { v: 'private', label: 'Private' },
-  { v: 'unlisted', label: 'Household' },
-  { v: 'public', label: 'Public' },
-];
-/** A symbol for each visibility choice. The word stays in the DOM for screen readers. */
-const VIS_ICON: Record<Visibility, typeof LockIcon> = { private: LockIcon, unlisted: HomeIcon, public: GlobeIcon };
 
 const MODE_LABELS: Record<TravelChoice, string> = {
   auto: 'Auto', walk: 'Walk', bike: 'Bike', car: 'Car', bus: 'Bus',
@@ -78,8 +70,7 @@ const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: Travel
 
 /**
  * The scrapbook drawer — collected memories become a journey: curate it with
- * the Companion, play it on the globe, and save it back into Companion Memory
- * (which is what shares it with the household).
+ * the Companion, play it on the globe, and save it back into Companion Memory.
  *
  * A journey's stops are not only collected memories: the deck of scenes
  * written in the Scenes panel is right there, already telling a story, and
@@ -92,16 +83,19 @@ const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: Travel
 const NO_SELECTION: ReadonlySet<string> = new Set();
 
 export function ScrapbookDrawer({
-  open, entries, title, visibility, canSave, canClear, saveState,
+  open, loading = false, entries, title, canSave, canConnect = true, canClear, saveState, undo,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
-  onClose, onTitle, onVisibility, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
+  onClose, onTitle, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
 }: Partial<TravelEditorProps> & {
   open: boolean;
+  /** The files of a map that is kept on this device are on their way, and stops in them are not known yet. */
+  loading?: boolean;
   entries: AtlasMemory[];
   title: string;
-  visibility: Visibility;
   canSave: boolean;
+  /** This build can connect a Companion Memory. */
+  canConnect?: boolean;
   /** The authored deck, offered as journey stops. Every scene here is savable
    *  content in its own right whether or not it is checked — checking one
    *  moves it INTO the journey; the rest still travel alongside it. */
@@ -111,10 +105,11 @@ export function ScrapbookDrawer({
   onToggleScene?: (id: string) => void;
   /** True when the raw draft holds anything — even ids this story can't resolve. */
   canClear: boolean;
+  /** Brings back what was removed last: one memory, or everything. */
+  undo?: { all: boolean; run: () => void };
   saveState: SaveState;
   onClose: () => void;
   onTitle: (t: string) => void;
-  onVisibility: (v: Visibility) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
   onCurate: () => void;
@@ -142,7 +137,7 @@ export function ScrapbookDrawer({
     <aside className="atlas-sbdrawer" aria-label="Scrapbook">
       <header className="sb-head">
         <b>Scrapbook</b>
-        <span className="sb-count">{entries.length}</span>
+        {!loading && <span className="sb-count">{entries.length}</span>}
         <button className="sb-close" aria-label="Close scrapbook" onClick={onClose}>✕</button>
       </header>
 
@@ -154,21 +149,9 @@ export function ScrapbookDrawer({
         onChange={(e) => onTitle(e.target.value)}
       />}
 
-      {hasDraft && <div className="sb-vis" role="group" aria-label="Sharing when saved">
-        {VIS_LABEL.map(({ v, label }) => {
-          const Icon = VIS_ICON[v];
-          return (
-            <button key={v} aria-pressed={visibility === v} title={label} className={visibility === v ? 'active' : ''} onClick={() => onVisibility(v)}>
-              <Icon />
-              <span className="lbl">{label}</span>
-            </button>
-          );
-        })}
-      </div>}
-
-      {empty ? (
+      {loading ? <p className="sb-empty" role="status">Loading your files…</p> : empty ? (
         <p className="sb-empty">
-          Select a moment on the globe, then use <b><PlusIcon /> Save</b> on its card to add it here.
+          Select a moment on the globe, then use <b><SaveIcon /> Save</b> on its card to add it here.
           <button type="button" className="sb-browse" onClick={onClose}>Explore moments</button>
         </p>
       ) : (
@@ -180,7 +163,7 @@ export function ScrapbookDrawer({
                 {t ? <img className="ph" src={t} alt="" loading="lazy" /> : <div className="ph" style={{ background: m.gradient }} aria-hidden="true" />}
                 <div className="sb-item-body">
                   <b>{m.title}</b>
-                  <span>{m.place ? `${m.place} · ` : ''}{m.whenDate}</span>
+                  <span>{memoryLine(m)}</span>
                 </div>
                 <button className="sb-remove" aria-label={`Remove ${m.title}`} onClick={() => onRemove(m.id)}>✕</button>
               </li>
@@ -191,7 +174,7 @@ export function ScrapbookDrawer({
 
       {scenes.length > 0 && (
         <div className="sb-scenes">
-          <span className="sb-scenes-label">Scenes — check any to include as journey stops</span>
+          <span className="sb-scenes-label">Scenes: check any to include as journey stops</span>
           <ul className="sb-scene-list">
             {scenes.map((sc) => {
               const on = selectedSceneIds.has(sc.id);
@@ -216,9 +199,9 @@ export function ScrapbookDrawer({
               memories alone, so this says so exactly where the confusion would
               start. */}
           <p className="sb-scenes-note">
-            {selectedSceneIds.size > 0
-              ? `${selectedSceneIds.size} scene${selectedSceneIds.size === 1 ? '' : 's'} will play as part of this journey.`
-              : 'Unchecked scenes still save with the story — just not as part of this journey.'}
+            {checkedInCount > 0
+              ? `${checkedInCount} scene${checkedInCount === 1 ? '' : 's'} will play as part of this journey.`
+              : 'Unchecked scenes still save with the story, but not as part of this journey.'}
           </p>
         </div>
       )}
@@ -227,11 +210,11 @@ export function ScrapbookDrawer({
         <TravelEditor travel={travel} onTravelMode={onTravelMode} />
       )}
 
-      {!journeyEmpty && entries.some((m) => m.undated) && (
-        <p className="sb-scenes-note">Places with no date are left out when you play the journey.</p>
-      )}
+      {undo && <UndoLine key={entries.length} onUndo={undo.run}
+        text={undo.all ? 'The scrapbook was cleared.' : 'The memory was removed.'}
+        label={undo.all ? 'Undo clearing the scrapbook' : 'Undo removing the memory'} />}
 
-      {(!nothingToSave || canClear) && <div className="sb-actions">
+      {!loading && (!nothingToSave || canClear) && <div className="sb-actions">
         {!nothingToSave && <>
         <button className="atlas-btn primary" disabled={journeyEmpty} onClick={onCurate} aria-label="Draft story" title="Add a draft title and narration on this device">
           <SparkIcon /><span className="sb-action-full">Draft story</span><span className="sb-action-short" aria-hidden="true">Draft</span>
@@ -242,7 +225,7 @@ export function ScrapbookDrawer({
           disabled={saveState.s === 'saving'}
           onClick={onSave}
           aria-label={saveState.s === 'saving' ? 'Saving to Memory' : 'Save to Memory'}
-          title="Save into Companion Memory (shares per visibility)"
+          title="Save into Companion Memory"
         >
           <SaveIcon />
           <span className="sb-action-full">{saveState.s === 'saving' ? 'Saving…' : 'Save to Memory'}</span>
@@ -257,11 +240,13 @@ export function ScrapbookDrawer({
       </div>}
 
       {saveState.s === 'done' && (
-        <p className="sb-status ok" role="status">Saved to Companion Memory ({saveState.id}) — {saveState.visibility === 'private' ? 'visible only to you' : saveState.visibility === 'unlisted' ? 'your household can see it' : 'public'}.</p>
+        <p className="sb-status ok" role="status">{saveState.withoutPhotos
+          ? 'Saved to Companion Memory without its photos, which are too large to send. The downloaded story has them.'
+          : 'Saved to Companion Memory.'}</p>
       )}
       {saveState.s === 'error' && <p className="sb-status err" role="alert">{saveState.msg}</p>}
       {!canSave && !empty && saveState.s === 'idle' && (
-        <p className="sb-status dim">You can play and download this journey here. Connect a write-enabled Companion Memory to save it there.</p>
+        <p className="sb-status dim">You can play and download this journey here.{canConnect && ' Connect a write-enabled Companion Memory to save it there.'}</p>
       )}
     </aside>
   );

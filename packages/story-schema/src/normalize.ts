@@ -32,51 +32,150 @@ export function detectFormat(doc: unknown): StoryFormat {
   return 'unknown';
 }
 
-/** Parse any time spec down to epoch ms (for sorting / clock math). */
-export function resolveInstant(time: unknown): number {
-  if (!time) return Number.POSITIVE_INFINITY;
-  const iso =
-    typeof time === 'string'
-      ? time
-      : (time as { at?: string; start?: string }).at ?? (time as { start?: string }).start;
-  const ms = iso ? Date.parse(iso) : NaN;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** What programs write when they have no date: the zero of Go and .NET, of databases and of PHP, and the last day of .NET and of JavaScript. */
+const NO_DATE = ['0001-01-01', '0000-01-01', '-000001-11-30', '9999-12-31', '+275760-09-13'].map((day) => Date.parse(day));
+
+/** A year as people write it. The one before 1 is 1 BC. */
+export const yearName = (year: number): string => (year > 0 ? String(year) : `${1 - year} BC`);
+
+/** A time without a time zone. Databases write a space before the hour. */
+const WALL_TIME = /^((?:-?\d{4}|[+-]\d{6})(?:-\d\d){0,2})[T ](\d\d:\d\d(?::\d\d(?:\.\d+)?)?)$/;
+
+/** An instant as text → epoch ms, or NaN where the text holds no date. Without a time zone it is UTC, whoever reads it. */
+export function instantMs(text: string): number {
+  // `Date` wants six digits for a year before 1, and reads -0044-03-15 as March 2044.
+  const ms = Date.parse(text.replace(WALL_TIME, '$1T$2Z').replace(/^-(\d{4})(?!\d)/, '-00$1'));
+  // Zero in another time zone is up to half a day away.
+  return NO_DATE.some((none) => Math.abs(ms - none) < 1.5 * DAY) ? NaN : ms;
+}
+
+/** What the clocks said at a time without a time zone, as if it were UTC. Other times have an instant of their own. */
+export function wallTime(text: string): number | undefined {
+  const ms = WALL_TIME.test(text) ? instantMs(text) : NaN;
+  return Number.isNaN(ms) ? undefined : ms;
+}
+
+const timeText = (time: unknown): string | undefined =>
+  typeof time === 'string'
+    ? time
+    : (time as { at?: string } | undefined)?.at ?? (time as { start?: string } | undefined)?.start;
+
+/** A date without an hour, as many map files have it: a day, or only its month or year. */
+export interface DayOnly {
+  text: string;
+  /** Where that day, month or year begins, in UTC. */
+  ms: number;
+  unit: 'day' | 'month' | 'year';
+}
+
+export function dayOnly(time: unknown): DayOnly | undefined {
+  // In XML a day can have a time zone. That is no hour either.
+  const match = /^((?:-?\d{4}|[+-]\d{6})(-\d\d)?(-\d\d)?)(?:Z|[+-]\d\d:\d\d)?$/.exec(timeText(time) ?? '');
+  if (!match) return undefined;
+  const [, text = '', month, day] = match;
+  const ms = instantMs(text);
+  return Number.isNaN(ms) ? undefined : { text, ms, unit: day ? 'day' : month ? 'month' : 'year' };
+}
+
+/** Where that day, month or year is over, in UTC. */
+export function dayEnd({ ms, unit }: Pick<DayOnly, 'ms' | 'unit'>): number {
+  const end = new Date(ms);
+  if (unit === 'year') end.setUTCFullYear(end.getUTCFullYear() + 1);
+  else if (unit === 'month') end.setUTCMonth(end.getUTCMonth() + 1);
+  else end.setUTCDate(end.getUTCDate() + 1);
+  return end.getTime();
+}
+
+/** "May 1, 2024", "May 2024" or "2024". */
+export function dayOnlyName({ ms, unit }: Pick<DayOnly, 'ms' | 'unit'>): string {
+  const date = new Date(ms);
+  const year = yearName(date.getUTCFullYear());
+  if (unit === 'year') return year;
+  const month = MONTHS[date.getUTCMonth()]!;
+  return unit === 'month' ? `${month} ${year}` : `${month} ${date.getUTCDate()}, ${year}`;
+}
+
+/**
+ * The hour in UTC that stands for a day without one. It is that same day, and light, in all of the
+ * Americas, from the Azores to Iran, and from there to New Zealand. Only these three, and not the noon
+ * of each place, so that the places of one day keep the order that they have in their file.
+ */
+const dayHour = (lon = 0): number => (lon < -33 ? 18 : lon < 60 ? 11 : 4);
+
+/** Parse any time spec down to epoch ms (for sorting / clock math). A day without an hour also needs the longitude. */
+export function resolveInstant(time: unknown, lon?: number): number {
+  const text = timeText(time);
+  if (!text) return Number.POSITIVE_INFINITY;
+  const day = dayOnly(text);
+  const ms = day ? day.ms + dayHour(lon) * HOUR : instantMs(text);
   return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
 }
 
-/** A bare date covers its whole day, so the clock has to reach the end of it;
- * ending at its midnight would hide that day's stop anywhere west of Greenwich. */
-function endOfDay(time: unknown): number {
-  const at = typeof time === 'string' ? time : (time as { at?: string })?.at;
-  return at && /^\d{4}-\d{2}-\d{2}$/.test(at) ? Date.parse(at) + 86_400_000 - 1 : NaN;
-}
+/** When a scene takes place. */
+export const sceneInstant = (scene: Pick<Scene, 'time' | 'camera'>): number =>
+  resolveInstant(scene.time, normalizeCamera(scene.camera)?.location?.lon);
+
+const placeOf = (item: Item) =>
+  ('position' in item ? item.position : 'positions' in item ? item.positions[0] : undefined);
+
+/** When an entity takes place. The points of a track have times of their own. */
+export const itemInstant = (item: Item): number => resolveInstant(item.time, placeOf(item)?.lon);
+
+const isInstant = (text: string | undefined): text is string => !!text && !dayOnly(text) && !Number.isNaN(instantMs(text));
 
 /** Resolve a story's clock bounds. Uses `timeline` when present (accepting
  *  `stop` or legacy `end`); otherwise derives the window from scene + entity
  *  times so legacy Atlas stories that omit `timeline` still get a clock. */
 export function timelineBounds(story: StoryT): { start: string; stop: string } {
-  const tl = story.timeline;
-  if (tl) return { start: tl.start, stop: tl.stop ?? tl.end ?? tl.start };
-
+  const { start, stop = story.timeline?.end ?? start } = story.timeline ?? {};
+  const end = resolveInstant(stop);
   const times: number[] = [];
+  /** What has no hour: where its day begins, and the instant that stands for it. */
+  const days: { from: number; ms: number }[] = [];
+  let lastDay = end;
+  const add = (time: unknown, ms: number) => {
+    const from = dayOnly(time)?.ms;
+    if (from === undefined) { times.push(ms); return; }
+    days.push({ from, ms });
+    // A story that ends at midnight still has the day that begins there, when something is on it without an hour.
+    if (ms > lastDay && from <= end) lastDay = ms;
+  };
   for (const e of storyEntities(story)) {
-    if (e.type === 'track') for (const s of e.path) times.push(Date.parse(s.time));
-    else if (e.time) times.push(resolveInstant(e.time), endOfDay(e.time));
+    if (e.type === 'track') for (const s of e.path) times.push(instantMs(s.time));
+    else if (e.time) add(e.time, itemInstant(e));
   }
-  for (const sc of story.scenes) if (sc.time) times.push(resolveInstant(sc.time), endOfDay(sc.time));
-  // A loop, not Math.min(...): a recorded track can hold more samples than a
-  // call can take as arguments.
-  let first = Infinity;
-  let last = -Infinity;
-  for (const t of times) {
-    if (!Number.isFinite(t)) continue;
-    if (t < first) first = t;
-    if (t > last) last = t;
+  for (const sc of story.scenes) if (sc.time) add(sc.time, sceneInstant(sc));
+
+  const finite = [resolveInstant(start), end, ...times, ...days.map(({ ms }) => ms)].filter((t) => Number.isFinite(t));
+  if (!finite.length) {
+    const made = [story.createdAt, story.updatedAt].find((at) => Number.isFinite(resolveInstant(at))) ?? new Date(0).toISOString();
+    // Nothing on the map has a date, so this is only the light on it. That is better by day.
+    const at = storyEntities(story).map(placeOf).find((place) => place) ??
+      story.scenes.map((scene) => normalizeCamera(scene.camera)?.location).find((place) => place);
+    const light = at ? new Date(Math.floor(resolveInstant(made) / DAY) * DAY + dayHour(at.lon) * HOUR).toISOString() : made;
+    return { start: light, stop: light };
   }
-  if (first <= last) {
-    return { start: new Date(first).toISOString(), stop: new Date(last).toISOString() };
-  }
-  const fallback = story.createdAt ?? story.updatedAt ?? new Date(0).toISOString();
-  return { start: fallback, stop: fallback };
+  // A long track has more points than one call may have arguments, so no `Math.min(...finite)`.
+  const bound = (text: string | undefined, pick: (a: number, b: number) => number): string => {
+    const day = dayOnly(text);
+    // A day, month or year that a story names holds all that happens on it, in every time zone.
+    const near = day ? [
+      resolveInstant(text),
+      ...times.filter((t) => t >= day.ms - DAY / 2 && t <= dayEnd(day) + DAY / 2),
+      ...days.filter(({ from }) => from >= day.ms && from < dayEnd(day)).map(({ ms }) => ms),
+    ] : finite;
+    return new Date(near.reduce((a, b) => pick(a, b))).toISOString();
+  };
+  const exact = (text: string): string => (WALL_TIME.test(text) ? new Date(instantMs(text)).toISOString() : text);
+  const from = isInstant(start) ? exact(start) : bound(start, Math.min);
+  const to = !isInstant(stop) ? bound(stop, Math.max) : lastDay > end ? new Date(lastDay).toISOString() : exact(stop);
+  // Atlas itself composed clocks that end before they begin, from times with and without a time zone.
+  if (story.timeline && instantMs(to) < instantMs(from)) return timelineBounds({ ...story, timeline: undefined });
+  return { start: from, stop: to };
 }
 
 /** Collapse either camera form into one carrying `location`. */

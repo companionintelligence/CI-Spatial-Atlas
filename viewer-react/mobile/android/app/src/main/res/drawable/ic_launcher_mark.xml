@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark of mipmap/ic_launcher_foreground, drawn. The launch screen shows it larger than that
+     picture is, and themed icons take its shape and leave the colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-26">
+        <path
+            android:pathData="M30.28,54a23.72,23.72 0 1,0 47.43,0a23.72,23.72 0 1,0 -47.43,0zM43.46,54a10.54,23.72 0 1,0 21.08,0a10.54,23.72 0 1,0 -21.08,0z"
+            android:strokeColor="#c5e8dc"
+            android:strokeWidth="2.9" />
+        <path
+            android:pathData="M22.38,54a31.62,7.91 0 1,0 63.24,0a31.62,7.91 0 1,0 -63.24,0z"
+            android:strokeColor="#c5e8dc"
+            android:strokeWidth="1.98" />
+        <path
+            android:fillColor="#c5e8dc"
+            android:pathData="M78.38,50.71a3.95,3.95 0 1,0 7.91,0a3.95,3.95 0 1,0 -7.91,0z" />
+    </group>
+</vector>

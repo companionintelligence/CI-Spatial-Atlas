@@ -21,6 +21,18 @@ describe('a GPX route carried into WebXR', () => {
   });
 });
 
+describe('heights in WebXR', () => {
+  const height = (step: number, metres: number) => {
+    const path = [0, 1, 2].map((i) => ({ lat: 46 + i * step, lon: 7.7, height: metres, time: `2026-01-01T09:0${i}:00Z` }));
+    return storyPaths({ schema: 'companion.atlas/story@1', id: 's', title: 'S', scenes: [], items: [{ id: 't', type: 'track', path }] })[0]!.points[1]!.height;
+  };
+
+  it('draws a mountain walk on the globe and a flight above it', () => {
+    expect(height(0.001, 2500)).toBeUndefined();
+    expect(height(0.1, 11_000)).toBe(11_000);
+  });
+});
+
 describe('scrapbook journey links', () => {
   it('connects dated places with a clearly inferred raised arc', () => {
     const memories = [
@@ -33,6 +45,26 @@ describe('scrapbook journey links', () => {
     expect(arc?.points[0]?.lat).toBeCloseTo(64.1, 4);
     expect(arc?.points.at(-1)?.lat).toBeCloseTo(5.6, 4);
     expect(Math.max(...arc!.points.map((point) => point.height ?? 0))).toBeGreaterThan(400_000);
+  });
+
+  it('draws the newest arcs of a long history, in the order of the journey', () => {
+    const memories = Array.from({ length: 2000 }, (_, i) => ({ lat: 0, lon: i * 0.05, timeMs: i })) as AtlasMemory[];
+    const arcs = journeyLinks(memories);
+    expect(arcs.length).toBeGreaterThan(400);
+    expect(arcs.reduce((sum, arc) => sum + arc.points.length - 1, 0)).toBeLessThanOrEqual(6000);
+    expect(arcs.at(-1)!.points.at(-1)!.lon).toBeCloseTo(memories.at(-1)!.lon!);
+    expect(arcs[0]!.points.at(-1)!.lon).toBeCloseTo(arcs[1]!.points[0]!.lon);
+  });
+
+  it('draws one arc between a home with many memories and each place away from it, and keeps those of a scrapbook', () => {
+    const memories = Array.from({ length: 200 }, (_, i) => (i % 20 === 19
+      ? { lat: 48.85, lon: 2.35, timeMs: i * 3_600_000 }
+      : { lat: 40 + (i % 7) * 0.01, lon: -73 + (i % 5) * 0.01, timeMs: i * 3_600_000 })) as AtlasMemory[];
+    const arcs = journeyLinks(memories);
+    expect(arcs).toHaveLength(1);
+    expect(arcs[0]!.points[0]!.lat).toBeCloseTo(40.03, 1);
+    expect(arcs[0]!.points.at(-1)!.lat).toBeCloseTo(48.85);
+    expect(journeyLinks(memories.slice(0, 40), true).length).toBeGreaterThan(30);
   });
 });
 

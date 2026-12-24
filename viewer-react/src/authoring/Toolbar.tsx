@@ -1,5 +1,5 @@
-import { useId, useState, type FormEvent, type SVGProps } from 'react';
-import { TOOL_MODES, type AuthoringMode, type DraftSnapshot } from './draft.js';
+import { useEffect, useId, useRef, useState, type FormEvent, type SVGProps } from 'react';
+import { TOOL_MODES, shapeWord, type AuthoringMode, type DraftSnapshot } from './draft.js';
 import { MARKER_ICONS, isUsableCustomIcon } from './icons.js';
 import {
   describeMeasurement,
@@ -21,7 +21,11 @@ import {
   type AuthoringStyle,
 } from './style.js';
 import type { AuthoringSelection } from './store.js';
+import type { PinAddress } from './pinAddress.js';
 import type { GeoPlace } from '../memory/geocode.js';
+import { PlaceSearchNotice } from '../ui/PlaceSearchNotice.js';
+import { commandKeys } from '../ui/shortcuts.js';
+import { byTouch } from '../ui/touch.js';
 import '../theme/authoring.css';
 
 /**
@@ -75,13 +79,17 @@ export interface AuthoringToolbarProps {
 
   /** The address of the staged pin, and what the lookup is doing. */
   placeLabel?: string;
-  placeState?: 'idle' | 'looking' | 'found' | 'none';
+  placeState?: PinAddress['state'];
   onPlaceLabel?: (label: string) => void;
   /** Address search: rows to offer, and whether a query is in flight. */
   addressResults?: GeoPlace[];
   addressBusy?: boolean;
+  /** Why there are no rows. */
+  addressNotice?: string;
   onSearchAddress?: (query: string) => void;
   onUseAddress?: (place: GeoPlace) => void;
+  /** Look up the staged pin's address, which sends its position to the geocoder. */
+  onFindAddress?: () => void;
 
   selection: AuthoringSelection | null;
   onDelete: () => void;
@@ -116,6 +124,10 @@ export interface AuthoringToolbarProps {
 
   /** Render nothing when false — the app's "authoring off" state. */
   open?: boolean;
+  /** Closes the panel. On a phone it covers half the globe. */
+  onDone?: () => void;
+  /** Something about the whole map that has to be known before going on. */
+  notice?: string;
 }
 
 /**
@@ -140,10 +152,11 @@ export function formatLatLon(lat: number, lon: number): string {
  * click, not a mystery pin — and the list clears once one is taken.
  */
 function AddressBox({
-  busy, results, onSearch, onUse,
+  busy, results, notice, onSearch, onUse,
 }: {
   busy: boolean;
   results: GeoPlace[];
+  notice?: string;
   onSearch?: (query: string) => void;
   onUse?: (place: GeoPlace) => void;
 }) {
@@ -162,7 +175,7 @@ function AddressBox({
           className="draw-input"
           type="search"
           value={query}
-          placeholder="Type an address, or click the globe"
+          placeholder={`Type an address, or ${press.toLowerCase()} the globe`}
           aria-label="Find an address"
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -170,6 +183,7 @@ function AddressBox({
           {busy ? 'Finding…' : 'Find'}
         </button>
       </form>
+      {notice && <p className="draw-place-name dim" role="status">{notice}</p>}
       {results.length > 0 && (
         <ul className="draw-address-results">
           {results.map((r) => (
@@ -186,6 +200,9 @@ function AddressBox({
   );
 }
 
+/** What a press on the globe is called on this device. */
+const press = byTouch() ? 'Tap' : 'Click';
+
 const MODE_LABEL: Record<AuthoringMode, string> = {
   idle: 'Select',
   marker: 'Place a marker',
@@ -194,14 +211,14 @@ const MODE_LABEL: Record<AuthoringMode, string> = {
   note: 'Add a note',
   // Says what it does NOT do, because that is the surprising half: every other
   // tool in this row leaves something behind.
-  measure: 'Measure distance and area — nothing is saved',
+  measure: 'Measure distance and area. Nothing is saved.',
 };
 
 export function AuthoringToolbar({
   mode, onMode,
   draft, onFinish, onCancel, onUndoVertex,
   placeLabel = '', placeState = 'idle', onPlaceLabel,
-  addressResults = [], addressBusy = false, onSearchAddress, onUseAddress,
+  addressResults = [], addressBusy = false, addressNotice, onSearchAddress, onUseAddress, onFindAddress,
   style, onStyle,
   noteText, onNoteText,
   selection, onDelete,
@@ -211,10 +228,13 @@ export function AuthoringToolbar({
   units = 'metric', onUnits,
   canUndo = false, canRedo = false, undoLabel = null, redoLabel = null,
   onUndo, onRedo,
-  open = true,
+  open = true, onDone, notice,
 }: AuthoringToolbarProps) {
   const ids = useId();
   const [customIcon, setCustomIcon] = useState('');
+  const noteField = useRef<HTMLInputElement>(null);
+  const wantsText = mode === 'note' && !!draft.warning;
+  useEffect(() => { if (wantsText) noteField.current?.focus(); }, [wantsText]);
 
   if (!open) return null;
 
@@ -239,13 +259,22 @@ export function AuthoringToolbar({
   // because its buttons mean different things: there is nothing to "Finish"
   // into the story, and "Cancel" abandons a reading rather than a shape.
   const drawing = mode !== 'idle' && !measuring;
+  /** They pressed the globe before they wrote anything. */
+  const noteWaits = mode === 'note' && draft.vertexCount > 0;
   // Wherever a number is printed, the control that chooses its units is
-  // reachable — and nowhere else, because a Units row over the select tool
-  // governs nothing on screen.
-  const showUnits = measuring || drawing || !!measurement;
+  // reachable — and nowhere else, because a Units row over the select tool, a
+  // marker or a note governs nothing on screen.
+  const showUnits = measuring || mode === 'line' || mode === 'polygon' || !!measurement;
 
   return (
     <section className="atlas-draw" aria-label="Drawing tools">
+      {onDone && (
+        <header className="draw-head">
+          <strong>Draw</strong>
+          <button type="button" className="draw-action" onClick={onDone}>Done</button>
+        </header>
+      )}
+      {notice && <p className="draw-warning" role="alert"><WarnIcon aria-hidden="true" /><span>{notice}</span></p>}
       <div className="draw-modes" role="group" aria-label="Drawing mode">
         {TOOL_MODES.map((m) => (
           <button
@@ -288,7 +317,7 @@ export function AuthoringToolbar({
         >
           <UndoIcon aria-hidden="true" />
           <span>Undo</span>
-          <kbd>{'\u2318/Ctrl Z'}</kbd>
+          <kbd>{commandKeys('Z')}</kbd>
         </button>
         <button
           type="button"
@@ -304,32 +333,17 @@ export function AuthoringToolbar({
         </button>
       </div>
 
-      {/* Capture is not a drawing mode — it reads the camera and creates a
-          scene from it (`AtlasApp.captureSceneFromDraw`), the same act as the
-          Scenes panel's own "Scene from this view" button. It sits here
-          because this is the panel a person is in when they are building a
-          story, and it costs one click without switching panels. */}
-      <div className="draw-row">
-        <button type="button" className="draw-action" onClick={onCaptureCamera}>
-          <CameraViewIcon aria-hidden="true" />
-          <span>Capture this view</span>
-        </button>
-        {capturedCamera ? (
-          <p className="draw-note" role="status">{capturedCamera}</p>
-        ) : null}
-      </div>
-
       {measuring || measurement ? (
         <div className="draw-status draw-measure">
           {/* Which a click means, decided before anything that depends on it —
               same reasoning as putting the address box above a marker's
-              coordinates rather than below. "Click points" changes what a
+              coordinates rather than below. "Pins" changes what a
               click on the globe DOES, so the control for it has to be seen
               before the first click, not discovered after one goes the wrong
               way. */}
           {measuring ? (
             <div className="draw-field">
-              <span className="draw-label" id={`${ids}-measure-mode`}>How to pick points</span>
+              <span className="draw-label" id={`${ids}-measure-mode`}>Measure between</span>
               <div className="draw-measure-mode" role="group" aria-labelledby={`${ids}-measure-mode`}>
                 {MEASURE_MODES.map((m) => (
                   <button
@@ -350,8 +364,8 @@ export function AuthoringToolbar({
             <p className="draw-count" aria-live="polite">
               {draft.vertexCount === 0
                 ? (measureMode === 'points'
-                    ? 'Click two or more pins to measure between them.'
-                    : 'Click two or more points to measure.')
+                    ? `${press} two or more pins to measure between them.`
+                    : `${press} two or more points to measure.`)
                 : `${draft.vertexCount} point${draft.vertexCount === 1 ? '' : 's'}${draftMeasure(draft, units)}`}
             </p>
           ) : null}
@@ -366,7 +380,7 @@ export function AuthoringToolbar({
           ) : null}
 
           {measuring ? (
-            <div className="draw-row">
+            <div className="draw-row draw-finish">
               <button
                 type="button"
                 className="draw-action primary"
@@ -374,7 +388,6 @@ export function AuthoringToolbar({
                 disabled={draft.vertexCount < 2}
               >
                 Take reading
-                <kbd>Enter</kbd>
               </button>
               <button
                 type="button"
@@ -383,7 +396,6 @@ export function AuthoringToolbar({
                 disabled={draft.vertexCount === 0}
               >
                 Undo point
-                <kbd>Backspace</kbd>
               </button>
             </div>
           ) : null}
@@ -448,10 +460,12 @@ export function AuthoringToolbar({
             <AddressBox
               busy={addressBusy}
               results={addressResults}
+              notice={addressNotice}
               onSearch={onSearchAddress}
               onUse={onUseAddress}
             />
           )}
+          {mode === 'marker' && onSearchAddress && <PlaceSearchNotice className="draw-note" />}
           {/* A note is nothing but its text — placing one with none refuses
               ("A note needs some text."), which used to be the FIRST thing a
               person discovered, after already clicking the globe once on the
@@ -465,11 +479,19 @@ export function AuthoringToolbar({
               <label htmlFor={`${ids}-note-first`}>Note text</label>
               <input
                 id={`${ids}-note-first`}
+                ref={noteField}
                 className="draw-input"
                 type="text"
+                enterKeyHint="done"
                 value={noteText}
                 placeholder="What happened here?"
                 onChange={(e) => onNoteText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                  // Puts a phone's keyboard away, which covers the globe the note goes on.
+                  e.currentTarget.blur();
+                  if (noteWaits && noteText.trim()) onFinish();
+                }}
               />
             </div>
           )}
@@ -477,21 +499,29 @@ export function AuthoringToolbar({
             {draft.vertexCount === 0
               ? (mode === 'note'
                   ? (noteText.trim()
-                      ? 'Click the globe to place the note.'
-                      : 'Type the note above, then click the globe to place it.')
-                  : `Click the globe to start${mode === 'polygon' ? ' the outline' : ''}.`)
-              : `${draft.vertexCount} point${draft.vertexCount === 1 ? '' : 's'}${draftMeasure(draft, units)}`}
+                      ? `${press} the globe to place the note.`
+                      : `Type the note above, then ${press.toLowerCase()} the globe to place it.`)
+                  : `${press} the globe to start${mode === 'polygon' ? ' the outline' : ''}.`)
+              : noteWaits
+                ? (noteText.trim() ? 'The note goes here:' : 'Type the note above. It goes here:')
+                : `${draft.vertexCount} point${draft.vertexCount === 1 ? '' : 's'}${draftMeasure(draft, units)}`}
           </p>
 
           {/* Where the pin actually is, next to the button that commits it —
               so "Finish" is a decision about something the author can see,
-              rather than a leap. Coordinates always; the address when the
-              lookup found one, and an honest word when it did not. */}
+              rather than a leap. Coordinates always; the address once it is
+              asked for, and an honest word when there is none. */}
           {draft.point && (
             <div className="draw-place">
               <p className="draw-coords">
                 {formatLatLon(draft.point.lat, draft.point.lon)}
               </p>
+              {placeState === 'failed' && (
+                <p className="draw-place-name dim" role="status">The address could not be looked up. Try again.</p>
+              )}
+              {(placeState === 'idle' || placeState === 'failed') && onFindAddress && (
+                <button type="button" className="draw-action" onClick={onFindAddress}>Find the address</button>
+              )}
               {placeState === 'looking' && <p className="draw-place-name dim">Looking up the address…</p>}
               {placeState === 'found' && placeLabel && (
                 <input
@@ -502,12 +532,18 @@ export function AuthoringToolbar({
                 />
               )}
               {placeState === 'none' && (
-                <p className="draw-place-name dim">No address here — the pin keeps its coordinates.</p>
+                <p className="draw-place-name dim">No address here. The pin keeps its coordinates.</p>
               )}
             </div>
           )}
 
-          <div className="draw-row">
+          {/* The press on the globe places a note. Only one that had no text yet waits for it. */}
+          {noteWaits && <div className="draw-row draw-finish">
+            <button type="button" className="draw-action primary" onClick={onFinish} disabled={!noteText.trim()}>
+              Place note
+            </button>
+          </div>}
+          {mode !== 'note' && <div className="draw-row draw-finish">
             <button
               type="button"
               className="draw-action primary"
@@ -527,7 +563,7 @@ export function AuthoringToolbar({
             <button type="button" className="draw-action" onClick={onCancel}>
               Cancel
             </button>
-          </div>
+          </div>}
           {draft.warning ? (
             <p className="draw-warning" role="alert">
               <WarnIcon aria-hidden="true" />
@@ -540,8 +576,8 @@ export function AuthoringToolbar({
       {selection?.kind === 'item' ? (
         <div className="draw-status">
           <p className="draw-count">
-            Selected <b>{selectedItem?.title ?? selection.id}</b>
-            {selectedItem ? ` · ${selectedItem.type}` : ''}
+            Selected: <b>{selectedItem?.title ?? shapeWord(selectedItem?.type)}</b>
+            {selectedItem?.title ? ` · ${shapeWord(selectedItem.type)}` : ''}
           </p>
           <p className="draw-note">Drag a point to reshape it, or the middle handle to move it.</p>
           <div className="draw-row">
@@ -572,7 +608,7 @@ export function AuthoringToolbar({
         <div className="draw-style" role="group" aria-label="Style">
           <div className="draw-field">
             <span className="draw-label" id={`${ids}-colour`}>
-              {showFill ? 'Fill colour' : 'Colour'}
+              {showFill ? 'Fill color' : 'Color'}
             </span>
             <div className="draw-swatches" role="group" aria-labelledby={`${ids}-colour`}>
               {STYLE_SWATCHES.map((s) => (
@@ -590,8 +626,11 @@ export function AuthoringToolbar({
                   onClick={() => onStyle({ color: s.hex })}
                 />
               ))}
-              <label className="draw-swatch draw-swatch-custom" title="Custom colour">
-                <span className="draw-sr">Custom colour</span>
+              <label
+                className={`draw-swatch draw-swatch-custom${STYLE_SWATCHES.some((s) => sameColour(style.color, s.hex)) ? '' : ' active'}`}
+                title="Custom color"
+              >
+                <span className="draw-sr">Custom color</span>
                 <input
                   type="color"
                   value={hexOrDefault(style.color)}
@@ -648,7 +687,7 @@ export function AuthoringToolbar({
                 {style.fillOpacity === 0 ? <p className="draw-note">Outline only.</p> : null}
               </div>
               <div className="draw-field">
-                <span className="draw-label" id={`${ids}-outline`}>Outline colour</span>
+                <span className="draw-label" id={`${ids}-outline`}>Outline color</span>
                 <div className="draw-swatches" role="group" aria-labelledby={`${ids}-outline`}>
                   {STYLE_SWATCHES.map((s) => (
                     <button
@@ -690,7 +729,7 @@ export function AuthoringToolbar({
                   type="button"
                   className={`draw-icon${!style.icon ? ' active' : ''}`}
                   aria-pressed={!style.icon}
-                  aria-label="No icon — plain dot"
+                  aria-label="No icon, plain dot"
                   title="Plain dot"
                   onClick={() => onStyle({ icon: undefined })}
                 >
@@ -738,6 +777,22 @@ export function AuthoringToolbar({
           </label>
         </div>
       ) : null}
+
+      {/* Capture is not a drawing mode — it reads the camera and creates a
+          scene from it (`AtlasApp.captureSceneFromDraw`), the same act as the
+          Scenes panel's own "Scene from this view" button. It sits here
+          because this is the panel a person is in when they are building a
+          story, and it costs one click without switching panels. Last, because
+          on a phone the fields of the tool in use need the room above it. */}
+      <div className="draw-row">
+        <button type="button" className="draw-action" onClick={onCaptureCamera}>
+          <CameraViewIcon aria-hidden="true" />
+          <span>Capture this view</span>
+        </button>
+        {capturedCamera ? (
+          <p className="draw-note" role="status">{capturedCamera}</p>
+        ) : null}
+      </div>
     </section>
   );
 }

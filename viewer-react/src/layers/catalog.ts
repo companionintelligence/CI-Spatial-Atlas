@@ -1,3 +1,4 @@
+import { EOX_STREETS, EOX_TERRAIN } from '../renderers/openMaps.js';
 import { draftLayer } from './sniff.js';
 import type {
   AtlasLayer,
@@ -45,6 +46,8 @@ export interface CatalogEntry {
   url: string;
   /** Required here, unlike on a user-added layer — see rule 2 above. */
   attribution: LayerAttribution;
+  /** The credit as HTML, for a source that asks for more than one link on the map. */
+  credit?: string;
   availability?: LayerAvailability;
   options?: LayerOptions;
   /** Extra words the search should match that are not in the name. */
@@ -69,28 +72,24 @@ const OSM_TERMS = 'https://www.openstreetmap.org/copyright';
 export const LAYER_CATALOG: CatalogEntry[] = [
   // ---- Raster: street & topographic ---------------------------------------
   {
-    id: 'osm-standard',
+    id: 'eox-osm',
     name: 'OpenStreetMap',
-    description: 'The standard OSM map — streets, buildings, paths, everywhere.',
-    format: 'xyz',
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    // The OSMF Tile Usage Policy allows a small app like this one but forbids
-    // bulk downloading and asks for the credit on the map. It is a *policy*,
-    // not a licence: heavy use is expected to move to its own tile server, so
-    // this entry is a good default and a bad foundation.
-    options: { tilingScheme: 'web-mercator', maximumLevel: 19 },
+    description: 'Streets, towns and paths of the whole world, drawn by EOX.',
+    format: 'wmts',
+    url: 'https://tiles.maps.eox.at/wmts/1.0.0/osm_3857/default/GoogleMapsCompatible/{TileMatrix}/{TileRow}/{TileCol}.jpg',
+    options: restfulWmts('osm_3857', { maximumLevel: 14 }),
     attribution: {
-      text: '© OpenStreetMap contributors',
-      licence: 'ODbL 1.0 (data) · tiles under the OSMF Tile Usage Policy',
+      text: 'Data © OpenStreetMap contributors, rendering © EOX and MapServer',
+      licence: 'ODbL 1.0 (data)',
       url: OSM_TERMS,
-      onScreen: true,
     },
+    credit: EOX_STREETS.credit,
     tags: ['osm', 'streets', 'roads', 'vector map'],
   },
   {
     id: 'opentopomap',
     name: 'OpenTopoMap',
-    description: 'Topographic style over OSM + SRTM — contours, hillshade, trails.',
+    description: 'Contours, hill shading and trails, from OpenStreetMap and SRTM heights.',
     format: 'xyz',
     // `{s}` is required by OpenTopoMap's own documentation to spread load over
     // its three servers; the model refuses an {s} template without subdomains
@@ -101,24 +100,8 @@ export const LAYER_CATALOG: CatalogEntry[] = [
       text: 'Map data © OpenStreetMap contributors, SRTM · Map style © OpenTopoMap (CC BY-SA)',
       licence: 'CC BY-SA 3.0 (style) · ODbL 1.0 (data)',
       url: 'https://opentopomap.org/about',
-      onScreen: true,
     },
     tags: ['topo', 'contours', 'hiking', 'relief', 'elevation'],
-  },
-  {
-    id: 'carto-dark',
-    name: 'CARTO Dark Matter',
-    description: 'Near-black street canvas — the one that disappears under data.',
-    format: 'xyz',
-    url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-    options: { tilingScheme: 'web-mercator', maximumLevel: 20 },
-    attribution: {
-      text: '© OpenStreetMap contributors © CARTO',
-      licence: 'CC BY 3.0 (style) · ODbL 1.0 (data)',
-      url: 'https://carto.com/attribution/',
-      onScreen: true,
-    },
-    tags: ['dark', 'basemap', 'night', 'canvas'],
   },
 
   // ---- Raster: satellite ---------------------------------------------------
@@ -130,52 +113,50 @@ export const LAYER_CATALOG: CatalogEntry[] = [
     url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/GoogleMapsCompatible/{TileMatrix}/{TileRow}/{TileCol}.jpg',
     // The 2016 mosaic specifically, and not one of the prettier recent ones.
     // EOX relicensed the series: 2016 and 2017 are CC BY 4.0, while 2018
-    // onwards are CC BY-**NC**-SA 4.0. This repo ships under CI-Commercial-1.0,
+    // onwards are CC BY-**NC**-SA 4.0. Atlas is PolyForm Noncommercial, but the
+    // company publishes it in app stores and sells the servers it connects to,
     // so a NonCommercial layer offered in one click from the product's own
     // catalog is a licence breach waiting to happen, however much better 2023
     // looks. A user who has their own arrangement with EOX can still paste the
     // newer layer's URL into "add by URL" — that is their decision to make,
-    // and `renderers/basemaps.ts` draws the same line for the basemap picker.
-    // Native resolution is 10 m/px ≈ zoom 14; EOX serves one upsampled level
-    // above that, which reads better than a hard stop when you fly in close.
-    options: restfulWmts('s2cloudless_3857', { maximumLevel: 15 }),
+    // and `renderers/openMaps.ts` draws the same line for the basemap picker.
+    // 10 m per pixel is zoom 14. EOX only enlarge above that, as Cesium does.
+    options: restfulWmts('s2cloudless_3857', { maximumLevel: 14 }),
     // It is a 2016 annual mosaic. Saying so is the whole point of a 4D atlas:
     // switched on over a 1998 camera time it would be a confident lie, so the
     // scene hides it and the panel says why instead.
     availability: { start: '2016-01-01T00:00:00Z', stop: '2016-12-31T23:59:59Z' },
     attribution: {
-      // EOX's required wording: CC BY 4.0 §3(a) wants the creator, the source
-      // and the licence named.
-      text: 'Sentinel-2 cloudless 2016 by EOX IT Services GmbH — contains modified Copernicus Sentinel data 2016',
+      // EOX's required wording (see s2cloudlessAttribution in renderers/openMaps.ts).
+      text: 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)',
       licence: 'CC BY 4.0',
-      url: 'https://s2maps.eu/',
-      onScreen: true,
+      url: 'https://cloudless.eox.at',
     },
     tags: ['satellite', 'imagery', 'sentinel', 'copernicus', 'esa', 'cloudless'],
   },
   {
     id: 'eox-terrain-light',
     name: 'EOX Terrain Light',
-    description: 'Muted shaded-relief world map — a calm base under bright data.',
+    description: 'Muted shaded relief of the whole world, a calm base under bright data.',
     format: 'wmts',
     url: 'https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_3857/default/GoogleMapsCompatible/{TileMatrix}/{TileRow}/{TileCol}.jpg',
     options: restfulWmts('terrain-light_3857', { maximumLevel: 13 }),
     attribution: {
-      text: 'Terrain Light: data © OpenStreetMap contributors and others, rendering © EOX',
-      licence: 'CC BY-SA 4.0',
+      text: 'Terrain Light { Data © OpenStreetMap contributors and others, Rendering © EOX }',
+      licence: 'ODbL 1.0 (data)',
       url: 'https://maps.eox.at/',
-      onScreen: true,
     },
+    credit: EOX_TERRAIN.credit,
     tags: ['relief', 'hillshade', 'basemap', 'muted'],
   },
   {
     id: 'gibs-modis-truecolor',
-    name: 'MODIS Terra true colour (daily)',
-    description: 'What the planet actually looked like on a given day, since 2000.',
+    name: 'MODIS Terra true color (daily)',
+    description: 'What the planet actually looked like on a given day, 2000 to 2026.',
     format: 'wmts',
     url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/{Time}/GoogleMapsCompatible_Level9/{TileMatrix}/{TileRow}/{TileCol}.jpg',
     options: {
-      ...restfulWmts('MODIS_Terra_CorrectedReflectance_TrueColor', { maximumLevel: 8 }),
+      ...restfulWmts('MODIS_Terra_CorrectedReflectance_TrueColor', { maximumLevel: 9 }),
       tileMatrixSet: 'GoogleMapsCompatible_Level9',
       // GIBS publishes one granule per day, so the `{Time}` dimension follows
       // the story clock quantised to the day. Without the quantisation the
@@ -184,12 +165,12 @@ export const LAYER_CATALOG: CatalogEntry[] = [
       dimensions: { Time: '2023-06-01' },
       followsClock: true,
     },
-    // Terra's first published imagery. Before this there is no granule to ask
-    // for, and GIBS answers out-of-range dates with an empty tile.
-    availability: { start: '2000-02-24T00:00:00Z' },
+    // Terra's first day with pictures and its last whole one. NASA ended its observations on 2026-12-01:
+    // that day lacks the Pacific, the next one is black, and then there is nothing.
+    availability: { start: '2000-02-24T00:00:00Z', stop: '2026-11-30T23:59:59Z' },
     attribution: {
-      text: 'NASA EOSDIS Global Imagery Browse Services (GIBS) / Earth Observing System Data and Information System',
-      licence: 'NASA open data — free to use, credit requested',
+      text: 'NASA EOSDIS Global Imagery Browse Services (GIBS)',
+      licence: 'NASA open data, free to use, credit requested',
       url: 'https://www.earthdata.nasa.gov/engage/open-data-services-software/data-information-policy',
     },
     tags: ['nasa', 'gibs', 'satellite', 'daily', 'weather', 'clouds', 'modis', 'time'],
@@ -197,16 +178,16 @@ export const LAYER_CATALOG: CatalogEntry[] = [
   {
     id: 'gibs-viirs-citylights',
     name: 'Earth at night (VIIRS 2012)',
-    description: 'The Black Marble night-lights composite — cities from orbit.',
+    description: 'City lights from orbit, from the Black Marble composite.',
     format: 'wmts',
     url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/{TileMatrix}/{TileRow}/{TileCol}.jpg',
     options: {
-      ...restfulWmts('VIIRS_CityLights_2012', { maximumLevel: 7 }),
+      ...restfulWmts('VIIRS_CityLights_2012', { maximumLevel: 8 }),
       tileMatrixSet: 'GoogleMapsCompatible_Level8',
     },
     attribution: {
-      text: 'NASA Earth Observatory / NOAA NGDC — Suomi NPP VIIRS, via NASA GIBS',
-      licence: 'NASA open data — free to use, credit requested',
+      text: 'NASA Earth Observatory / NOAA NGDC, Suomi NPP VIIRS, via NASA GIBS',
+      licence: 'NASA open data, free to use, credit requested',
       url: 'https://www.earthdata.nasa.gov/engage/open-data-services-software/data-information-policy',
     },
     tags: ['nasa', 'night', 'lights', 'black marble', 'viirs', 'cities'],
@@ -245,15 +226,14 @@ export const LAYER_CATALOG: CatalogEntry[] = [
   {
     id: 'openseamap',
     name: 'OpenSeaMap seamarks',
-    description: 'Transparent overlay: buoys, lights, harbours and shipping marks.',
+    description: 'Transparent overlay: buoys, lights, harbors and shipping marks.',
     format: 'xyz',
     url: 'https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',
     options: { tilingScheme: 'web-mercator', maximumLevel: 18, transparent: true },
     attribution: {
       text: '© OpenSeaMap contributors',
       licence: 'CC BY-SA 2.0 (tiles) · ODbL 1.0 (data)',
-      url: 'https://www.openseamap.org/index.php?id=impressum',
-      onScreen: true,
+      url: 'https://www.openseamap.org/',
     },
     tags: ['sea', 'marine', 'nautical', 'overlay', 'harbour', 'buoys'],
   },
@@ -262,7 +242,7 @@ export const LAYER_CATALOG: CatalogEntry[] = [
   {
     id: 'usgs-quakes-day',
     name: 'Earthquakes, past 24 hours',
-    description: 'Live USGS feed — every recorded quake in the last day.',
+    description: 'Every quake the USGS recorded in the last day, live.',
     format: 'geojson',
     url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson',
     options: {
@@ -273,7 +253,7 @@ export const LAYER_CATALOG: CatalogEntry[] = [
       clampToGround: false,
     },
     attribution: {
-      text: 'U.S. Geological Survey — Earthquake Hazards Program',
+      text: 'U.S. Geological Survey, Earthquake Hazards Program',
       licence: 'Public domain (work of the US Government)',
       url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/',
     },
@@ -293,6 +273,18 @@ export const LAYER_CATALOG: CatalogEntry[] = [
   // Both formats are fully supported through "add by URL": a self-hosted Cesium
   // Terrain Builder `layer.json`, or any `tileset.json`, works today.
 ];
+
+/**
+ * Entries this catalog once had. OpenStreetMap's own tile server is not for apps,
+ * and CARTO's now draws "API KEY REQUIRED" in place of a map. Neither may come
+ * back from a saved stack or a story.
+ */
+const WITHDRAWN = new Set<unknown>(['osm-standard', 'carto-dark']);
+export const isWithdrawn = (catalogId: unknown): boolean => WITHDRAWN.has(catalogId);
+
+/** The credit of a catalog layer that asks for its own links. Found by address, which a story cannot claim falsely. */
+export const catalogCredit = (url: string): string | undefined =>
+  LAYER_CATALOG.find((entry) => entry.credit && entry.url === url)?.credit;
 
 /** Catalog entries grouped the way the panel lists them, in catalog order. */
 export function catalogByCategory(entries: readonly CatalogEntry[] = LAYER_CATALOG): Array<[LayerCategory, CatalogEntry[]]> {

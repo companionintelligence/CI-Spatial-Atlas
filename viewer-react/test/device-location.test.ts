@@ -3,8 +3,7 @@
  * once-per-session dedupe, and how platform permission states become UI states.
  *
  * The module under test has no DOM, Capacitor or Cesium imports, so these are
- * plain unit tests. The device calls and the hook are thin and are not covered
- * here.
+ * plain unit tests. The calls to the device are in device-location-platform.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,6 +12,7 @@ import {
   haversineMetres,
   locationAccessFromState,
   locationNote,
+  locationPermissionFrom,
   nearbyMemories,
   nearbyNotice,
   notificationAccessFromState,
@@ -22,6 +22,7 @@ import {
   statusForLocationAccess,
   statusForNotificationAccess,
   takeUnannounced,
+  tooRoughForNearby,
   validLatLon,
   type LocatedMemory,
   type NearbyMemory,
@@ -124,6 +125,21 @@ describe('nearbyMemories', () => {
   });
 });
 
+describe('tooRoughForNearby', () => {
+  const fix = (accuracyMetres: number | null) => ({ ...here, accuracyMetres });
+
+  it('refuses a fix that could be anywhere in a town, as approximate location is', () => {
+    expect(tooRoughForNearby(fix(2_000))).toBe(true);
+    expect(tooRoughForNearby(fix(NEARBY_RADIUS_METRES + 1))).toBe(true);
+  });
+
+  it('accepts a fix that can settle the question, and one that gives no accuracy', () => {
+    expect(tooRoughForNearby(fix(20))).toBe(false);
+    expect(tooRoughForNearby(fix(NEARBY_RADIUS_METRES))).toBe(false);
+    expect(tooRoughForNearby(fix(null))).toBe(false);
+  });
+});
+
 describe('takeUnannounced', () => {
   const near = (id: string): NearbyMemory => ({ id, title: id, distanceMetres: 10 });
 
@@ -181,6 +197,13 @@ describe('nearbyNotice', () => {
       body: 'A memory is within 300 m of you.',
     });
   });
+
+  it('counts the memories that one alert stands for', () => {
+    expect(nearbyNotice(3)).toEqual({
+      title: 'Memories nearby',
+      body: '3 memories are within 300 m of you.',
+    });
+  });
 });
 
 describe('devicePositionFrom', () => {
@@ -212,6 +235,15 @@ describe('permission states', () => {
     expect(locationAccessFromState('prompt-with-rationale')).toBe('prompt');
     expect(locationAccessFromState('something-new')).toBe('unavailable');
     expect(locationAccessFromState(undefined)).toBe('unavailable');
+  });
+
+  it('tells approximate location from a refusal', () => {
+    const granted = (location: string, coarseLocation: string) => locationPermissionFrom({ location, coarseLocation });
+    expect(granted('granted', 'granted')).toEqual({ access: 'granted', precise: true });
+    expect(granted('prompt-with-rationale', 'granted')).toEqual({ access: 'granted', precise: false });
+    expect(granted('denied', 'granted')).toEqual({ access: 'granted', precise: false });
+    expect(granted('denied', 'denied')).toEqual({ access: 'denied', precise: false });
+    expect(granted('prompt', 'prompt')).toEqual({ access: 'prompt', precise: false });
   });
 
   it('reads notification access from the platform state, refusing anything it does not know', () => {
@@ -284,8 +316,9 @@ describe('user-facing notes', () => {
     expect(notifyNote('on')).toBeNull();
   });
 
-  it('says what to do when notifications are blocked or unavailable', () => {
+  it('says what to do when notifications are blocked or unavailable, or location is approximate', () => {
     expect(notifyNote('blocked')).toContain('device settings');
+    expect(notifyNote('approximate')).toContain('precise location');
     expect(notifyNote('unsupported')).toBeTruthy();
   });
 });

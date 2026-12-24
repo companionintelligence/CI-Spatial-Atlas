@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Item as ItemSchema, Story as StorySchema, type Item, type Story } from '@companion-atlas/story';
 import {
   authoredItems,
@@ -7,7 +7,7 @@ import {
   isEditable,
   mergeAuthoredItems,
   moveItem,
-  nextItemId,
+  newItemId,
   removeItem,
   setVertex,
   storyIds,
@@ -95,20 +95,26 @@ describe('entity id vocabulary', () => {
 });
 
 describe('id allocation', () => {
-  it('is type-prefixed and human-readable', () => {
-    expect(nextItemId('polygon', [])).toBe('draw-polygon-1');
+  it('names the type and never repeats an id', () => {
+    const ids = Array.from({ length: 50 }, () => newItemId('polygon', []));
+    expect(ids[0]).toMatch(/^draw-polygon-[0-9a-f]{8}$/);
+    expect(new Set(ids).size).toBe(50);
   });
 
-  it('never reuses an id an undo freed', () => {
-    // draw-line-2 may already be written into a Scene.itemIds somewhere.
-    expect(nextItemId('line', ['draw-line-1', 'draw-line-3'])).toBe('draw-line-2');
-    expect(nextItemId('line', ['draw-line-1', 'draw-line-2', 'draw-line-3'])).toBe('draw-line-4');
+  it('keeps a note that was drawn on another map with the same tool', () => {
+    // An exported map comes back into an empty one, where nothing is taken yet.
+    const brought = { ...marker(newItemId('marker', [])), title: 'First' };
+    const added = { ...marker(newItemId('marker', [])), title: 'Second' };
+    expect(mergeAuthoredItems(baseStory([brought]), [added]).items?.map((i) => i.title)).toEqual(['First', 'Second']);
   });
 
-  it('avoids colliding with the story, not just with other drawings', () => {
-    // A duplicate id makes EntityCollection.add throw and blanks the layer.
-    const story = baseStory([marker('draw-marker-1')]);
-    expect(nextItemId('marker', storyIds(story))).toBe('draw-marker-2');
+  it('avoids what is taken even when the generator repeats itself', () => {
+    vi.stubGlobal('crypto', undefined);
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const first = newItemId('line', []);
+    expect(newItemId('line', [first])).not.toBe(first);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('collects ids from every entity form a story carries', () => {

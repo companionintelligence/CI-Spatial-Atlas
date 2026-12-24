@@ -30,7 +30,6 @@
 .travel-details { border-top: 1px solid var(--atlas-line); margin: 6px 8px 0 0; padding: 10px 0; }
 .travel-details p { color: var(--atlas-fg-dim); margin: 6px 0 0; }
 .atlas-app:has(.travel-readout) :is(.atlas-place-chip,.route-intro) { display: none; }
-.atlas-app:has(.travel-readout) .atlas-load { top: calc(var(--content-y) + 64px); }
 @media (min-width: 761px) and (max-width: 1140px) and (min-height: 591px) {
   .atlas-app:has(.atlas-inspector) .atlas-journey-chip.travel-readout { left: auto; right: 18px; transform: none; }
 }
@@ -43,10 +42,6 @@
 /* The mobile memory card normally shares the same slot as journey progress.
  * Keep a single strip in motion, and make the memory available below on pause. */
 @media (max-width: 760px), (max-height: 590px) {
-  .atlas-app:has(.travel-readout) .atlas-inspector:is(.mobile-peek, .mobile-expanded) {
-    top: calc(var(--content-y) + 62px);
-    max-height: calc(var(--available) - 62px);
-  }
   .atlas-app:has(.travel-readout[data-playing="true"]) .atlas-inspector.mobile-peek,
   .atlas-app:has(.travel-readout .travel-summary[aria-expanded="true"]) .atlas-inspector,
   .atlas-app:has(.atlas-sbdrawer, .atlas-interop, .atlas-scenes, .atlas-journal) .travel-readout {
@@ -56,5 +51,4 @@
     max-height: max(68px, var(--available));
     overflow-y: auto;
   }
-  .atlas-app:has(.travel-readout):has(.atlas-inspector) .atlas-load { top: calc(var(--content-y) + 124px); }
 }

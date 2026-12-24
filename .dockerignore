@@ -17,3 +17,6 @@ viewer-react/mobile
 **/output/playwright
 **/.env.local
 **/.env.*.local
+# Settings with keys. Compose reads the first itself, and no image needs them.
+.env
+.env.dev

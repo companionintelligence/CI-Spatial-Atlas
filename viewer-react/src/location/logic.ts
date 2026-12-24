@@ -50,6 +50,12 @@ export interface PositionFix {
 export type LocationAccess = 'granted' | 'denied' | 'prompt' | 'unavailable';
 export type NotificationAccess = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
+export interface LocationPermission {
+  access: LocationAccess;
+  /** False when only approximate location is allowed, which is a few kilometres wide. */
+  precise: boolean;
+}
+
 /** What the "Show my location" control is doing. */
 export type LocationStatus =
   | 'off'
@@ -61,7 +67,7 @@ export type LocationStatus =
   | 'error';
 
 /** What the "Nearby memories" control can do. */
-export type NotifyStatus = 'off' | 'on' | 'blocked' | 'unsupported';
+export type NotifyStatus = 'off' | 'on' | 'approximate' | 'blocked' | 'unsupported';
 
 const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
 
@@ -106,6 +112,14 @@ export function nearbyMemories(
 }
 
 /**
+ * Whether a fix is too rough to say what is within the nearby radius. An iPhone with Precise
+ * Location off reports its permission as granted, so only the fix itself shows it.
+ */
+export function tooRoughForNearby({ accuracyMetres }: DevicePosition): boolean {
+  return accuracyMetres !== null && accuracyMetres > NEARBY_RADIUS_METRES;
+}
+
+/**
  * Once-per-session dedupe. Returns the candidates not announced yet and records
  * them in `announced`. The caller keeps that set for the life of the page, so a
  * reload starts a new session, which is the intended scope.
@@ -142,15 +156,14 @@ export interface NearbyNotice {
 }
 
 /**
- * The words of a nearby alert. It names neither the memory nor a place, and gives
- * no exact distance, since a notification can show on a locked screen. The radius
- * is the only number.
+ * The words of the one alert for `count` memories. It names neither a memory nor a
+ * place, and gives no exact distance, since a notification can show on a locked
+ * screen. The count and the radius are the only numbers.
  */
-export function nearbyNotice(): NearbyNotice {
-  return {
-    title: 'Memory nearby',
-    body: `A memory is within ${NEARBY_RADIUS_METRES} m of you.`,
-  };
+export function nearbyNotice(count = 1): NearbyNotice {
+  return count === 1
+    ? { title: 'Memory nearby', body: `A memory is within ${NEARBY_RADIUS_METRES} m of you.` }
+    : { title: 'Memories nearby', body: `${count} memories are within ${NEARBY_RADIUS_METRES} m of you.` };
 }
 
 /** Parse a platform fix. Null when the coordinates are not usable. */
@@ -174,6 +187,15 @@ export function locationAccessFromState(state: unknown): LocationAccess {
   if (state === 'denied') return 'denied';
   if (state === 'prompt' || state === 'prompt-with-rationale') return 'prompt';
   return 'unavailable';
+}
+
+/**
+ * People can allow approximate location alone. Android then grants `coarseLocation` and not
+ * `location`, which stands for both. iOS reports one state for the two.
+ */
+export function locationPermissionFrom(state: { location: unknown; coarseLocation: unknown }): LocationPermission {
+  if (locationAccessFromState(state.location) === 'granted') return { access: 'granted', precise: true };
+  return { access: locationAccessFromState(state.coarseLocation), precise: false };
 }
 
 export function notificationAccessFromState(state: unknown): NotificationAccess {
@@ -248,10 +270,12 @@ export function locationNote(status: LocationStatus): string | null {
 /** Short user-facing message for a notification status, or null when none is needed. */
 export function notifyNote(status: NotifyStatus): string | null {
   switch (status) {
+    case 'approximate':
+      return 'Nearby memory alerts need precise location. Allow it in your device settings.';
     case 'blocked':
       return 'Notifications are blocked for Companion Atlas. Allow them in your device settings to get nearby alerts.';
     case 'unsupported':
-      return 'This browser cannot show notifications, so nearby alerts are off.';
+      return 'Notifications are not available here, so nearby alerts are off.';
     default:
       return null;
   }

@@ -139,16 +139,15 @@ describe('authenticated MCP callers are scoped to what they own', () => {
   it('atlas_create_story records the verified subject as owner', async () => {
     const out = await call(ALICE, 'atlas_create_story', { title: 'Mine' });
     expect(out.isError).toBe(false);
-    const [story] = await store.listStories();
-    expect(story.access).toMatchObject({ visibility: 'private', oidcSubject: 'user_alice' });
+    expect(await store.listStories()).toMatchObject([{ visibility: 'private', owner: 'user_alice' }]);
   });
 
   it('a caller-supplied `author` cannot claim ownership', async () => {
     // `author` is a display name; identity comes only from the verified token.
     await call(MALLORY, 'atlas_create_story', { title: 'Mine', author: 'user_alice' });
-    const [story] = await store.listStories();
+    const [story] = await store.storiesOwnedBy('user_mallory');
     expect(story.author).toBe('user_alice');
-    expect(story.access?.oidcSubject).toBe('user_mallory');
+    expect(await store.storiesOwnedBy('user_alice')).toEqual([]);
   });
 
   it('an ownerless story is writable only by `*`', async () => {
@@ -179,17 +178,31 @@ describe('MCP reads honour canRead', () => {
     expect(JSON.parse(out.text).id).toBe(story.id);
   });
 
-  it('atlas_list_stories shows only readable stories', async () => {
-    await seed('user_alice', 'private');
-    const shared = await seed('user_alice', 'public');
-    const out = await call(MALLORY, 'atlas_list_stories');
-    expect(JSON.parse(out.text).map((s: { id: string }) => s.id)).toEqual([shared.id]);
+  it('atlas_list_stories tells a stranger about the public stories only', async () => {
+    const hidden = [await seed('user_alice', 'private'), await seed('user_alice', 'unlisted')];
+    const open = await seed('user_alice', 'public');
+    const listed = async (auth: AuthContext) =>
+      JSON.parse((await call(auth, 'atlas_list_stories')).text).map((s: { id: string }) => s.id).sort();
+
+    expect(await listed(ANONYMOUS)).toEqual([open.id]);
+    expect(await listed(MALLORY)).toEqual([open.id]);
+    expect(await listed(ALICE)).toEqual([...hidden, open].map((s) => s.id).sort());
   });
 
-  it('the owner sees their private story in the list', async () => {
-    const mine = await seed('user_alice', 'private');
-    const out = await call(ALICE, 'atlas_list_stories');
-    expect(JSON.parse(out.text).map((s: { id: string }) => s.id)).toEqual([mine.id]);
+  it('neither the tool nor the resource says whose account a story is', async () => {
+    const story = await store.createStory({
+      title: 'Trip',
+      author: 'user_alice',
+      media: [{ id: 'm1', kind: 'image', uri: 'https://example.test/a.jpg', exif: { SerialNumber: '12345' } }],
+      access: { visibility: 'unlisted', oidcSubject: 'user_alice' },
+    });
+    const read = async (auth: AuthContext) => {
+      const resource = await (await clientFor(auth)).readResource({ uri: `story://${story.id}` });
+      return [(await call(auth, 'atlas_get_story', { storyId: story.id })).text, resource.contents[0].text as string];
+    };
+
+    for (const text of await read(MALLORY)) expect(text).not.toMatch(/user_alice|SerialNumber/);
+    for (const text of await read(ALICE)) expect(text).toMatch(/user_alice[^]*SerialNumber|SerialNumber[^]*user_alice/);
   });
 
   it('the story:// resource refuses a private story to a stranger', async () => {

@@ -4,7 +4,7 @@
 # .env.dev (copy .env.dev.example). The React viewer runs on the host for HMR:
 #
 #   cp .env.dev.example .env.dev          # then edit for connected vs mock mode
-#   docker compose -f docker-compose.dev.yml up postgres redis minio atlas-api
+#   docker compose --env-file .env.dev -f docker-compose.dev.yml up postgres redis storage atlas-api
 #   (in another shell)  cd viewer-react && npm install && npm run dev
 #     (or, under Deno: cd viewer-react && deno task dev)
 #
@@ -12,6 +12,9 @@
 #   MOCK (default)      COMPANION_OIDC_ISSUER + CI_MEMORY_URL empty → auth runs as
 #                       a dev subject, memory returns nothing. Zero external deps.
 #   CONNECTED           Point at a running CI-Portal + CI-Server (local or tailnet).
+#
+# Uploads need S3_ACCESS_KEY and S3_SECRET_KEY in .env.dev, a login for the
+# object store that you choose. Without them the storage service stops and says so.
 services:
   atlas-api:
     build:
@@ -26,16 +29,20 @@ services:
       # startup guard in server/src/auth.ts would refuse to boot. Opt in
       # explicitly: this is a developer machine, not a deployment.
       ATLAS_ALLOW_DEV_AUTH: '1'
+      # The viewer's own address. Signing in is refused from any other.
+      ATLAS_VIEWER_BASE_URL: ${ATLAS_VIEWER_BASE_URL:-http://localhost:4174}
       DATABASE_URL: postgres://atlas:atlas@postgres:5432/atlas
       REDIS_URL: redis://redis:6379
-      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT: http://storage:9000
       S3_BUCKET: atlas
+    # packages/ is not here: the server reads the story package from its dist/,
+    # which the image has and a fresh clone does not. After a change to that
+    # package, start again with --build.
     volumes:
       - ./server:/app/server
-      - ./packages:/app/packages
     ports:
-      - '8787:8787'
-    depends_on: [postgres, redis, minio]
+      - '127.0.0.1:8787:8787'
+    depends_on: [postgres, redis, storage]
 
   postgres:
     image: postgres:16-alpine
@@ -43,22 +50,24 @@ services:
       POSTGRES_USER: atlas
       POSTGRES_PASSWORD: atlas
       POSTGRES_DB: atlas
-    ports: ['5432:5432']
+    ports: ['127.0.0.1:5432:5432']
     volumes: [pg-dev:/var/lib/postgresql/data]
 
   redis:
     image: redis:7-alpine
-    ports: ['6379:6379']
+    ports: ['127.0.0.1:6379:6379']
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  storage:
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
     environment:
-      MINIO_ROOT_USER: atlas
-      MINIO_ROOT_PASSWORD: atlas-secret
-    ports: ['9000:9000', '9001:9001']
-    volumes: [minio-dev:/data]
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-}
+    ports: ['127.0.0.1:9000:9000', '127.0.0.1:9001:9001']
+    volumes: [storage-dev:/data]
 
 volumes:
   pg-dev:
-  minio-dev:
+  storage-dev:

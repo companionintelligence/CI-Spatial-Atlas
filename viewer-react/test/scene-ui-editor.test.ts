@@ -3,8 +3,7 @@
  *
  * The rules under test are the ones that are silently wrong rather than
  * visibly wrong: a pose summary that reports "0 m" for a perfectly good orbit
- * camera, a datetime control that shifts an author's time by their UTC offset
- * every time they touch it, a body field that shows nothing for a scene whose
+ * camera, a datetime control that goes by another clock than the slide, a body field that shows nothing for a scene whose
  * prose is under the legacy `caption`, and a capture that stores a NaN pose
  * which does not fail until `Story.parse` at save time. Every one of those
  * looks fine in a screenshot.
@@ -14,9 +13,9 @@
  * everything that matters about labelling and about which control is showing.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Camera, Scene } from '@companion-atlas/story';
+import { STORY_SCHEMA_ID, type Camera, type Scene } from '@companion-atlas/story';
 import {
   CAPTURE_UNSETTLED,
   LAYOUT_LABEL,
@@ -27,11 +26,14 @@ import {
   fromDateTimeLocal,
   isTimeSpan,
   narrativeText,
+  momentClock,
   toDateTimeLocal,
   type SceneEditorProps,
 } from '../src/scenes/SceneEditor.js';
-import { MEMORY_SCENE_PITCH_DEG, MEMORY_SCENE_RANGE_M, sceneFromMemory } from '../src/scenes/model.js';
-import { SCENE_LAYOUTS, sceneLayout, whenLabel } from '../src/ui/sceneDeck.js';
+import { MEMORY_SCENE_PITCH_DEG, MEMORY_SCENE_RANGE_M, patchScene, sceneFromMemory } from '../src/scenes/model.js';
+import { placeInView } from '../src/authoring/camera.js';
+import { SCENE_LAYOUTS, buildDeck, sceneLayout } from '../src/ui/sceneDeck.js';
+import { all, mount, words } from './mount.js';
 
 const noop = () => {};
 
@@ -103,51 +105,149 @@ describe('capturing a view', () => {
 });
 
 describe('the moment field', () => {
-  // The editor has to show what the slide shows: the clock at the scene's place,
-  // or UTC without one. The author's own zone is set to something else so that
-  // any use of it here shows up.
-  beforeEach(() => { process.env.TZ = 'Australia/Sydney'; });
+  // The device is somewhere else than the scene. Its own clock must not count.
+  beforeEach(() => { process.env.TZ = 'America/Los_Angeles'; });
   afterEach(() => { delete process.env.TZ; });
+  const market = { lon: 139.77, lat: 35.665, height: 4000 };
+  const tokyo = momentClock(placeInView(market));
 
-  const naples = { lat: 40.8518, lon: 14.2681 };
-  const newYork = { lat: 40.6995, lon: -74.0396 };
-
-  it('shows the time at the scene’s place, the same as its slide', () => {
-    const iso = '1923-03-02T08:00:00.000Z';
-    expect(toDateTimeLocal(iso, naples)).toBe('1923-03-02T09:00');
-    expect(whenLabel(Date.parse(iso), naples.lon, naples.lat).time).toBe('9:00 AM');
-    expect(fromDateTimeLocal('1923-03-02T09:00', naples)).toBe(iso);
+  it('takes nine o\'clock in Tokyo for nine o\'clock in Tokyo, and the slide says so too', () => {
+    const time = fromDateTimeLocal('2024-05-01T09:00', tokyo)!;
+    expect(time).toBe('2024-05-01T00:00:00.000Z');
+    expect(toDateTimeLocal(time, tokyo)).toBe('2024-05-01T09:00');
+    const html = render({ scene: { id: 'a', camera: market, time } });
+    expect(html).toContain('Moment<span> · GMT+9</span>');
+    expect(html).toContain('value="2024-05-01T09:00"');
+    const [slide] = buildDeck({ schema: STORY_SCHEMA_ID, id: 's', title: 's', scenes: [{ id: 'a', camera: market, time }] });
+    expect(slide!.when).toEqual({ date: 'May 1, 2024', time: '9:00 AM' });
   });
 
-  it('uses UTC for a scene with no place, as its slide does', () => {
-    expect(toDateTimeLocal('2024-05-01T00:30:00Z')).toBe('2024-05-01T00:30');
-    expect(fromDateTimeLocal('2024-05-01T00:30')).toBe('2024-05-01T00:30:00.000Z');
+  it('is UTC without a view, like the slide', () => {
+    expect(momentClock(undefined)).toBe(0);
+    const scene = { id: 'a', time: fromDateTimeLocal('2024-05-01T09:00', momentClock(undefined))! };
+    expect(render({ scene })).toContain('Moment<span> · UTC</span>');
+    expect(buildDeck({ schema: STORY_SCHEMA_ID, id: 's', title: 's', scenes: [scene] })[0]!.when!.time).toBe('9:00 AM');
   });
 
-  it('reads a date with no time as noon on that day at the place', () => {
-    expect(toDateTimeLocal('1923-03-19', newYork)).toBe('1923-03-19T12:00');
+  it('round-trips every year that the field can show', () => {
+    for (const typed of ['0079-08-24T13:00', '0800-12-25T09:30', '1889-03-31T12:00', '2024-05-01T10:30', '9999-06-15T23:59']) {
+      for (const clock of [tokyo, 'Europe/Rome', momentClock(undefined)]) expect(toDateTimeLocal(fromDateTimeLocal(typed, clock)!, clock)).toBe(typed);
+    }
   });
 
-  it('keeps a time that a clock change skips or repeats', () => {
-    // 02:30 did not happen in New York that morning; 01:30 in November happened twice.
-    expect(toDateTimeLocal(fromDateTimeLocal('2026-03-08T02:30', newYork)!, newYork)).toBe('2026-03-08T03:30');
-    expect(fromDateTimeLocal('2026-11-01T01:30', newYork)).toBe('2026-11-01T05:30:00.000Z');
+  it('keeps an hour that the clocks skip or repeat', () => {
+    expect(fromDateTimeLocal('2024-03-10T02:30', 'America/Los_Angeles')).toBe('2024-03-10T10:30:00.000Z');
+    expect(fromDateTimeLocal('2024-11-03T01:30', 'America/Los_Angeles')).toBe('2024-11-03T08:30:00.000Z');
   });
 
   it('reads a span at the moment the clock will actually fly to', () => {
-    expect(toDateTimeLocal({ start: '2024-05-01T00:30:00Z', stop: '2024-05-02T00:00:00Z' })).toBe('2024-05-01T00:30');
-    expect(toDateTimeLocal({ at: '2024-05-01T00:30:00Z' })).toBe('2024-05-01T00:30');
+    expect(toDateTimeLocal({ start: '2024-05-01T00:30:00Z', stop: '2024-05-02T00:00:00Z' }, tokyo)).toBe('2024-05-01T09:30');
+    expect(toDateTimeLocal({ at: '2024-05-01T00:30:00Z' }, tokyo)).toBe('2024-05-01T09:30');
   });
 
-  it('treats an emptied or half-typed value as "clear it"', () => {
+  it('treats an emptied value as "clear it"', () => {
     // `ScenePatch` reads null as *remove the field*, which is the honest
     // outcome: an untimed scene is legitimate, a garbage string is not — it
     // fails `Iso8601` at export.
-    expect(fromDateTimeLocal('')).toBeNull();
-    expect(fromDateTimeLocal('   ', naples)).toBeNull();
-    expect(fromDateTimeLocal('2024-13-45T99:99', naples)).toBeNull();
-    expect(toDateTimeLocal(undefined)).toBe('');
-    expect(toDateTimeLocal('not a date', naples)).toBe('');
+    expect(fromDateTimeLocal('', tokyo)).toBeNull();
+    expect(fromDateTimeLocal('   ', tokyo)).toBeNull();
+    expect(fromDateTimeLocal('2024-13-45T99:99', tokyo)).toBeNull();
+    expect(toDateTimeLocal(undefined, tokyo)).toBe('');
+    expect(toDateTimeLocal('not a date', tokyo)).toBe('');
+  });
+
+  it('names a date that it has no way to show, instead of an hour that nobody knows', () => {
+    const field = (scene: Partial<Scene>) => render({ scene: { id: 'a', camera: market, ...scene } });
+    for (const [time, date] of [['2024-05-01', 'May 1, 2024'], ['2024-05', 'May 2024'], ['-000044-03-15T12:00:00Z', 'Mar 15, 45 BC']]) {
+      expect(field({ time })).toContain(`Dated ${date}.`);
+      expect(field({ time })).toMatch(/type="datetime-local"[^>]*value=""/);
+    }
+    expect(field({ time: '2024-05-01T03:00:00Z', timeEstimated: true })).toContain('Dated May 1, 2024.');
+  });
+
+  it('takes over what another window wrote, and leaves the typing alone', async () => {
+    let write!: (patch: Partial<Scene>) => void;
+    let kept: Scene = { id: 'a', title: 'One', narrative: 'About One.' };
+    const Host = () => {
+      const [scene, setScene] = useState(kept);
+      kept = scene;
+      write = (patch) => setScene((now) => patchScene(now, patch));
+      return createElement(SceneEditor, { scene, index: 0, count: 1, onRemove: noop, onCaptureCamera: () => null, onPatch: write });
+    };
+    const { page, unmount } = mount(createElement(Host));
+    const text = () => all(page, 'textarea')[0]!.props;
+    const type = async (value: string, stored: string) => {
+      text().onChange({ target: { value } });
+      await vi.waitFor(() => expect([text().value, kept.narrative]).toEqual([value, stored]));
+    };
+    // What is stored has no spaces at its ends. The field keeps them, or no second word could be typed.
+    await type('About One. ', 'About One.');
+    await type('\n\nAbout One.\n', 'About One.');
+    write({ title: 'One, the harbor', narrative: 'The boats leave at five.' });
+    await vi.waitFor(() => expect(text().value).toBe('The boats leave at five.'));
+    await type('The boats leave at five.!', 'The boats leave at five.!');
+    expect(kept.title).toBe('One, the harbor');
+    unmount();
+  });
+
+  it('waits for a whole date while somebody types one', async () => {
+    let kept: Scene = { id: 'a', camera: market, time: '2023-05-04T01:00:00.000Z' };
+    const Host = () => {
+      const [scene, setScene] = useState(kept);
+      kept = scene;
+      return createElement(SceneEditor, {
+        scene, index: 0, count: 1, onRemove: noop, onCaptureCamera: () => null, onPatch: (patch) => setScene((now) => patchScene(now, patch)),
+      });
+    };
+    const { page, unmount } = mount(createElement(Host));
+    const field = () => all(page, 'input').find((input) => input.props.type === 'datetime-local')!.props;
+    const has = (value: string, time?: string) => vi.waitFor(() => expect([field().value, kept.time]).toEqual([value, time]));
+    // A browser says '' for a date with a missing part, and that it is a bad input.
+    const holds = (value: string, part = false) => ({ target: { value, validity: { badInput: part } } });
+
+    // Somebody corrects the year: it is gone, and then 2, 20 and 202.
+    field().onChange(holds('', true));
+    await has('', '2023-05-04T01:00:00.000Z');
+    for (const year of ['0002', '0020', '0202']) {
+      field().onChange(holds(`${year}-05-04T10:00`));
+      await has(`${year}-05-04T10:00`, '2023-05-04T01:00:00.000Z');
+    }
+    field().onChange(holds('2024-05-04T10:00'));
+    await has('2024-05-04T10:00', '2024-05-04T01:00:00.000Z');
+
+    // Left half typed, the field has its date again. A year of long ago counts once they leave the field.
+    field().onChange(holds('', true));
+    await has('', '2024-05-04T01:00:00.000Z');
+    field().onBlur(holds('', true));
+    await has('2024-05-04T10:00', '2024-05-04T01:00:00.000Z');
+    field().onChange(holds('0079-08-24T13:00'));
+    await has('0079-08-24T13:00', '2024-05-04T01:00:00.000Z');
+    field().onBlur(holds('0079-08-24T13:00'));
+    await has('0079-08-24T13:00', fromDateTimeLocal('0079-08-24T13:00', tokyo)!);
+
+    field().onChange(holds(''));
+    await has('', undefined);
+    unmount();
+  });
+
+  it('keeps the hour on the slide when the scene gets another view, and only then writes a time', async () => {
+    const typed = fromDateTimeLocal('2026-07-01T20:00', momentClock(undefined))!;
+    const patched = (scene: Partial<Scene>, press: string, view: Camera = { lat: 35.68, lon: 139.69, height: 5000, pitch: -90 }) => {
+      const onPatch = vi.fn();
+      const { page, unmount } = mount(createElement(SceneEditor, {
+        scene: { id: 'a', ...scene }, index: 0, count: 1, onPatch, onRemove: noop, onCaptureCamera: () => view,
+      }));
+      all(page, 'button').find((b) => words(b) === press)!.props.onClick();
+      unmount();
+      return onPatch.mock.calls;
+    };
+    const camera = { lat: 35.68, lon: 139.69, height: 5000, pitch: -90 };
+    const inTokyo = '2026-07-01T11:00:00.000Z';
+    expect(patched({ time: typed }, 'Capture this view')).toEqual([[{ camera, time: inTokyo }]]);
+    expect(patched({ time: inTokyo, camera }, 'Clear view')).toEqual([[{ camera: null, time: typed }]]);
+    expect(patched({ time: inTokyo, camera }, 'Recapture from this view')).toEqual([[{ camera }]]);
+    expect(patched({ time: '2026-07-01' }, 'Capture this view')).toEqual([[{ camera }]]);
+    expect(patched({}, 'Capture this view')).toEqual([[{ camera }]]);
   });
 
   it('warns before collapsing a span into an instant', () => {

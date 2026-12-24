@@ -1,15 +1,16 @@
 {
   "name": "companion-atlas-desktop-shell",
   "private": true,
-  "version": "0.3.4",
+  "version": "1.0.0",
   "description": "Companion Atlas desktop shell (Tauri 2)",
   "scripts": {
     "tauri": "tauri",
-    "dev": "npm run notices && tauri dev",
+    "dev": "npm run icons && npm run notices && tauri dev",
     "build": "npm run icons && npm run notices && tauri build",
     "build:debug": "npm run icons && npm run notices && tauri build --debug",
+    "build:appstore": "npm run build -- --config src-tauri/tauri.appstore.conf.json",
     "test:native": "node --test tests/*.test.mjs",
-    "icons": "tauri icon \"../public/icons/icon-512.png\" --output src-tauri/icons",
+    "icons": "tauri icon \"../public/icons/icon-512.png\" --output src-tauri/icons && tauri icon src-tauri/macos/icon.svg --output src-tauri/icons/macos",
     "notices": "node ../../scripts/third-party-notices.mjs --scope web,desktop --out src-tauri/notices"
   },
   "devDependencies": {

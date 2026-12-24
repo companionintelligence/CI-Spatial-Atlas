@@ -3,6 +3,7 @@ import { canChoosePhotoWeather, choosePhotoWeather, lookUpWeather, weatherAt } f
 import type { MemoryWeather, WeatherDay } from '../memory/weather.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { CloudIcon, SunIcon } from './icons.js';
+import { FetchButton } from './FetchButton.js';
 import './DayWeather.css';
 
 const HOUR = 3_600_000;
@@ -117,10 +118,10 @@ function RequestWeather({ memory }: { memory: AtlasMemory }) {
     <p>Meteostat receives a nearby station ID and year. If the hour is missing, Atlas checks one more station. Your exact location and date stay here.</p>
     <div role="status">{state === 'missing' ? 'No nearby station reported this hour.' :
       state === 'error' ? 'Couldn’t reach the station archive. Check your connection.' : null}</div>
-    <button type="button" disabled={state === 'pending'} onClick={() => void load()}>
+    <FetchButton busy={state === 'pending'} onPress={() => void load()}>
       <CloudIcon aria-hidden="true"/>
       {state === 'pending' ? 'Checking station…' : state === 'ready' ? 'Look up weather' : 'Try again'}
-    </button>
+    </FetchButton>
   </div>;
 }
 
@@ -132,11 +133,11 @@ export function DayWeather({ memory, weather, offline = false }: {
   offline?: boolean;
 }) {
   const reading = weather ?? weatherAt(memory);
-  const canRequest = !offline && !reading?.day && !reading?.illustrative && !memory.timeEstimated && !memory.dateText &&
+  const canRequest = !offline && !reading?.day && !reading?.illustrative && !memory.timeEstimated &&
     memory.lat != null && memory.lon != null && Math.abs(memory.lat) <= 90 && Math.abs(memory.lon) <= 180 &&
     Number.isFinite(memory.timeMs) && memory.timeMs <= Date.now();
   if (!reading && !canRequest) return null;
-  return <section key={memory.id + '/' + memory.timeMs} className="day-weather" aria-label="Weather on this day">
+  return <section key={memory.id + '/' + memory.timeMs} className="day-weather" tabIndex={-1} aria-label="Weather on this day">
     {reading && <WeatherCard weather={reading} memory={memory}/>}
     {canRequest && (reading ? <details className="weather-more">
       <summary>Weather for the full day</summary><RequestWeather memory={memory}/>

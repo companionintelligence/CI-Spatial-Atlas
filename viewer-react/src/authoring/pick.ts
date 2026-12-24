@@ -1,5 +1,7 @@
 import * as Cesium from 'cesium';
-import type { GeoPoint } from '@companion-atlas/story';
+import { heightOf, splitLongLegs, type GeoPoint } from '@companion-atlas/story';
+import { pinPosition } from '../renderers/pinVisibility.js';
+import { parsePickedId, PIN_PREFIX } from './ids.js';
 
 /**
  * Turning a pixel into a place on the planet.
@@ -38,8 +40,7 @@ import type { GeoPoint } from '@companion-atlas/story';
 export interface PickedPoint {
   /** Degrees, with the terrain/surface elevation in `height`. */
   point: GeoPoint;
-  /** Which strategy answered — surfaced so a caller can tell "on the terrain"
-   *  from "on the smooth ellipsoid, because there is no terrain here". */
+  /** Which strategy answered. */
   via: 'globe' | 'depth' | 'ellipsoid';
 }
 
@@ -66,6 +67,15 @@ export function pickGlobePoint(
 ): PickedPoint | null {
   if (!viewer || viewer.isDestroyed()) return null;
   const scene = viewer.scene;
+  /** The smooth ellipsoid, whose surface is at height 0. */
+  const onEllipsoid = (): PickedPoint | null => {
+    const p = toGeoPoint(viewer.camera.pickEllipsoid(windowPosition, scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84, scratchCartesian));
+    return p && { point: { ...p, height: 0 }, via: 'ellipsoid' };
+  };
+
+  // Without terrain the globe IS the ellipsoid. Its tiles only come close: seen from far away they
+  // are flat pieces kilometres below it, and a pin placed on one would lie underground.
+  if (scene.globe?.show && viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider) return onEllipsoid();
 
   // 1. Terrain, via the rendered tiles.
   if (scene.globe && scene.globe.show) {
@@ -91,13 +101,11 @@ export function pickGlobePoint(
   // 3. The smooth ellipsoid. Wrong on relief, but it is the difference between
   //    "the tool works over the ocean and before terrain loads" and "the tool
   //    does nothing and says nothing".
-  const hit = viewer.camera.pickEllipsoid(windowPosition, scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84, scratchCartesian);
-  const p = toGeoPoint(hit);
-  return p ? { point: p, via: 'ellipsoid' } : null;
+  return onEllipsoid();
 }
 
 /** Cartesian3 → degrees, rejecting anything non-finite. */
-function toGeoPoint(cartesian: Cesium.Cartesian3 | undefined): GeoPoint | null {
+export function toGeoPoint(cartesian: Cesium.Cartesian3 | undefined): GeoPoint | null {
   if (!cartesian) return null;
   // Cesium returns the zero vector for some degenerate picks rather than
   // `undefined`, and `Cartographic.fromCartesian` returns undefined for it.
@@ -115,27 +123,85 @@ function toGeoPoint(cartesian: Cesium.Cartesian3 | undefined): GeoPoint | null {
 /** `GeoPoint` → `Cartesian3`, with an optional lift so a preview line is not
  *  swallowed by the terrain it is being drawn on. */
 export function toCartesian(p: GeoPoint, liftMeters = 0): Cesium.Cartesian3 {
-  return Cesium.Cartesian3.fromDegrees(p.lon, p.lat, (p.height ?? 0) + liftMeters);
+  return Cesium.Cartesian3.fromDegrees(p.lon, p.lat, heightOf(p) + liftMeters);
 }
 
-/** A whole path → the `Cartesian3[]` Cesium graphics want. */
+/** A whole path → the `Cartesian3[]` Cesium graphics want. There can be more of them than points: see `splitLongLegs`. */
 export function toCartesians(path: readonly GeoPoint[], liftMeters = 0): Cesium.Cartesian3[] {
-  return path.map((p) => toCartesian(p, liftMeters));
+  return splitLongLegs(path).map((p) => toCartesian(p, liftMeters));
+}
+
+/** The layers whose pins can be pressed. */
+const PIN_LAYERS = new Set(['atlas-memories', 'atlas-places', 'atlas-pins', 'atlas-authoring']);
+/** How far from a pin a finger still means it, in pixels: half the size that a target for fingers should have. */
+const FINGER = 22;
+/** The maps whose last press came from a finger. */
+const fingers = new WeakSet<HTMLCanvasElement>();
+const scratchPixel = new Cesium.Cartesian2();
+
+/** Remembers what the map is pressed with, which Cesium's own click does not tell. */
+export function notePointer(canvas: HTMLCanvasElement, { pointerType }: Pick<PointerEvent, 'pointerType'>): void {
+  if (pointerType === 'touch') fingers.add(canvas);
+  else fingers.delete(canvas);
+}
+
+/** What is drawn at a place on the screen, or closest to it in a square of that size. */
+function drawnAt({ scene }: Cesium.Viewer, at: Cesium.Cartesian2, size?: number): Cesium.Entity | null {
+  return (scene.pick(at, size, size) as { id?: Cesium.Entity } | undefined)?.id ?? null;
+}
+
+const kindOf = (entity: Cesium.Entity) => (typeof entity.id === 'string' ? parsePickedId(entity.id)?.kind : undefined);
+
+function isPin(entity: Cesium.Entity): boolean {
+  if (typeof entity.id !== 'string' || !entity.position) return false;
+  const kind = kindOf(entity);
+  return kind === 'item' || kind === 'memory' || kind === 'place' || entity.id.startsWith(PIN_PREFIX);
+}
+
+/** The handles of a chosen shape have a press of their own. */
+const isHandle = (entity: Cesium.Entity) => kindOf(entity) === 'vertex' || kindOf(entity) === 'move';
+
+/** Where on the screen a pin or a handle is drawn. */
+export function screenPlace(viewer: Cesium.Viewer, entity: Cesium.Entity, result: Cesium.Cartesian2): Cesium.Cartesian2 | undefined {
+  const position = pinPosition(entity, viewer.scene, viewer.clock.currentTime, scratchCartesian);
+  return position && viewer.scene.cartesianToCanvasCoordinates(position, result);
+}
+
+/** The closest of the pins, or of anything else that has one place, that a finger can mean. */
+function nextTo(viewer: Cesium.Viewer, at: Cesium.Cartesian2, wanted: (entity: Cesium.Entity) => boolean): Cesium.Entity | null {
+  const { dataSources } = viewer;
+  let nearest: Cesium.Entity | null = null;
+  let least = FINGER * FINGER;
+  for (let i = 0; i < dataSources.length; i += 1) {
+    const source = dataSources.get(i);
+    if (!PIN_LAYERS.has(source.name)) continue;
+    for (const pin of source.entities.values) {
+      if (!pin.isShowing || !(pin.point || pin.billboard) || !wanted(pin)) continue;
+      const spot = screenPlace(viewer, pin, scratchPixel);
+      if (!spot) continue;
+      const away = (spot.x - at.x) ** 2 + (spot.y - at.y) ** 2;
+      if (away > least) continue;
+      least = away;
+      nearest = pin;
+    }
+  }
+  return nearest;
 }
 
 /**
- * The entity under the cursor, as the id string the layers agree on.
- *
- * Every interactive layer on this globe prefixes its entity ids (`mem:`,
- * `place:`, and now `authoring:`), so one `scene.pick` and one string test tell
- * you which layer owns the hit. Returns `null` for a pick that hit geometry
- * with no id — CZML packets, imagery, a tileset feature.
+ * What a press on the map means: what lies under it or, for a finger, what is next to it. A pin is a few
+ * pixels wide and under the fingertip, and a line is thinner still. Everything that answers a press asks
+ * here, so that no two of them take the same press for different things.
  */
-export function pickEntityId(viewer: Cesium.Viewer, windowPosition: Cesium.Cartesian2): string | null {
+export function pressedEntity(viewer: Cesium.Viewer, at: Cesium.Cartesian2): Cesium.Entity | null {
   if (!viewer || viewer.isDestroyed()) return null;
-  const picked = viewer.scene.pick(windowPosition) as { id?: { id?: unknown } } | undefined;
-  const id = picked?.id?.id;
-  return typeof id === 'string' ? id : null;
+  const { canvas, drawingBufferWidth } = viewer.scene;
+  const hit = drawnAt(viewer, at);
+  if (!fingers.has(canvas)) return hit;
+  if (hit && (isPin(hit) || (kindOf(hit) ?? 'item') !== 'item')) return hit;
+  // Cesium counts the pixels of its picture, and on a phone those are finer than ours.
+  const reach = Math.round(FINGER * drawingBufferWidth / canvas.clientWidth);
+  return nextTo(viewer, at, (entity) => isPin(entity) || isHandle(entity)) ?? hit ?? drawnAt(viewer, at, 2 * reach + 1);
 }
 
 /**
@@ -152,9 +218,8 @@ export function pickEntityId(viewer: Cesium.Viewer, windowPosition: Cesium.Carte
  */
 export function pickEntityPosition(viewer: Cesium.Viewer, windowPosition: Cesium.Cartesian2): GeoPoint | null {
   if (!viewer || viewer.isDestroyed()) return null;
-  const picked = viewer.scene.pick(windowPosition) as { id?: Cesium.Entity } | undefined;
-  const entity = picked?.id;
-  if (!entity?.position) return null;
-  const cartesian = entity.position.getValue(viewer.clock.currentTime);
-  return cartesian ? toGeoPoint(cartesian) : null;
+  const { scene, clock } = viewer;
+  const hit = drawnAt(viewer, windowPosition);
+  const pin = hit?.position || !fingers.has(scene.canvas) ? hit : nextTo(viewer, windowPosition, isPin);
+  return toGeoPoint((pin && pinPosition(pin, scene, clock.currentTime, scratchCartesian)) ?? undefined);
 }

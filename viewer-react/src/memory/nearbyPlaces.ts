@@ -5,24 +5,32 @@ import { resumeKey } from '../story/resume.js';
 /** Explicit lookup only. Never send a timestamp, title, photo or account identifier. */
 export interface NearbyPlace {
   title: string;
+  /** What the article is about, in a few words. One in twenty does not say, and then this is empty. */
   excerpt: string;
   distanceM: number;
   url: string;
 }
 
 interface Page {
-  pageid?: number; title?: string; extract?: string;
+  pageid?: number; title?: string; description?: string;
   coordinates?: { lat: number; lon: number }[];
   pageprops?: { disambiguation?: string };
 }
 
+/** The most that Wikipedia sends at a time. */
+const ARTICLES = '500';
+
 export function nearbyUrl(lat: number, lon: number) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  // Two decimals are about a kilometre. `nearbyPages` measures from the real place, so ask for
+  // enough articles to hold the nearest ones to it: over a hundred in a city center. One answer
+  // has the short descriptions of all of them, but the first sentences of only twenty, and to
+  // ask again for those of the nearest ones would give the real place away.
   const params = new URLSearchParams({
     action: 'query', format: 'json', formatversion: '2', origin: '*',
-    generator: 'geosearch', ggscoord: lat.toFixed(3) + '|' + lon.toFixed(3),
-    ggsradius: '10000', ggslimit: '7', ggsnamespace: '0', prop: 'extracts|coordinates|pageprops',
-    exintro: '1', explaintext: '1', exlimit: '7', exchars: '420', ppprop: 'disambiguation',
+    generator: 'geosearch', ggscoord: lat.toFixed(2) + '|' + lon.toFixed(2),
+    ggsradius: '10000', ggslimit: ARTICLES, colimit: ARTICLES, ggsnamespace: '0',
+    prop: 'description|coordinates|pageprops', ppprop: 'disambiguation',
   });
   return 'https://en.wikipedia.org/w/api.php?' + params;
 }
@@ -33,19 +41,13 @@ export function nearbyPages(pages: Page[], lat: number, lon: number): NearbyPlac
   for (const page of pages) {
     const c = page?.coordinates?.[0];
     if (!page?.title || typeof page.title !== 'string' || !Number.isSafeInteger(page.pageid) || page.pageid! <= 0 ||
-        !c || !Number.isFinite(c.lat) || !Number.isFinite(c.lon) || typeof page.extract !== 'string' ||
+        !c || !Number.isFinite(c.lat) || !Number.isFinite(c.lon) ||
         page.pageprops?.disambiguation != null || /^\d{4}\s/.test(page.title)) continue;
     const dx = ((c.lon - lon + 540) % 360 - 180) * Math.cos(lat * Math.PI / 180);
     const distanceM = Math.round(111_195 * Math.hypot(c.lat - lat, dx));
     if (!Number.isFinite(distanceM) || distanceM > 10100) continue;
-    const intro = page.extract.slice(0, 500).replace(/\s+/g, ' ').trim();
-    if (!intro) continue;
-    const end = intro.search(/[.!?](?=\s|$)/);
-    results.push({
-      title: page.title.slice(0, 180), distanceM,
-      excerpt: end >= 0 ? intro.slice(0, end + 1) : intro.slice(0, 420),
-      url: 'https://en.wikipedia.org/?curid=' + page.pageid,
-    });
+    const excerpt = String(page.description ?? '').slice(0, 420).replace(/\s+/g, ' ').trim();
+    results.push({ title: page.title.slice(0, 180), distanceM, excerpt, url: 'https://en.wikipedia.org/?curid=' + page.pageid });
   }
   return results.sort((a, b) => a.distanceM - b.distanceM).slice(0, 3);
 }

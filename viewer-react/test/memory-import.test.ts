@@ -19,6 +19,7 @@ import {
 import {
   markerEvent,
   photoEvent,
+  signedPath,
   startFakeMemory,
   type FakeMemoryServer,
 } from './memory-server.js';
@@ -44,6 +45,9 @@ describe('import: paging', () => {
     // 101+ simply never appeared — and sorted ascending, the missing ones were
     // the most recent.
     expect(r.story.media).toHaveLength(N);
+    // Memory names its files without the path that serves them.
+    expect(r.story.media![0]!.uri).toBe(`${mem.url}/static${signedPath(1)}`);
+    expect(r.story.media![0]!.thumbnailUri).toBe(`${mem.url}/static${signedPath(0)}`);
     expect(r.stats.media).toBe(N);
     expect(r.stats.totalCount).toBe(N);
     expect(r.stats.pages).toBeGreaterThanOrEqual(3);
@@ -216,6 +220,12 @@ describe('import: places', () => {
         photoEvent(2, {
           location: { id: 'p-ghost', name: 'Ghost Cafe', placeKind: 'venue' },
           locationCoordinates: { type: 'Point', coordinates: [-122.2, 37.6] },
+          startTime: '2019-06-09T20:00:00.000Z',
+        }),
+        photoEvent(3, {
+          location: { id: 'p-ghost', name: 'Ghost Cafe', placeKind: 'venue' },
+          locationCoordinates: { type: 'Point', coordinates: [-122.3, 37.7] },
+          startTime: '0001-01-01T00:00:00.000Z', // a program that knew no date
         }),
       ],
     });
@@ -224,8 +234,9 @@ describe('import: places', () => {
 
     const ghost = r.places.find((p) => p.id === 'p-ghost');
     expect(ghost?.name).toBe('Ghost Cafe');
-    expect(ghost?.visitStats.visitCount).toBe(2);
-    expect(ghost?.longitude).toBeCloseTo(-122.3); // centroid of the two visits
+    expect(ghost?.visitStats).toMatchObject({ visitCount: 3, lastVisitAt: '2019-06-09T20:00:00.000Z' });
+    expect(ghost?.visitStats.firstVisitAt).toMatch(/^2019-/);
+    expect(ghost?.longitude).toBeCloseTo(-122.3); // centroid of the visits
     expect(ghost?.latitude).toBeCloseTo(37.7);
   });
 
@@ -256,9 +267,31 @@ describe('import: places', () => {
   });
 });
 
+describe('import: a zero where a program knew no date', () => {
+  it('is no end of a stay', async () => {
+    const stay = (i: number, endTime: string) => markerEvent(i, { startTime: '2024-05-01T10:00:00Z', endTime });
+    mem = await startFakeMemory({ events: [stay(1, '0001-01-01T00:00:00Z'), stay(2, '9999-12-31T23:59:59Z'), stay(3, '2024-05-01T11:00:00Z')] });
+
+    const { story } = await importFromMemory({ url: mem.url });
+
+    expect(story.items!.map((item) => [item.id, (item as { durationMinutes?: number }).durationMinutes]).sort())
+      .toEqual([['mem:m1', undefined], ['mem:m2', undefined], ['mem:m3', 60]]);
+  });
+
+  it('leaves the clock at today when there is no other date', async () => {
+    mem = await startFakeMemory({ events: [markerEvent(1, { startTime: '0001-01-01T00:00:00Z' })] });
+
+    const { story } = await importFromMemory({ url: mem.url });
+
+    expect(story.items).toHaveLength(1);
+    // Not to the hour, because it is day on the map then.
+    expect(Math.abs(Date.now() - deriveModel(story).timeline.startMs)).toBeLessThan(86_400_000);
+  });
+});
+
 describe('import: degraded servers', () => {
   it('returns a valid, empty, connected story for a zero-result archive', async () => {
-    // The exact shape verify_empty.ts documents: totalCount 0, no edges.
+    // The shape Memory answers with when nothing matches: totalCount 0, no edges.
     mem = await startFakeMemory({ mode: 'empty' });
 
     const r = await importFromMemory({ url: mem.url });
@@ -294,7 +327,7 @@ describe('import: degraded servers', () => {
 
     expect(r.connected).toBe(true);
     expect(r.story.media).toHaveLength(1);
-    expect(r.warnings.join(' ')).toMatch(/does not expose .?EventType.metadata/i);
+    expect(r.warnings.join(' ')).toMatch(/does not give Atlas the metadata/i);
     // One probe, one retry — and no saved-story pass, since it needs metadata.
     expect(mem.searches).toHaveLength(2);
 

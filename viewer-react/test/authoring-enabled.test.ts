@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Cesium from 'cesium';
 import type { Item } from '@companion-atlas/story';
 import { createAuthoringController, type AuthoringController } from '../src/authoring/controller.js';
@@ -138,6 +138,37 @@ afterEach(() => {
   controller.destroy();
 });
 
+describe('a click while the tools are off', () => {
+  const note: Item = { id: 'draw-note-1', type: 'note', position: p(1, 1), text: 'Longer than its label on the globe' };
+
+  function click(on: Item) {
+    const onReadNote = vi.fn();
+    const onSelect = vi.fn();
+    const actions = vi.spyOn(Cesium.ScreenSpaceEventHandler.prototype, 'setInputAction');
+    const globe = fakeViewer();
+    Object.assign(globe.scene, { pick: () => ({ id: { id: itemEntityId(on.id) } }) });
+    const tools = createAuthoringController(globe, { enabled: false, onReadNote, onSelect });
+    tools.setItems([note, polygon]);
+    const [action] = actions.mock.calls.find(([, type]) => type === Cesium.ScreenSpaceEventType.LEFT_CLICK)!;
+    (action as (at: { position: Cesium.Cartesian2 }) => void)({ position: new Cesium.Cartesian2() });
+    actions.mockRestore();
+    tools.destroy();
+    return { onReadNote, onSelect };
+  }
+
+  it('opens a note without selecting it', () => {
+    const { onReadNote, onSelect } = click(note);
+    expect(onReadNote).toHaveBeenCalledExactlyOnceWith(note);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('leaves every other shape alone', () => {
+    const { onReadNote, onSelect } = click(polygon);
+    expect(onReadNote).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
 describe('enabled gates input, not the drawings', () => {
   it('keeps every finished shape on the globe across a toggle', async () => {
     controller.setItems([polygon, marker]);
@@ -169,6 +200,48 @@ describe('enabled gates input, not the drawings', () => {
     expect(controller.getMode()).toBe('idle');
     expect(controller.getDraft().vertexCount).toBe(0);
     expect(controller.getItems()).toHaveLength(0);
+  });
+
+  describe('settling first, as the panel does when it closes', () => {
+    const place = (...points: [lon: number, lat: number][]) =>
+      points.forEach(([lon, lat]) => controller.placePoint({ lon, lat }));
+
+    it('keeps a shape that is complete', () => {
+      controller.setMode('marker');
+      place([8.31, 47.05]);
+      expect(controller.settle()).toBe(true);
+      controller.setMode('line');
+      place([0, 0], [1, 0]);
+      expect(controller.settle()).toBe(true);
+      expect(controller.getItems().map((item) => item.type)).toEqual(['marker', 'line']);
+    });
+
+    it('lets one go that is not, and a measurement', () => {
+      expect(controller.settle()).toBe(true);
+      controller.setMode('line');
+      place([0, 0]);
+      expect(controller.settle()).toBe(true);
+      controller.setMode('note');
+      place([0, 0]);
+      expect(controller.settle()).toBe(true);
+      controller.setMode('measure');
+      place([0, 0], [1, 0]);
+      expect(controller.settle()).toBe(true);
+      expect(controller.getItems()).toHaveLength(0);
+    });
+
+    it('stays once to say why it refused an outline, then lets it go', () => {
+      const crossing: [number, number][] = [[0, 0], [1, 1], [1, 0], [0, 1]];
+      controller.setMode('polygon');
+      place(...crossing);
+      expect(controller.settle()).toBe(false);
+      expect(controller.getDraft().warning).toMatch(/crosses itself/);
+      // Another point makes it another outline.
+      place([-1, 1]);
+      expect(controller.settle()).toBe(false);
+      expect(controller.settle()).toBe(true);
+      expect(controller.getItems()).toHaveLength(0);
+    });
   });
 
   it('refuses to arm a tool while disabled', () => {

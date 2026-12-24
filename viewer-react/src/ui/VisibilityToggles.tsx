@@ -1,4 +1,5 @@
 import { useEffect, useRef, type SVGProps } from 'react';
+import { usePressOutside } from './pressOutside.js';
 
 /** The five things a person draws or adds that can crowd the globe, plus
  *  images (a photo/video's billboard — see `CesiumStoryViewer`'s
@@ -36,18 +37,12 @@ export function VisibilityToggles({ inline, open, hidden, onToggleCategory, onTo
 }) {
   const popRef = useRef<HTMLDivElement>(null);
 
+  usePressOutside(open && !inline, target => popRef.current?.contains(target) ?? false, onClose);
   useEffect(() => {
     if (!open || inline) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    const onDown = (e: PointerEvent) => {
-      if (!popRef.current?.contains(e.target as Node)) onClose();
-    };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onDown);
-    };
+    return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose, inline]);
 
   const rows = CATEGORIES.map(({ key, label }) => (

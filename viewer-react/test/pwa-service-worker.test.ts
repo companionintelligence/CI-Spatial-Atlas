@@ -230,7 +230,12 @@ interface FakeResponseLike {
  * listeners it registered. `writes` records every write to any cache, so a test can
  * assert what the worker stored and when.
  */
-function loadWorker({ network = {}, offline = false }: { network?: Record<string, string | number | undefined>; offline?: boolean } = {}) {
+function loadWorker({ network = {}, offline = false, pages = [] }: {
+  network?: Record<string, string | number | undefined>;
+  offline?: boolean;
+  /** The pages of Atlas that are open. */
+  pages?: { postMessage: (message: unknown) => void; focus: () => Promise<void> }[];
+} = {}) {
   const handlers: Record<string, (event: unknown) => void> = {};
   const stores = new Map<string, Map<string, Response | FakeResponseLike>>();
   const writes: { cache: string; path: string; via: string; mode?: string }[] = [];
@@ -285,15 +290,15 @@ function loadWorker({ network = {}, offline = false }: { network?: Record<string
       handlers[type] = handler;
     },
     skipWaiting: vi.fn(),
-    clients: { claim: vi.fn(() => Promise.resolve()) },
+    clients: { claim: vi.fn(() => Promise.resolve()), matchAll: vi.fn(async () => pages), openWindow: vi.fn(async () => null) },
   };
 
   new Function('self', 'caches', 'fetch', 'Request', SW_SOURCE)(self, caches, fetchFake, FakeRequest);
 
-  /** Dispatch a lifecycle event and wait for everything it handed to waitUntil. */
-  const lifecycle = async (type: 'install' | 'activate') => {
+  /** Dispatch an event that a page did not ask for, and wait for everything it handed to waitUntil. */
+  const lifecycle = async (type: 'install' | 'activate' | 'notificationclick', event: object = {}) => {
     const pending: Promise<unknown>[] = [];
-    handlers[type]({ waitUntil: (promise: Promise<unknown>) => pending.push(promise) });
+    handlers[type]({ ...event, waitUntil: (promise: Promise<unknown>) => pending.push(promise) });
     await Promise.all(pending);
   };
 
@@ -314,15 +319,17 @@ function loadWorker({ network = {}, offline = false }: { network?: Record<string
 const SITE = {
   '/offline/': '<h1>Companion Atlas is offline</h1>',
   '/offline/offline.css': 'body{}',
+  '/offline/headset/': '<script src="/offline/headset/vr.js"></script>',
+  '/offline/headset/vr.js': 'openVR()',
   '/offline/mark.svg': '<svg/>',
   '/': '<div id="root"></div>',
   '/stories/sample-pacific-journey.json': '{}',
 };
 
-const PRECACHED = ['/offline/', '/offline/offline.css', '/offline/mark.svg'];
+const PRECACHED = ['/offline/', '/offline/offline.css', '/offline/headset/', '/offline/headset/vr.js', '/offline/mark.svg'];
 
 describe.skipIf(RETIRED)('public/sw.js: lifecycle', () => {
-  it('precaches the offline page, its stylesheet and the mark, straight from the network, and takes over at once', async () => {
+  it('precaches the offline pages and what they use, straight from the network, and takes over at once', async () => {
     const worker = loadWorker({ network: SITE });
     await worker.lifecycle('install');
 
@@ -382,6 +389,21 @@ describe.skipIf(RETIRED)('public/sw.js: page loads', () => {
     }
   });
 
+  // Nobody sees a page from inside a headset, so /headset/ gets the one that opens in VR.
+  it('answers the headset page with its own offline page', async () => {
+    const worker = loadWorker({ network: { ...SITE, '/headset/': '<h1>Atlas in VR</h1>' } });
+    await worker.lifecycle('install');
+    expect(await (await worker.dispatch('/headset/', { mode: 'navigate' }))!.text()).toBe('<h1>Atlas in VR</h1>');
+
+    worker.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    for (const path of ['/headset/', '/headset/?story=/stories/x.json']) {
+      const response = await worker.dispatch(path, { mode: 'navigate' });
+      expect(await response!.text()).toBe(SITE['/offline/headset/']);
+    }
+    // Its question whether the network is back has to reach the network.
+    expect(await worker.dispatch('/headset/', { method: 'HEAD' })).toBeNull();
+  });
+
   it('falls back to the browser error page, not an exception, if the offline page was evicted', async () => {
     const worker = loadWorker({ offline: true });
     const response = await worker.dispatch('/', { mode: 'navigate' });
@@ -413,7 +435,7 @@ describe.skipIf(RETIRED)('public/sw.js: everything else is left to the browser',
     await worker.lifecycle('install');
     worker.fetch.mockClear();
 
-    for (const path of ['/offline/offline.css', '/offline/mark.svg'] as const) {
+    for (const path of ['/offline/offline.css', '/offline/headset/vr.js', '/offline/mark.svg'] as const) {
       const response = await worker.dispatch(path);
       expect(await response!.text()).toBe(SITE[path]);
     }
@@ -436,6 +458,9 @@ describe.skipIf(RETIRED)('public/sw.js: everything else is left to the browser',
     ['an Atlas API call', '/api/stories?token=secret'],
     ['the health check', '/healthz'],
     ['the web manifest', '/manifest.webmanifest'],
+    ['the headset’s manifest', '/headset/manifest.webmanifest'],
+    ['the list of apps that may open the site as their own', '/.well-known/assetlinks.json'],
+    ['a controller model', '/xr/profiles/meta-quest-touch-plus/left.glb'],
     ['an app icon', '/icons/icon-192.png'],
     ['a font', '/assets/manrope-latin-400-normal-PaqtzbVb.woff2'],
   ])('does not intercept %s', async (_label, path) => {
@@ -484,6 +509,29 @@ describe.skipIf(RETIRED)('public/sw.js: everything else is left to the browser',
 
     expect(worker.writes).toHaveLength(afterInstall);
     expect(worker.writes.every((w) => w.via === 'addAll')).toBe(true);
+  });
+});
+
+describe.skipIf(RETIRED)('public/sw.js: a tapped nearby alert', () => {
+  const alert = () => ({ close: vi.fn(), data: { memoryId: 'm1' } });
+
+  it('brings Atlas to the front and says which memory it was about', async () => {
+    const page = { postMessage: vi.fn(), focus: vi.fn(async () => {}) };
+    const worker = loadWorker({ pages: [page] });
+    const notification = alert();
+    await worker.lifecycle('notificationclick', { notification });
+
+    expect(notification.close).toHaveBeenCalled();
+    // What onNearbyAlertOpened (src/location/platform.ts) listens for.
+    expect(page.postMessage).toHaveBeenCalledWith({ nearbyMemory: 'm1' });
+    expect(page.focus).toHaveBeenCalled();
+    expect(worker.self.clients.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('opens Atlas when it is closed', async () => {
+    const worker = loadWorker();
+    await worker.lifecycle('notificationclick', { notification: alert() });
+    expect(worker.self.clients.openWindow).toHaveBeenCalledWith('/');
   });
 });
 

@@ -1,21 +1,23 @@
 import { photoTimeLabel, type PhotoClock } from '../model/photoClock.js';
 import { displayPlaceName } from '../model/browse.js';
+import { clockFace } from '../model/clockPicker.js';
 import { useNearbyPlaces } from '../memory/nearbyPlaces.js';
 import { DayWeather } from './DayWeather.js';
 import { PlaceContext } from './PlaceContext.js';
 import { CaptionEditor } from './CaptionEditor.js';
+import { showRows } from './keyboardPlace.js';
 import { samplePlaceContext } from '../story/samplePlaces.js';
 import { coversPlace, type MapPack } from '../offline/maps.js';
 import { useLayoutEffect, useRef, useId, useState } from 'react';
 import { ExternalArrow, StreetViewDialog } from './StreetViewDialog.js';
-import { PinIcon, ClockIcon, CameraIcon, PlaneIcon, SaveIcon, BuildingIcon } from './icons.js';
-import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory, type AtlasPlaceSummary, whenClock, whenLine } from '../model/atlasModel.js';
+import { PinIcon, ClockIcon, CameraIcon, PlaneIcon, SaveIcon, BuildingIcon, EnlargeIcon, PlayIcon } from './icons.js';
+import { mediaFull, mediaThumb, mediaVideo, whenClock, whenLine, type AtlasMemory, type AtlasPlaceSummary } from '../model/atlasModel.js';
 import type { MemoryWeather } from '../memory/weather.js';
 import { streetViewEmbedAvailable, streetViewPanoramaUrl } from '../memory/streetview.js';
 import './MemoryInspector.css';
 
 const fmtDate = (ms: number, timeZone?: string) =>
-  new Date(ms).toLocaleDateString(undefined, { timeZone, month: 'short', day: 'numeric', year: 'numeric' });
+  clockFace(ms, timeZone ?? 0).whenDate;
 
 function formatDuration(mins: number): string {
   if (mins < 60) return `${Math.round(mins)} min`;
@@ -40,7 +42,7 @@ function PlaceViews({ memory, panorama, onRooftop, rooftop3D, rooftopBusy }: Aer
   const maps = (
     <a className={configured ? 'street-external' : 'atlas-btn'} href={panorama} target="_blank"
       rel="noopener noreferrer" referrerPolicy="no-referrer" aria-describedby={description}
-      title="Explore 360° in Google Maps in a new tab">
+      title="Explore 360° in Google Maps">
       {configured ? 'Open Maps' : 'Street View'} <ExternalArrow />
     </a>
   );
@@ -109,8 +111,8 @@ function CameraClock({ info, onChange, children }: {
     <button className="atlas-btn primary" type="button" onClick={() => setError(!onChange(day))}>
       {info.corrected ? 'Restore saved time' : 'Use camera time'}
     </button>
-    <p>Updates the timeline, sunlight and weather in this tab. The original stays in Memory.</p>
-    {error && <p role="status">Enable tab storage to keep this choice when entering VR.</p>}
+    <p>Changes the timeline, sunlight and weather here. The time in Memory stays as it is.</p>
+    {error && <p role="status">Atlas could not save this choice.</p>}
   </details>;
 }
 
@@ -144,7 +146,8 @@ function VisitList({ title, items, selected, choose }: {
   const [limit, setLimit] = useState(start + 30);
   return <section className="memory-stops">
     <h3>{title}</h3>
-    {start > 0 && <button className="info-text-action" onClick={() => setStart(Math.max(0, start - 30))}>Show previous</button>}
+    {start > 0 && <button className="info-text-action" onClick={(event) =>
+      showRows(event, () => setStart(Math.max(0, start - 30)), event.currentTarget.nextElementSibling, 'previousElementSibling')}>Show previous</button>}
     {items.slice(start, limit).map(m => {
       const photo = mediaThumb(m);
       return <button type="button" key={m.id} className="visit-row"
@@ -154,7 +157,8 @@ function VisitList({ title, items, selected, choose }: {
         {m.id === selected && <span className="current-stop">Here</span>}
       </button>;
     })}
-    {limit < items.length && <button className="info-text-action" onClick={() => setLimit(limit + 30)}>Show more</button>}
+    {limit < items.length && <button className="info-text-action" onClick={(event) =>
+      showRows(event, () => setLimit(limit + 30), event.currentTarget.previousElementSibling)}>Show more</button>}
   </section>;
 }
 
@@ -165,6 +169,7 @@ export function MemoryInspector(props: InspectorProps) {
   const [browsing, setBrowsing] = useState(false);
   const [failedImage, setFailedImage] = useState<string>();
   const scroll = useRef<HTMLDivElement>(null);
+  const peek = useRef<HTMLButtonElement>(null);
   const comingFromList = useRef(false);
   const previous = useRef(memory?.id);
   // Reading a visit list shouldn't move the map or leave the next title
@@ -199,8 +204,11 @@ export function MemoryInspector(props: InspectorProps) {
   const context = sample ? samplePlaceContext(memory.id) : undefined;
   const site = displayPlaceName(memory.place || place?.name);
   const city = site?.split(',')[0];
+  /** A place in a map file often has only one name, which is the title already. */
+  const where = site === memory.title ? undefined : site;
   const time = whenClock(memory);
-  const dateLine = <span className="memory-time"><ClockIcon/>{whenLine(memory)}</span>;
+  const when = whenLine(memory);
+  const dateLine = when && <span className="memory-time"><ClockIcon/>{when}</span>;
   const peekWeather = weather
     ? [weather.overrideClock ? 'Chosen' : weather.illustrative ? 'Sample' : null, Math.round(weather.tempC) + '°C', weather.code >= 0 ? weather.label : null]
       .filter(Boolean).join(' · ') : null;
@@ -210,7 +218,13 @@ export function MemoryInspector(props: InspectorProps) {
     onFly(m);
     scroll.current?.focus({ preventScroll: true });
   };
-  const closeMobile = () => { setExpanded(false); setBrowsing(false); };
+  // The pressed button goes away with its size of the card, so the keyboard goes on from what takes its place.
+  const resize = (full: boolean) => {
+    setExpanded(full);
+    if (!full) setBrowsing(false);
+    requestAnimationFrame(() => (full ? scroll : peek).current?.focus({ preventScroll: true }));
+  };
+  const closeMobile = () => resize(false);
   return <aside className={'atlas-inspector memory-detail ' + (expanded ? 'mobile-expanded' : 'mobile-peek')}
     aria-label="Memory detail" onPointerDown={onRead} onWheel={onRead} onKeyDown={event => {
       if (event.key === 'Escape' && event.target instanceof HTMLTextAreaElement) {
@@ -220,22 +234,22 @@ export function MemoryInspector(props: InspectorProps) {
       }
       if (event.key === 'Escape' && (browsing || expanded)) {
         event.stopPropagation();
-        if (browsing) setBrowsing(false);
+        if (browsing) { setBrowsing(false); scroll.current?.focus({ preventScroll: true }); }
         else closeMobile();
       }
       onRead?.();
     }}>
     <div className="memory-head">
-      <button type="button" className="atlas-insp-peek" aria-expanded={expanded}
-        aria-label={'Expand details for ' + memory.title} onClick={() => setExpanded(true)}>
+      <button type="button" className="atlas-insp-peek" ref={peek} aria-expanded={expanded}
+        aria-label={'Expand details for ' + memory.title} onClick={() => resize(true)}>
         {hero && <img key={hero} className="peek-thumbnail" src={hero} alt="" referrerPolicy="no-referrer"
           onError={() => setFailedImage(hero)}/>}
         <span className="atlas-insp-peek-main">
           <span className="atlas-insp-peek-title">{memory.title}</span>
-          <span className="atlas-insp-peek-weather">{peekWeather || site || time}</span>
+          <span className="atlas-insp-peek-weather">{peekWeather || where || time}</span>
         </span>
-        <span className="atlas-insp-peek-date">{memory.whenDate}</span>
-        <span className="atlas-insp-peek-arrow" aria-hidden="true">⌃</span>
+        {memory.whenDate && <span className="atlas-insp-peek-date">{memory.whenDate}</span>}
+        <svg className="atlas-insp-peek-arrow" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 11L9 6L14 11" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
       </button>
       <div className="memory-tabs" role="group" aria-label="Memory views">
         <button type="button" aria-pressed={!browsing} onClick={() => setBrowsing(false)}>Overview</button>
@@ -258,7 +272,7 @@ export function MemoryInspector(props: InspectorProps) {
           <button className="atlas-insp-hero" onClick={onExpand} aria-label={videoUrl ? 'Play full video' : 'Open full image'}>
             {hero ? <VisitPhoto key={hero} memory={memory} preview={hero} upgrade={!onRead} onError={() => setFailedImage(hero)}/>
               : <span className="hero-media hero-video-placeholder">Play video</span>}
-            <span className={'expand-hint' + (videoUrl ? ' is-video' : '')}>{videoUrl ? '▶' : '⤢'}</span>
+            <span className={'expand-hint' + (videoUrl ? ' is-video' : '')}>{videoUrl ? <PlayIcon/> : <EnlargeIcon/>}</span>
           </button>
         ) : null}
         <div className="atlas-insp-body" key={memory.id}>
@@ -268,7 +282,7 @@ export function MemoryInspector(props: InspectorProps) {
               : dateLine}
             <h2 className="atlas-insp-title">{memory.title}</h2>
             <div className="memory-location">
-              {site && <div className="memory-city"><PinIcon/><span>{site}</span></div>}
+              {where && <div className="memory-city"><PinIcon/><span>{where}</span></div>}
               {peekWeather && <button className="weather-jump" type="button" onClick={() => {
                 const panel = scroll.current?.querySelector<HTMLElement>('.day-weather');
                 if (!panel || !scroll.current) return;
@@ -304,7 +318,8 @@ export function MemoryInspector(props: InspectorProps) {
             {panorama && <p>{memory.lat!.toFixed(5)}, {memory.lon!.toFixed(5)}</p>}
             {memory.durationMinutes != null && memory.durationMinutes > 0 && <p>Duration · {formatDuration(memory.durationMinutes)}</p>}
             {memory.category && <p>{memory.category}</p>}
-            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'}{Number.isFinite(place.firstMs) && ` · ${fmtDate(place.firstMs, memory.timeZone)} – ${fmtDate(place.lastMs, memory.timeZone)}`}</p>}
+            {place && place.visits > 1 && <p>{place.visits} {sample ? 'moments' : 'visits'}{Number.isFinite(place.firstMs) &&
+              ` · ${fmtDate(place.firstMs, memory.timeZone)} – ${fmtDate(place.lastMs, memory.timeZone)}`}</p>}
             {!!memory.tags?.length && <div className="atlas-tags">{memory.tags.map(t => <span className="atlas-tag" key={t}>{t}</span>)}</div>}
           </details>
         </div>

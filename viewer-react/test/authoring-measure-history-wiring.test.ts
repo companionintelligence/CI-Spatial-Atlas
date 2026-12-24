@@ -4,6 +4,7 @@ import type { Item } from '@companion-atlas/story';
 import { createAuthoringController, type AuthoringController } from '../src/authoring/controller.js';
 import type { Measurement } from '../src/authoring/measure.js';
 import { itemEntityId, MEASURE_LINE_ID, MEASURE_PREFIX } from '../src/authoring/ids.js';
+import { notePointer } from '../src/authoring/pick.js';
 
 /**
  * The wiring, driven through real input.
@@ -88,6 +89,7 @@ function fakeViewer() {
   return {
     isDestroyed: () => false,
     dataSources,
+    clock: { currentTime: Cesium.JulianDate.now() },
     container: fakeElement(),
     screenSpaceEventHandler: {
       getInputAction: () => undefined,
@@ -114,6 +116,11 @@ function fakeViewer() {
           Cesium.Cartesian3.fromDegrees(ray.px / PX_PER_DEGREE, ray.py / PX_PER_DEGREE, 0),
       },
       pick: () => undefined,
+      cartesianToCanvasCoordinates(position: Cesium.Cartesian3, result: Cesium.Cartesian2) {
+        const { longitude, latitude } = Cesium.Cartographic.fromCartesian(position);
+        return Cesium.Cartesian2.fromElements(
+          Cesium.Math.toDegrees(longitude) * PX_PER_DEGREE, Cesium.Math.toDegrees(latitude) * PX_PER_DEGREE, result);
+      },
       screenSpaceCameraController: {
         enableRotate: true, enableTranslate: true, enableTilt: true, enableLook: true,
       },
@@ -456,6 +463,37 @@ describe('undo and redo, end to end', () => {
     controller.setMode('polygon');
     controller.setMode('idle');
     expect(controller.getHistory().canUndo).toBe(false);
+  });
+});
+
+describe('changing a chosen shape by hand', () => {
+  /** Presses 13 pixels beside the corner at 1° east and moves 20 pixels, which is one degree, to the right. */
+  function pull(pointerType: string) {
+    controller.setItems([polygon]);
+    controller.select({ kind: 'item', id: polygon.id });
+    notePointer(canvas as unknown as HTMLCanvasElement, { pointerType });
+    fire(canvas, 'mousedown', mouse(32, 5));
+    const turning = viewer.scene.screenSpaceCameraController.enableRotate;
+    fire(g.document as FakeElement, 'mousemove', mouse(52, 5));
+    fire(g.document as FakeElement, 'mouseup', mouse(52, 5));
+    return { turning, corners: (controller.getItems()[0] as typeof polygon & { type: 'polygon' }).positions };
+  }
+
+  it('takes hold of the corner next to a finger, and moves it as far as the finger goes', () => {
+    const { turning, corners } = pull('touch');
+    expect(turning).toBe(false);
+    expect(corners[1]!.lon).toBeCloseTo(2, 6);
+    expect(corners[1]!.lat).toBeCloseTo(0, 6);
+    expect([corners[0], corners[2]]).toEqual([p(0, 0), p(1, 1)]);
+    expect(viewer.scene.screenSpaceCameraController.enableRotate).toBe(true);
+    controller.undo();
+    expect(controller.getItems()).toEqual([polygon]);
+  });
+
+  it('leaves the shape alone when a mouse is beside the corner', () => {
+    const { turning, corners } = pull('mouse');
+    expect(turning).toBe(true);
+    expect(corners).toEqual((polygon as typeof polygon & { type: 'polygon' }).positions);
   });
 });
 

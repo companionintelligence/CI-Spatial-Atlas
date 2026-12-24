@@ -48,10 +48,12 @@ describe('attributed historical weather', () => {
   it('claims no hour for a stop dated without one', async () => {
     const get = vi.fn();
     vi.stubGlobal('fetch', get);
-    const dated = { ...bridge, dateText: '2026-03-05', weather: undefined };
-    expect(weatherAt(dated)).toBeNull();
-    expect(await lookUpWeather({ ...privateStop, dateText: '2026-03-05' })).toBe(false);
-    expect(renderToStaticMarkup(createElement(DayWeather, { memory: dated }))).not.toContain('Look up weather');
+    for (const unknown of [{ day: '2026-03-05', timeEstimated: true }, { day: undefined, timeEstimated: true, undated: true }]) {
+      const dated = { ...bridge, ...unknown, weather: undefined };
+      expect(weatherAt(dated)).toBeNull();
+      expect(await lookUpWeather({ ...privateStop, ...unknown })).toBe(false);
+      expect(renderToStaticMarkup(createElement(DayWeather, { memory: dated }))).not.toContain('Look up weather');
+    }
     expect(get).not.toHaveBeenCalled();
   });
 

@@ -1,0 +1,32 @@
+Companion Atlas is a globe viewer. You do not need to sign in to review it, and it has no purchases and no ads.
+
+TO TRY IT
+1. Open the app. On the card that says "Sample journey", tap "Play journey". A fictional trip plays in time order.
+2. Pause it, or step with the arrows. Then close it with the X at the top. After that, the bar at the bottom plays the stops forwards or backwards, changes the speed and jumps to a date.
+3. Tap the clock at the top to browse the stops, and tap one with a photo. On a small screen, tap its small card to open it. Then tap the photo to enlarge it.
+4. Tap the layers symbol at the top to change the map or add a layer.
+5. Tap the three dots at the top, then "My own map". The three dots then offer "Draw on the globe", to add a note, and "Import & export", to open a KML, KMZ, GPX or GeoJSON file.
+
+NATIVE FEATURES
+- "Show my location" is in the panel of step 4, under "Display". It asks for location when it is turned on, and moves the map there once. The position is used only while the app is open, is kept in memory, and is not sent or stored. The map loads pictures of the area around it from its map service.
+- Atlas remembers the last map view on the device. That can be the area around the person, if they go there on the map themselves. The view that Atlas opens at their position is not kept.
+- "Nearby memory alerts", in the same place, asks for notifications when it is turned on, and for location if that was not answered yet. It posts a local alert when the device is within 300 m of a stop, only while the app is open. Several stops share one alert, and a tap on it opens the nearest.
+- KML, KMZ, GPX and GeoJSON files can be opened in Atlas from other apps. Exports and links go through the system share sheet.
+- An optional Companion Memory sign-in is kept in the device's secure storage.
+
+OPTIONAL SIGN-IN
+Everything above works without it. It connects the app to a server that the person chooses. The app does not create accounts.
+- To connect: the three dots, "Connect to Companion Memory", "Use a Memory address instead", then the address, email and password.
+- To leave: the three dots, "Manage Companion Memory", "Disconnect". This ends the sign-in on the server too.
+- To delete the account on that server: "Delete my account", in the same place.
+- To erase what the app keeps on the device: "About Atlas", "Delete everything on this device".
+
+THIRD-PARTY CONTENT
+- Satellite map: EOxCloudless 2016, CC BY 4.0. Street and terrain maps: EOX::Maps. EOX's site invites applications to use both with credit and a link (https://maps.eox.at). Daily and night pictures: NASA GIBS, open data.
+- Layers that the person can add: OpenTopoMap and OpenSeaMap, both CC BY-SA, and maps and earthquakes from the U.S. Geological Survey, public domain. Each shows its credit on the map.
+- The built-in globe is NASA's Blue Marble.
+- Place search: Photon, using OpenStreetMap data (ODbL).
+- Weather: Meteostat, CC BY 4.0. Articles: Wikipedia, CC BY-SA 4.0, linked. Both are requested only when the person taps the button.
+- The 61 photographs in the sample are from Wikimedia Commons under CC BY, CC BY-SA, CC0 or public domain terms. The credits are in the app, under "About Atlas".
+
+The app content is bundled. It does not load a website. Links open in the browser. Only the page for approving a Companion sign-in opens over the app, in the system's own browser view.

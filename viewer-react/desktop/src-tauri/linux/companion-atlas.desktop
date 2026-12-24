@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Companion Atlas
+Comment={{comment}}
+Exec={{exec}} %F
+Icon={{icon}}
+StartupWMClass={{exec}}
+Terminal=false
+Categories=Education;Geography;
+Keywords=map;globe;memories;travel;photos;scrapbook;
+MimeType={{mime_type}};

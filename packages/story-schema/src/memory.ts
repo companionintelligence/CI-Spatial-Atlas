@@ -7,8 +7,9 @@
  *   - `includeTypes` is the lowercase slug **`"event"`**, not `"EventType"`
  *     (the capitalized value silently matches zero rows).
  *   - `previewUrl`/`mediaUrl` come back as **relative** presigned paths
- *     (`/companion/…?X-Amz-Signature=…`, ~1h TTL) — prefix with the CI-Server
- *     origin before use.
+ *     (`/companion/…?X-Amz-Signature=…`, good for five minutes). The CI-Server
+ *     origin serves them under `/static`; see `gatewayMediaPath`. An old one can
+ *     be signed again with `REFRESH_MEDIA_QUERY`.
  *   - Local endpoint is `http://localhost:3030/graphql` (or, via the proxy,
  *     `https://ci-server.localhost/api/graphql`); the `:8000` port was stale.
  *
@@ -16,18 +17,20 @@
  * (`server/src/connectors.ts`) does the transport with a Portal OIDC bearer.
  */
 import { STORY_SCHEMA_ID, type GeoPoint, type Item, type MediaItem, type Story } from './schema.js';
-import { loadStory, storyEntities, timelineBounds } from './normalize.js';
+import { pointAt } from './mapFile.js';
+import { instantMs, loadStory, storyEntities, timelineBounds } from './normalize.js';
 
 /** Located media memories, paginated newest-first for CI-Server's stable
- *  keyset cursor. `query:""` takes the server's "timed" path;
+ *  keyset cursor. `$query` searches for words, and without them the server
+ *  takes its "timed" path;
  *  `includeTypes:["event"]` + `hasLocation:true` restricts to located events
  *  (the MapView surface). Full-story callers reverse the collected pages after
  *  paging so the canonical Story remains chronological. */
 export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
-  query AtlasLocatedMedia($first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
+  query AtlasLocatedMedia($query: String = "", $first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
     search(
       input: {
-        query: ""
+        query: $query
         includeTypes: ["event"]
         # Left unfiltered by default (null == no filter, confirmed against a
         # live server). This used to hardcode
@@ -61,6 +64,7 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
           __typename
           ... on EventType {
             id
+            eventType
             title
             description
             startTime
@@ -76,6 +80,7 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
             category
             durationMinutes
             sourceSystem
+            sourceId
             # 'ingest' means the source gave no date and startTime is only the
             # import wall clock — such rows must not be placed on a timeline.
             timeSource
@@ -116,6 +121,7 @@ export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
           __typename
           ... on EventType {
             id
+            eventType
             title
             startTime
             endTime
@@ -138,11 +144,32 @@ export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
   }
 `;
 
-/** Idempotent write-back: save a finished story as a located, timestamped
- *  memory. Dedups on (sourceType, sourceSystem, sourceId) server-side. */
-export const SAVE_STORY_MUTATION = /* GraphQL */ `
-  mutation AtlasSaveStory($input: CreateEventInput!) {
-    createEvent(input: $input) { id title startTime }
+/** Sign media links again, at most 100 at a time, in the same order. Null for one that is not the
+ *  caller's file. A `history` token may ask too. */
+export const REFRESH_MEDIA_QUERY = /* GraphQL */ `
+  query AtlasRefreshMedia($urls: [String!]!) {
+    refreshMediaUrls(urls: $urls)
+  }
+`;
+
+/** Memory has one event for each (sourceSystem, sourceId). Sent again, this brings its title, time and
+ *  place up to date and leaves the rest of it as it was: see `writeMemoryEvent`. */
+const CREATE_EVENT_MUTATION = /* GraphQL */ `
+  mutation AtlasCreateEvent($input: CreateEventInput!) {
+    createEvent(input: $input) { id title description eventType metadata }
+  }
+`;
+
+/** Null when the event is deleted. */
+const UPDATE_EVENT_MUTATION = /* GraphQL */ `
+  mutation AtlasUpdateEvent($input: UpdateEventInput!) {
+    updateEvent(input: $input) { id }
+  }
+`;
+
+const RESTORE_EVENT_MUTATION = /* GraphQL */ `
+  mutation AtlasRestoreEvent($input: RestoreByIdInput!) {
+    restoreEvent(input: $input) { id }
   }
 `;
 
@@ -156,16 +183,8 @@ export function readGeoJsonPoint(value: unknown): GeoPoint | null {
   const coords = (value as { coordinates?: unknown }).coordinates;
   if (!Array.isArray(coords) || coords.length < 2) return null;
   const [lng, lat] = coords as unknown[];
-  if (
-    typeof lat !== 'number' ||
-    typeof lng !== 'number' ||
-    Number.isNaN(lat) ||
-    Number.isNaN(lng) ||
-    (lat === 0 && lng === 0)
-  ) {
-    return null;
-  }
-  return { lat, lon: lng };
+  if (typeof lat !== 'number' || typeof lng !== 'number' || (lat === 0 && lng === 0)) return null;
+  return pointAt(lat, lng) ?? null;
 }
 
 interface MemoryPlaceRef {
@@ -177,6 +196,7 @@ interface MemoryPlaceRef {
 interface MemoryEventNode {
   __typename?: string;
   id?: string;
+  eventType?: string | null;
   title?: string;
   description?: string;
   startTime?: string;
@@ -192,8 +212,19 @@ interface MemoryEventNode {
   category?: string | null;
   durationMinutes?: number | null;
   sourceSystem?: string | null;
+  sourceId?: string | null;
   timeSource?: string | null;
   location?: MemoryPlaceRef | null;
+}
+
+const STORY_EVENT = 'atlas-story';
+/** Something saved from Atlas that has a place and no date, such as a note. Memory wants a date for
+ *  each event, so this one's only says when it was made. */
+export const PLACE_EVENT = 'atlas-place';
+
+/** A journey saved from Atlas is a story to open. As a memory it would be a pin that says nothing. */
+function isMemory(node: MemoryEventNode | undefined): node is MemoryEventNode & { id: string } {
+  return node?.__typename === 'EventType' && !!node.id && node.eventType !== STORY_EVENT;
 }
 
 /**
@@ -212,7 +243,8 @@ function eventDurationMinutes(node: MemoryEventNode): number | undefined {
   const minutes = node.durationMinutes;
   if (minutes != null) return Number.isFinite(minutes) && minutes >= 0 ? minutes : undefined;
   if (!hasRealTime(node) || !node.startTime || !node.endTime) return;
-  const elapsed = Date.parse(node.endTime) - Date.parse(node.startTime);
+  // The year 1 or 9999 stands for an end that nobody knows.
+  const elapsed = instantMs(node.endTime) - instantMs(node.startTime);
   return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed / 60_000 : undefined;
 }
 
@@ -238,12 +270,24 @@ function mediaKind(node: MemoryEventNode): MediaItem['kind'] | null {
   return node.previewUrl ? 'image' : null;
 }
 
+const SIGNED_OBJECT = /^\/[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\?([^#]*)/;
+
+/**
+ * Where the gateway serves a signed object: `/static/<bucket>/<uuid>`. Any other path stays as it
+ * is. Only the prefix changes, because encoding the query again can break the signature.
+ */
+export function gatewayMediaPath(path: string): string {
+  const query = SIGNED_OBJECT.exec(path)?.[1];
+  return query && /(?:^|&)X-Amz-Signature=[^&\s]+(?:&|$)/.test(query) ? '/static' + path : path;
+}
+
 /** Resolve a CI-Server relative presigned path against the server origin. */
 function resolveUrl(url: string | null | undefined, origin?: string): string | undefined {
   if (!url) return undefined;
   if (/^https?:\/\//i.test(url)) return url;
-  if (!origin) return url; // caller didn't provide an origin — leave relative
-  return `${origin.replace(/\/$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
+  const path = gatewayMediaPath(url);
+  if (!origin) return path; // caller didn't provide an origin — leave relative
+  return `${origin.replace(/\/$/, '')}${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
 export interface MemoryMapOptions {
@@ -263,7 +307,7 @@ export function mediaItemsFromMemory(result: unknown, opts: MemoryMapOptions = {
   const items: MediaItem[] = [];
   for (const edge of edges) {
     const node = (edge as { node?: MemoryEventNode })?.node;
-    if (!node || node.__typename !== 'EventType' || !node.id) continue;
+    if (!isMemory(node)) continue;
 
     const kind = mediaKind(node);
     if (!kind) continue;
@@ -316,7 +360,7 @@ export function memoryToStory(
     // (on the string branch `.at` is String.prototype.at, not a timestamp).
     ...markers.map((k) => (typeof k.time === 'object' && k.time ? k.time.at ?? k.time.start : k.time)),
   ]
-    .map((t) => (t ? Date.parse(t) : NaN))
+    .map((t) => (t ? instantMs(t) : NaN))
     .filter((n) => !Number.isNaN(n))
     .sort((a, b) => a - b);
   const timeline = times.length
@@ -326,7 +370,8 @@ export function memoryToStory(
     schema: STORY_SCHEMA_ID,
     id: opts.id ?? 'companion-memory',
     title: opts.title ?? 'Companion Memory',
-    ...(timeline ? { timeline } : {}),
+    // Without any date, the clock would stand at the start of 1970.
+    ...(timeline ? { timeline } : { createdAt: new Date().toISOString() }),
     media,
     items: markers,
     scenes: [],
@@ -353,7 +398,7 @@ export function locatedMarkersFromMemory(result: unknown): Extract<Item, { type:
   const out: Extract<Item, { type: 'marker' }>[] = [];
   for (const edge of edges) {
     const node = (edge as { node?: MemoryEventNode })?.node;
-    if (!node || node.__typename !== 'EventType' || !node.id) continue;
+    if (!isMemory(node)) continue;
     if (mediaKind(node)) continue; // media-bearing rows belong to mediaItemsFromMemory
     if (!hasRealTime(node)) continue;
 
@@ -364,8 +409,9 @@ export function locatedMarkersFromMemory(result: unknown): Extract<Item, { type:
       id: `mem:${node.id}`,
       type: 'marker',
       position,
-      ...(node.startTime ? { time: { at: node.startTime } } : {}),
-      source: { kind: 'ci-memory', memoryId: node.id },
+      ...(node.startTime && node.eventType !== PLACE_EVENT ? { time: { at: node.startTime } } : {}),
+      // With the id that it has on the device it was saved from, which may still show it.
+      source: { kind: 'ci-memory', memoryId: node.id, ...(node.sourceSystem === 'companion-atlas' && node.sourceId ? { sourceId: node.sourceId } : {}) },
       title: node.title ?? node.locationName ?? undefined,
       description: node.description ?? undefined,
       ...placeFields(node),
@@ -386,15 +432,11 @@ export interface CreateEventInput {
   sourceType: string;
   sourceSystem: string;
   sourceId: string;
+  /** Name a key that has no value now, as `undefined`: what is not named keeps the value Memory has. */
   metadata?: Record<string, unknown>;
-  sharingLevel?: 'private' | 'household' | 'public';
+  /** Always this one: Memory shows an event only to its owner. */
+  sharingLevel: 'private';
 }
-
-const SHARING: Record<string, CreateEventInput['sharingLevel']> = {
-  private: 'private',
-  unlisted: 'household',
-  public: 'public',
-};
 
 /** Build the idempotent `createEvent` input that saves a story as a memory. */
 export function createEventInputFromStory(story: Story, opts: { shareUrl?: string } = {}): CreateEventInput {
@@ -410,12 +452,11 @@ export function createEventInputFromStory(story: Story, opts: { shareUrl?: strin
       break;
     }
   }
-  const vis = story.access?.visibility ?? story.visibility ?? 'private';
 
   return {
     title: story.title,
     description: story.description,
-    eventType: 'atlas-story',
+    eventType: STORY_EVENT,
     startTime: bounds.start,
     endTime: bounds.stop !== bounds.start ? bounds.stop : undefined,
     locationName: undefined,
@@ -428,14 +469,68 @@ export function createEventInputFromStory(story: Story, opts: { shareUrl?: strin
       sceneCount: story.scenes.length,
       mediaCount: (story.media?.length ?? 0) + (story.items?.length ?? 0),
       // Persist the journey itself. Without the document the saved event is just
-      // a title and a dot: it can't be re-opened or replayed, the household sees
-      // only that *a* journey exists, and a curator's narratives + agent
-      // provenance are lost the moment it's saved.
+      // a title and a dot: it can't be re-opened or replayed, and a curator's
+      // narratives + agent provenance are lost the moment it's saved.
       story,
       // Hoisted for indexing/queries — who (or what) assembled this journey.
-      ...(story.provenance ? { provenance: story.provenance } : {}),
-      ...(opts.shareUrl ? { shareUrl: opts.shareUrl } : {}),
+      provenance: story.provenance,
+      shareUrl: opts.shareUrl,
     },
-    sharingLevel: SHARING[vis] ?? 'private',
+    sharingLevel: 'private',
   };
+}
+
+const NOT_CONFIRMED = 'Companion Memory did not confirm the save.';
+
+/** The description that Atlas gave the event the last time. Up to 0.3.4 it did not note it. */
+function lastWords(noted: Record<string, unknown>): string {
+  const { words, story, item, mediaItem } = noted as Record<string, { description?: string } | undefined> & { words?: string };
+  return words ?? (story ?? item)?.description ?? mediaItem?.description ?? '';
+}
+
+/**
+ * Save an event as it is now, whether Memory has none yet, an earlier version of it, or one that the
+ * person deleted there: saving it again asks for it back. Rejects unless Memory confirmed all of it,
+ * because an earlier version that stayed in place looks just like a save.
+ *
+ * A description that is no longer the one Atlas wrote is the person's own. It stays, as Memory itself
+ * keeps a title, time and place that they corrected.
+ *
+ * @param send Sends one GraphQL operation and resolves with its `data`.
+ */
+export async function writeMemoryEvent(
+  send: (query: string, variables: Record<string, unknown>) => Promise<unknown>,
+  input: CreateEventInput,
+): Promise<{ id: string; title?: string }> {
+  const words = input.description ?? '';
+  const metadata = { ...input.metadata, words };
+  const answer = await send(CREATE_EVENT_MUTATION, { input: { ...input, metadata } }) as {
+    createEvent?: {
+      id?: string; title?: string; description?: string | null; eventType?: string | null;
+      metadata?: Record<string, unknown> | null;
+    };
+  } | null;
+  const { id, title, description, eventType, metadata: noted } = answer?.createEvent ?? {};
+  if (!id) throw new Error(NOT_CONFIRMED);
+
+  // Only what `createEvent` left as it was. Memory takes a title, time or place in an update for the
+  // person's own correction, and would keep it when Atlas saves the next one.
+  // An update replaces all of the metadata, and Memory notes there which place it found by itself.
+  // Without that note it takes the place for the person's own, and a pin moved in Atlas stays put.
+  const there = description ?? '';
+  const event = {
+    id,
+    ...(there !== words && there === lastWords(noted ?? {}) ? { description: words } : {}),
+    ...(eventType && eventType !== input.eventType ? { eventType: input.eventType } : {}),
+    metadata: { ...noted, ...metadata },
+  };
+  const update = async () => {
+    const written = await send(UPDATE_EVENT_MUTATION, { input: event }) as { updateEvent?: { id?: string } | null } | null;
+    return !!written?.updateEvent?.id;
+  };
+  if (!await update()) {
+    await send(RESTORE_EVENT_MUTATION, { input: { id } });
+    if (!await update()) throw new Error(NOT_CONFIRMED);
+  }
+  return { id, title };
 }

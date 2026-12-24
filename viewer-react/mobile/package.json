@@ -1,27 +1,29 @@
 {
   "name": "@companion-atlas/mobile-shell",
-  "version": "0.3.4",
+  "version": "1.0.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "description": "Native iOS + Android shell (Capacitor) around the viewer-react build. Standalone npm project, deliberately NOT a root workspace: it ships the Vite bundle via webDir and never imports it.",
   "scripts": {
     "build:web": "cd ../.. && npm run build",
     "sync": "cap sync",
-    "notices": "node ../../scripts/third-party-notices.mjs --scope web,android --gradle android --out android/app/src/main/assets/licenses",
+    "notices:ios": "node ../../scripts/third-party-notices.mjs --scope web,ios --out notices/ios",
+    "notices:android": "node ../../scripts/third-party-notices.mjs --scope web,android --gradle android --out notices/android",
     "build": "npm run build:web && npm run sync",
+    "capacitor:copy:after": "node scripts/after-copy.mjs",
     "open:ios": "cap open ios",
     "open:android": "cap open android",
     "test:native": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",
+    "@capacitor/browser": "^8.0.6",
     "@capacitor/core": "^8.6.0",
     "@capacitor/geolocation": "^8.2.4",
     "@capacitor/ios": "^8.6.0",
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/splash-screen": "^8.0.2",
-    "@capacitor/status-bar": "^8.0.4",
-    "capacitor-secure-storage-plugin": "^0.13.0"
+    "@capacitor/status-bar": "^8.0.4"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.0",

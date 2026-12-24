@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { historyDraftScope } from '../auth/historyGrant.js';
 import { applyPhotoClocks, changePhotoClocks, readPhotoChoices, savePhotoChoices, type PhotoClock } from '../model/photoClock.js';
-import { loadStory, type Story } from '@companion-atlas/story';
-import { fetchMemoryStory, type MemorySource } from '../memory/client.js';
+import { loadStory, timelineBounds, type Story } from '@companion-atlas/story';
+import { fetchMemoryStory, type MemorySource, type PartialMemory } from '../memory/client.js';
+import { keepMediaFresh } from '../memory/freshMedia.js';
 import { memoryScopeFromSearch } from '../memory/scope.js';
-import { nativeMemoryUrl, storedMemoryToken } from '../memory/auth.js';
-import { memoryCredentialsAllowed } from '../embed/index.js';
+import {
+  nativeConnectionUnanswered, nativeMemoryUrl, restoreNativeMemoryConnection, storedMemoryApiKey, storedMemoryToken,
+  storeMemoryCredentials,
+} from '../memory/auth.js';
+import { memoryCredentialsAllowed } from '../embed/embedMode.js';
 import { companionHubFromEnv, discoverCompanionResources, type CompanionLlm, type CompanionResources } from '../discovery/companion.js';
 import { finishPortalSignIn } from '../auth/portalReturn.js';
-import { approvedHistoryMemory, hasHistoryGrant } from '../auth/historyGrant.js';
+import { approvedHistoryMemory, hasHistoryGrant, historyGrantUnanswered, restoreHistoryGrant } from '../auth/historyGrant.js';
+import { exactTimes } from './exactTimes.js';
+import { dropExpiredHandoffs } from './localHandoff.js';
 import { confirmMemoryUrl, rememberedMemoryUrl, selectedBrowserMemory, type BrowserMemoryChoice } from './rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -18,7 +24,10 @@ const COMPANION_HUB = companionHubFromEnv(env);
 export const SAMPLE_STORY_URL = '/stories/world-postcards.json';
 // Keep shared links to the original three-photo story identified as demos.
 const LEGACY_SAMPLE_URL = '/stories/sample-pacific-journey.json';
-const DEFAULT_APPROVED_HISTORY_LIMIT = 200;
+
+/** Shown while a phone has not opened its saved sign-in yet. The sample would pass for their own trip. */
+export const SAVED_SIGN_IN_LATE = 'Atlas is still looking for your saved connection. This is taking longer than usual.';
+const savedSignInLate = () => nativeConnectionUnanswered() || historyGrantUnanswered();
 
 /** An explicit demo URL must still be labelled as demo in the viewer and XR. */
 export function isBundledSampleStory(explicit: string | null, origin: string): boolean {
@@ -49,6 +58,26 @@ export function canUseApprovedHistoryGrant(input: {
     !input.nativeMemoryUrl && !input.embed;
 }
 
+/**
+ * Take a token or API key out of the address, so that it does not stay in the
+ * address bar, in the history or in a screenshot. This tab keeps it for the
+ * Memory named beside it. If the tab cannot, the address stays as it was,
+ * because the next reload would lose it.
+ */
+export function takeUrlCredentials(): void {
+  const url = new URL(window.location.href);
+  const memoryUrl = url.searchParams.get('memory');
+  const token = url.searchParams.get('token');
+  const apiKey = url.searchParams.get('apiKey');
+  if (!memoryUrl || !(token || apiKey) || !memoryCredentialsAllowed(url.search)) return;
+  if (!storeMemoryCredentials(memoryUrl, {
+    accessToken: token || storedMemoryToken(memoryUrl), apiKey: apiKey || storedMemoryApiKey(memoryUrl),
+  })) return;
+  url.searchParams.delete('token');
+  url.searchParams.delete('apiKey');
+  window.history.replaceState(window.history.state, '', url);
+}
+
 /** URL credentials belong only to the Memory named in that same URL. */
 export function credentialsForMemory(
   source: BrowserMemoryChoice['source'],
@@ -56,6 +85,7 @@ export function credentialsForMemory(
     urlToken?: string | null;
     urlApiKey?: string | null;
     storedToken?: string;
+    storedApiKey?: string;
     buildToken?: string;
     buildApiKey?: string;
   },
@@ -63,7 +93,7 @@ export function credentialsForMemory(
   return {
     token: (source === 'address-bar' ? input.urlToken : null) ?? input.storedToken ??
       (source === 'build' ? input.buildToken : undefined),
-    apiKey: (source === 'address-bar' ? input.urlApiKey : null) ??
+    apiKey: (source === 'address-bar' ? input.urlApiKey : null) ?? input.storedApiKey ??
       (source === 'build' ? input.buildApiKey : undefined),
   };
 }
@@ -82,8 +112,8 @@ export interface CompanionState {
 /**
  * Load the 4D unit the globe renders. Two sources:
  *  - **Companion Memory** (real data): `?memory=<ci-server-url>` (optionally
- *    `&token=<jwt>` or `&apiKey=<key>`) or the `VITE_MEMORY_URL`,
- *    `VITE_MEMORY_TOKEN` / `VITE_MEMORY_API_KEY` env vars, or the short-lived
+ *    `&token=<jwt>` or `&apiKey=<key>`, which leave the address once read) or the
+ *    `VITE_MEMORY_URL`, `VITE_MEMORY_TOKEN` / `VITE_MEMORY_API_KEY` env vars, or the short-lived
  *    token from the in-viewer sign-in, or the connection a native shell saved
  *    at its last sign-in — queries CI-Server's located `search()` and maps it
  *    to a Story. A person-approved history grant resolves its one Memory through
@@ -110,12 +140,15 @@ export function useStory(): {
   isSample: boolean;
   /** The connected Companion Memory, with a read-only historyScope when approved through Portal. */
   memory: MemorySource | null;
+  /** Set when that Memory has more than `story` shows. The UI must say so: nothing else on the globe does. */
+  partial: PartialMemory | null;
   /** The address and bearer for this load came from the person-approved Portal grant. */
   historyGrantActive: boolean;
   /** The Companion Hub's discovery, when the build names a Hub. Null otherwise. */
   companion: CompanionState | null;
 } {
   const [story, setStory] = useState<Story | null>(null);
+  const [partial, setPartial] = useState<PartialMemory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSample, setIsSample] = useState(false);
@@ -123,6 +156,8 @@ export function useStory(): {
   // connection the viewer actually made, not only the build's configuration.
   const [resolved, setResolved] = useState<{ source: StorySource; memory: MemorySource } | null>(null);
   const [companion, setCompanion] = useState<CompanionState | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useState(takeUrlCredentials); // Before anything below reads the address.
 
   const params = new URLSearchParams(window.location.search);
   const explicitStory = params.get('story')?.trim() || null;
@@ -163,19 +198,39 @@ export function useStory(): {
   // that is especially dangerous for `?memory=/memory`, where the intended
   // credential is the same-origin CI-Server session cookie. URL credentials
   // apply only when `?memory=` explicitly selects their server.
-  const sessionToken = memoryUrl ? storedMemoryToken(memoryUrl) : undefined;
   const { token: memoryToken, apiKey: memoryApiKey } = credentialsForMemory(browserChoice.source, {
     urlToken: urlCredentials ? params.get('token') : null,
     urlApiKey: urlCredentials ? params.get('apiKey') : null,
-    storedToken: sessionToken,
+    storedToken: memoryUrl ? storedMemoryToken(memoryUrl) : undefined,
+    storedApiKey: memoryUrl ? storedMemoryApiKey(memoryUrl) : undefined,
     buildToken: env.VITE_MEMORY_TOKEN,
     buildApiKey: env.VITE_MEMORY_API_KEY,
   });
   const source: StorySource = memoryUrl || useHistoryGrant ? 'memory' : 'story';
+  const late = !explicitStory && !memoryUrl && !useHistoryGrant && savedSignInLate();
+
+  useEffect(() => { void dropExpiredHandoffs(); }, []);
 
   useEffect(() => {
     let cancelled = false;
+    if (late) {
+      setError(SAVED_SIGN_IN_LATE);
+      setLoading(false);
+      void (async () => {
+        while (!cancelled && savedSignInLate()) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          await Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]);
+        }
+        if (cancelled) return;
+        setError(null);
+        setLoading(true);
+        setAttempt((n) => n + 1);
+      })();
+      return () => { cancelled = true; };
+    }
     (async () => {
+      let cut: PartialMemory | null = null;
+      const onPartial = (found: PartialMemory) => { cut = found; };
       try {
         // A Portal sign-in that just came back is finished first, so its token is in
         // place before the Memory request is made.
@@ -187,11 +242,14 @@ export function useStory(): {
         // URL/build/native/embedded sources never enter this branch.
         if (useHistoryGrant) {
           const approved = await approvedHistoryMemory();
-          const requested = memoryScopeFromSearch(window.location.search);
-          const scoped = { ...approved, ...requested, maxItems: requested.maxItems ?? DEFAULT_APPROVED_HISTORY_LIMIT };
+          const scoped = { ...approved, ...memoryScopeFromSearch(window.location.search) };
           if (!cancelled) setResolved({ source: 'memory', memory: scoped });
-          const history = await fetchMemoryStory(scoped);
-          if (!cancelled) setStory(history);
+          keepMediaFresh(approved);
+          const history = await fetchMemoryStory(scoped, { onPartial });
+          if (!cancelled) {
+            setStory(history);
+            setPartial(cut);
+          }
           return;
         }
         // Nothing configured: ask the Companion Hub where the Memory server is. Only when
@@ -212,25 +270,34 @@ export function useStory(): {
             urlToken: urlCredentials ? params.get('token') : null,
             urlApiKey: urlCredentials ? params.get('apiKey') : null,
             storedToken: storedMemoryToken(target),
+            storedApiKey: storedMemoryApiKey(target),
             buildToken: env.VITE_MEMORY_TOKEN,
             buildApiKey: env.VITE_MEMORY_API_KEY,
           });
           // Reported before the request, so a load that fails still names the Memory it
           // tried: the load screen offers sign-in for that server.
           if (!cancelled) setResolved({ source: 'memory', memory: { url: target, token, apiKey } });
-          s = await fetchMemoryStory({ url: target, token, apiKey, ...memoryScopeFromSearch(window.location.search) });
+          keepMediaFresh({ url: target, token, apiKey });
+          s = await fetchMemoryStory(
+            { url: target, token, apiKey, ...memoryScopeFromSearch(window.location.search) }, { onPartial },
+          );
           if (!cancelled && browserChoice.source === 'address-bar') confirmMemoryUrl(target);
         } else {
           const url = explicit ?? SAMPLE_STORY_URL;
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          s = loadStory(await res.json());
+          s = exactTimes(loadStory(await res.json()));
+          // Without a single date in it, its clock would stand at the start of 1970.
+          if (timelineBounds(s).stop.startsWith('1970-01-01T')) s.createdAt = new Date().toISOString();
           // No `?story=` and no memory source means we fell back to the bundled
           // demo. Flag it so the shell can label it rather than passing fixtures
           // off as the user's own memories.
           if (!cancelled) setIsSample(isBundledSampleStory(explicit, window.location.origin));
         }
-        if (!cancelled) setStory(s);
+        if (!cancelled) {
+          setStory(s);
+          setPartial(cut);
+        }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -239,7 +306,7 @@ export function useStory(): {
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
 
   const [choices, setChoices] = useState(readPhotoChoices);
   const deviceScope = useHistoryGrant ? historyDraftScope() : undefined;
@@ -260,6 +327,7 @@ export function useStory(): {
     source: resolved?.source ?? source,
     isSample,
     memory: resolved?.memory ?? (memoryUrl ? { url: memoryUrl, token: memoryToken, apiKey: memoryApiKey } : null),
+    partial,
     historyGrantActive: useHistoryGrant,
     companion,
   };

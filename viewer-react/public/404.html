@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Page not found | Companion Atlas</title>
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/offline/offline.css" />
+  </head>
+  <body>
+    <!-- The answer for an address that is not a file here, always with status 404. The hosted site
+         sends it from server/src/worker.ts and the container image from its nginx configuration.
+         It shares the offline page's plain styles and runs no script. -->
+    <main>
+      <img src="/offline/mark.svg" alt="" width="72" height="72" />
+      <h1>There is no page here</h1>
+      <p>The link may be old, or part of it may have been left out.</p>
+      <p>
+        <a class="retry" href="/">Open Companion Atlas</a>
+      </p>
+    </main>
+  </body>
+</html>

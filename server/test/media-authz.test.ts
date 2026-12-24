@@ -23,7 +23,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { buildApi } from '../src/api.js';
 import { createConnectors } from '../src/connectors.js';
-import { keyBelongsTo, subjectPrefix } from '../src/object-store.js';
+import { keyBelongsTo, newObjectKey, subjectPrefix } from '../src/object-store.js';
 import { InMemoryStore } from '../src/store.js';
 import { fakeObjectStore, type FakeObjectStore } from './fake-object-store.js';
 import { startIssuer, type Issuer } from './jwks-harness.js';
@@ -135,8 +135,8 @@ describe('the object key is scoped to the verified subject', () => {
       payload: JPEG,
     });
     const { key } = res.json();
-    expect(key).toMatch(/^u\/[a-z0-9._-]+-[0-9a-f]{16}\/[0-9a-f]{32}\.jpg$/);
-    expect(key).not.toContain('escape');
+    // Not the uploader's own account id either: the address is shared with the story.
+    expect(key).toMatch(/^u\/[0-9a-f]{16}\/[0-9a-f]{32}\.jpg$/);
     expect(keyBelongsTo(key, 'user_alice')).toBe(true);
   });
 
@@ -150,7 +150,39 @@ describe('the object key is scoped to the verified subject', () => {
 
   it('a subject with no usable characters still produces a valid, distinct prefix', async () => {
     // An OIDC `sub` is opaque; nothing guarantees it contains ASCII at all.
-    expect(subjectPrefix('・・・')).toMatch(/^[a-z0-9._-]+-[0-9a-f]{16}$/);
+    expect(subjectPrefix('・・・')).toMatch(/^[0-9a-f]{16}$/);
     expect(subjectPrefix('・・・')).not.toBe(subjectPrefix('☃☃☃'));
+  });
+});
+
+describe('only the person who uploaded a file may delete it', () => {
+  const remove = (key: string, headers = {}) =>
+    app.inject({ method: 'DELETE', url: `/api/media/o/${key}`, headers });
+
+  it('and then it is gone', async () => {
+    const { key } = (await app.inject({ method: 'POST', url: '/api/media', headers: alice, payload: JPEG })).json();
+
+    expect((await remove(key)).statusCode).toBe(401);
+    expect((await remove(key, mallory)).statusCode).toBe(403);
+    expect(objects.keys()).toEqual([key]);
+
+    expect((await remove(key, alice)).statusCode).toBe(204);
+    expect(objects.keys()).toEqual([]);
+    expect((await app.inject({ method: 'GET', url: `/api/media/o/${key}` })).statusCode).toBe(404);
+  });
+
+  it('also when its key is from the time keys still named the subject', async () => {
+    const old = newObjectKey('user_alice', 'image/jpeg').replace('u/', 'u/user_alice-');
+    await objects.put(old, JPEG, 'image/jpeg');
+
+    expect((await remove(old, mallory)).statusCode).toBe(403);
+    expect((await remove(old, alice)).statusCode).toBe(204);
+    expect(objects.keys()).toEqual([]);
+  });
+
+  it('and the route reaches nothing else in the bucket', async () => {
+    await objects.put('tiles/city.json', JPEG, 'application/json');
+    expect((await remove('tiles/city.json', alice)).statusCode).toBe(404);
+    expect(objects.keys()).toEqual(['tiles/city.json']);
   });
 });

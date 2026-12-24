@@ -38,7 +38,8 @@ import {
   stepIndex,
   type DeckSlide,
 } from './sceneDeck.js';
-import { createSceneAudio, type AudioElementLike, type AudioStatus, type SceneAudioState } from './sceneAudio.js';
+import { createSceneAudio, pauseWhenHidden, type AudioElementLike, type AudioStatus, type SceneAudioState } from './sceneAudio.js';
+import { isNativeShell } from '../native/bridge.js';
 import '../theme/presenter.css';
 
 export interface PresenterProps {
@@ -46,6 +47,8 @@ export interface PresenterProps {
    *  scenes — which is every Companion Memory story. Without this the
    *  presenter is reachable only from a story someone wrote by hand. */
   memories?: readonly DeckMemory[];
+  /** What the reader wrote for a stop, by its id. */
+  captions?: ReadonlyMap<string, string>;
   story: Story;
   /**
    * The scenes the user is authoring, which take the deck over when there are
@@ -133,7 +136,7 @@ function AudioControl({ status, onPlay, onPause }: {
           slide that was supposed to talk is a broken slide unless something on
           screen says otherwise and offers the fix. */}
       {status === 'blocked' && (
-        <span className="pr-audio-hint" role="status">Your browser paused it — press play</span>
+        <span className="pr-audio-hint" role="status">Press play to hear it</span>
       )}
     </div>
   );
@@ -150,11 +153,12 @@ export function Presenter({
   reduceMotion = false,
   createAudio,
   memories,
+  captions,
   authoredScenes,
 }: PresenterProps) {
   const deck = useMemo(
-    () => buildDeck(story, { reduceMotion, memories, authored: authoredScenes }),
-    [story, reduceMotion, memories, authoredScenes],
+    () => (open ? buildDeck(story, { reduceMotion, memories, captions, authored: authoredScenes }) : []),
+    [open, story, reduceMotion, memories, captions, authoredScenes],
   );
   const count = deck.length;
   /** Which scenes, in which order — the deck's identity for the reconciliation
@@ -231,7 +235,9 @@ export function Presenter({
     // Opening resolves from `initialSceneId`; a deck edited under a live
     // presentation keeps the reader on the scene they are reading rather than
     // on the slot it used to occupy. `reconcileCursor` owns the interlock.
-    const next = reconcileCursor({ deck, deckKey, seenKey, open, wasOpen, cursor, initialSceneId });
+    const found = reconcileCursor({ deck, deckKey, seenKey, open, wasOpen, cursor, initialSceneId });
+    // From the last scene a guided journey has nowhere to go, so it starts over.
+    const next = open && !wasOpen && autoAdvance && found.index === count - 1 ? deckCursor(deck, 0) : found;
     if (!sameCursor(next, cursor)) setCursor(next);
     if (open && !wasOpen && contentsOpen) setContentsOpen(false);
   }
@@ -291,6 +297,9 @@ export function Presenter({
   // is no longer showing the slide it belongs to.
   useEffect(() => () => audio.stop(), [audio]);
 
+  // Android keeps playing after the person has left the app.
+  useEffect(() => (open && isNativeShell() ? pauseWhenHidden(audio) : undefined), [open, audio]);
+
   // ---- stepping ------------------------------------------------------------
 
   /**
@@ -347,7 +356,8 @@ export function Presenter({
   useEffect(() => {
     if (!open || count === 0) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target as HTMLElement | null)) return;
+      // The search box lies over the slides, and its keys are its own. With this one it may have closed already.
+      if (e.defaultPrevented || (e.target as Element | null)?.closest?.('.atlas-cmdk') || isTypingTarget(e.target as HTMLElement | null)) return;
       // Space and Enter belong to a focused button first. Without this, hitting
       // Space on the focused "Contents" button steps the deck instead of
       // opening the list — the control appears not to work.

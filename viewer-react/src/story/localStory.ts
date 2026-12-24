@@ -1,24 +1,15 @@
-import { normalizeCamera, storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
+import { storyEntities, type GeoPoint, type Item, type Story } from '@companion-atlas/story';
+import { placeInView } from '../authoring/camera.js';
 
-/** The id of the story a file import builds, and so of its own export. */
-export const LOCAL_STORY_ID = 'local-imports';
+/** The id of someone's own map, and of every export of one. */
+export const OWN_MAP = 'local-imports';
 
-/** A place an import or upload put in the story, with words of its own, that
- * belongs in the list even without a date. Bare points stay on the map only, and
- * drawn annotations and Memory results keep their own rules. */
-export function listsWithoutDate(item: Pick<Item, 'type' | 'time' | 'title' | 'description' | 'source'> & { position?: unknown }): boolean {
-  const kind = item.source?.kind;
-  return !item.time && !!item.position && !!(item.title || item.description) &&
-    (item.type === 'marker' || item.type === 'photo' || item.type === 'video') &&
-    (!kind || kind === 'import' || kind === 'upload');
-}
-
-/** A file import starts a local story without the bundled demo's date range. */
+/** Someone's own map, empty: what they add must not start inside the bundled demo's date range. */
 export function localStoryBase(sample: Story, now: Date = new Date()): Story {
   return {
     schema: sample.schema,
-    id: LOCAL_STORY_ID,
-    title: 'My local atlas',
+    id: OWN_MAP,
+    title: 'My map',
     createdAt: now.toISOString(),
     items: [],
     layers: [],
@@ -26,12 +17,21 @@ export function localStoryBase(sample: Story, now: Date = new Date()): Story {
   };
 }
 
-/** Keep unrepresented features on the globe without drawing an extra CZML
- * billboard under each interactive memory pin. `pinned` is the model's account of
- * the items a pin already stands on, or null when the files are only an overlay. */
-export function importedOverlayIds(items: readonly Item[], pinned: ReadonlySet<string> | null): string[] {
-  return items.filter((item) => !pinned?.has(item.id)).map((item) => item.id);
+/** The imported items that no memory stands for: neither one of their own nor that of a scene which `covered`
+ * them. A photo with a pin of its own is still listed, for the Images checkbox. */
+export function importedOverlayIds(
+  items: readonly Item[], model: { covered: ReadonlySet<string>; memories: readonly { id: string }[] } | null,
+): string[] {
+  const pinned = new Set(model?.memories.map((memory) => memory.id));
+  return items
+    .filter(({ id, type }) => !model?.covered.has(id) && (!pinned.has(id) || type === 'photo' || type === 'video'))
+    .map((item) => item.id);
 }
+
+/** Points that frame the whole globe, for a map with nothing on it. */
+export const WHOLE_GLOBE: GeoPoint[] = [
+  { lat: 50, lon: -90 }, { lat: -30, lon: -60 }, { lat: 50, lon: 30 }, { lat: -30, lon: 30 },
+];
 
 /** Coordinates that can be framed, including GPX tracks and drawn shapes. */
 export function framePoints(story: Story): GeoPoint[] {
@@ -46,7 +46,7 @@ export function framePoints(story: Story): GeoPoint[] {
     if (item.type === 'track') item.path.forEach(add);
   }
   for (const scene of story.scenes) {
-    const location = normalizeCamera(scene.camera)?.location;
+    const location = placeInView(scene.camera);
     if (location) add(location);
   }
   if (points.length <= 4096) return points;

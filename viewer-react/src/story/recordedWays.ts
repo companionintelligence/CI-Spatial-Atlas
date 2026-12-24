@@ -1,0 +1,66 @@
+import type { Story, TrackSample } from '@companion-atlas/story';
+import { haversineMetres, type LatLon } from '../location/logic.js';
+
+/** Metres. A stop lies a little off the path: a view from across the road, a bench in the park. */
+const NEAR = 1000;
+/** Degrees of latitude that are surely farther than that. It spares most of a long recording the exact distance. */
+const FAR = 0.01;
+
+interface Stop extends LatLon { timeMs: number; undated?: boolean }
+interface Recording { path: TrackSample[]; start: number; stop: number }
+
+const recordingOf = (path: readonly TrackSample[]): Recording =>
+  ({ path: [...path], start: Date.parse(path[0]!.time), stop: Date.parse(path[path.length - 1]!.time) });
+
+/** A pause splits a recording into tracks. One that begins where an earlier one ended goes on with it. */
+function joined(recordings: Recording[]): Recording[] {
+  const whole: Recording[] = [];
+  for (const next of recordings.sort((a, b) => a.start - b.start)) {
+    const [from] = next.path;
+    // Another person's walk of the same hours may stand between the two.
+    let last: Recording | undefined;
+    for (const one of whole) {
+      const end = one.path[one.path.length - 1]!;
+      if (one.stop <= next.start && !(last && last.stop > one.stop)
+        && Math.abs(end.lat - from!.lat) < FAR && haversineMetres(end, from!) <= NEAR) last = one;
+    }
+    if (last) {
+      for (const sample of next.path) last.path.push(sample);
+      last.stop = next.stop;
+    } else whole.push(next);
+  }
+  return whole;
+}
+
+/** Where a recording was at a moment, or nothing outside its time. */
+function positionAt({ path, start: first, stop }: Recording, ms: number): LatLon | undefined {
+  // Asked for every pair of stops, and most recordings are of another day.
+  if (!(first <= ms && ms <= stop)) return undefined;
+  const time = (i: number) => Date.parse(path[i]!.time);
+  let lo = 0, hi = path.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >>> 1;
+    if (time(mid) <= ms) lo = mid; else hi = mid;
+  }
+  const start = time(lo), end = time(hi);
+  const a = path[lo]!, b = path[hi]!;
+  const share = end > start ? (ms - start) / (end - start) : 0;
+  const east = ((b.lon - a.lon + 540) % 360) - 180;
+  return { lat: a.lat + (b.lat - a.lat) * share, lon: a.lon + east * share };
+}
+
+/**
+ * Answers whether a recording was at both stops, at their times where they have one. Then it shows the way between them,
+ * and a straight line beside it would be a wrong guess.
+ */
+export function recordedWays(story: Pick<Story, 'items'> | null | undefined): (from: Stop, to: Stop) => boolean {
+  const recordings = joined((story?.items ?? []).flatMap((item) =>
+    (item.type === 'track' && item.path.length > 1 ? [recordingOf(item.path)] : [])));
+  const passed = (recording: Recording, stop: Stop) => {
+    // Nobody knows when. It is enough that the recording came by.
+    if (stop.undated) return recording.path.some((at) => Math.abs(at.lat - stop.lat) < FAR && haversineMetres(at, stop) <= NEAR);
+    const there = positionAt(recording, stop.timeMs);
+    return !!there && haversineMetres(there, stop) <= NEAR;
+  };
+  return (from, to) => recordings.some((recording) => passed(recording, from) && passed(recording, to));
+}

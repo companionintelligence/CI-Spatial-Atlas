@@ -2,9 +2,8 @@
  * Work out what a dropped file actually is, before handing it to an importer.
  *
  * Extensions are a hint, not evidence: people rename `.json` to `.geojson` and
- * back, browsers report an empty `type` for both, and a KMZ dropped as `.kml`
- * is common enough that `@companion-atlas/story`'s KML importer has a dedicated
- * error for it. So sniff the bytes and let the extension only break ties.
+ * back, browsers report an empty `type` for both, and a KMZ is often dropped as
+ * `.kml`. So sniff the bytes and let the extension only break ties.
  *
  * This is deliberately separate from the React layer so the decision table is
  * testable without a DOM — the same reason the xr-* suites keep their geometry
@@ -24,9 +23,8 @@ export type InteropFormat =
   | 'unknown';
 
 /** ZIP local-file-header magic, `PK\003\004`. KMZ is a ZIP, and so is every
- *  other archive someone might drop; the KML importer rejects these with a
- *  message naming KMZ, and we want to reach that message rather than feed
- *  binary to an XML parser. */
+ *  other archive someone might drop; `kmz.ts` finds the map in it, or says
+ *  there is none. */
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 
 function looksLikeZip(head: Uint8Array): boolean {
@@ -49,7 +47,7 @@ export function detectFormat(fileName: string, head: string, headBytes?: Uint8Ar
   // avoids claiming every XML file is KML.
   if (/^<\?xml|^<(?:[A-Za-z_][\w.-]*:)?(?:kml|gpx)[\s>]/i.test(trimmed)) {
     if (/<(?:[A-Za-z_][\w.-]*:)?gpx[\s>]/i.test(head)) return 'gpx';
-    if (/<kml[\s>]/i.test(head)) return 'kml';
+    if (/<(?:[A-Za-z_][\w.-]*:)?kml[\s>]/i.test(head)) return 'kml';
     return 'unknown';
   }
 
@@ -57,7 +55,7 @@ export function detectFormat(fileName: string, head: string, headBytes?: Uint8Ar
     // A Companion Atlas story is also JSON, and importing one as GeoJSON would
     // silently produce zero items. The schema id is the discriminator, and it
     // appears early in the document.
-    if (/"schema"\s*:\s*"companion\.atlas\/story@1"/.test(head)) return 'story';
+    if (/"schema"\s*:\s*"companion\.atlas\/story@/.test(head)) return 'story';
     if (/"type"\s*:\s*"(Feature|FeatureCollection|Point|LineString|Polygon|Multi\w+|GeometryCollection)"/.test(head)) {
       return 'geojson';
     }

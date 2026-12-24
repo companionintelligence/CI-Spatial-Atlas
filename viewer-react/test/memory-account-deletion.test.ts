@@ -11,7 +11,9 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearMemoryToken, deleteMemoryAccount, signInToMemory, storedMemoryToken } from '../src/memory/auth.js';
+import {
+  SuccessorNeeded, clearMemoryToken, deleteMemoryAccount, signInToMemory, storedMemoryToken,
+} from '../src/memory/auth.js';
 
 interface FakeAccount {
   email: string;
@@ -19,6 +21,9 @@ interface FakeAccount {
   token: string;
   deleted: boolean;
   deleteRequests: number;
+  /** Set when other people use this Memory and the account is its only administrator. */
+  successor?: string;
+  handedOverTo?: string;
 }
 
 interface FakeAccountServer {
@@ -49,7 +54,9 @@ async function startFakeAccountServer(): Promise<FakeAccountServer> {
         }
         res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
       };
-      const body = JSON.parse(raw || '{}') as { username?: string; password?: string; confirmEmail?: string };
+      const body = JSON.parse(raw || '{}') as {
+        username?: string; password?: string; confirmEmail?: string; successorEmail?: string;
+      };
 
       if (req.method === 'GET' && req.url === '/authenticate/csrf') {
         return send(200, { csrfToken: 'csrf-1' });
@@ -70,6 +77,10 @@ async function startFakeAccountServer(): Promise<FakeAccountServer> {
         if ((body.confirmEmail ?? '').trim().toLowerCase() !== account.email) {
           return send(400, { message: 'Confirmation email does not match this account' });
         }
+        if (account.successor && body.successorEmail !== account.successor) {
+          return send(409, { message: body.successorEmail ? 'SUCCESSOR_NOT_FOUND' : 'SUCCESSOR_REQUIRED' });
+        }
+        account.handedOverTo = body.successorEmail;
         account.deleted = true;
         return send(204);
       }
@@ -129,7 +140,7 @@ describe('deleting a Companion Memory account from the sign-in screen', () => {
   });
 
   it('deletes with the typed email and leaves the tab signed out', async () => {
-    const token = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
+    const { accessToken: token } = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
     expect(token).toBe('access-1');
     expect(storedMemoryToken(memoryUrl)).toBe('access-1');
 
@@ -140,7 +151,7 @@ describe('deleting a Companion Memory account from the sign-in screen', () => {
   });
 
   it('keeps the sign-in when the typed email does not match, so the person can retry', async () => {
-    const token = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
+    const { accessToken: token } = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
 
     await expect(
       deleteMemoryAccount({ memoryUrl, accessToken: token, confirmEmail: 'someone@example.com' }),
@@ -150,7 +161,7 @@ describe('deleting a Companion Memory account from the sign-in screen', () => {
   });
 
   it('uses the token from the sign-in, not whatever this tab still stores', async () => {
-    const token = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
+    const { accessToken: token } = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
     clearMemoryToken();
 
     await deleteMemoryAccount({ memoryUrl, accessToken: token, confirmEmail: 'liam@example.com' });
@@ -158,8 +169,32 @@ describe('deleting a Companion Memory account from the sign-in screen', () => {
     expect(server.account.deleted).toBe(true);
   });
 
+  it('signs in for the deletion alone, so that cancelling it leaves the tab as it was', async () => {
+    const { accessToken } = await signInToMemory({
+      memoryUrl, email: 'liam@example.com', password: 'correct horse', persist: false,
+    });
+
+    expect(accessToken).toBe('access-1');
+    expect(storedMemoryToken(memoryUrl)).toBeUndefined();
+  });
+
+  it('asks who takes over when the only administrator leaves a Memory that others use', async () => {
+    server.account.successor = 'sam@example.com';
+    const { accessToken } = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
+    const remove = (successorEmail?: string) =>
+      deleteMemoryAccount({ memoryUrl, accessToken, confirmEmail: 'liam@example.com', successorEmail });
+
+    await expect(remove()).rejects.toThrow(SuccessorNeeded);
+    await expect(remove()).rejects.toThrow('Enter the email address of the person who should take over');
+    await expect(remove('nobody@example.com')).rejects.toThrow('No other account on this Memory uses that email address');
+    expect(server.account.deleted).toBe(false);
+
+    await remove('sam@example.com');
+    expect(server.account).toMatchObject({ deleted: true, handedOverTo: 'sam@example.com' });
+  });
+
   it('clears an expired sign-in and says so', async () => {
-    const token = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
+    const { accessToken: token } = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
     // The server rotated the token after this tab signed in.
     server.account.token = 'access-2';
 
@@ -171,7 +206,7 @@ describe('deleting a Companion Memory account from the sign-in screen', () => {
   });
 
   it('says when the server cannot be reached and keeps the sign-in', async () => {
-    const token = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
+    const { accessToken: token } = await signInToMemory({ memoryUrl, email: 'liam@example.com', password: 'correct horse' });
     await server.close();
 
     await expect(

@@ -21,15 +21,11 @@
   position: absolute;
   grid-area: stage;
   z-index: var(--z-panel);
-  /* Below `.atlas-stats` (top: 16px, ~62px tall), left-aligned with it and
-     with `.atlas-legend`, so the stage's left gutter reads as one column. */
-  left: 18px;
-  top: 92px;
-  /* The same column as the stats ribbon above and the legend below — see
-     `--atlas-gutter` in atlas.css. Hard-coding 264px here left a visible step
-     in the gutter and, once the measure tool made six, clipped the last one. */
-  width: var(--atlas-gutter, 296px);
-  max-height: calc(100% - 92px - 130px); /* clear of the time machine */
+  /* Under the top bar and above the time bar, clear of a notch at the side. */
+  left: calc(var(--edge) + var(--atlas-inset-left));
+  top: var(--content-y);
+  width: min(var(--atlas-gutter, 296px), var(--beside-map, 100vw));
+  max-height: var(--available);
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
@@ -61,7 +57,8 @@
    a 9px caption under each no longer was — "Measure" rendered clipped. */
 .draw-modes {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  /* From 0, or six squares of the 44px a finger needs would be wider than the panel. */
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2px;
   padding: 3px;
   border-radius: 12px;
@@ -78,6 +75,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
   aspect-ratio: 1;
   padding: 0;
   border: 1px solid transparent;
@@ -89,22 +87,23 @@
 }
 .draw-mode svg { width: 18px; height: 18px; }
 /* The measure tool is not a drawing tool, and its active state says so: dusk
-   rather than the teal→aqua gradient every shape tool lights up with. It is the
+   rather than the mint every shape tool lights up with. It is the
    same signal `entities.ts` uses on the globe, so the pill and the geometry it
    produces are recognisably the same thing. */
 .draw-mode.measure.active {
-  background: linear-gradient(135deg, var(--atlas-dusk), var(--atlas-coral));
-  box-shadow: 0 0 16px rgba(255, 178, 122, .26);
+  background: var(--atlas-dusk);
 }
 .draw-mode:hover { color: var(--atlas-fg); }
 .draw-mode.active {
   color: var(--atlas-ink);
   border-color: transparent;
-  background: linear-gradient(135deg, var(--atlas-teal), var(--atlas-aqua-light));
-  box-shadow: 0 0 16px rgba(114, 221, 212, .26);
+  background: var(--atlas-amber);
 }
 
 /* ---- rows, actions ------------------------------------------------------- */
+.draw-head { display: flex; align-items: center; justify-content: space-between; }
+.draw-head strong { font: 700 15px var(--font-sans); color: var(--atlas-fg-hi); }
+.draw-head .draw-action { flex: none; padding-inline: 16px; }
 .draw-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .draw-action {
   flex: 1 1 auto;
@@ -119,7 +118,7 @@
   background: var(--atlas-card);
   background: color-mix(in srgb, var(--atlas-ink) 45%, transparent);
   color: var(--atlas-fg);
-  font: 600 11.5px inherit;
+  font: 600 11.5px var(--font-sans);
   cursor: pointer;
   transition: border-color .15s, color .15s, background .15s;
 }
@@ -128,9 +127,8 @@
 .draw-action:disabled { opacity: .42; cursor: not-allowed; }
 .draw-action.primary {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--atlas-teal-600), var(--atlas-aqua));
+  background: var(--atlas-amber);
   color: var(--atlas-ink);
-  box-shadow: 0 6px 20px rgba(0, 169, 167, .26);
 }
 .draw-action.danger { color: var(--atlas-coral); border-color: var(--atlas-line); }
 .draw-action.danger:hover:not(:disabled) {
@@ -144,7 +142,7 @@
    progress are guessable, and three chips across three buttons wrapped the row
    onto two lines and pushed Finish out on its own. */
 .draw-action kbd {
-  font: 600 9px/1 var(--atlas-mono);
+  font: 600 11px/1 var(--atlas-mono);
   color: var(--atlas-fg-dim);
   border: 1px solid var(--atlas-line-2);
   border-radius: 4px;
@@ -157,13 +155,16 @@
 .draw-history .draw-action,
 .draw-status .draw-row .draw-action { flex: 1 1 0; min-width: 0; }
 
+/* What ends a drawing stays in sight while the rest of the panel scrolls. */
+.draw-finish { position: sticky; bottom: -1px; background: var(--background); box-shadow: 0 4.5px 0 4.5px var(--background); }
+
 /* ---- measurement --------------------------------------------------------- */
 /* Bordered in dusk so the block that holds a reading is visibly not the block
    that holds a selected shape — the two can be on screen together. */
 .draw-measure { border-color: color-mix(in srgb, var(--atlas-dusk) 40%, var(--atlas-line)); }
 .draw-measure .draw-count b { color: var(--atlas-dusk); font: 700 13px var(--atlas-mono); }
 
-/* `.draw-measure-mode` (Free draw / Click points) is styled identically to
+/* `.draw-measure-mode` (Any points / Pins) is styled identically to
    `.draw-units` (Metric / Imperial) — both are two-button segmented toggles in
    the same panel — so they share one ruleset rather than a copy that could
    drift out of sync with it. */
@@ -177,7 +178,7 @@
   background: var(--atlas-card);
   background: color-mix(in srgb, var(--atlas-ink) 45%, transparent);
   color: var(--atlas-fg-dim);
-  font: 600 10.5px var(--atlas-mono);
+  font: 600 11px var(--atlas-mono);
   cursor: pointer;
   transition: color .15s, border-color .15s, background .15s;
 }
@@ -201,13 +202,13 @@
 }
 .draw-count { margin: 0; font-size: 11.5px; color: var(--atlas-fg); font-variant-numeric: tabular-nums; }
 .draw-count b { color: var(--atlas-fg-hi); }
-.draw-note { margin: 0; font-size: 10.5px; line-height: 1.4; color: var(--atlas-fg-dim); }
+.draw-note { margin: 0; font-size: 11px; line-height: 1.4; color: var(--atlas-fg-dim); }
 .draw-warning {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   margin: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.4;
   color: var(--atlas-dusk);
 }
@@ -218,13 +219,13 @@
 .draw-field { display: flex; flex-direction: column; gap: 5px; }
 .draw-field > label,
 .draw-label {
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: .07em;
   text-transform: uppercase;
   color: var(--atlas-fg-dim);
   font-weight: 700;
 }
-.draw-value { font: 600 10px var(--atlas-mono); color: var(--atlas-teal); text-transform: none; letter-spacing: 0; }
+.draw-value { font: 600 11px var(--atlas-mono); color: var(--atlas-teal); text-transform: none; letter-spacing: 0; }
 .draw-input {
   width: 100%;
   padding: 7px 9px;
@@ -233,7 +234,7 @@
   background: var(--atlas-card);
   background: color-mix(in srgb, var(--atlas-ink) 55%, transparent);
   color: var(--atlas-fg);
-  font: 500 12px inherit;
+  font: 500 12px var(--font-sans);
 }
 .draw-input::placeholder { color: var(--atlas-fg-dim); }
 
@@ -272,8 +273,8 @@
   font: inherit;
 }
 .draw-address-hit:hover { background: color-mix(in srgb, var(--atlas-teal) 14%, transparent); }
-.draw-address-hit b { font: 600 11.5px inherit; color: var(--atlas-fg-hi); }
-.draw-address-hit span { font-size: 10.5px; color: var(--atlas-fg-dim); }
+.draw-address-hit b { font: 600 11.5px var(--font-sans); color: var(--atlas-fg-hi); }
+.draw-address-hit span { font-size: 11px; color: var(--atlas-fg-dim); }
 
 .draw-place { display: flex; flex-direction: column; gap: 5px; }
 .draw-coords {
@@ -282,7 +283,7 @@
   color: var(--atlas-teal);
   font-variant-numeric: tabular-nums;
 }
-.draw-place-name { margin: 0; font-size: 10.5px; line-height: 1.4; }
+.draw-place-name { margin: 0; font-size: 11px; line-height: 1.4; }
 .draw-place-name.dim { color: var(--atlas-fg-dim); }
 
 /* ---- swatches ------------------------------------------------------------ */
@@ -299,12 +300,14 @@
 .draw-swatch.active {
   box-shadow: 0 0 0 2px var(--atlas-bg), 0 0 0 4px var(--atlas-mint);
 }
+/* The ring of colors says that this one opens the color picker: inside it is the current color,
+   which is most often the same as the first swatch. */
 .draw-swatch-custom {
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: var(--atlas-card);
-  background: color-mix(in srgb, var(--atlas-ink) 45%, transparent);
+  border: 3px solid transparent;
+  background: conic-gradient(#ff5f57, #ffd23f, #4cd964, #34aadc, #7d6bff, #ff5fa2, #ff5f57) border-box;
 }
 /* A native colour input is a 22px control with a chrome-drawn border; scaling
    it up and clipping it is the only cross-browser way to make it fill the
@@ -371,8 +374,8 @@
   color: var(--atlas-fg);
   cursor: pointer;
 }
-.draw-check input { margin: 2px 0 0; accent-color: var(--atlas-teal); }
-.draw-check small { display: block; margin-top: 2px; font-size: 10px; line-height: 1.35; color: var(--atlas-fg-dim); }
+.draw-check input { width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--atlas-teal); }
+.draw-check small { display: block; margin-top: 2px; font-size: 11px; line-height: 1.35; color: var(--atlas-fg-dim); }
 
 /* ---- focus: the same ring the rest of the shell uses --------------------- */
 .draw-mode:focus-visible,
@@ -414,23 +417,36 @@
  * sheet). A 264px panel pinned to the left gutter would then cover most of a
  * phone's globe, so it becomes a full-width strip directly under the header
  * with a capped height — the tools stay reachable, and the map stays visible
- * enough to draw on.
+ * enough to draw on. A phone on its side keeps the panel at the left instead:
+ * a full-width strip would leave no map between the header and the time bar.
  * ------------------------------------------------------------------------- */
-@media (max-width: 760px) {
+@media (max-width: 499px), (max-width: 760px) and (min-height: 591px) {
   .atlas-draw {
-    left: 8px;
-    right: 8px;
-    top: 8px;
+    right: calc(var(--edge) + var(--atlas-inset-right));
     width: auto;
-    max-height: 46vh;
+    max-height: min(46dvh, var(--available));
     padding: 10px;
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    gap: 10px 6px;
   }
+  .atlas-draw > * { grid-column: 1 / -1; }
+  /* Undo and Redo stand beside "Done", as pictures: their names are on the buttons. */
+  .draw-head { display: contents; }
+  .atlas-draw > .draw-history { grid-area: 1 / 2; }
+  .draw-head .draw-action { grid-area: 1 / 3; }
+  .draw-history .draw-action > span { display: none; }
+  /* A pin is placed, so its address box makes room for what to do with it. */
+  .draw-status:has(.draw-place) > :is(.draw-address, .draw-address + .draw-note) { display: none; }
   .draw-icons { grid-template-columns: repeat(9, 1fr); }
 }
 
 /* Coarse pointers need real tap targets — matching `atlas.css`'s own rule. */
-@media (pointer: coarse) {
-  .draw-mode { min-height: 44px; }
+@media (pointer: coarse), (hover: none) {
+  .draw-mode { position: relative; min-height: 44px; }
+  /* The gaps between the tools count as well: without them a tool is 42px wide. */
+  .draw-mode::after { content: ''; position: absolute; inset: -1px -2px; }
   .draw-action { min-height: 40px; }
   .draw-swatch { width: 30px; height: 30px; }
   .draw-unit, .draw-measure-mode-btn { min-height: 40px; }

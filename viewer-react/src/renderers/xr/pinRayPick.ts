@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three';
+import { Sphere, Vector3, type InstancedMesh } from 'three';
 
 export interface RayPin<T> {
   value: T;
@@ -35,25 +35,10 @@ export function pinOnRay<T>(
   return chosen;
 }
 
-export interface PinTriggerState {
-  held: boolean;
-  armedId: string | null;
-}
-
-export interface PinTriggerResult {
-  state: PinTriggerState;
-  selectedId: string | null;
-}
-
-/** A selection begins on press and completes only when the same pin is released. */
-export function advancePinTrigger(
-  previous: PinTriggerState,
-  down: boolean,
-  aimedId: string | null,
-  uiClaimed: boolean,
-): PinTriggerResult {
-  if (down === previous.held) return { state: previous, selectedId: null };
-  if (down) return { state: { held: true, armedId: uiClaimed ? null : aimedId }, selectedId: null };
-  const selectedId = !uiClaimed && previous.armedId === aimedId ? aimedId : null;
-  return { state: { held: false, armedId: null }, selectedId };
+/**
+ * The pins move with the globe on every frame, while three.js measures an instanced mesh once, at its
+ * first ray test, and from then on skips it for a mouse or a pinch outside those bounds.
+ */
+export function boundless(pins: InstancedMesh): void {
+  pins.boundingSphere = new Sphere(new Vector3(), Infinity);
 }

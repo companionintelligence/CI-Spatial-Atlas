@@ -7,7 +7,7 @@
  *     they needed to have filled in first. The field now renders above that
  *     instruction, and the instruction itself says what to do next depending
  *     on whether text is already there.
- *   - "Click points" measuring needs a visible way to choose it before the
+ *   - Measuring between pins needs a visible way to choose it before the
  *     first click, exactly like a marker's address box sits above its
  *     coordinates rather than below — a control discovered only after a click
  *     already went the wrong way is too late to help.
@@ -16,7 +16,7 @@
  * no DOM in this workspace, and static markup answers every question here
  * (which control exists, in what order, and what it currently says).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -25,6 +25,7 @@ import {
 } from '../src/authoring/Toolbar.js';
 import { createDraft, snapshot } from '../src/authoring/draft.js';
 import { DEFAULT_STYLE } from '../src/authoring/style.js';
+import { all, mount } from './mount.js';
 
 const noop = () => {};
 
@@ -47,6 +48,29 @@ const render = (props: Partial<AuthoringToolbarProps> = {}): string =>
       ...props,
     }),
   );
+
+describe('something to know before going on', () => {
+  it('stands above the tools, and only when there is something', () => {
+    const notice = 'Not everything could be kept on this device.';
+    const html = render({ notice });
+    expect(html).toMatch(/role="alert">.*Not everything could be kept on this device\./);
+    expect(html.indexOf(notice)).toBeLessThan(html.indexOf('draw-mode'));
+    expect(render()).not.toContain('role="alert"');
+  });
+});
+
+describe('the address search says what came of it', () => {
+  it('shows why there are no rows', () => {
+    const html = render({ mode: 'marker', onSearchAddress: noop, onUseAddress: noop, addressNotice: 'No matching places.' });
+    expect(html).toContain('role="status">No matching places.</p>');
+  });
+
+  it('offers a failed lookup again, and not one that found nothing', () => {
+    const pin = { mode: 'marker' as const, draft: { ...snapshot(createDraft('marker')), point: { lat: 1, lon: 2 } }, onFindAddress: noop };
+    expect(render({ ...pin, placeState: 'failed' })).toMatch(/could not be looked up.*Find the address/);
+    expect(render({ ...pin, placeState: 'none' })).not.toContain('Find the address');
+  });
+});
 
 describe('a note\'s text field is typed before the click that needs it, not after', () => {
   it('renders the note text field ahead of "Click the globe to start"', () => {
@@ -99,20 +123,75 @@ describe('a note\'s text field is typed before the click that needs it, not afte
   });
 });
 
+describe('the selected drawing', () => {
+  const selected = (item: object) => render({
+    mode: 'idle', selection: { kind: 'item', id: 'draw-polygon-37f93c90', item: { id: 'draw-polygon-37f93c90', ...item } as never },
+  });
+
+  it('is named by its title, or by what it is, never by its id', () => {
+    const area = selected({ type: 'polygon', positions: [] });
+    expect(area).toContain('Selected: <b>area</b>');
+    expect(area).not.toContain('37f93c90');
+    expect(selected({ type: 'marker', title: 'Desert camp' })).toMatch(/Selected: <b>Desert camp<\/b>(<!-- -->)? · marker/);
+  });
+});
+
+describe('the Finish button', () => {
+  it('is there for a shape that waits for it, and not for a note, which its click places', () => {
+    const staged = (mode: 'marker' | 'note') => render({ mode, noteText: 'A note', draft: { ...snapshot(createDraft(mode)), vertexCount: 1, canFinish: true } });
+    expect(staged('marker')).toContain('>Finish<');
+    expect(staged('note')).not.toContain('>Finish<');
+  });
+});
+
+describe('a note whose place was chosen before its words', () => {
+  const waiting = { ...snapshot(createDraft('note')), vertexCount: 1, canFinish: true, point: { lat: 1, lon: 2 } };
+
+  it('says what is missing, and offers to place it there once it is written', () => {
+    const html = render({ mode: 'note', draft: { ...waiting, warning: 'A note needs some text.' } });
+    expect(html).toContain('Type the note above. It goes here:');
+    expect(html).toMatch(/disabled=""[^>]*>Place note</);
+    const written = render({ mode: 'note', draft: waiting, noteText: 'The old boathouse' });
+    expect(written).toContain('The note goes here:');
+    expect(written).toMatch(/draw-action primary">Place note</);
+    expect(render({ mode: 'note', noteText: 'The old boathouse' })).not.toContain('Place note');
+  });
+
+  it('is placed with Enter, and Enter alone places none', () => {
+    const enter = (props: Partial<AuthoringToolbarProps>, event = {}) => {
+      const onFinish = vi.fn();
+      const blur = vi.fn();
+      const { page, unmount } = mount(createElement(AuthoringToolbar, {
+        mode: 'note', onMode: noop, draft: waiting, onFinish, onCancel: noop, onUndoVertex: noop, style: DEFAULT_STYLE,
+        onStyle: noop, noteText: 'The old boathouse', onNoteText: noop, selection: null, onDelete: noop, onCaptureCamera: noop, ...props,
+      }));
+      const field = all(page, 'input').find((input) => input.props.placeholder === 'What happened here?')!;
+      field.props.onKeyDown({ key: 'Enter', nativeEvent: {}, currentTarget: { blur }, ...event });
+      unmount();
+      return [onFinish.mock.calls.length, blur.mock.calls.length];
+    };
+    expect(enter({})).toEqual([1, 1]);
+    expect(enter({ noteText: '  ' })).toEqual([0, 1]);
+    expect(enter({ draft: snapshot(createDraft('note')) })).toEqual([0, 1]);
+    // This Enter picks a word in the keyboard's list.
+    expect(enter({}, { nativeEvent: { isComposing: true } })).toEqual([0, 0]);
+  });
+});
+
 describe('"click points" measuring is chosen before the first click, not after', () => {
-  it('offers a Free draw / Click points toggle while measuring', () => {
+  it('offers a choice between any points and pins while measuring', () => {
     const html = render({ mode: 'measure' });
-    expect(html).toContain('Free draw');
-    expect(html).toContain('Click points');
-    expect(html).toContain('How to pick points');
+    expect(html).toContain('Any points');
+    expect(html).toContain('Pins');
+    expect(html).toContain('Measure between');
   });
 
   it('marks whichever mode is active', () => {
     const free = render({ mode: 'measure', measureMode: 'free' });
-    expect(free).toMatch(/draw-measure-mode-btn active"[^>]*aria-pressed="true"[^>]*>\s*Free draw/);
+    expect(free).toMatch(/draw-measure-mode-btn active"[^>]*aria-pressed="true"[^>]*>\s*Any points/);
 
     const points = render({ mode: 'measure', measureMode: 'points' });
-    expect(points).toMatch(/draw-measure-mode-btn active"[^>]*aria-pressed="true"[^>]*>\s*Click points/);
+    expect(points).toMatch(/draw-measure-mode-btn active"[^>]*aria-pressed="true"[^>]*>\s*Pins/);
   });
 
   it('describes what a click does, specific to the active mode', () => {
@@ -124,7 +203,7 @@ describe('"click points" measuring is chosen before the first click, not after',
   });
 
   it('does not offer the toggle for any tool other than measure', () => {
-    expect(render({ mode: 'line' })).not.toContain('How to pick points');
-    expect(render({ mode: 'idle' })).not.toContain('How to pick points');
+    expect(render({ mode: 'line' })).not.toContain('Measure between');
+    expect(render({ mode: 'idle' })).not.toContain('Measure between');
   });
 });

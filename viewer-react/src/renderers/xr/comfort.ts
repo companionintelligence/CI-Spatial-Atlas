@@ -40,6 +40,8 @@ export interface ComfortSettings {
   snapTurn: boolean;
   /** No roll from the wrists, and a cap on how fast the horizon may roll. */
   levelHorizon: boolean;
+  /** The right hand points and the left one carries the list. Off is the other way around. */
+  rightHanded: boolean;
 }
 
 /**
@@ -55,6 +57,7 @@ export const DEFAULT_COMFORT: ComfortSettings = {
   steadyStars: true,
   snapTurn: true,
   levelHorizon: true,
+  rightHanded: true,
 };
 
 export const COMFORT_STORAGE_KEY = 'atlas.xr.comfort.v1';
@@ -369,16 +372,18 @@ export const INPUT_DEADZONE = 0.3;
  * of the motion people take a headset off over. Any button, any trigger, any
  * stick counts, because in the moment someone wants it to stop they will grab
  * whatever is under their fingers.
+ *
+ * `ignores` is for the press that asked for the flight and has not opened yet.
  */
-export function anyInputActive(sources: Iterable<InputSourceLike>, deadzone = INPUT_DEADZONE): boolean {
+export function anyInputActive<T extends InputSourceLike>(sources: Iterable<T>, ignores?: (source: T) => boolean): boolean {
   for (const source of sources) {
     const pad = source?.gamepad;
-    if (!pad) continue;
+    if (!pad || ignores?.(source)) continue;
     for (const button of pad.buttons ?? []) {
       if (button?.pressed || (button?.value ?? 0) > 0.5) return true;
     }
     for (const axis of pad.axes ?? []) {
-      if (Math.abs(axis) > deadzone) return true;
+      if (Math.abs(axis) > INPUT_DEADZONE) return true;
     }
   }
   return false;

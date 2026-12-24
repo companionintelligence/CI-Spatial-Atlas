@@ -5,10 +5,12 @@
 #   - the viewer-react production build, as static assets
 #   - the REST API surface it calls (src/worker.ts), for /api/* and /healthz
 #
-# Everything else — the SPA shell, JS/CSS, Cesium's static assets — never
-# reaches src/worker.ts at all; Cloudflare's assets layer answers those
-# requests directly. See src/worker.ts's header comment for what is
-# deliberately out of scope (the MCP tool surface, real 3D reconstruction).
+# Every file — the page, JS/CSS, Cesium's static assets — never reaches
+# src/worker.ts at all; Cloudflare's assets layer answers those requests
+# directly, with the headers in viewer-react/public/_headers. An address that is
+# no file does reach it, for the not-found page. See src/worker.ts's header
+# comment for what is deliberately out of scope (the MCP tool surface, real 3D
+# reconstruction).
 #
 # Deploy with `npm run deploy` (wrangler) from server/, after `npm run build`
 # in viewer-react/ has produced the dist/ this [assets] block points at.
@@ -34,7 +36,11 @@ routes = [{ pattern = "atlas.ci.computer", custom_domain = true }]
 [assets]
 directory = "../viewer-react/dist"
 binding = "ASSETS"
-not_found_handling = "single-page-application"
+# The viewer has no paths of its own, so an address that is no file is an error.
+# src/worker.ts answers it with 404.html. "404-page" would send that page from
+# here, with the headers that _headers has for the address asked for, and a
+# missing /assets/ file would then be kept as missing for a year.
+not_found_handling = "none"
 run_worker_first = ["/api/*", "/healthz"]
 
 [[d1_databases]]
@@ -45,6 +51,20 @@ database_id = "a630aa14-7df1-46ec-9cdf-7a45279b6bb2"
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "ci-atlas-prod-media"
+
+# How often one caller may ask, counted by Cloudflare per location. A
+# namespace_id is any positive number that nothing else in the account uses.
+# Sign-ins count per address, because nobody is signed in yet.
+[[ratelimits]]
+name = "SIGNIN_LIMIT"
+namespace_id = "1881001"
+simple = { limit = 20, period = 60 }
+
+# Uploads, edits and deletions count per account.
+[[ratelimits]]
+name = "WRITE_LIMIT"
+namespace_id = "1881002"
+simple = { limit = 60, period = 60 }
 
 [vars]
 # Both viewer and API are served from the one custom domain above.

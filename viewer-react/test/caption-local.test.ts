@@ -3,6 +3,7 @@ import type { AtlasMemory } from '../src/model/atlasModel.js';
 import type { MemoryWeather } from '../src/memory/weather.js';
 import { describePhoto } from '../src/scrapbook/photoCaption.js';
 import { appendPhotoDescription, captionSeed, maxCaptionLength, polishCaption } from '../src/scrapbook/captions.js';
+import { originToAllow } from '../src/scrapbook/ollamaCaption.js';
 
 const visit: AtlasMemory = {
   id: 'visit', title: 'The bridge', place: 'New York', timeMs: 10000, gradient: '',
@@ -49,7 +50,31 @@ describe('offline caption editing', () => {
   });
 });
 
+describe('the date of a caption', () => {
+  it('is no estimate where the source has the day, and only the hour is unknown', () => {
+    const day = { ...visit, timeEstimated: true, day: '2026-03-05', whenTime: 'Time estimated' };
+    expect(captionSeed(day).split('\n')).toContain('Mar 5, 2026');
+    expect(captionSeed({ ...day, day: undefined }).split('\n')).toContain('Mar 5, 2026 (estimated)');
+  });
+
+  it('is never rewritten, in whatever way it is known', () => {
+    for (const date of ['Mar 5, 2026 · 9:09 AM EST', 'Mar 5, 2026 (estimated)', 'Mar 5, 2026', 'Mar 2026', '2026', 'Aug 24, 79', 'Mar 15, 45 BC', '79', '45 BC']) {
+      expect(appendPhotoDescription(`Day 2 · Kyoto\n${date}`, 'A boat.')).toBe(`Day 2 · Kyoto\nA boat.\n${date}`);
+    }
+  });
+});
+
 describe('explicit loopback inference', () => {
+  it('names the page that Ollama has to allow, where it does not by default', () => {
+    const from = (protocol: string, hostname: string, port = '') =>
+      originToAllow({ protocol, hostname, origin: `${protocol}//${hostname}${port}` });
+    expect(from('http:', 'tauri.localhost')).toBe('http://tauri.localhost'); // the Windows app
+    expect(from('https:', 'atlas.ci.computer')).toBe('https://atlas.ci.computer');
+    expect(from('tauri:', 'localhost')).toBeNull(); // the Mac and Linux apps
+    expect(from('http:', 'localhost', ':4174')).toBeNull();
+    expect(from('http:', '127.0.0.1', ':4174')).toBeNull();
+  });
+
   it('uses only an installed local model, with the editable note and no URL, cookie, stored credential or redirect', async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ models: [model] }))

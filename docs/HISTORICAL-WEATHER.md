@@ -86,7 +86,8 @@ leaves the original document's in-memory reports available. There is no
 saved permission to retrieve another archive.
 
 Unavailable reports, estimated timestamps, missing coordinates and maps in
-offline mode can limit the lookup. A missing hour never becomes a zero reading. Calendar
+offline mode can limit the lookup. A date without an hour is an estimated timestamp,
+so Atlas looks up no weather for it. A missing hour never becomes a zero reading. Calendar
 days use the historical time zone at the photo location, including 23- and
 25-hour days. The station zone is the fallback. Atlas displays the hour
 of the actual report separately from the photo's capture time. The daily
@@ -131,14 +132,6 @@ its original hour and is marked separately in the station summary. The tab
 can remember up to 32 choices using an opaque identifier for the approval
 and photo. A choice travels into XR when its station day is available.
 A new history approval cannot reuse an earlier approval's choices.
-
-### Other integrations
-
-The existing `fetchMemoryWeather` Open-Meteo adapter remains available for
-noncommercial integrations. The viewer no longer automatically calls this
-service. The [Open-Meteo free API](https://open-meteo.com/en/terms) is for
-noncommercial use. A paid provider key belongs on a server and must never
-be included in a public browser bundle.
 
 ## Source and license
 

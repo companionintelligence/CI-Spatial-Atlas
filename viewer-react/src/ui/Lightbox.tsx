@@ -1,7 +1,9 @@
 import { displayPlaceName } from '../model/browse.js';
 import { NextIcon, PrevIcon, PinIcon } from './icons.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { mediaFull, mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
+import { mediaFull, mediaThumb, mediaVideo, whenLine, type AtlasMemory } from '../model/atlasModel.js';
+import { photoCredit } from './photoCredits.js';
+import './Lightbox.css';
 
 /** Full-bleed media view for a memory. Shows a real image or playable video when
  *  the story carries a loadable URL, otherwise the memory's tint hero. Focus is
@@ -35,7 +37,8 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
   // a dialog-scoped handler would go dead once focus falls back to <body>.
   useEffect(() => {
     if (!memory) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // Handled here, so that the app leaves the memory open that the photo belongs to.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
     // Native video controls have their own keyboard stops. Keep them reachable
     // and redirect only focus that actually leaves this dialog.
     const onFocus = (e: FocusEvent) => {
@@ -49,6 +52,7 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
   if (!memory) return null;
   const videoUrl = mediaVideo(memory);
   const url = mediaFull(memory);
+  const credit = videoUrl ? undefined : photoCredit(url);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.target instanceof HTMLVideoElement) return;
@@ -64,7 +68,7 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
       <button ref={closeRef} className="lb-close" aria-label="Close" onClick={onClose}>✕</button>
       <figure className="lb-figure" onClick={(e) => e.stopPropagation()}>
         {broken === (videoUrl || url) && (videoUrl || url)
-          ? <p role="status">This file could not load. Reopen the map to refresh a private link.</p>
+          ? <p role="status">This file could not be loaded. Check your connection, then reload Atlas.</p>
           : videoUrl
           ? <video key={memory.id} src={videoUrl} onError={() => setBroken(videoUrl)} poster={mediaThumb(memory)} className="lb-media" controls autoPlay playsInline preload="metadata" tabIndex={0} aria-label={memory.title} />
           : url
@@ -73,7 +77,10 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
         <figcaption className="lb-cap">
           <b>{memory.title}</b>
           {memory.narrative && <p>{memory.narrative}</p>}
-          <span>{memory.place ? `${displayPlaceName(memory.place)} · ` : ''}{[memory.whenDate, memory.whenTime].filter(Boolean).join(' · ')}</span>
+          <span>{[displayPlaceName(memory.place), whenLine(memory)].filter(Boolean).join(' · ')}</span>
+          {credit && <a className="lb-credit" href={credit.href} target="_blank" rel="noopener noreferrer">
+            Photo: {credit.author}, {credit.licence}
+          </a>}
         </figcaption>
         {(onMap || (onSelect && group.length > 1)) && <div className="lb-actions">
           {onSelect && index >= 0 && group.length > 1 && <>

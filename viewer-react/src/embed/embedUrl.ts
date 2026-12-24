@@ -17,6 +17,7 @@
  */
 import type { Camera } from '@companion-atlas/story';
 import { clampPitchDeg, normalizeHeadingDeg } from '../authoring/camera.js';
+import { publicHref } from '../native/publicHref.js';
 import { EMBED_PARAM, stripForSharing } from './embedMode.js';
 
 /** Camera pose. `lat,lon,height,heading,pitch` — see `encodeView`. */
@@ -224,7 +225,7 @@ function readableCommas(url: URL): URL {
 function shareBase(target: ShareTarget): URL | null {
   let url: URL;
   try {
-    url = new URL(target.href);
+    url = new URL(publicHref(target.href));
   } catch {
     return null;
   }
@@ -268,12 +269,15 @@ export function embedLink(target: ShareTarget): ShareLink {
   return { ok: true, url: readableCommas(url).toString() };
 }
 
-/** An embed URL → the full-application URL, for the embed bar's way out. */
+/**
+ * An embed URL → the full-application URL, for the embed bar's way out. The page
+ * around the embed wrote that URL, so a Memory it names does not come along.
+ */
 export function appLink(href: string): string {
   try {
-    const url = new URL(href);
+    const url = stripForSharing(new URL(href));
     url.searchParams.delete(EMBED_PARAM);
-    return stripForSharing(url).toString();
+    return url.toString();
   } catch {
     return href;
   }
@@ -298,9 +302,10 @@ export function escapeAttribute(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-const clampDimension = (n: number | undefined, fallback: number, min: number): number => {
-  if (!Number.isFinite(n as number)) return fallback;
-  return Math.max(min, Math.min(MAX_EMBED_DIMENSION, Math.round(n as number)));
+/** A frame size that works. An empty field, which counts as 0, gives the `fallback`. */
+export const clampDimension = (n: number | undefined, fallback: number, min: number): number => {
+  if (!n || !Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(MAX_EMBED_DIMENSION, Math.round(n)));
 };
 
 export interface SnippetOptions {

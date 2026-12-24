@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Lightbox } from '../src/ui/Lightbox.js';
 import { MemoryInspector } from '../src/ui/MemoryInspector.js';
 import { mediaVideo, type AtlasMemory } from '../src/model/atlasModel.js';
+import { mount } from './mount.js';
 
 const memory: AtlasMemory = {
   id: 'video-1', title: 'A day by the sea', timeMs: 0,
@@ -39,6 +40,21 @@ describe('full media view', () => {
     }));
     expect(html).toContain('aria-label="Play full video"');
     expect(html).toContain('Play video');
+  });
+
+  it('closes with Escape, and keeps the key from the memory below it', () => {
+    const page = new EventTarget();
+    vi.stubGlobal('document', Object.assign(page, { activeElement: null }));
+    try {
+      const onClose = vi.fn();
+      const { unmount } = mount(createElement(Lightbox, { memory, onClose }));
+      const key = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+      page.dispatchEvent(key);
+      expect(onClose).toHaveBeenCalledOnce();
+      // The app leaves a key alone that somebody has answered already.
+      expect(key.defaultPrevented).toBe(true);
+      unmount();
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('does not offer a non-web video URI to the browser player', () => {

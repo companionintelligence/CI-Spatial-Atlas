@@ -141,6 +141,16 @@ describe('the empty deck', () => {
   });
 });
 
+describe('something to know before going on', () => {
+  it('stands above the buttons that add a scene, and only when there is something', () => {
+    const notice = 'Not everything could be kept on this device.';
+    const html = render({ scenes: deck('A'), notice });
+    expect(html).toMatch(/role="alert">.*Not everything could be kept on this device\./);
+    expect(html.indexOf(notice)).toBeLessThan(html.indexOf('Blank scene'));
+    expect(render({ scenes: deck('A') })).not.toContain('role="alert"');
+  });
+});
+
 describe('the row summary', () => {
   it('says where the scene goes and whether it says anything', () => {
     const scenes: Scene[] = [

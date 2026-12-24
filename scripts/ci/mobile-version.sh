@@ -4,7 +4,7 @@
 #   VERSION_NAME= BUILD_NUMBER= XCODE_VERSION= mobile-version.sh <version.xcconfig>
 #
 # An empty VERSION_NAME or BUILD_NUMBER keeps the value in the xcconfig, which both store builds
-# read. An empty XCODE_VERSION means 26.6. Writes version, build, xcode and runner to
+# read. An empty XCODE_VERSION means 27.2. Writes version, build, xcode and runner to
 # $GITHUB_OUTPUT, or to stdout where that is not set.
 set -euo pipefail
 
@@ -20,7 +20,7 @@ setting() {
 
 version=${VERSION_NAME:-$(setting MARKETING_VERSION)}
 build=${BUILD_NUMBER:-$(setting CURRENT_PROJECT_VERSION)}
-xcode=${XCODE_VERSION:-26.6}
+xcode=${XCODE_VERSION:-27.2}
 
 # One to three dot-separated numbers: App Store Connect takes no more.
 versionPattern='^[0-9]{1,4}(\.[0-9]{1,4}){0,2}$'

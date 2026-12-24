@@ -16,12 +16,13 @@
  * with that request's `req.auth`; over stdio the local process is the trust
  * boundary, so mcp-stdio.ts passes the fully-scoped dev subject. Tools that
  * write require a verified subject; reads honour `canRead`, which keeps
- * public/unlisted stories fetchable.
+ * public/unlisted stories fetchable, and `story-view.ts`, which keeps unlisted
+ * ones out of a stranger's list and the owner's account id out of the document.
  *
  * Tools:
  *   atlas_create_story      create an empty story
- *   atlas_query_memory      pull geotagged memories from CI-Server to seed one
- *   atlas_ingest_media      ingest image/image-set/video → MediaItems (+ optional 3D reconstruction)
+ *   atlas_query_memory      find geotagged photos and videos in Companion Memory to seed one
+ *   atlas_ingest_media      add memories, or image/image-set/video addresses → MediaItems (+ optional 3D reconstruction)
  *   atlas_get_job           poll a reconstruction/ingest job
  *   atlas_add_scene         append a narrative scene (a scrapbook page / keyframe)
  *   atlas_set_timeline      set the playback clock
@@ -29,27 +30,25 @@
  *   atlas_auto_compose      auto-sequence media into scenes + camera flights (the "automatic" path)
  *   atlas_get_story         fetch the full story document
  *   atlas_list_stories      list stories
- *   atlas_publish_story     publish and return a shareable viewer URL
+ *   atlas_publish_story     publish, return a shareable viewer URL and save a copy to Companion Memory
  */
 
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
 import { canRead, canWrite, isAuthenticated, type AuthContext } from './auth.js';
-import { composeScenes, timelineFor } from './compose.js';
-import type { SuiteConnectors } from './connectors.js';
+import { composed, framed } from './compose.js';
 import { ingest, reconstruct } from './pipeline.js';
-import { LayerAttribution, LayerFormat } from './schema.js';
-import type { Layer, MediaItem, Scene, Story } from './schema.js';
+import { publishStory, type PublishDeps } from './publish.js';
+import { MAX_DESCRIPTION, MAX_TITLE, MediaSource } from './request-bodies.js';
+import { Iso8601, LayerAttribution, LayerFormat, TimeInterval } from './schema.js';
+import type { Layer, Scene, Story } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
+import { listStoriesFor, storyFor } from './story-view.js';
+import { VERSION } from './version.js';
 
-export interface AtlasDeps {
+export interface AtlasDeps extends PublishDeps {
   store: StoryStore & JobStore;
-  connectors: SuiteConnectors;
-  /** Base URL of the published viewer, e.g. https://atlas.ci.computer. */
-  viewerBaseUrl: string;
-  /** Base URL where story JSON is served, e.g. https://atlas.ci.computer/api. */
-  apiBaseUrl: string;
   /**
    * The caller this server instance acts for. Over Streamable HTTP this is the
    * request's verified `req.auth`, so a server is built per request; over stdio
@@ -75,11 +74,12 @@ const forbidden = (storyId: string) => err(`Forbidden: story ${storyId} does not
 /**
  * Most array elements plus object members one `tools/call` may carry.
  *
- * zod 3 records one issue per failing array element and keeps parsing, so a
+ * zod records one issue per failing array element and keeps parsing, so a
  * 1 MiB request of half a million numbers held hundreds of megabytes before
  * any tool ran (GHSA-mrhx-c7xc-m3w5, GHSA-46jr-4wx8-v453). The SDK counts the
  * elements before zod parses and refuses the call above this. The largest real
- * input is a list of media sources: `atlas_query_memory` returns at most 500.
+ * input is a list of media sources: `atlas_query_memory` returns at most 500,
+ * with about ten fields each.
  *
  * This covers tool arguments only, on both transports. The SDK parses the rest
  * of every request with its own schemas first, so over HTTP the whole body is
@@ -88,9 +88,9 @@ const forbidden = (storyId: string) => err(`Forbidden: story ${storyId} does not
 export const MCP_MAX_TOOL_INPUT_ELEMENTS = 10_000;
 
 export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
-  const { store, connectors, viewerBaseUrl, apiBaseUrl, auth } = deps;
+  const { store, connectors, auth } = deps;
   const server = new McpServer(
-    { name: 'companion-atlas', version: '0.3.4' },
+    { name: 'companion-atlas', version: VERSION },
     { maxToolInputElements: MCP_MAX_TOOL_INPUT_ELEMENTS },
   );
 
@@ -112,9 +112,9 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       title: 'Create story',
       description: 'Create a new, empty 4D scrapbook story and return its id.',
       inputSchema: {
-        title: z.string().describe('Human-readable story title'),
-        description: z.string().optional(),
-        author: z.string().optional()
+        title: z.string().min(1).max(MAX_TITLE).describe('Human-readable story title'),
+        description: z.string().max(MAX_DESCRIPTION).optional(),
+        author: z.string().max(MAX_TITLE).optional()
       }
     },
     async ({ title, description, author }) => {
@@ -134,14 +134,20 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
   server.registerTool(
     'atlas_query_memory',
     {
-      title: 'Query CI-Server memory',
+      title: 'Query Companion Memory',
       description:
-        'Search the user\'s CI-Server memory for geotagged media to seed a story. Returns memory references you can pass to atlas_ingest_media.',
+        'Search the user\'s Companion Memory for photos and videos with a place, the newest first, to seed a story. Pass `memories` to atlas_ingest_media as they are, so that they keep their place, date and caption. One search goes through 2,000 places at most, with or without a picture. So when older ones are missing, or there are as many as `limit`, ask again with the capturedAt of the oldest one as the stop, and leave out the ones you have.',
       inputSchema: {
-        text: z.string().optional(),
-        bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
-        timeRange: z.object({ start: z.string(), stop: z.string() }).optional(),
-        limit: z.number().int().positive().max(500).optional()
+        text: z
+          .string()
+          .optional()
+          .describe('Words to search for. Memory looks at its few hundred best matches only, so leave them out to get everything from a time or place'),
+        bbox: z
+          .tuple([z.number(), z.number(), z.number(), z.number()])
+          .optional()
+          .describe('[west, south, east, north] in degrees'),
+        timeRange: TimeInterval.optional().describe('A stop without a time of day includes all of that day, month or year (UTC)'),
+        limit: z.number().int().positive().max(500).optional().describe('100 unless you say otherwise')
       }
     },
     async (q) => {
@@ -157,10 +163,10 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Ingest media',
       description:
-        'Ingest one or more images, an image set, or a video (object-store URLs or ci-memory:// refs). Extracts GPS + capture time and, when reconstruct is set, kicks off a 3D reconstruction job (photogrammetry or gaussian splat).',
+        'Add photos, image sets and videos to a story: memories from atlas_query_memory as it gave them, or addresses. The files are neither copied nor read, so give the place and date of an address yourself: { uri, location: { lat, lon }, capturedAt }, or one defaultLocation for all. The address of a memory opens for five minutes, and after that only a viewer that is connected to the same Companion Memory shows it. For a story that others open, use addresses that last. reconstruct queues a 3D reconstruction (photogrammetry or gaussian splat). Nothing works on that queue yet, so do not wait for the job.',
       inputSchema: {
         storyId: z.string(),
-        sources: z.array(z.string()).min(1).describe('URLs or ci-memory://<id> references'),
+        sources: z.array(MediaSource).min(1).describe('Memories, or addresses of files'),
         reconstruct: z.enum(['none', 'photogrammetry', 'gaussian-splat', 'auto']).optional(),
         defaultLocation: z.object({ lat: z.number(), lon: z.number() }).optional()
       }
@@ -170,11 +176,11 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       if ('refusal' in gate) return gate.refusal;
 
       const { media } = await ingest({ sources, hints: { defaultLocation } });
-      for (const m of media) await store.addMedia(storyId, m);
+      if (!(await store.addMedia(storyId, media))) return err(`No such story: ${storyId}`);
 
       let job: string | undefined;
       if (backend && backend !== 'none') {
-        const j = await reconstruct({ mediaIds: media.map((m) => m.id), backend }, store);
+        const j = await reconstruct({ storyId, mediaIds: media.map((m) => m.id), backend }, store);
         job = j.id;
       }
       return ok({ mediaIds: media.map((m) => m.id), media, reconstructJob: job });
@@ -212,7 +218,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         storyId: z.string(),
         title: z.string(),
         narrative: z.string().optional(),
-        time: z.string().optional().describe('ISO-8601 instant for this scene'),
+        time: Iso8601.optional().describe('ISO-8601 instant for this scene, e.g. 2026-03-14T09:00:00Z'),
         camera: z
           .object({
             lat: z.number(),
@@ -229,7 +235,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
       const scene: Scene = {
-        id: `scene_${Date.now()}`,
+        id: `scene_${crypto.randomUUID()}`,
         title,
         narrative,
         time,
@@ -239,7 +245,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         mediaIds,
         transition: { kind: 'fly', durationMs: 1800 }
       };
-      const added = await store.addScene(storyId, scene);
+      const added = await store.addScene(storyId, framed(scene, gate.story.media));
       return added ? ok({ sceneId: added.id, scene: added }) : err(`No such story: ${storyId}`);
     }
   );
@@ -251,8 +257,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       description: 'Set the story playback clock (start, stop, speed multiplier, loop).',
       inputSchema: {
         storyId: z.string(),
-        start: z.string(),
-        stop: z.string(),
+        start: Iso8601,
+        stop: Iso8601,
         multiplier: z.number().optional(),
         loop: z.boolean().optional()
       }
@@ -260,20 +266,19 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     async ({ storyId, start, stop, multiplier, loop }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
-      const existing = gate.story;
       // Merge, don't replace. `multiplier`/`loop` are optional, so retiming a
       // story without restating them used to write `undefined` over whatever an
       // earlier tool call authored — an agent that set loop, then adjusted the
       // window, silently lost the loop.
-      const updated = await store.updateStory(storyId, {
+      const updated = await store.updateStory(storyId, ({ timeline }) => ({
         timeline: {
-          ...existing.timeline,
+          ...timeline,
           start,
           stop,
           ...(multiplier !== undefined ? { multiplier } : {}),
           ...(loop !== undefined ? { loop } : {}),
         },
-      });
+      }));
       return updated ? ok({ timeline: updated.timeline }) : err(`No such story: ${storyId}`);
     }
   );
@@ -291,7 +296,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         uri: z.string().optional(),
         format: LayerFormat.optional().describe('Wire format of `uri`, when it is not inferable by convention'),
         attribution: LayerAttribution.optional().describe('Source credit required by the layer\'s licence'),
-        availability: z.object({ start: z.string(), stop: z.string() }).optional(),
+        availability: TimeInterval.optional(),
         opacity: z.number().min(0).max(1).optional(),
         visible: z.boolean().optional().describe('Initial on/off state in the viewer (omitted = shown)'),
         order: z.number().optional().describe('Draw order; lower renders beneath')
@@ -300,9 +305,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     async ({ storyId, kind, name, uri, format, attribution, availability, opacity, visible, order }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
-      const story = gate.story;
       const layer: Layer = {
-        id: `layer_${Date.now()}`,
+        id: `layer_${crypto.randomUUID()}`,
         kind,
         name,
         uri,
@@ -313,8 +317,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         visible,
         order
       };
-      const updated = await store.updateStory(storyId, { layers: [...(story.layers ?? []), layer] });
-      return ok({ layerId: layer.id, layers: updated?.layers });
+      const updated = await store.addLayer(storyId, layer);
+      return updated ? ok({ layerId: layer.id, layers: updated.layers }) : err(`No such story: ${storyId}`);
     }
   );
 
@@ -323,22 +327,19 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Auto-compose story',
       description:
-        'Automatically sequence a story\'s geolocated media into time-ordered scenes with camera flights and a fitted timeline. Scenes added by hand are kept. This is the one-shot "turn my media into a scrapbook map" path.',
+        'Automatically sequence a story\'s geolocated media into time-ordered scenes with camera flights. This is the one-shot "turn my media into a scrapbook map" path. Scenes that you or a person added stay as they are, and media in one of them do not get a second scene. The clock stays as well. A story without one plays from its first date to its last.',
       inputSchema: { storyId: z.string() }
     },
     async ({ storyId }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
-      const story = gate.story;
 
-      const located = story.media.filter((m): m is MediaItem & { location: NonNullable<MediaItem['location']> } => !!m.location);
-      if (located.length === 0) return err('No geolocated media to compose. Ingest media with GPS first.');
-
-      const scenes = composeScenes(story.scenes, story.media, { narrate: true });
-      const timeline = timelineFor(scenes, story.timeline);
-
-      const updated = await store.updateStory(storyId, { scenes, timeline });
-      return ok({ sceneCount: scenes.length, timeline: updated?.timeline, story: updated });
+      if (!gate.story.media.some((item) => item.location)) {
+        return err('No media with a place to compose. Ingest memories from atlas_query_memory as it gives them, or say where each file belongs.');
+      }
+      const updated = await store.updateStory(storyId, composed);
+      if (!updated) return err(`No such story: ${storyId}`);
+      return ok({ sceneCount: updated.scenes.length, timeline: updated.timeline, story: updated });
     }
   );
 
@@ -353,21 +354,21 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       const story = await store.getStory(storyId);
       if (!story) return err(`No such story: ${storyId}`);
       if (!canRead(story.access?.visibility, story.access?.oidcSubject, auth)) return forbidden(storyId);
-      return ok(story);
+      return ok(storyFor(auth, story));
     }
   );
 
   server.registerTool(
     'atlas_list_stories',
-    { title: 'List stories', description: 'List all stories (id + title + scene count).', inputSchema: {} },
-    async () => {
-      const stories = await store.listStories();
-      return ok(
-        stories
-          .filter((s) => canRead(s.access?.visibility, s.access?.oidcSubject, auth))
-          .map((s) => ({ id: s.id, title: s.title, scenes: s.scenes.length, updatedAt: s.updatedAt }))
-      );
-    }
+    {
+      title: 'List stories',
+      description:
+        'List your stories and the public ones, the latest change first (id, title, scene count, updatedAt). Up to 100 at a time.',
+      inputSchema: {
+        after: z.string().optional().describe('For older stories: `<updatedAt>,<id>` of the last one you were given')
+      }
+    },
+    async ({ after }) => ok(await listStoriesFor(auth, store, after))
   );
 
   server.registerTool(
@@ -375,34 +376,21 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Publish story',
       description:
-        'Publish a story and return a shareable web viewer URL. Optionally writes the story back to CI-Server memory and notifies OpenClaw/Hermes.',
+        'Publish a story and return a shareable web viewer URL. Saves a copy to the user\'s Companion Memory as well: savedToMemory says whether that worked, and memoryError why not. It sends the link to nobody, so give it to the user.',
       inputSchema: {
         storyId: z.string(),
-        visibility: z.enum(['private', 'unlisted', 'public']).optional(),
-        notify: z.string().optional().describe('Optional Hermes recipient/channel to deliver the link to')
+        visibility: z
+          .enum(['private', 'unlisted', 'public'])
+          .optional()
+          .describe('unlisted (the default) opens for everyone who has the link, public is also in the list of stories'),
+        notify: z.string().optional().describe('Whom to send the link to. Not possible yet: the answer then says notified: false')
       }
     },
     async ({ storyId, visibility, notify }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
-
-      // Publishing changes visibility, not ownership.
-      const story = await store.updateStory(storyId, {
-        access: {
-          visibility: visibility ?? 'unlisted',
-          oidcSubject: gate.story.access?.oidcSubject ?? auth.subject
-        }
-      });
-      if (!story) return err(`No such story: ${storyId}`);
-
-      const storyJsonUrl = `${apiBaseUrl}/public/stories/${storyId}`;
-      const viewerUrl = `${viewerBaseUrl}/?story=${encodeURIComponent(storyJsonUrl)}`;
-
-      await connectors.memory.saveStory(storyId, viewerUrl, auth.token);
-      await connectors.openclaw.notifyStoryReady(storyId, viewerUrl);
-      if (notify) await connectors.hermes.deliver(viewerUrl, notify);
-
-      return ok({ viewerUrl, storyJsonUrl, visibility: story.access?.visibility });
+      const published = await publishStory(deps, gate.story, { visibility, notify }, auth);
+      return published ? ok(published) : err(`No such story: ${storyId}`);
     }
   );
 
@@ -420,7 +408,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       if (!canRead(story.access?.visibility, story.access?.oidcSubject, auth)) {
         throw new Error(`Forbidden: story ${id} does not belong to you.`);
       }
-      return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(story, null, 2) }] };
+      const text = JSON.stringify(storyFor(auth, story), null, 2);
+      return { contents: [{ uri: uri.href, mimeType: 'application/json', text }] };
     }
   );
 

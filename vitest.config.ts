@@ -11,6 +11,9 @@ process.env.VITE_GOOGLE_MAPS_API_KEY ??= 'test-maps-key';
 
 export default defineConfig({
   test: {
+    // Loading a whole page with its map takes a second, and more than ten on a busy computer.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     // `viewer-react/tests` belongs to Playwright (see
     // viewer-react/playwright.capture.config.js `testDir`); the Vitest suites
     // live in `viewer-react/test`. Without this, vitest's default spec glob
@@ -23,6 +26,7 @@ export default defineConfig({
     // is not the working tree.
     // `viewer-react/desktop` and `viewer-react/mobile` are standalone native
     // shell projects whose `node --test` suites run via `npm run test:native`.
+    // `scripts/ci` is `node --test` as well (`npm run test:ci`).
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
@@ -31,6 +35,7 @@ export default defineConfig({
       'viewer-react/mobile/**',
       'desktop/**',
       'mobile/**',
+      'scripts/ci/**',
       'tests/**',
       '**/.claude/**',
     ],

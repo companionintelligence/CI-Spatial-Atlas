@@ -1,4 +1,4 @@
-import { civilTime, photoZone, storyInstant } from '../model/civilTime.js';
+import { civilTime, photoZone } from '../model/civilTime.js';
 /**
  * What a scene may attach: the story entities that can actually stand behind a
  * slide, and the check that says whether a narration URL will ever be heard.
@@ -34,9 +34,11 @@ import { civilTime, photoZone, storyInstant } from '../model/civilTime.js';
  * `ci-memory://` address that paints nothing, a narration URL accepted at entry
  * and dropped at playback — so it is the part that gets tested.
  */
-import { sceneHighlightIds, type MediaItem, type Scene, type Story } from '@companion-atlas/story';
+import {
+  dayOnly, dayOnlyName, resolveInstant, sceneHighlightIds, type Item, type MediaItem, type Scene, type Story,
+} from '@companion-atlas/story';
 import { isLoadableMedia, loadablePhoto, safeMediaUrl } from '../ui/safeUrl.js';
-import { solarLocal, dateLabel } from '../model/atlasModel.js';
+import { solarLocal } from '../model/atlasModel.js';
 
 // ---------------------------------------------------------------------------
 // Candidates
@@ -164,15 +166,12 @@ const trimmed = (...parts: (string | undefined)[]): string | undefined => {
   return undefined;
 };
 
-type TimeLike = string | { at?: string; start?: string; end?: string; stop?: string } | undefined;
-
 // A midnight crossing in the photo's zone also changes its gallery date.
-function whenText(time: TimeLike, lon?: number, lat?: number): string | undefined {
-  const iso = typeof time === 'string' ? time : (time?.at ?? time?.start);
-  if (!iso) return undefined;
-  const { ms, precision } = storyInstant(iso, lat, lon);
+function whenText(time: Item['time'], lon?: number, lat?: number): string | undefined {
+  const day = dayOnly(time);
+  if (day) return dayOnlyName(day);
+  const ms = resolveInstant(time);
   if (!Number.isFinite(ms)) return;
-  if (precision) return dateLabel(iso);
   const zone = photoZone(lat, lon);
   return zone ? civilTime(ms, zone).whenDate : solarLocal(ms, lon).whenDate;
 }
@@ -236,7 +235,7 @@ export function sceneMediaPool(story: Story | null | undefined): SceneMediaPool 
       source: 'items',
       kind: item.type,
       label,
-      detail: detailOf(item.placeName, whenText(item.time as TimeLike, item.position?.lon, item.position?.lat), label),
+      detail: detailOf(item.placeName, whenText(item.time, item.position?.lon, item.position?.lat), label),
       backgroundUrl,
       thumbUrl: firstLoadable([item.media?.thumbnailUrl, item.media?.posterUrl, own]) ?? backgroundUrl,
       isPoster: item.type === 'video',

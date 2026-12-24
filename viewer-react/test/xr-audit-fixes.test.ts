@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import { rollExcess, SNAP_TURN_RAD } from '../src/renderers/xr/comfort.js';
+import { createRayInput, pressIsOnTarget, stepRays } from '../src/renderers/xr/rayInput.js';
 import { clearAlphaFor, skyboxVisible } from '../src/renderers/xr/sessionMode.js';
 import { createWorldTransform, rotateAbout } from '../src/renderers/xr/worldTransform.js';
 
@@ -96,32 +97,31 @@ describe('a hand on a panel is not a hand on the sky', () => {
   /**
    * The sky grab asked only whether the head-to-hand line misses the globe. A
    * hand lowered to the off wrist misses it just as cleanly as a hand raised to
-   * the stars, so a wrist-menu press also began a time scrub — and one frame of
+   * the stars, so a wrist-menu press also began a time scrub, and one frame of
    * that moves `activeMs` off null permanently, hiding ~283 of 290 pins.
    *
-   * The claim set is the fix. These pin its semantics: the panels add, the
-   * frame loop clears, and the grab skips what it finds.
+   * A press belongs to what it began on until the trigger is up, and the grab
+   * skips it for that long.
    */
-  const claim = () => new Set<XRHandedness>();
+  it('keeps a press that began on the wrist menu, though the hand leaves it', () => {
+    const rays = createRayInput();
+    const trigger = { pressed: false, value: 0 };
+    const hand = { handedness: 'right', targetRayMode: 'tracked-pointer', gamepad: { buttons: [trigger, trigger] } } as unknown as XRInputSource;
+    let onMenu = true;
+    rays.targets.add({ order: 40, solid: true, hovered: null, armed: null, aim: () => (onMenu ? 0 : null), select: () => {} });
+    const frame = (value: number) => {
+      Object.assign(trigger, { value, pressed: value > 0.5 });
+      stepRays(rays, [hand], () => true);
+      return pressIsOnTarget(rays, hand);
+    };
 
-  it('a claimed hand is skipped and an unclaimed one is not', () => {
-    const ui = claim();
-    ui.add('right');
-    expect(ui.has('right')).toBe(true);
-    expect(ui.has('left')).toBe(false);
-  });
-
-  it('clearing each frame lets a hand that left the panel grab the sky again', () => {
-    const ui = claim();
-    ui.add('right');
-    ui.clear(); // what the -100 frame reset does
-    expect(ui.has('right')).toBe(false);
-  });
-
-  it('both hands can be claimed independently', () => {
-    const ui = claim();
-    ui.add('left');
-    ui.add('right');
-    expect(ui.size).toBe(2);
+    frame(0);
+    expect(frame(1)).toBe(true);
+    onMenu = false;
+    expect(frame(1)).toBe(true);
+    expect(frame(0.3)).toBe(true);
+    expect(frame(0)).toBe(false);
+    // The next one is pulled against the sky.
+    expect(frame(1)).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import { coordinatePlace, matchesMemory, mediaTitle, terms } from '../src/model/browse.js';
-import { clockStamp, clockTarget, daysWithMemories, solarShift } from '../src/model/clockPicker.js';
+import { clockFace, clockStamp, clockTarget, daysWithMemories, solarShift } from '../src/model/clockPicker.js';
 import { weatherScenePreset } from '../src/renderers/historicalAtmosphere.js';
 import { particleField } from '../src/renderers/precipitation.js';
 import { weatherFromMetadata } from '../src/memory/weather.js';
@@ -42,7 +42,38 @@ describe('calendar navigation', () => {
     expect(daysWithMemories(stops, 0).size).toBe(2);
     expect(daysWithMemories(stops, solarShift(15)).get('2024-03-01')).toEqual(stops);
     expect(clockStamp(first, solarShift(-30))).toBe('2024-02-29T21:35');
+    expect(clockFace(first, solarShift(-30))).toMatchObject({ whenDate: 'Feb 29, 2024', whenTime: '9:35 PM' });
+    expect(clockFace(first, 'UTC')).toMatchObject({ whenDate: 'Feb 29, 2024', whenTime: '11:35 PM' });
     expect(clockTarget('2024-03-01T01:00', solarShift(15), first, last)).toBe(Date.parse('2024-03-01T00:00Z'));
+  });
+});
+
+describe('the day picker on a map with days and hours', () => {
+  it('has a day without an hour on that day, whatever the clock of the open place says', () => {
+    const at = (time: string, day?: string): AtlasMemory => ({ ...memory, timeMs: Date.parse(time), day, timeEstimated: !!day });
+    const [airport, asakusa, kyoto, spring] = [at('2024-05-04T17:00:00Z'), at('2024-05-05T04:00:00Z', '2024-05-05'), at('2024-05-07T04:00:00Z', '2024-05-07'), at('2024-05-20T04:00:00Z', '2024-05')];
+    const days = daysWithMemories([kyoto, airport, asakusa, spring], 'America/Los_Angeles');
+    expect([...days]).toEqual([['2024-05-04', [airport]], ['2024-05-05', [asakusa]], ['2024-05-07', [kyoto]], ['2024-05-19', [spring]]]);
+  });
+});
+
+describe('the day picker in the years of long ago and far ahead', () => {
+  const pompeii = Date.parse('0079-08-24T12:00:00Z');
+  const today = Date.parse('2024-05-01T12:00:00Z');
+  it.each([['Europe/Rome', '0079-08-24T12:49'], [solarShift(15), '0079-08-24T13:00']])('goes there and back in %s', (shift, stamp) => {
+    expect(clockStamp(pompeii, shift)).toBe(stamp);
+    expect(clockTarget(stamp, shift, pompeii, today)).toBe(pompeii);
+    expect(clockTarget('0079-08-23T12:00', shift, pompeii, today)).toBeNull();
+    expect([...daysWithMemories([{ ...memory, timeMs: pompeii }], shift).keys()]).toEqual(['0079-08-24']);
+  });
+
+  it('also goes with the years that need a sign', () => {
+    const [caesar, clock] = [Date.parse('-000044-03-15T12:00:00Z'), Date.parse('+012024-01-01T12:00:00Z')];
+    const days = [caesar, today, clock].map((timeMs) => ({ ...memory, timeMs }));
+    expect([...daysWithMemories(days, 0).keys()]).toEqual(['-000044-03-15', '2024-05-01', '+012024-01-01']);
+    for (const time of ['0079-08-24T13:00', '2024-05-01T12:00', '2030-01-01T12:00']) {
+      expect(clockTarget(time, 0, caesar, clock)).toBe(Date.parse(time + 'Z'));
+    }
   });
 });
 

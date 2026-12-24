@@ -1,19 +1,31 @@
 import { useEffect, useRef } from 'react';
 import { InstallAtlas } from './InstallAtlas.js';
+import { byMouse } from './keyboardPlace.js';
+import { onPressOutside } from './pressOutside.js';
+import { commandKeys } from './shortcuts.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
 import {
   BrandMark, ClockIcon, GlobeIcon, PeopleIcon, ImagesIcon, CameraIcon,
   SearchIcon, ExchangeIcon, SlidesIcon, PencilIcon, ARIcon,
-  CloudIcon,
+  CloudIcon, FlagIcon, InfoIcon, PinIcon, PlaneIcon,
 } from './icons.js';
 
+/** One entry of the More menu. */
+interface RailItem {
+  label: string;
+  Icon: typeof CloudIcon;
+  onClick: () => void;
+  active?: boolean;
+  badge?: number;
+}
 export function Rail({
   onFrameAll, onPeople, peopleOpen, onCollections, collectionsOpen, scrapbookCount,
   onPresent, onInterop, interopOpen, canPresent, importedCount, onDraw, drawing,
   onScenes, scenesOpen, sceneCount, authoring = true, interopEnabled = true,
-  onMemory, memoryConnected, memoryOpen,
+  onMemory, memoryConnected, memoryOpen, myMap, onAbout, reportHref,
 }: {
-  onPeople: () => void;
+  /** Omitted when nobody is named on these memories. */
+  onPeople?: () => void;
   peopleOpen: boolean;
   onCollections: () => void;
   collectionsOpen: boolean;
@@ -26,7 +38,8 @@ export function Rail({
    *  (coming soon)" button was removed below. */
   canPresent: boolean;
   importedCount: number;
-  onDraw: () => void;
+  /** Without the map there is nothing to draw on. */
+  onDraw?: () => void;
   /** Armed state, so the rail shows a tool is live — a drawing mode that looks
    *  identical to browsing is how people lose a click. */
   drawing: boolean;
@@ -39,42 +52,51 @@ export function Rail({
   authoring?: boolean;
   /** Local file import and export work on the demo too, without a Memory server. */
   interopEnabled?: boolean;
-  /** Native shell only: opens the connect dialog. Omitted in a browser, which has no Keychain. */
+  /** Opens the connect dialog, or the connection's own one once there is a connection. */
   onMemory?: () => void;
+  /** Switches between the sample and the map kept on this device. Omitted when a Memory or a
+   *  linked story is open, which take the place of both. */
+  myMap?: { open: boolean; show: (open: boolean) => void };
+  onAbout: () => void;
+  /** Where to report the story on screen, when somebody shared it with a link. */
+  reportHref?: string;
   memoryConnected?: boolean;
   memoryOpen?: boolean;
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    const close = (e: Event) => {
-      if (menu.current?.open && !menu.current.contains(e.target as Node)) menu.current.open = false;
-    };
+    const inside = (target: Element) => menu.current?.contains(target) ?? true;
+    const close = () => { if (menu.current) menu.current.open = false; };
+    const focus = (e: Event) => { if (!inside(e.target as Element)) close(); };
+    // Escape is for the menu alone, so this hears it before whatever lies behind the menu.
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && menu.current?.open) {
-        menu.current.open = false;
-        menu.current.querySelector('summary')?.focus();
-      }
+      if (e.key !== 'Escape' || !menu.current?.open) return;
+      e.stopImmediatePropagation();
+      close();
+      menu.current.querySelector('summary')?.focus();
     };
-    window.addEventListener('pointerdown', close);
-    window.addEventListener('focusin', close);
-    window.addEventListener('keydown', key);
+    const stop = onPressOutside(inside, close);
+    window.addEventListener('focusin', focus);
+    window.addEventListener('keydown', key, { capture: true });
     return () => {
-      window.removeEventListener('pointerdown', close);
-      window.removeEventListener('focusin', close);
-      window.removeEventListener('keydown', key);
+      stop();
+      window.removeEventListener('focusin', focus);
+      window.removeEventListener('keydown', key, { capture: true });
     };
   }, []);
-  const items = [
+  const items: RailItem[] = [
     { label: 'Explore all memories', Icon: GlobeIcon, onClick: onFrameAll },
-    { label: 'People', Icon: PeopleIcon, onClick: onPeople, active: peopleOpen },
+    ...(onPeople ? [{ label: 'People', Icon: PeopleIcon, onClick: onPeople, active: peopleOpen }] : []),
     ...(canPresent ? [{ label: 'Play guided journey', Icon: SlidesIcon, onClick: onPresent }] : []),
     ...(interopEnabled ? [{ label: 'Import & export', Icon: ExchangeIcon, onClick: onInterop, active: interopOpen, badge: importedCount }] : []),
-    ...(authoring ? [
-      { label: drawing ? 'Stop drawing' : 'Draw on the globe', Icon: PencilIcon, onClick: onDraw, active: drawing },
-      { label: 'Scenes', Icon: CameraIcon, onClick: onScenes, active: scenesOpen, badge: sceneCount },
-    ] : []),
+    ...(authoring && onDraw ? [{ label: drawing ? 'Stop drawing' : 'Draw on the globe', Icon: PencilIcon, onClick: onDraw, active: drawing }] : []),
+    ...(authoring ? [{ label: 'Scenes', Icon: CameraIcon, onClick: onScenes, active: scenesOpen, badge: sceneCount }] : []),
+    ...(myMap ? [myMap.open
+      ? { label: 'View the sample journey', Icon: PlaneIcon, onClick: () => myMap.show(false) }
+      : { label: 'My own map', Icon: PinIcon, onClick: () => myMap.show(true) }] : []),
     ...(onMemory ? [{ label: memoryConnected ? 'Manage Companion Memory' : 'Connect to Companion Memory',
       Icon: CloudIcon, onClick: onMemory, active: memoryOpen }] : []),
+    { label: 'About Atlas', Icon: InfoIcon, onClick: onAbout },
   ];
   return <>
     <button className="atlas-nav-action saved-button" title="Scrapbook" aria-label="Scrapbook"
@@ -90,11 +112,12 @@ export function Rail({
       <nav aria-label="More tools">
         {items.map(({ label, Icon, onClick, active, badge }) =>
           <button type="button" key={label} aria-label={label} aria-pressed={active} onClick={() => {
-            if (menu.current) { menu.current.open = false; menu.current.querySelector('summary')?.focus(); }
+            if (menu.current) { menu.current.open = false; if (!byMouse()) menu.current.querySelector('summary')?.focus(); }
             onClick();
           }}>
             <Icon/>{label}{badge ? <b>{badge}</b> : null}
           </button>)}
+        {reportHref && <a href={reportHref}><FlagIcon/>Report this story</a>}
         <InstallAtlas />
       </nav>
     </details>
@@ -102,14 +125,14 @@ export function Rail({
 }
 
 const SCENE_MODES: { id: SceneModeName; short: string; label: string }[] = [
-  { id: '3d', short: '3D', label: 'Globe — the world as a sphere' },
-  { id: 'columbus', short: '2.5D', label: 'Flat map with height — keeps 3D tilesets and raised tracks readable' },
-  { id: '2d', short: '2D', label: 'Flat map — best for routes, boundaries and places' },
+  { id: '3d', short: '3D', label: 'Globe' },
+  { id: 'columbus', short: '2.5D', label: 'Flat map with height' },
+  { id: '2d', short: '2D', label: 'Flat map' },
 ];
 
 export function TopBar({
   sound, onSound, onSearch, onFrameAll, tools, onJournal, journalOpen, onViewInAR, onViewInVR, handoffError,
-  live, sample, localData, layers,
+  live, sample, localData, kept, layers,
   sceneMode = '3d', onSceneMode,
   deviceNote, onConnect,
 }: {
@@ -136,6 +159,8 @@ export function TopBar({
   sample?: boolean;
   /** Locally imported files are on this globe but have not been saved to Memory. */
   localData?: boolean;
+  /** That map is kept on this device, not only while this tab is open. */
+  kept?: boolean;
   /** Opens the connect sheet from the demo badge: the one place a visitor is told how to
    *  see their own memories. */
   onConnect?: () => void;
@@ -155,7 +180,7 @@ export function TopBar({
         <BrandMark gradientId="atlas-bm-top" aria-hidden="true" /> <span>Atlas</span>
       </button>
       <nav className="atlas-tools" aria-label="Primary">
-        <button className="atlas-nav-action" title="Search memories and places (⌘K)" aria-label="Search memories (Command K)"
+        <button className="atlas-nav-action" title={`Search memories and places (${commandKeys('K')})`} aria-label="Search memories and places"
           aria-keyshortcuts="Meta+K Control+K" onClick={onSearch}><SearchIcon/><span>Search</span></button>
         {onJournal && <button className="atlas-nav-action" title="Memories" aria-label="Memories"
           aria-pressed={journalOpen} onClick={onJournal}><ClockIcon/><span>Memories</span></button>}
@@ -170,7 +195,7 @@ export function TopBar({
             <path d={sound ? 'M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14' : 'm16 9 6 6m0-6-6 6'}/>
           </svg>
         </button>}
-        {localData && <span className="atlas-origin" title="Local data in this tab. Download a copy in Import & export.">Local</span>}
+        {localData && <span className="atlas-origin" title={`${kept ? 'Kept on this device only' : 'Not saved: these files go when you close Atlas'}. Export the map in Import & export.`}>Local</span>}
         {live && <span className="atlas-origin connected" title="Connected to Companion Memory">Connected</span>}
         {sample && onConnect && <button type="button" className="atlas-connect-action" title="Connect your memories" aria-label="Connect your memories" onClick={onConnect}>
           <CloudIcon/><span>Connect memories</span>
@@ -182,7 +207,7 @@ export function TopBar({
         <button
           className="atlas-icon-btn"
           data-label="AR"
-          title="View in AR — place the globe in your room"
+          title="View in AR: place the globe in your room"
           aria-label="View in AR"
           onClick={onViewInAR}
         >
@@ -193,7 +218,7 @@ export function TopBar({
         <button
           className="atlas-icon-btn"
           data-label="VR"
-          title="View in VR — local data carries into this browser tab only; other devices need a saved story"
+          title="View in VR on this device"
           aria-label="View in VR"
           onClick={onViewInVR}
         >

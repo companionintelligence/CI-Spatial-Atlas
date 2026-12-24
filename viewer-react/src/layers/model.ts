@@ -1,4 +1,5 @@
-import type { Layer } from '@companion-atlas/story';
+import { dayEnd, dayOnly, instantMs, type Layer } from '@companion-atlas/story';
+import { randomId } from '../model/randomId.js';
 
 /**
  * The layer model — what Atlas can draw on top of the globe, and in what order.
@@ -88,13 +89,13 @@ export const FORMAT_META: Record<LayerFormat, LayerFormatMeta> = {
   xyz: { category: 'raster', kind: 'imagery', label: 'XYZ tiles', hint: 'Slippy-map template with {z}/{x}/{y}' },
   tms: { category: 'raster', kind: 'imagery', label: 'TMS tiles', hint: 'Like XYZ, but the Y axis is flipped' },
   wmts: { category: 'raster', kind: 'imagery', label: 'WMTS', hint: 'OGC tiled imagery ({TileMatrix}/{TileRow}/{TileCol})' },
-  wms: { category: 'raster', kind: 'imagery', label: 'WMS', hint: 'OGC GetMap — rendered per request, not tiled' },
+  wms: { category: 'raster', kind: 'imagery', label: 'WMS', hint: 'OGC GetMap, rendered per request, not tiled' },
   geojson: { category: 'vector', kind: 'geojson', label: 'GeoJSON', hint: 'Points, lines and polygons' },
   kml: { category: 'vector', kind: 'geojson', label: 'KML', hint: 'Google Earth vector + ground overlays' },
-  czml: { category: 'vector', kind: 'geojson', label: 'CZML', hint: 'Time-dynamic entities — the 4D vector format' },
-  '3d-tiles': { category: '3d', kind: '3d-tiles', label: '3D Tiles', hint: 'tileset.json — photogrammetry, BIM, point clouds' },
+  czml: { category: 'vector', kind: 'geojson', label: 'CZML', hint: 'Entities that change over time' },
+  '3d-tiles': { category: '3d', kind: '3d-tiles', label: '3D Tiles', hint: 'tileset.json: photogrammetry, BIM, point clouds' },
   'gaussian-splat': { category: '3d', kind: 'gaussian-splat', label: 'Gaussian splat', hint: 'Splat reconstruction packaged as 3D Tiles' },
-  'quantized-mesh': { category: 'terrain', kind: 'terrain', label: 'Terrain', hint: 'Quantized-mesh layer.json — real elevation' },
+  'quantized-mesh': { category: 'terrain', kind: 'terrain', label: 'Terrain', hint: 'Quantized-mesh layer.json with real elevation' },
 };
 
 /** Every format, in the order the UI offers them. */
@@ -123,12 +124,8 @@ export interface LayerAttribution {
   licence?: string;
   /** Where the terms live, so the panel can link out to them. */
   url?: string;
-  /**
-   * True when the terms want the credit *on the map*, not merely behind the
-   * "Data attribution" disclosure. Mapbox and CC BY-SA sources ask for this;
-   * Esri's are content with the collapsed list. Cesium's `Credit` takes exactly
-   * this as its second argument.
-   */
+  /** The credit stands on the map itself, as nearly every licence asks. `false`
+   *  keeps it behind the "Data attribution" link only. */
   onScreen?: boolean;
 }
 
@@ -164,6 +161,7 @@ export interface LayerOptions {
    * out, so the default matches reality rather than Cesium's (geographic).
    */
   tilingScheme?: 'web-mercator' | 'geographic';
+  /** The layer shows from about this level on. */
   minimumLevel?: number;
   /** Past this, Cesium stops refining instead of requesting 404s. */
   maximumLevel?: number;
@@ -287,16 +285,6 @@ export function clampOpacity(v: unknown): number {
   return Math.min(1, Math.max(0, n));
 }
 
-/** Short random suffix; `crypto` where it exists, `Math.random` in old/odd hosts. */
-function randomSuffix(): string {
-  const c = (globalThis as { crypto?: Crypto }).crypto;
-  if (c?.getRandomValues) {
-    const b = c.getRandomValues(new Uint8Array(4));
-    return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-  }
-  return Math.random().toString(16).slice(2, 10);
-}
-
 /**
  * A stable, readable id.
  *
@@ -307,7 +295,7 @@ function randomSuffix(): string {
  */
 export function makeLayerId(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  return `${slug || 'layer'}-${randomSuffix()}`;
+  return randomId(`${slug || 'layer'}-`);
 }
 
 // ---- ordering --------------------------------------------------------------
@@ -380,9 +368,10 @@ export function appendLayer(layers: readonly AtlasLayer[], layer: AtlasLayer): A
  * replaced in place instead — its position in the array, and therefore the diff
  * of a re-saved document, stays stable.
  *
- * The user's row keeps everything else it has, including the fact that it is
- * *theirs*: a source the user added and a story later mentions is still the
- * user's to keep, so no `fromStoryId` is stamped on it here.
+ * The user's row keeps everything else it has: its place in the stack, whether it
+ * is switched on, and the fact that it is *theirs*: a source the user added and a
+ * story later mentions is still the user's to keep, so no `fromStoryId` is stamped
+ * on it here.
  */
 export function adoptStoryLayer(layers: readonly AtlasLayer[], incoming: AtlasLayer): AtlasLayer[] {
   const existing = layers.find((l) => l.url === incoming.url && l.format === incoming.format);
@@ -391,10 +380,8 @@ export function adoptStoryLayer(layers: readonly AtlasLayer[], incoming: AtlasLa
   // Only take the id when it is genuinely free. Two rows sharing an id would
   // collide as React keys and every edit would hit both — strictly worse than
   // the duplicate-on-export this is trying to avoid.
-  const free = existing.id === incoming.id || !layers.some((l) => l.id === incoming.id);
-  const id = free ? incoming.id : existing.id;
-  const renamed = free ? layers.map((l) => (l.id === existing.id ? { ...l, id } : l)) : layers;
-  return raiseToTop(setLayerVisible(renamed, id, true), id);
+  if (layers.some((l) => l.id === incoming.id)) return layers as AtlasLayer[];
+  return layers.map((l) => (l === existing ? { ...l, id: incoming.id } : l));
 }
 
 export function removeLayer(layers: readonly AtlasLayer[], id: string): AtlasLayer[] {
@@ -472,31 +459,64 @@ export const renameLayer = (layers: readonly AtlasLayer[], id: string, name: str
  */
 export function parseInstant(iso: string | undefined): number | null {
   if (!iso) return null;
-  const t = Date.parse(iso);
+  const t = instantMs(iso);
   return Number.isFinite(t) ? t : null;
 }
 
-/** Is this layer true at `atMs`? No availability window = always true. */
-export function isAvailableAt(layer: Pick<AtlasLayer, 'availability'>, atMs: number | null | undefined): boolean {
+/** An instant on the sun's clock at a longitude, in milliseconds that read as UTC. */
+export function sunTime(ms: number, lon = 0): number {
+  const turn = lon / 360;
+  // Only the part of a turn counts: a story may write 181 for -179, or anything at all.
+  return ms + (Math.round((turn - Math.round(turn)) * 86_400_000) || 0);
+}
+
+/**
+ * The day of a daily satellite picture, `YYYY-MM-DD`, for an instant at a longitude.
+ *
+ * NASA dates a picture by the sun over the place, not by UTC. June 10 shows New Zealand as it was at
+ * 22:00 UTC on June 9, and Samoa as it was at 0:20 UTC on June 11.
+ *
+ * A story may name any time. Past the end of the calendar there is no day, where `toISOString` throws.
+ */
+export const dayAt = (ms: number, lon?: number): string => (new Date(sunTime(ms, lon)).toJSON() ?? '').slice(0, 10);
+
+/** Where a window begins, or where it is over. A day, month or year without an hour belongs to it in full. */
+function edgeOf(text: string | undefined, over: boolean): number | null {
+  const day = dayOnly(text);
+  return day ? (over ? dayEnd(day) - 1 : day.ms) : parseInstant(text);
+}
+
+/** Is this layer true at `atMs`? No availability window = always true. A layer of daily pictures has
+ *  one for the whole of its first and last day, and a day without an hour is one, counted where the story is. */
+export function isAvailableAt(
+  layer: Pick<AtlasLayer, 'availability' | 'options'>, atMs: number | null | undefined, lon?: number,
+): boolean {
   const a = layer.availability;
   if (!a || atMs == null || !Number.isFinite(atMs)) return true;
-  const start = parseInstant(a.start);
-  const stop = parseInstant(a.stop);
-  if (start != null && atMs < start) return false;
-  if (stop != null && atMs > stop) return false;
-  return true;
+  const start = edgeOf(a.start, false);
+  const stop = edgeOf(a.stop, true);
+  if (layer.options?.followsClock) {
+    const day = dayAt(atMs, lon);
+    return (start == null || day >= dayAt(start)) && (stop == null || day <= dayAt(stop));
+  }
+  const clock = (edge: string | undefined) => (dayOnly(edge) ? sunTime(atMs, lon) : atMs);
+  return (start == null || clock(a.start) >= start) && (stop == null || clock(a.stop) <= stop);
 }
 
 /** The layers a user has switched on that the current clock time excludes. The
  *  panel surfaces these: a layer that is "on" but drawing nothing needs to say
  *  why, or it reads as broken. */
-export function layersOutsideWindow(layers: readonly AtlasLayer[], atMs: number | null | undefined): AtlasLayer[] {
-  return layers.filter((l) => !isAvailableAt(l, atMs));
+export function layersOutsideWindow(
+  layers: readonly AtlasLayer[], atMs: number | null | undefined, lon?: number,
+): AtlasLayer[] {
+  return layers.filter((l) => !isAvailableAt(l, atMs, lon));
 }
 
 /** What the scene should actually draw right now. */
-export function visibleLayersAt(layers: readonly AtlasLayer[], atMs: number | null | undefined): AtlasLayer[] {
-  return sortLayers(layers).filter((l) => l.visible && isAvailableAt(l, atMs));
+export function visibleLayersAt(
+  layers: readonly AtlasLayer[], atMs: number | null | undefined, lon?: number,
+): AtlasLayer[] {
+  return sortLayers(layers).filter((l) => l.visible && isAvailableAt(l, atMs, lon));
 }
 
 /** Human summary of an availability window, for the panel's badge. */

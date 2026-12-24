@@ -1,4 +1,5 @@
-import { civilTime, photoZone, storyInstant } from '../model/civilTime.js';
+import { civilTime, photoZone } from '../model/civilTime.js';
+import { placeInView, reachable } from '../authoring/camera.js';
 /**
  * The presentation deck: everything about stepping through `story.scenes[]`
  * that is not React.
@@ -14,7 +15,10 @@ import { civilTime, photoZone, storyInstant } from '../model/civilTime.js';
  * produces and owns no rules of its own.
  */
 import {
+  dayOnly,
+  dayOnlyName,
   normalizeCamera,
+  resolveInstant,
   sceneHighlightIds,
   sceneNarrative,
   type Camera,
@@ -23,7 +27,10 @@ import {
 } from '@companion-atlas/story';
 import { parseMarkdown, plainText, type MdBlock } from './markdown.js';
 import { loadablePhoto, safeMediaUrl } from './safeUrl.js';
-import { dateLabel, solarLocal } from '../model/atlasModel.js';
+import { solarLocal } from '../model/atlasModel.js';
+import { byTime } from '../model/storyClock.js';
+import { haversineMetres, type LatLon } from '../location/logic.js';
+import { OWN_MAP } from '../story/localStory.js';
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -143,6 +150,8 @@ export interface DeckSlide {
   /** Pre-formatted date/time for the slide's eyebrow, or null when untimed. */
   when: { date: string; time: string } | null;
   camera: SlideCamera | null;
+  /** Whether the camera is somebody's own view, and not one that was worked out from a place. */
+  framed: boolean;
   transition: SlideTransition;
   /** Sanitised `Scene.audioUrl`. */
   audioUrl?: string;
@@ -152,14 +161,10 @@ export interface DeckSlide {
  *  photo, so a story that mixes the two does not look like two apps. */
 const TINTS = 5;
 
-type TimeLike = string | { at?: string; start?: string; end?: string; stop?: string } | undefined;
-
 /** A scene's instant in epoch ms, or null when it has no parseable time. */
-export function sceneTimeMs(time: TimeLike): number | null {
-  const iso = typeof time === 'string' ? time : (time?.at ?? time?.start);
-  if (!iso) return null;
-  const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? null : ms;
+export function sceneTimeMs(time: Scene['time'], lon?: number): number | null {
+  const ms = resolveInstant(time, lon);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /** Collapse either camera spelling into a pose with a guaranteed lon/lat. */
@@ -170,11 +175,11 @@ export function slideCamera(camera: Camera | undefined): SlideCamera | null {
   return {
     lon: loc.lon,
     lat: loc.lat,
-    height: loc.height,
+    height: reachable(loc.height),
     heading: c!.heading,
     pitch: c!.pitch,
     roll: c!.roll,
-    range: c!.range,
+    range: reachable(c!.range),
   };
 }
 
@@ -193,33 +198,39 @@ export function slideCamera(camera: Camera | undefined): SlideCamera | null {
  * looks intentional.
  */
 export function sceneBackground(story: Story, scene: Scene): string | undefined {
-  const ids = new Set(sceneHighlightIds(scene));
+  return backgroundsOf(story)(scene);
+}
 
+/** One look through the story for all slides of a deck: a map can hold many thousands of places. */
+function backgroundsOf(story: Story): (scene: Scene) => string | undefined {
+  const stills = new Map<string, { place: number; urls: (string | undefined)[] }[]>();
+  let place = 0;
+  const add = (id: string, ...urls: (string | undefined)[]) => {
+    const same = stills.get(id);
+    const still = { place: place++, urls };
+    if (same) same.push(still);
+    else stills.set(id, [still]);
+  };
   for (const item of story.items ?? []) {
-    if (!ids.has(item.id)) continue;
-    if (item.type !== 'photo' && item.type !== 'video') continue;
     // A video's poster is a still; its `url` is not something an <img> shows.
-    const candidate = item.type === 'photo' ? item.media?.url : undefined;
-    for (const u of [candidate, item.media?.posterUrl, item.media?.thumbnailUrl]) {
-      const src = loadablePhoto(u);
-      if (src) return src;
-    }
+    if (item.type === 'photo') add(item.id, item.media?.url, item.media?.posterUrl, item.media?.thumbnailUrl);
+    if (item.type === 'video') add(item.id, item.media?.posterUrl, item.media?.thumbnailUrl);
   }
-
   for (const m of story.media ?? []) {
-    if (!ids.has(m.id)) continue;
-    if (m.kind === 'video' || m.kind === 'audio') {
-      const src = loadablePhoto(m.thumbnailUri);
-      if (src) return src;
-      continue;
-    }
-    for (const u of [m.uri, m.thumbnailUri]) {
-      const src = loadablePhoto(u);
-      if (src) return src;
-    }
+    if (m.kind === 'video' || m.kind === 'audio') add(m.id, m.thumbnailUri);
+    else add(m.id, m.uri, m.thumbnailUri);
   }
+  const cover = loadablePhoto(story.cover);
 
-  return loadablePhoto(story.cover);
+  return (scene) => {
+    // The one that comes first in the story, in whatever order the scene names them.
+    const own = sceneHighlightIds(scene).flatMap((id) => stills.get(id) ?? []).sort((a, b) => a.place - b.place);
+    for (const url of own.flatMap(({ urls }) => urls)) {
+      const src = loadablePhoto(url);
+      if (src) return src;
+    }
+    return cover;
+  };
 }
 
 /**
@@ -247,13 +258,35 @@ export interface DeckMemory {
   title: string;
   narrative?: string;
   timeMs: number;
-  /** A bare date, or none at all: the slide must not print the clock's time. */
-  dateText?: string;
+  /** Nobody knows the hour, and without `day` not even the date. */
+  timeEstimated?: boolean;
+  /** `timeMs` is only the end of the clock. */
   undated?: boolean;
+  day?: string;
   lat?: number;
   lon?: number;
   place?: string;
   media?: { url?: string; thumbnailUrl?: string };
+}
+
+/** Places nearer than this to each other are the same place, in metres. */
+const SAME_PLACE = 50;
+
+/**
+ * How far the camera stays from each place, in metres: near enough to tell it from the stops before
+ * and after it, and far enough for the nearer of them to be on a phone's screen too.
+ */
+function viewingRanges(places: readonly LatLon[]): number[] {
+  const nearest = places.map(() => Infinity);
+  const compare = (from: number, to: number, gap: number) => {
+    const metres = haversineMetres(places[from]!, places[to]!);
+    const next = metres > SAME_PLACE ? metres : gap;
+    nearest[to] = Math.min(nearest[to]!, next);
+    return next;
+  };
+  for (let i = 1, gap = Infinity; i < places.length; i++) gap = compare(i - 1, i, gap);
+  for (let i = places.length - 2, gap = Infinity; i >= 0; i--) gap = compare(i + 1, i, gap);
+  return nearest.map((metres) => (metres === Infinity ? 12_000 : Math.min(90_000, Math.max(12_000, metres * 4))));
 }
 
 /**
@@ -272,23 +305,40 @@ export interface DeckMemory {
  * is not a presentation.
  */
 function scenesFromMemories(memories: readonly DeckMemory[]): Scene[] {
-  return [...memories]
-    .sort((a, b) => a.timeMs - b.timeMs)
+  const stops = [...memories].sort(byTime);
+  const located = stops.filter((m): m is DeckMemory & LatLon => m.lat != null && m.lon != null);
+  const ranges = viewingRanges(located);
+  const rangeAt = new Map(located.map((m, i) => [m as DeckMemory, ranges[i]!]));
+  return stops
     .map((m) => ({
       id: m.id,
       title: m.title,
       narrative: m.narrative,
-      ...(m.undated ? {} : { time: m.dateText ?? new Date(m.timeMs).toISOString() }),
+      ...(m.undated ? {} : { time: (m.timeEstimated && m.day) || new Date(m.timeMs).toISOString(), timeEstimated: m.timeEstimated }),
       // card-left keeps the globe visible beside the text. A projected memory
       // has a place worth looking at; fullscreen would hide it.
       layout: 'card-left' as const,
       ...(m.lat != null && m.lon != null
-        ? { camera: { lon: m.lon, lat: m.lat, range: 90_000, pitch: -40, durationMs: 2200 } }
+        ? { camera: { lon: m.lon, lat: m.lat, range: rangeAt.get(m), pitch: -40, durationMs: 2200 } }
         : {}),
       ...(m.media?.url || m.media?.thumbnailUrl
         ? { mediaIds: [m.id] }
         : {}),
     }));
+}
+
+/**
+ * On someone's own map a scene is one memory among the others and doesn't stand for them (see
+ * `deriveModel`), so the presentation visits all of them, in the order of the list.
+ */
+function withTheOtherMemories(scenes: readonly Scene[], memories: readonly DeckMemory[]): Scene[] {
+  const left = new Map(scenes.map((scene) => [scene.id, scene]));
+  const stops = scenesFromMemories(memories).map((stop) => {
+    const scene = left.get(stop.id);
+    left.delete(stop.id);
+    return scene ?? stop;
+  });
+  return stops.concat([...left.values()]);
 }
 
 export interface BuildDeckOptions {
@@ -302,6 +352,8 @@ export interface BuildDeckOptions {
    * separate argument rather than scenes merged into `story`.
    */
   authored?: readonly Scene[] | null;
+  /** What the reader wrote for a stop, by its id. It takes the place of the stop's own text, except in scenes of their own. */
+  captions?: ReadonlyMap<string, string>;
 }
 
 /** Which of the three sources a deck was built from. Returned so a caller (and
@@ -338,6 +390,8 @@ export type DeckSource = 'authored' | 'story' | 'memories';
  * 2. **The document's own scenes**, for the reader who is not authoring at all.
  *    That is the overwhelmingly common case and the behaviour every story in
  *    the wild already depends on, so it must survive this feature untouched.
+ *    Someone's own map made of several files is no such document: there the
+ *    memories that no scene shows are visited as well.
  * 3. **Projected memories**, so Present is not a button that opens an empty
  *    presentation on a Memory archive — the regression `presenter-memories`
  *    exists for.
@@ -362,19 +416,23 @@ export function deckScenes(
   // `story.scenes` is required by the schema, but stories also arrive from
   // `?story=<url>` through paths that only normalise — so an absent array is
   // reachable and must not throw on `.length`.
-  if (story.scenes?.length) return { scenes: story.scenes, source: 'story' };
+  if (story.scenes?.length) {
+    return {
+      scenes: story.id === OWN_MAP ? withTheOtherMemories(story.scenes, opts.memories ?? []) : story.scenes,
+      source: 'story',
+    };
+  }
   return { scenes: scenesFromMemories(opts.memories ?? []), source: 'memories' };
 }
 
 export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[] {
-  const { scenes } = deckScenes(story, opts);
+  const { scenes, source } = deckScenes(story, opts);
+  const own = new Set(source === 'authored' ? scenes : story.scenes);
+  const background = backgroundsOf(story);
   return scenes.map((scene, index) => {
-    const body = parseMarkdown(sceneNarrative(scene));
+    const body = parseMarkdown((source !== 'authored' && opts.captions?.get(scene.id)) || sceneNarrative(scene));
     const camera = slideCamera(scene.camera);
-    const time = scene.time as TimeLike;
-    const written = typeof time === 'string' ? time : (time?.at ?? time?.start);
-    const { ms, precision } = storyInstant(written, camera?.lat, camera?.lon);
-    const timeMs = Number.isFinite(ms) ? ms : null;
+    const timeMs = sceneTimeMs(scene.time, camera?.lon);
     return {
       scene,
       id: scene.id,
@@ -383,22 +441,28 @@ export function buildDeck(story: Story, opts: BuildDeckOptions = {}): DeckSlide[
       body,
       summary: plainText(body, 110),
       layout: sceneLayout(scene),
-      backgroundUrl: sceneBackground(story, scene),
+      backgroundUrl: background(scene),
       tintClass: `pr-tint-${index % TINTS}`,
       timeMs,
-      when: timeMs == null ? null : precision ? { date: dateLabel(written!), time: '' } : whenLabel(timeMs, camera?.lon, camera?.lat),
+      when: timeMs == null ? null : whenLabel(scene, timeMs, placeInView(scene.camera)),
       camera,
+      framed: own.has(scene),
       transition: sceneTransition(scene, opts.reduceMotion),
       audioUrl: safeMediaUrl(scene.audioUrl) ?? undefined,
     };
   });
 }
 
-// Use the same civil clock for a presented photo as its map card.
-export function whenLabel(ms: number, lon?: number, lat?: number): { date: string; time: string } {
-  const zone = photoZone(lat, lon);
-  const s = zone ? civilTime(ms, zone) : solarLocal(ms, lon);
-  return { date: s.whenDate, time: s.whenTime };
+// Use the same civil clock for a presented photo as its map card, and like there no hour that nobody knows.
+// A date alone has no time beside it.
+export function whenLabel(scene: Scene, ms: number, at?: LatLon): { date: string; time: string } {
+  const day = dayOnly(scene.time);
+  const zone = photoZone(at?.lat, at?.lon);
+  const s = zone ? civilTime(ms, zone) : solarLocal(ms, at?.lon);
+  return {
+    date: day ? dayOnlyName(day) : s.whenDate,
+    time: day ? '' : scene.timeEstimated ? 'Time estimated' : s.whenTime,
+  };
 }
 
 // ---------------------------------------------------------------------------

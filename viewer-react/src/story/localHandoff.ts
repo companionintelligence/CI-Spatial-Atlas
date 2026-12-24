@@ -8,6 +8,7 @@
  */
 import { loadStory, type Story } from '@companion-atlas/story';
 import { historyDraftScope } from '../auth/historyGrant.js';
+import type { ImportedFile } from '../interop/importFile.js';
 import { resumeKey } from './resume.js';
 import type { MemorySource } from '../memory/client.js';
 import type { StorySource } from './useStory.js';
@@ -19,7 +20,13 @@ const MAX_BYTES = 64 * 1024 * 1024;
 const LIFETIME_MS = 8 * 60 * 60 * 1000;
 
 interface Marker { id: string; scope: string; expiresAt: number }
-interface StoredStory extends Marker { story: Story }
+interface StoredStory extends Marker {
+  story: Story;
+  /** It is a journey as somebody saved it, so it keeps its own words. */
+  saved?: boolean;
+  /** Files that were opened over a story. The headset has them within the story, the way back as they are. */
+  files?: ImportedFile[];
+}
 
 export function localHandoffScope(baseStory: Story, source: StorySource, memory?: MemorySource | null): string {
   if (source === 'memory' && memory) {
@@ -62,22 +69,31 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-function storeRecord(record: StoredStory): Promise<void> {
+function changeRecords(change: (store: IDBObjectStore) => void): Promise<void> {
   return openDb().then((db) => new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error('Could not save local data for VR.')); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error('Local VR storage was interrupted.')); };
-    const store = tx.objectStore(STORE);
-    store.put(record);
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error?.name === 'QuotaExceededError' ? new Error('There is no room on this device to take the map to VR.')
+        : tx.error ?? new Error('Local VR storage was interrupted.'));
+    };
+    change(tx.objectStore(STORE));
+  }));
+}
+
+/** Delete what no headset view can open any more. The hook that loads a story runs this once at launch. */
+export function dropExpiredHandoffs(): Promise<void> {
+  return changeRecords((store) => {
     const cursor = store.openCursor();
     cursor.onsuccess = () => {
       const current = cursor.result;
       if (!current) return;
-      if ((current.value as StoredStory).expiresAt < Date.now()) current.delete();
+      if ((current.value as StoredStory).expiresAt <= Date.now()) current.delete();
       current.continue();
     };
-  }));
+  }).catch(() => undefined); // Without this storage there is nothing to delete.
 }
 
 function getRecord(id: string): Promise<StoredStory | null> {
@@ -90,7 +106,10 @@ function getRecord(id: string): Promise<StoredStory | null> {
 }
 
 /** Called only when the user chooses View in VR, before navigating. */
-export async function writeLocalHandoff(baseStory: Story, source: StorySource, story: Story, memory?: MemorySource | null): Promise<void> {
+export async function writeLocalHandoff(
+  baseStory: Story, source: StorySource, story: Story, memory?: MemorySource | null,
+  more: Pick<StoredStory, 'saved' | 'files'> = {},
+): Promise<void> {
   const encoded = JSON.stringify(story);
   if (new Blob([encoded]).size > MAX_BYTES) {
     throw new Error('This local story exceeds the 64 MB VR handoff limit. Export or save a smaller story.');
@@ -102,12 +121,14 @@ export async function writeLocalHandoff(baseStory: Story, source: StorySource, s
     scope,
     expiresAt: Date.now() + LIFETIME_MS,
   };
-  await storeRecord({ ...next, story });
+  // Those that went to a Memory as well: it has a pin for each of their places, and no line, area or recording.
+  const files = more.files?.filter((file) => !file.error);
+  await changeRecords((store) => { store.put({ ...next, ...more, files, story } satisfies StoredStory); });
   sessionStorage.setItem(MARKER_KEY, JSON.stringify(next));
 }
 
 /** Returns null when this tab has no handoff for the loaded base story. */
-export async function readLocalHandoff(baseStory: Story, source: StorySource, memory?: MemorySource | null): Promise<Story | null> {
+export async function readLocalHandoff(baseStory: Story, source: StorySource, memory?: MemorySource | null): Promise<StoredStory | null> {
   const pending = marker();
   if (!pending || pending.scope !== localHandoffScope(baseStory, source, memory)) return null;
   if (pending.expiresAt <= Date.now()) {
@@ -118,9 +139,13 @@ export async function readLocalHandoff(baseStory: Story, source: StorySource, me
   if (!record || record.scope !== pending.scope || record.expiresAt !== pending.expiresAt) {
     throw new Error('The local VR handoff could not be read. Open the flat Atlas and choose View in VR again.');
   }
-  return loadStory(record.story);
+  return { ...record, story: loadStory(record.story) };
 }
 
-export function clearLocalHandoff(): void {
+/** End this tab's handoff and delete its copy. Settles whatever happens, so callers need not wait. */
+export async function clearLocalHandoff(): Promise<void> {
+  const pending = marker();
+  if (!pending) return;
   try { sessionStorage.removeItem(MARKER_KEY); } catch { /* no marker can be read */ }
+  await changeRecords((store) => { store.delete(pending.id); }).catch(() => undefined);
 }

@@ -85,7 +85,7 @@ export function copyMessage(outcome: CopyOutcome, label: string, platform?: stri
     case 'copied-legacy':
       return `${label} copied to your clipboard.`;
     case 'manual':
-      return `${label} selected — your browser blocked the clipboard, so press ${copyShortcut(platform)} to copy.`;
+      return `${label} not copied yet. It is selected, so press ${copyShortcut(platform)}, or touch and hold it and choose Copy.`;
   }
 }
 

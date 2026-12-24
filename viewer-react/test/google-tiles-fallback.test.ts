@@ -3,11 +3,7 @@ import * as Cesium from 'cesium';
 import { attachOsmBuildings, attachPhotorealisticTiles } from '../src/renderers/CesiumStoryViewer.js';
 
 function setup() {
-  const style = { setProperty: vi.fn(), removeProperty: vi.fn() };
-  const creditDisplay = {
-    addStaticCredit: vi.fn(), removeStaticCredit: vi.fn(),
-    container: { closest: () => ({ style }) },
-  };
+  const creditDisplay = { addStaticCredit: vi.fn(), removeStaticCredit: vi.fn() };
   const scene = {
     canvas: { clientWidth: 1280, clientHeight: 720 },
     mode: Cesium.SceneMode.SCENE3D,
@@ -43,14 +39,13 @@ function setup() {
     scene.postRender.raiseEvent();
   };
   const tileset = mesh as unknown as Cesium.Cesium3DTileset;
-  return { scene, viewer, tileset, render, creditDisplay, style, tile, camera };
+  return { scene, viewer, tileset, render, creditDisplay, tile, camera };
 }
 
 describe('Google 3D Tiles surface fallback', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
   it('keeps the globe visible until the first view has real tiles, then restores it on removal', () => {
@@ -178,28 +173,6 @@ describe('Google 3D Tiles surface fallback', () => {
     expect(unavailable).not.toHaveBeenCalled();
     detach();
     expect(scene.globe.show).toBe(true);
-  });
-
-  it('reserves room as the provider credits wrap and releases it on detach', () => {
-    const { viewer, tileset, render, style, creditDisplay } = setup();
-    const disconnect = vi.fn();
-    const observe = vi.fn();
-    let resize!: (entries: { contentRect: { height: number } }[]) => void;
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: typeof resize) { resize = callback; }
-      observe = observe;
-      disconnect = disconnect;
-    });
-    const detach = attachPhotorealisticTiles(viewer, tileset, vi.fn());
-    render(true, true);
-    expect(observe).toHaveBeenCalledWith(creditDisplay.container);
-    resize([{ contentRect: { height: 47.5 } }]);
-    expect(style.setProperty).toHaveBeenCalledWith('--atlas-credit-height', '48px');
-    resize([{ contentRect: { height: 16 } }]);
-    expect(style.setProperty).toHaveBeenLastCalledWith('--atlas-credit-height', '26px');
-    detach();
-    expect(disconnect).toHaveBeenCalledOnce();
-    expect(style.removeProperty).toHaveBeenCalledWith('--atlas-credit-height');
   });
 
   it.each([401, 403, 429])('restores imagery on a child tile denial (%s) without echoing the URL', async status => {

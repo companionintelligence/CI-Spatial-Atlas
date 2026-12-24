@@ -1,24 +1,27 @@
 name: Publish images
 
-# Builds the two images hub/docker-compose.json tells CI-Hub to pull, smoke-tests each one and,
+# Builds the viewer image, which the ci-atlas listing in CI-Marketplace tells CI-Hub to pull, and the
+# API image, for people who run their own server. It smoke-tests each one and,
 # when asked, pushes it to GHCR:
 #   ghcr.io/companionintelligence/companion-atlas-viewer  (viewer-react/Dockerfile)
 #   ghcr.io/companionintelligence/companion-atlas-api     (server/Dockerfile)
 #
 # PUBLISHING IS MANUAL (same pattern as CI-Spatial's docker-publish.yml): run
-# this workflow from main and give it a `tag` input naming the git tag or ref
-# to build, e.g. v0.2.2. A run builds and smoke-tests both images and pushes
-# nothing. With publish=true the ref is published as :<tag> and an immutable
-# :sha-<short>, and :latest moves only when the workflow itself is dispatched
-# from main:
-#   gh workflow run publish-image.yml --ref main -f tag=v0.2.2 -f publish=true
+# this workflow and give it a `tag` input naming the git tag or ref to build,
+# e.g. v1.0.0. A run builds and smoke-tests both images and pushes nothing. With
+# publish=true, which runs only from main, the ref is published as :<tag> and an
+# immutable :sha-<short>. :latest moves only when the tag is the newest vX.Y.Z
+# release, so publishing an older version again leaves it alone. A tag that names
+# another version than the package.json it points at is refused:
+#   gh workflow run publish-image.yml --ref main -f tag=v1.0.0 -f publish=true
 #
 # TO START BEFORE THE TAG EXISTS, alongside native-release.yml (which creates the tag at its
 # end), also name the commit that run is building:
-#   gh workflow run publish-image.yml --ref main -f tag=v0.2.2 -f commit=<full commit id> -f publish=true
+#   gh workflow run publish-image.yml --ref main -f tag=v1.0.0 -f commit=<full commit id> -f publish=true
 # The commit must be on main and carry the tag's version. The images are first pushed only as
-# :sha-<short>. Once the tag exists on that same commit, the last job adds :<tag> and :latest.
-# Hubs pull :latest, so a release that fails, or a tag on another commit, must not move it.
+# :sha-<short>. Once the tag exists on that same commit, the last job adds :<tag>, and :latest for
+# the newest release. Hubs pull :latest, so a release that fails, or a tag on another commit, must
+# not move it.
 #
 # The viewer resolves private @companionintelligence packages from GitHub
 # Packages with the job's GITHUB_TOKEN, passed as a BuildKit secret.
@@ -27,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Git tag or ref to build (e.g. v0.2.2)"
+        description: "Git tag or ref to build (e.g. v1.0.0)"
         required: true
         type: string
       commit:
@@ -36,7 +39,7 @@ on:
         default: ''
         type: string
       publish:
-        description: "Push the images to GHCR. Off builds and smoke-tests only."
+        description: "Push the images to GHCR (main only). Off builds and smoke-tests only."
         type: boolean
         default: false
 
@@ -45,22 +48,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Skipped in an ordinary run, which builds an existing tag or ref.
-  check-commit:
-    name: Check the commit to build
-    if: inputs.commit != ''
+  preflight:
+    name: Check the branch, the tag and the commit
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      # The dispatched ref, not the commit: nothing is known about the commit yet. All history,
+      # A branch can change its own copy of this step. It stops a run started by mistake.
+      - name: Publish only from main
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::publish=true runs only from main, not from $GITHUB_REF. Leave it off to build and test."
+            exit 1
+          fi
+
+      # With a commit, the dispatched ref: nothing is known about the commit yet. All history,
       # for origin/main and the commit's package.json.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.commit == '' && inputs.tag || '' }}
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag against the version
+        if: inputs.commit == ''
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if [[ "$INPUT_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-.*)?$ ]] && [ "${BASH_REMATCH[1]}" != "$version" ]; then
+            echo "::error::$INPUT_TAG points at version $version (package.json). Tag the commit that has version ${BASH_REMATCH[1]}."
+            exit 1
+          fi
 
       - name: Check the commit and the tag
+        if: inputs.commit != ''
         env:
           TAG: ${{ inputs.tag }}
           COMMIT: ${{ inputs.commit }}
@@ -97,8 +123,7 @@ jobs:
 
   publish-viewer:
     name: Viewer image - build, smoke-test, publish
-    needs: check-commit
-    if: ${{ !cancelled() && (needs.check-commit.result == 'success' || needs.check-commit.result == 'skipped') }}
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -109,18 +134,19 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit || inputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           image: mirror.gcr.io/tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
@@ -142,16 +168,17 @@ jobs:
           # Docker tags cannot contain '/', so sanitise a branch-style ref.
           safe="$(printf '%s' "${INPUT_TAG}" | tr '/' '-')"
           tags="${IMAGE_NAME}:sha-${short},${IMAGE_NAME}:${safe}"
-          # :latest only when this workflow was dispatched from main.
-          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            tags="${tags},${IMAGE_NAME}:latest"
+          # A Hub installs :latest, so only the newest release moves it.
+          newest="$(git tag --list 'v*' --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')"
+          if [ "${INPUT_TAG}" != "$newest" ]; then
+            echo "::notice::${INPUT_TAG} is not the newest release (${newest:-there is none}) - leaving :latest untouched"
           else
-            echo "::notice::dispatched from ${GITHUB_REF}, not main - leaving :latest untouched"
+            tags="${tags},${IMAGE_NAME}:latest"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
 
       - name: Build image (load for testing)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: ATLAS_REGISTRY=mirror.gcr.io
@@ -167,7 +194,7 @@ jobs:
       - name: Start container
         run: docker run -d --name app -p 18080:8080 ${{ steps.meta.outputs.sha_tag }}
 
-      - name: "Gate: viewer and Cesium assets served"
+      - name: "Gate: viewer, Cesium assets and licence notices served"
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
@@ -176,12 +203,18 @@ jobs:
           done
           curl -fsS -o /tmp/atlas-viewer-index.html http://127.0.0.1:18080/
           grep -q '<title>' /tmp/atlas-viewer-index.html
-          # SPA fallback returns 200 for unknown paths, so check content type.
+          # A release from before unknown paths answered 404 serves the page for a missing file, so
+          # check the content type too.
           ctype="$(curl -fsS -o /dev/null -w '%{content_type}' http://127.0.0.1:18080/cesium/Assets/approximateTerrainHeights.json)"
           case "$ctype" in
             application/json*) echo "cesium assets ok ($ctype)" ;;
             *) echo "Cesium assets not served (got '$ctype')"; docker logs app; exit 1 ;;
           esac
+          curl -fsS -o /tmp/atlas-viewer-notices.txt http://127.0.0.1:18080/licenses/THIRD-PARTY-NOTICES.txt
+          if ! grep -q '^Web viewer (npm packages):' /tmp/atlas-viewer-notices.txt; then
+            echo "::error::The image carries no third-party notices, so it must not be published."
+            exit 1
+          fi
 
       - name: "Gate: map service is local and read-only by default"
         run: |
@@ -201,12 +234,16 @@ jobs:
 
       - name: Log in to GHCR
         if: inputs.publish
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
         id: push
         if: inputs.publish
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: ATLAS_REGISTRY=mirror.gcr.io
@@ -233,8 +270,7 @@ jobs:
 
   publish-api:
     name: API image - build, smoke-test, publish
-    needs: check-commit
-    if: ${{ !cancelled() && (needs.check-commit.result == 'success' || needs.check-commit.result == 'skipped') }}
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -245,18 +281,19 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit || inputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           image: mirror.gcr.io/tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
@@ -277,15 +314,17 @@ jobs:
           fi
           safe="$(printf '%s' "${INPUT_TAG}" | tr '/' '-')"
           tags="${IMAGE_NAME}:sha-${short},${IMAGE_NAME}:${safe}"
-          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            tags="${tags},${IMAGE_NAME}:latest"
+          # A Hub installs :latest, so only the newest release moves it.
+          newest="$(git tag --list 'v*' --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')"
+          if [ "${INPUT_TAG}" != "$newest" ]; then
+            echo "::notice::${INPUT_TAG} is not the newest release (${newest:-there is none}) - leaving :latest untouched"
           else
-            echo "::notice::dispatched from ${GITHUB_REF}, not main - leaving :latest untouched"
+            tags="${tags},${IMAGE_NAME}:latest"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
 
       - name: Build image (load for testing)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: ATLAS_REGISTRY=mirror.gcr.io
@@ -350,12 +389,16 @@ jobs:
 
       - name: Log in to GHCR
         if: inputs.publish
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
         id: push
         if: inputs.publish
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           build-args: ATLAS_REGISTRY=mirror.gcr.io
@@ -381,7 +424,7 @@ jobs:
   # Only for a run given a commit.
   name-release:
     name: Name the images after the release tag
-    needs: [check-commit, publish-viewer, publish-api]
+    needs: [preflight, publish-viewer, publish-api]
     if: inputs.publish && inputs.commit != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -415,9 +458,11 @@ jobs:
           exit 1
 
       - name: Log in to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # Adds names to the images already pushed; nothing is built again.
       - name: Add the version and latest
@@ -427,8 +472,10 @@ jobs:
         run: |
           set -euo pipefail
           names=("$TAG")
-          # As in an ordinary run: :latest only when dispatched from main.
-          if [ "$GITHUB_REF" = refs/heads/main ]; then names+=(latest); fi
+          # As in an ordinary run: a Hub installs :latest, so only the newest release moves it.
+          newest="$(git ls-remote --refs --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*' | sed 's|.*refs/tags/||' \
+            | sort -V | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ { last = $0 } END { print last }')"
+          if [ "$TAG" = "$newest" ]; then names+=(latest); fi
           add_names() {
             local image="ghcr.io/companionintelligence/$1" digest="$2" args=() name
             if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then

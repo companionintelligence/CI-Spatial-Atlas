@@ -6,6 +6,7 @@ import {
   createWorldTransform,
   DEFAULT_LIMITS,
   depthRange,
+  STREET_PHOTO_M,
   earthToGeodetic,
   earthToPlayer,
   EARTH_RADIUS_M,
@@ -222,6 +223,15 @@ describe('depth range', () => {
     expect(near).toBeLessThanOrEqual(0.1);
     expect(far).toBeGreaterThan(2);
     expect(far).toBeLessThan(100);
+  });
+
+  it('reaches the photo of a street, whatever size the globe was before', () => {
+    const head = v(0.4, 1.2, 0.3);
+    for (const radius of [0.2, 0.5, 5, 500]) {
+      const t = createWorldTransform();
+      frameGlobe(t, { ...SF, centre: v(0, 1.4, -1 - radius), facing: head, radius });
+      expect(depthRange(t, head).far).toBeGreaterThan(STREET_PHOTO_M + head.length());
+    }
   });
 
   it('reaches the horizon at street level without a 1e13 far plane', () => {

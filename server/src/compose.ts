@@ -2,66 +2,65 @@
  * Auto-composition helpers — turn a bag of geolocated media into an ordered
  * narrative. Used by the `atlas_auto_compose` MCP tool and the REST endpoint.
  */
-import type { MediaItem, Scene, Story } from './schema.js';
 
-/** Compose's own scenes. Every other id was written by a person or an agent. */
-const COMPOSED = /^scene_auto_/;
+import { resolveInstant, sceneHighlightIds } from '@companion-atlas/story';
+
+import type { MediaItem, Scene, Story } from './schema.js';
 
 type LocatedMedia = MediaItem & { location: NonNullable<MediaItem['location']> };
 
+/** The scenes that are made here. A person or an assistant wrote every other one. */
+const MADE_HERE = /^scene_auto_/;
+
+/** Where the viewer puts it in time. Without a date that is the end. */
+const instantOf = (item: LocatedMedia) => resolveInstant(item.capturedAt, item.location.lon);
+
+const viewOf = ({ lat, lon }: LocatedMedia['location']) => ({ location: { lat, lon }, pitch: -40, range: 2600 });
+
+type Places = Map<string, MediaItem['location']>;
+const placesOf = (media: MediaItem[]): Places => new Map(media.map((item) => [item.id, item.location]));
+
 /**
- * The scenes a story holds after auto-composing.
- *
- * Compose replaces only what it generated before. Authored scenes stay where
- * they are, and media they already show does not get a second scene. The new
- * run takes the place of the old one, or goes at the end the first time. With
- * no located media there is nothing to compose and nothing changes.
+ * A scene that names media but no camera looks at the first of them that has a place. A story can hold tens
+ * of thousands of media and a scene as many names, so it takes the media in once and does not search them.
  */
-export function composeScenes(
-  scenes: readonly Scene[],
-  media: readonly MediaItem[],
-  { narrate = false } = {},
-): Scene[] {
-  const located = media.filter((m): m is LocatedMedia => !!m.location);
-  if (!located.length) return [...scenes];
-
-  const authored = scenes.filter((s) => !COMPOSED.test(s.id));
-  const shown = new Set(authored.flatMap((s) => s.mediaIds ?? []));
-  const composed: Scene[] = located
-    .filter((m) => !shown.has(m.id))
-    .sort((a, b) => sceneInstantFromTime(a.capturedAt) - sceneInstantFromTime(b.capturedAt))
-    .map((m, i) => ({
-      id: `scene_auto_${i}`,
-      title: m.caption ?? `Stop ${i + 1}`,
-      ...(narrate ? { narrative: m.caption } : {}),
-      time: m.capturedAt,
-      camera: { location: { lat: m.location.lat, lon: m.location.lon }, pitch: -40, range: 2600 },
-      mediaIds: [m.id],
-      transition: { kind: 'fly', durationMs: 1800 },
-    }));
-
-  const first = scenes.findIndex((s) => COMPOSED.test(s.id));
-  const at = first < 0 ? authored.length : first;
-  return [...authored.slice(0, at), ...composed, ...authored.slice(at)];
+export function framed(scene: Scene, media: MediaItem[], places?: Places): Scene {
+  if (scene.camera) return scene;
+  places ??= placesOf(media);
+  for (const id of sceneHighlightIds(scene)) {
+    const location = places.get(id);
+    if (location) return { ...scene, camera: viewOf(location) };
+  }
+  return scene;
 }
 
-/** A playback window around every timed scene, or the current one if there are
- *  not two instants to span. */
-export function timelineFor(scenes: readonly Scene[], current: Story['timeline']): Story['timeline'] {
-  const times = scenes
-    .flatMap((s) => (typeof s.time === 'string' ? [s.time] : s.time ? [s.time.start, s.time.stop] : []))
-    .filter((t) => Number.isFinite(Date.parse(t)))
-    .sort((a, b) => Date.parse(a) - Date.parse(b));
-  return times.length >= 2
-    ? { start: times[0]!, stop: times[times.length - 1]!, multiplier: 600, loop: true }
-    : current;
-}
+/**
+ * A scene with a camera flight for each photo and video that has a place and is in no other scene, in
+ * the order of their dates. They replace the ones that were made here before, or come at the end the
+ * first time. Scenes that somebody wrote stay, and get the view of their media if they have none.
+ * The story's clock stays as it is, too. A story without one plays from its first date to its last in
+ * under a minute. Without any media that have a place there is nothing to change.
+ */
+export function composed(story: Pick<Story, 'scenes' | 'media'>): Partial<Pick<Story, 'scenes'>> {
+  const located = story.media.filter((item): item is LocatedMedia => !!item.location);
+  if (located.length === 0) return {};
 
-/** Parse an optional ISO time to a sortable instant (missing → end of list). */
-export function sceneInstantFromTime(time?: string): number {
-  if (!time) return Number.POSITIVE_INFINITY;
-  const ms = Date.parse(time);
-  return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+  const places = placesOf(story.media);
+  const written = story.scenes.flatMap((scene) => (MADE_HERE.test(scene.id) ? [] : framed(scene, story.media, places)));
+  const shown = new Set(written.flatMap(sceneHighlightIds));
+  const ordered = located.filter((item) => !shown.has(item.id)).sort((a, b) => instantOf(a) - instantOf(b));
+  const made = ordered.map((item, i): Scene => ({
+    id: `scene_auto_${i}`,
+    title: item.caption || `Stop ${i + 1}`,
+    time: item.capturedAt,
+    timeEstimated: item.timeEstimated,
+    camera: viewOf(item.location),
+    mediaIds: [item.id],
+    transition: { kind: 'fly', durationMs: 1800 },
+  }));
+
+  const before = story.scenes.findIndex((scene) => MADE_HERE.test(scene.id));
+  return { scenes: before < 0 ? [...written, ...made] : written.toSpliced(before, 0, ...made) };
 }
 
 /** Haversine distance in metres — used to pace camera flight durations. */

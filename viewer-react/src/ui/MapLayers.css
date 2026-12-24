@@ -55,3 +55,8 @@
 @media (max-width: 350px) {
   .atlas-app .atlas-layers-pop .laym-tab { font-size: 11px; }
 }
+@media (pointer: coarse), (hover: none) {
+  .atlas-app .atlas-layers-pop :is(.laym-add, .laym-search input, .laym-form input, .laym-form select) { min-height: 44px; }
+  .atlas-app .atlas-layers-pop .lay-extra summary { padding: 13px 0; }
+  .atlas-app .atlas-layers-pop .laym-slider input { height: 44px; background: none; }
+}

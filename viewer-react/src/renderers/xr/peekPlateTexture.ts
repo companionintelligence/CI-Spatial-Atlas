@@ -29,7 +29,8 @@ const PAD = 22;
 const RADIUS = 20;
 const TITLE_SIZE = 30;
 const META_SIZE = 22;
-const CREDIT_SIZE = 17;
+/** One degree tall on a plate held in a hand. */
+const CREDIT_SIZE = 20;
 /** Stand-in height when there is no picture, so the plate keeps a plate's shape. */
 const ABSENT_HEIGHT = 108;
 
@@ -137,5 +138,5 @@ export function drawPeekPlate({ image, title, place, when, credit, absence, acti
   texture.colorSpace = SRGBColorSpace;
   texture.minFilter = LinearFilter; // no mipmaps: the plate is read near 1:1
   texture.anisotropy = 4;
-  return { texture, aspect: WIDTH / height };
+  return { texture, aspect: WIDTH / height, height };
 }

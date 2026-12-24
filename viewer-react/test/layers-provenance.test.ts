@@ -24,7 +24,7 @@
  * `useState` and the two effects, and the rules it calls live in `model.ts` and
  * `story.ts` precisely so they can be exercised without a DOM.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Story as StorySchema, type Story } from '@companion-atlas/story';
 import {
   adoptStoryLayer,
@@ -38,6 +38,8 @@ import {
 import { adoptStoryLayers, toStoryLayers, withStoryLayers } from '../src/layers/story.js';
 import { readLayers, writeLayers, type LayerStorage } from '../src/layers/store.js';
 import { importText } from '../src/interop/importFile.js';
+import { useLayers } from '../src/layers/useLayers.js';
+import { use } from './mount.js';
 
 const TILESET = 'https://tiles.example/city/tileset.json';
 const FIRES = 'https://example.org/fires/2019.geojson';
@@ -187,6 +189,24 @@ describe('a removed story layer stays removed', () => {
   });
 });
 
+it('a closed journey takes its layers along, and brings them again when it is opened again', async () => {
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('localStorage', memoryStorage());
+  const stack = use(() => useLayers(null));
+  const there = () => stack.current().layers.map((l) => l.url);
+  const mine = 'https://tiles.example/mine/{z}/{x}/{y}.png';
+  await stack.current().addByUrl(mine);
+  stack.current().mergeStoryLayers(SHARED.layers, SHARED.id);
+  await vi.waitFor(() => expect(there()).toEqual([mine, TILESET, FIRES]));
+  stack.current().dropStoryLayers('another-journey');
+  stack.current().dropStoryLayers(SHARED.id);
+  await vi.waitFor(() => expect(there()).toEqual([mine]));
+  stack.current().mergeStoryLayers(SHARED.layers, SHARED.id);
+  await vi.waitFor(() => expect(there()).toEqual([mine, TILESET, FIRES]));
+  stack.unmount();
+  vi.unstubAllGlobals();
+});
+
 describe('outbound: what a save carries', () => {
   it('drops a layer the user removed, and keeps what the panel cannot own', () => {
     const adopted = adoptStoryLayers([], SHARED.layers, { storyId: SHARED.id });
@@ -252,6 +272,14 @@ describe('outbound: what a save carries', () => {
     const incoming = adoptStoryLayers(stack, SHARED.layers, { storyId: SHARED.id });
     expect(incoming.filter((l) => l.id === 'fires-2019')).toHaveLength(1);
     expect(incoming.find((l) => l.url === FIRES)?.id).toBe('my-fires');
+  });
+
+  it('leaves a layer that is already there hidden, and in its place', () => {
+    // Opening the journey again used to switch on what they had hidden, for good.
+    const mine = normaliseOrder([userLayer({ id: 'my-fires', url: FIRES, format: 'geojson', visible: false }), userLayer({ order: 1 })]);
+    const stack = adoptStoryLayers(mine, SHARED.layers, { storyId: SHARED.id });
+    expect(stack.slice(0, 2)).toEqual([{ ...mine[0], id: 'fires-2019' }, mine[1]]);
+    expect(adoptStoryLayers(stack, SHARED.layers, { storyId: SHARED.id })).toEqual(stack);
   });
 
   it('leaves an unrelated story\'s layers alone (`adoptStoryLayer` in isolation)', () => {

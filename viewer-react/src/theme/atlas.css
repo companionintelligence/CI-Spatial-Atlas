@@ -25,6 +25,7 @@
   /* The same for the sides: in landscape the Dynamic Island or a notch takes one of them. */
   --atlas-inset-left: max(var(--safe-area-inset-left, 0px), env(safe-area-inset-left, 0px));
   --atlas-inset-right: max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px));
+  --atlas-inset-bottom: max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
 }
 
 /* ---- Stacking order -------------------------------------------------------
@@ -76,13 +77,6 @@ body { background: var(--atlas-bg); overflow: hidden; }
      viewport. Measured at 768px portrait, the inspector's right edge sat at 846px. */
   display: grid; grid-template-columns: 60px minmax(0, 1fr); grid-template-rows: 54px 1fr;
   grid-template-areas: "rail top" "rail stage";
-  /* Keep the whole grid, and so everything anchored in its stage, clear of the
-     system bars and cutouts (see --atlas-inset-top). Below 761px the tab bar and the time
-     machine already add env(safe-area-inset-bottom) themselves, so the bottom stays out. */
-  padding: var(--atlas-inset-top) var(--atlas-inset-right) 0 var(--atlas-inset-left);
-}
-@media (min-width: 761px) {
-  .atlas-app { padding-bottom: var(--safe-area-inset-bottom, 0px); }
 }
 
 /* backdrop layers (behind the globe) */
@@ -123,13 +117,13 @@ body { background: var(--atlas-bg); overflow: hidden; }
 }
 .atlas-wordmark { display: flex; flex-direction: column; line-height: 1; min-width: 0; }
 .atlas-wordmark b { font-weight: 700; letter-spacing: .2px; color: var(--atlas-fg-hi); font-size: 15px; }
-.atlas-wordmark span { font-size: 10.5px; color: var(--atlas-fg-dim); letter-spacing: .28px; margin-top: 3px; text-transform: uppercase; }
-.atlas-live { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(88,235,191,.12); border: 1px solid rgba(88,235,191,.4); color: var(--atlas-mint); font-size: 10.5px; font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
+.atlas-wordmark span { font-size: 11px; color: var(--atlas-fg-dim); letter-spacing: .28px; margin-top: 3px; text-transform: uppercase; }
+.atlas-live { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(88,235,191,.12); border: 1px solid rgba(88,235,191,.4); color: var(--atlas-mint); font-size: 11px; font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
 .atlas-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--atlas-mint); box-shadow: 0 0 8px 1px var(--atlas-mint); }
 /* Counterpart to .atlas-live: amber, deliberately not the mint "connected"
    colour, so an unconnected viewer showing bundled fixtures reads as demo at a
    glance instead of passing for the user's own memories. */
-.atlas-sample { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(224,151,90,.12); border: 1px solid rgba(224,151,90,.45); color: #e0975a; font-size: 10.5px; font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
+.atlas-sample { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(224,151,90,.12); border: 1px solid rgba(224,151,90,.45); color: #e0975a; font-size: 11px; font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
 .atlas-sample i { width: 7px; height: 7px; border-radius: 50%; background: #e0975a; box-shadow: 0 0 8px 1px rgba(224,151,90,.7); }
 .switch { display: flex; gap: 2px; padding: 3px; background: rgba(4,18,26,.7); border: 1px solid var(--atlas-line); border-radius: 999px; }
 .switch button { display: flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px; border: 0; background: transparent; color: var(--atlas-fg-dim); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: color .15s, background .15s; }
@@ -179,7 +173,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 /* Keep Cesium/ion attribution on-screen (ion ToS) but subtle, lifted clear of
    the time-machine panel that otherwise covers the bottom edge. */
 .atlas-globe .cesium-viewer-bottom { position: absolute; right: 8px; bottom: 114px; z-index: var(--z-credit); }
-.atlas-globe .cesium-widget-credits { font-size: 10px; opacity: .5; color: var(--atlas-fg-dim); }
+.atlas-globe .cesium-widget-credits { font-size: 11px; opacity: .5; color: var(--atlas-fg-dim); }
 .atlas-globe .cesium-credit-logoContainer { filter: grayscale(1) brightness(1.4) opacity(.6); }
 
 .atlas-overlay { position: absolute; inset: 0; z-index: var(--z-overlay); pointer-events: none; }
@@ -197,7 +191,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-scrap.hover { outline: 2px solid var(--atlas-mint); outline-offset: 1px; }
 .atlas-scrap .cap { padding: 7px 9px 9px; }
 .atlas-scrap .cap b { display: block; font-size: 11.5px; color: var(--atlas-fg-hi); font-weight: 600; }
-.atlas-scrap .cap span { display: block; font: 500 9.5px/1.3 var(--atlas-mono); color: var(--atlas-fg-dim); margin-top: 3px; }
+.atlas-scrap .cap span { display: block; font: 500 11px/1.3 var(--atlas-mono); color: var(--atlas-fg-dim); margin-top: 3px; }
 
 .atlas-stats { position: absolute; left: 18px; top: 16px; display: flex; gap: 10px; width: var(--atlas-gutter); }
 /* `flex: 1` so the cards divide the gutter rather than defining it — the
@@ -205,7 +199,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
    same column instead of widening it past the panel below. */
 .atlas-stat { flex: 1 1 0; background: var(--atlas-glass); border: 1px solid var(--atlas-line); border-radius: 12px; padding: 10px 14px; backdrop-filter: blur(10px); min-width: 0; }
 .atlas-stat b { display: block; font-size: 20px; font-weight: 700; color: var(--atlas-fg-hi); letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
-.atlas-stat span { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--atlas-fg-dim); }
+.atlas-stat span { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--atlas-fg-dim); }
 
 .atlas-legend { position: absolute; left: 18px; bottom: 122px; display: flex; flex-direction: column; gap: 7px; font-size: 11px; color: var(--atlas-fg-dim); }
 .atlas-legend .row { display: flex; align-items: center; gap: 8px; }
@@ -224,7 +218,8 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-inspector .atlas-insp-body::-webkit-scrollbar-thumb { background: var(--atlas-line-2); border-radius: 8px; }
 .atlas-insp-hero { height: 168px; position: relative; flex: none; display: block; width: 100%; border: 0; padding: 0; cursor: pointer; overflow: hidden; background: var(--atlas-card); }
 .atlas-insp-hero .hero-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.atlas-insp-hero .expand-hint { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: rgba(4,18,26,.55); border: 1px solid var(--atlas-line-2); color: var(--atlas-teal); font-size: 13px; opacity: 0; transition: opacity .15s; }
+.atlas-insp-hero .expand-hint { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: rgba(4,18,26,.55); border: 1px solid var(--atlas-line-2); color: var(--atlas-teal); opacity: 0; transition: opacity .15s; }
+.atlas-insp-hero .expand-hint svg { width: 14px; height: 14px; }
 .atlas-insp-hero:hover .expand-hint, .atlas-insp-hero:focus-visible .expand-hint { opacity: 1; }
 .atlas-insp-hero .tint { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(9,32,43,.9)); }
 .atlas-insp-hero .now { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; background: rgba(4,18,26,.55); border: 1px solid rgba(255,178,122,.4); font-size: 11px; color: var(--primary); backdrop-filter: blur(6px); }
@@ -237,15 +232,15 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .atlas-tag { font-size: 11px; padding: 4px 9px; border-radius: 999px; background: rgba(64,155,155,.14); border: 1px solid rgba(114,221,212,.22); color: var(--atlas-teal); }
 .atlas-divider { height: 1px; background: var(--atlas-line); }
-.atlas-insp-label { font-size: 10px; text-transform: uppercase; letter-spacing: .7px; color: var(--atlas-fg-dim); }
+.atlas-insp-label { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--atlas-fg-dim); }
 .atlas-related { display: flex; gap: 8px; }
 .atlas-rel { flex: 1; font: inherit; }
 .atlas-rel .ph { height: 42px; width: 100%; object-fit: cover; display: block; border-radius: 8px; border: 1px solid var(--atlas-line); }
-.atlas-rel small { display: block; font-size: 10px; color: var(--atlas-fg-dim); margin-top: 4px; text-align: center; font-family: var(--atlas-mono); }
+.atlas-rel small { display: block; font-size: 11px; color: var(--atlas-fg-dim); margin-top: 4px; text-align: center; font-family: var(--atlas-mono); }
 .atlas-insp-actions { display: flex; gap: 8px; margin-top: 2px; }
 .atlas-btn { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 10px; border-radius: 10px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; border: 1px solid var(--atlas-line-2); background: rgba(4,18,26,.4); color: var(--atlas-fg); }
 .atlas-btn svg { width: 15px; height: 15px; }
-.atlas-btn.primary { background: linear-gradient(135deg, var(--atlas-teal-600), var(--atlas-aqua)); border-color: transparent; color: var(--atlas-ink); box-shadow: 0 6px 22px rgba(0,169,167,.28); }
+.atlas-btn.primary { background: var(--primary); border-color: transparent; color: var(--primary-foreground); }
 
 /* bottom time machine */
 .atlas-timemachine { position: absolute; grid-area: stage; z-index: var(--z-panel); left: 14px; right: 14px; bottom: 14px; height: 92px; background: linear-gradient(180deg, rgba(8,30,40,.82), rgba(5,22,30,.9)); border: 1px solid var(--atlas-line-2); border-radius: 16px; backdrop-filter: blur(18px); box-shadow: var(--atlas-shadow); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 0 14px; }
@@ -266,7 +261,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
    fed back into layout and the canvas grew every frame — 346px tall inside a
    90px track, spilling over the globe. Both axes are pinned explicitly. */
 .tm-histogram { position: absolute; left: 0; right: 0; top: 14px; height: calc(100% - 40px); width: 100%; display: block; }
-.tm-axis { position: absolute; left: 0; right: 0; bottom: 6px; display: flex; justify-content: space-between; font: 500 10px/1 var(--atlas-mono); color: var(--atlas-fg-dim); pointer-events: none; }
+.tm-axis { position: absolute; left: 0; right: 0; bottom: 6px; display: flex; justify-content: space-between; font: 500 11px/1 var(--atlas-mono); color: var(--atlas-fg-dim); pointer-events: none; }
 .tm-axis span.hot { color: var(--atlas-teal); }
 .tm-playhead { position: absolute; top: 8px; bottom: 22px; width: 2px; background: linear-gradient(180deg, var(--atlas-mint), rgba(88,235,191,.1)); box-shadow: 0 0 14px 2px rgba(88,235,191,.5); }
 .tm-playhead::before { content: ""; position: absolute; top: -5px; left: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--atlas-mint); box-shadow: 0 0 12px 2px rgba(88,235,191,.7); }
@@ -280,25 +275,13 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-rail-btn:disabled:hover, .atlas-icon-btn:disabled:hover { color: var(--atlas-fg-dim); background: transparent; }
 
 /* app-shell loading / error / empty states */
-.atlas-boot { position: fixed; inset: 0; display: grid; place-items: center; background: var(--atlas-bg); color: var(--atlas-fg-dim); font-family: 'Manrope', system-ui, sans-serif; }
+.atlas-boot { position: fixed; inset: 0; overflow-y: auto; display: grid; place-items: center; background: var(--atlas-bg); color: var(--atlas-fg-dim); font-family: 'Manrope', system-ui, sans-serif; }
 .atlas-boot .msg { width: min(420px, calc(100vw - 32px)); text-align: center; display: flex; flex-direction: column; gap: 8px; }
 .atlas-boot .msg strong { color: var(--atlas-fg-hi); font-size: 16px; }
 .atlas-boot .msg > span { line-height: 1.5; }
 .atlas-boot-mark { width: 56px; height: 56px; animation: atlas-boot-breathe 2.4s ease-in-out infinite; }
 @keyframes atlas-boot-breathe { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .atlas-boot-mark { animation: none; } }
-.atlas-auth-actions { display: flex; justify-content: center; gap: 8px; margin-top: 6px; }
-.atlas-auth-actions .atlas-btn { flex: 0 1 auto; min-width: 132px; }
-.atlas-auth-form { display: flex; flex-direction: column; gap: 10px; margin-top: 5px; padding: 14px; text-align: left; border: 1px solid var(--atlas-line-2); border-radius: 14px; background: var(--atlas-glass); box-shadow: var(--atlas-shadow); }
-.atlas-auth-form label { display: flex; flex-direction: column; gap: 5px; color: var(--atlas-fg); font-size: 12px; font-weight: 600; }
-.atlas-auth-form input { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--atlas-line); border-radius: 9px; background: rgba(4,18,26,.66); color: var(--atlas-fg-hi); font: inherit; font-size: 16px; /* iOS zooms the page when a field under 16px takes focus, and the sign-in form focuses its first field on open. */ }
-.atlas-auth-form input:focus-visible { outline: 2px solid var(--atlas-aqua-light); outline-offset: 2px; border-color: var(--atlas-teal); }
-.atlas-auth-error { color: var(--atlas-coral); font-size: 12px; }
-.atlas-auth-note { color: var(--atlas-fg-dim); font-size: 10.5px; line-height: 1.45; }
-/* The native shell's connect dialog: a scrim over the viewer, with the sign-in form centred. */
-.atlas-connect-scrim { position: fixed; inset: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(2, 10, 14, .6); }
-.atlas-connect { width: 100%; max-width: 420px; max-height: calc(100dvh - 32px); overflow: auto; background: rgba(6, 24, 34, .97); }
-.atlas-connect h2 { margin: 0; color: var(--atlas-fg-hi); font-size: 16px; }
 .atlas-emptyview { display: grid; place-items: center; color: var(--atlas-fg-dim); font-size: 14px; }
 
 /* ————— alternate views (Gallery / Timeline / Graph) ————— */
@@ -310,14 +293,14 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .av-thumb { height: 150px; width: 100%; object-fit: cover; display: block; }
 .av-cap { padding: 9px 11px 11px; }
 .av-cap b { display: block; font-size: 13px; color: var(--atlas-fg-hi); }
-.av-cap span { display: block; margin-top: 3px; font: 500 10px/1.3 var(--atlas-mono); color: var(--atlas-fg-dim); }
+.av-cap span { display: block; margin-top: 3px; font: 500 11px/1.3 var(--atlas-mono); color: var(--atlas-fg-dim); }
 
 .atlas-timeline-view { max-width: 720px; margin: 0 auto; }
 .tl-list { list-style: none; margin: 0; padding: 0; position: relative; }
 .tl-list::before { content: ""; position: absolute; left: 128px; top: 6px; bottom: 6px; width: 2px; background: var(--atlas-line-2); }
 .tl-row { display: grid; grid-template-columns: 110px 20px 1fr; gap: 8px; align-items: start; margin-bottom: 16px; }
 .tl-when { text-align: right; font: 600 12px/1.3 var(--atlas-mono); color: var(--atlas-fg); padding-top: 8px; }
-.tl-when span { display: block; font-weight: 500; color: var(--atlas-fg-dim); font-size: 10.5px; }
+.tl-when span { display: block; font-weight: 500; color: var(--atlas-fg-dim); font-size: 11px; }
 .tl-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--atlas-aqua-light); margin: 12px auto 0; box-shadow: 0 0 10px 1px rgba(114,221,212,.5); z-index: 1; }
 .tl-row.active .tl-dot { background: var(--atlas-mint); }
 .tl-card { display: flex; gap: 12px; padding: 10px; border: 1px solid var(--atlas-line); border-radius: 12px; background: var(--atlas-card); cursor: pointer; text-align: left; color: inherit; font: inherit; }
@@ -326,7 +309,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .tl-card .av-thumb { height: 56px; width: 84px; flex: none; border-radius: 8px; }
 .tl-body b { display: block; font-size: 13px; color: var(--atlas-fg-hi); }
 .tl-body p { margin: 3px 0 0; font-size: 11.5px; line-height: 1.4; color: var(--atlas-fg-dim); }
-.tl-place { display: inline-block; margin-top: 5px; font-size: 10px; color: var(--atlas-teal); }
+.tl-place { display: inline-block; margin-top: 5px; font-size: 11px; color: var(--atlas-teal); }
 
 .atlas-graph-view { display: grid; place-items: center; height: 100%; }
 .graph-svg { width: 100%; max-width: 920px; height: auto; }
@@ -348,7 +331,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .cmdk-input svg { width: 17px; height: 17px; color: var(--atlas-teal); }
 .cmdk-input input { flex: 1; background: none; border: 0; outline: none; color: var(--atlas-fg-hi); font: 500 15px Manrope, sans-serif; }
 .cmdk-input input::placeholder { color: var(--atlas-fg-dim); }
-.cmdk-input .kbd { font: 600 10px/1 var(--atlas-mono); color: var(--atlas-fg-dim); border: 1px solid var(--atlas-line-2); border-radius: 5px; padding: 3px 6px; }
+.cmdk-input .kbd { font: 600 11px/1 var(--atlas-mono); color: var(--atlas-fg-dim); border: 1px solid var(--atlas-line-2); border-radius: 5px; padding: 3px 6px; }
 .cmdk-list { list-style: none; margin: 0; padding: 6px; max-height: 46vh; overflow: auto; }
 .cmdk-empty { padding: 18px; text-align: center; color: var(--atlas-fg-dim); font-size: 13px; }
 .cmdk-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px 12px; border: 0; border-radius: 9px; background: none; cursor: pointer; color: var(--atlas-fg); font: inherit; text-align: left; }
@@ -374,7 +357,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .rail-badge {
   position: absolute; top: 3px; right: 3px; min-width: 15px; height: 15px; padding: 0 3px;
   border-radius: 8px; background: var(--atlas-mint); color: var(--atlas-bg);
-  font: 700 9px/15px var(--atlas-mono); text-align: center;
+  font: 700 11px/15px var(--atlas-mono); text-align: center;
 }
 
 .atlas-sbdrawer {
@@ -386,14 +369,11 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .sb-head { display: flex; align-items: center; gap: 8px; }
 .sb-head b { font-size: 14px; color: var(--atlas-fg-hi); display: flex; align-items: center; gap: 7px; }
 .sb-head b svg { width: 16px; height: 16px; color: var(--atlas-teal); }
-.sb-count { font: 700 10px/1 var(--atlas-mono); color: var(--atlas-bg); background: var(--atlas-teal); border-radius: 8px; padding: 3px 6px; }
+.sb-count { font: 700 11px/1 var(--atlas-mono); color: var(--atlas-bg); background: var(--atlas-teal); border-radius: 8px; padding: 3px 6px; }
 .sb-close { margin-left: auto; width: 44px; height: 44px; min-width: 44px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--atlas-fg-dim); cursor: pointer; }
 .sb-close:hover { color: var(--atlas-fg-hi); background: rgba(64,155,155,.12); }
 .sb-title { min-height: 44px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--atlas-line); background: rgba(4,18,26,.5); color: var(--atlas-fg-hi); font: 600 13px Manrope, sans-serif; }
 .sb-title::placeholder { color: var(--atlas-fg-dim); font-weight: 500; }
-.sb-vis { display: flex; gap: 2px; padding: 3px; background: rgba(4,18,26,.6); border: 1px solid var(--atlas-line); border-radius: 999px; }
-.sb-vis button { flex: 1; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--atlas-fg-dim); font: 600 11.5px Manrope, sans-serif; cursor: pointer; }
-.sb-vis button.active { color: var(--atlas-bg); background: linear-gradient(135deg, var(--atlas-teal), var(--atlas-aqua-light)); }
 .sb-empty { margin: 0; font-size: 12px; line-height: 1.55; color: var(--atlas-fg-dim); }
 .sb-empty b { color: var(--atlas-teal); display: inline-flex; align-items: center; gap: 3px; }
 .sb-empty svg { width: 11px; height: 11px; }
@@ -402,19 +382,19 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .sb-item .ph { width: 44px; height: 34px; flex: none; border-radius: 6px; object-fit: cover; display: block; }
 .sb-item-body { min-width: 0; flex: 1; }
 .sb-item-body b { display: block; font-size: 12px; color: var(--atlas-fg-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-item-body span { display: block; margin-top: 2px; font: 500 9.5px/1.3 var(--atlas-mono); color: var(--atlas-fg-dim); }
+.sb-item-body span { display: block; margin-top: 2px; font: 500 11px/1.3 var(--atlas-mono); color: var(--atlas-fg-dim); }
 .sb-remove { width: 44px; height: 44px; min-width: 44px; flex: none; border-radius: 8px; border: 0; background: transparent; color: var(--atlas-fg-dim); cursor: pointer; }
 .sb-remove:hover { color: var(--atlas-coral); background: rgba(255,141,110,.12); }
 
 /* ---- scenes as journey stops ---------------------------------------------- */
 .sb-scenes { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid var(--atlas-line); }
-.sb-scenes-label { font: 600 10px/1.3 var(--atlas-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--atlas-fg-dim); }
+.sb-scenes-label { font: 600 11px/1.3 var(--atlas-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--atlas-fg-dim); }
 .sb-scene-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 132px; overflow-y: auto; }
 .sb-scene-item label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
 .sb-scene-item label:hover { background: rgba(64,155,155,.10); }
 .sb-scene-item input[type="checkbox"] { flex: none; accent-color: var(--atlas-teal); width: 14px; height: 14px; }
 .sb-scene-title { font-size: 12px; color: var(--atlas-fg-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-scenes-note { margin: 0; font-size: 10.5px; line-height: 1.4; color: var(--atlas-fg-dim); }
+.sb-scenes-note { margin: 0; font-size: 11px; line-height: 1.4; color: var(--atlas-fg-dim); }
 
 .sb-actions { display: flex; flex-direction: column; gap: 7px; margin-top: auto; }
 .sb-actions .atlas-btn { flex: none; }
@@ -427,7 +407,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .sb-status.ok { color: var(--atlas-mint); }
 .sb-status.err { color: var(--atlas-coral); }
 .sb-status.dim { color: var(--atlas-fg-dim); }
-.sb-status code { font: 500 10.5px var(--atlas-mono); color: var(--atlas-teal); }
+.sb-status code { font: 500 11px var(--atlas-mono); color: var(--atlas-teal); }
 
 .atlas-people .people-row { align-items: center; }
 .people-avatar { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--atlas-bg); font-weight: 700; font-size: 13px; background: linear-gradient(135deg, var(--atlas-teal-600), var(--atlas-aqua)); }
@@ -470,7 +450,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   display: flex; flex-direction: column; gap: 8px;
 }
 .atlas-layers-pop .lay-head, .atlas-vis-pop .lay-head {
-  font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
+  font-size: 11px; letter-spacing: .09em; text-transform: uppercase;
   color: var(--atlas-fg-dim); font-weight: 700;
 }
 .vis-row {
@@ -492,7 +472,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .lay-row svg { grid-area: ic; width: 16px; height: 16px; }
 .lay-swatch { grid-area: sw; width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--atlas-line-2); }
 .lay-label { grid-area: label; font-size: 12px; font-weight: 600; }
-.lay-hint { grid-area: hint; font-size: 10px; color: var(--atlas-fg-dim); line-height: 1.35; }
+.lay-hint { grid-area: hint; font-size: 11px; color: var(--atlas-fg-dim); line-height: 1.35; }
 .lay-opt:hover, .lay-row:hover { border-color: var(--atlas-line-2); }
 .lay-opt.active, .lay-row.active {
   border-color: var(--atlas-teal); background: rgba(64,155,155,.14); color: var(--atlas-fg);
@@ -535,21 +515,21 @@ body { background: var(--atlas-bg); overflow: hidden; }
 }
 .visit-row:hover { background: rgba(64,155,155,.12); }
 .visit-row:focus-visible { outline: 2px solid var(--atlas-aqua-light); outline-offset: 1px; }
-.visit-row .vr-date { font: 500 10.5px/1.4 var(--atlas-mono); color: var(--atlas-fg-dim); }
+.visit-row .vr-date { font: 500 11px/1.4 var(--atlas-mono); color: var(--atlas-fg-dim); }
 .visit-row .vr-title { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Typographic card for a memory with no media — the common case. */
 .atlas-scrap .cap-only { padding: 10px 11px 11px; display: flex; flex-direction: column; gap: 3px; }
 .atlas-scrap .cap-only .cat {
-  align-self: flex-start; font: 600 8.5px/1 var(--atlas-mono); letter-spacing: .08em;
+  align-self: flex-start; font: 600 11px/1 var(--atlas-mono); letter-spacing: .08em;
   text-transform: uppercase; color: var(--atlas-aqua-light);
   background: rgba(114,221,212,.12); border: 1px solid rgba(114,221,212,.28);
   border-radius: 999px; padding: 3px 6px; margin-bottom: 2px;
 }
-.atlas-scrap .cap-only .where { color: var(--atlas-fg-dim); font-size: 9.5px; }
+.atlas-scrap .cap-only .where { color: var(--atlas-fg-dim); font-size: 11px; }
 /* Text stand-in inside the small "around this time" tiles. */
 .atlas-rel .ph-text {
-  display: flex; align-items: center; padding: 6px; font-size: 10px; line-height: 1.25;
+  display: flex; align-items: center; padding: 6px; font-size: 11px; line-height: 1.25;
   color: var(--atlas-fg-dim); background: rgba(4,18,26,.55);
   border: 1px solid var(--atlas-line); overflow: hidden;
 }
@@ -604,7 +584,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-live, .atlas-sample {
     flex: 0 1 auto;
     min-width: 0;
-    font-size: 9.5px;
+    font-size: 11px;
     padding: 3px 7px;
     overflow: hidden;
     white-space: nowrap;
@@ -670,7 +650,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .tm-readout .sub { display: none; }
   /* The track is short now, so its furniture rides higher inside it. */
   .tm-histogram { top: 4px; height: calc(100% - 22px); }
-  .tm-axis { font-size: 9px; bottom: 1px; }
+  .tm-axis { font-size: 11px; bottom: 1px; }
   .tm-playhead { top: 2px; bottom: 13px; }
   /* Half the ticks would collide even at full width. */
   .tm-axis span:nth-child(even) { display: none; }
@@ -721,7 +701,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 }
 
 /* Coarse pointers need real tap targets regardless of width. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .atlas-rail-btn, .atlas-icon-btn, .tm-btn { min-width: 44px; min-height: 44px; }
   .tm-play { min-width: 44px; min-height: 44px; }
   /* A 12px dot is findable with a mouse and invisible under a fingertip. The
@@ -751,7 +731,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-insp-street .sv-credit {
   position: absolute; right: 8px; bottom: 8px; padding: 3px 7px; border-radius: 6px;
   background: rgba(2,10,14,.6); border: 1px solid var(--atlas-line);
-  font: 500 9px/1 var(--atlas-mono); color: var(--atlas-fg-dim); letter-spacing: .03em;
+  font: 500 11px/1 var(--atlas-mono); color: var(--atlas-fg-dim); letter-spacing: .03em;
 }
 
 /* The other outcome: Google has no panorama of this spot. Drawn as a deliberate
@@ -765,7 +745,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 }
 .atlas-insp-plainhead .sv-absent svg { width: 14px; height: 14px; flex: 0 0 14px; margin-top: 1px; opacity: .7; }
 .atlas-insp-plainhead .sv-absent span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.atlas-insp-plainhead .sv-absent small { font-size: 10.5px; opacity: .72; }
+.atlas-insp-plainhead .sv-absent small { font-size: 11px; opacity: .72; }
 
 /* Projection control (3D / 2.5D / 2D), in the top bar beside Map layers.
    Segmented rather than three separate icon buttons: the three are mutually
@@ -780,7 +760,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-scenemode-btn {
   min-width: 38px; padding: 4px 9px; border: 0; border-radius: 999px;
   background: transparent; color: var(--atlas-fg-dim); cursor: pointer;
-  font: 600 10.5px/1 var(--atlas-mono); letter-spacing: .04em;
+  font: 600 11px/1 var(--atlas-mono); letter-spacing: .04em;
 }
 .atlas-scenemode-btn:hover { color: var(--atlas-fg-hi); }
 .atlas-scenemode-btn.active {
@@ -814,7 +794,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
     min-width: 34px; height: 34px; padding: 0 8px;
     border: 1px solid var(--atlas-line); border-radius: 999px;
     background: rgba(4, 18, 26, .6); color: var(--atlas-fg-dim); cursor: pointer;
-    font: 600 10.5px/1 var(--atlas-mono); letter-spacing: .04em;
+    font: 600 11px/1 var(--atlas-mono); letter-spacing: .04em;
   }
   .atlas-scenemode-cycle:hover { color: var(--atlas-fg-hi); }
   .atlas-scenemode-cycle:focus-visible { outline: 2px solid var(--atlas-aqua-light); outline-offset: 2px; }
@@ -848,7 +828,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-top .atlas-fit-all { display: none; }
   .atlas-top .atlas-icon-btn::after, .atlas-scenemode-cycle::after {
     content: attr(data-label); font-family: 'Manrope', 'Avenir Next', system-ui, sans-serif;
-    font-size: 9.5px; font-weight: 600; line-height: 1; letter-spacing: .1px; color: var(--atlas-fg-dim); white-space: nowrap;
+    font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: .1px; color: var(--atlas-fg-dim); white-space: nowrap;
   }
   .atlas-scenemode-cycle { font-size: 13px; font-weight: 700; letter-spacing: 0; color: var(--atlas-fg-hi); background: transparent; border: 1px solid transparent; border-radius: 9px; }
   .atlas-live, .atlas-sample {
@@ -871,7 +851,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-rail-btn svg { width: 20px; height: 20px; flex: none; }
   .atlas-rail-btn::after {
     content: attr(data-label); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-family: 'Manrope', 'Avenir Next', system-ui, sans-serif; font-size: 9px; font-weight: 600; line-height: 1; letter-spacing: 0;
+    font-family: 'Manrope', 'Avenir Next', system-ui, sans-serif; font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: 0;
   }
 
   /* Timeline: one row of controls and date, one row of track. */
@@ -910,7 +890,6 @@ body { background: var(--atlas-bg); overflow: hidden; }
     max-height: min(56dvh, 520px);
     padding: 10px 12px; gap: 8px;
   }
-  .io-section { gap: 6px; }
 }
 
 /* One bottom sheet at a time on a phone: while a drawer is open, the memory
@@ -943,24 +922,17 @@ body { background: var(--atlas-bg); overflow: hidden; }
   /* Teaching copy is for the desktop layout. */
   .atlas-app .sb-scenes-note, .atlas-app .sb-status.dim { display: none; }
   .atlas-app .sb-title { min-height: 36px; padding: 6px 10px; }
-  /* Visibility: three symbols. */
-  .atlas-app .sb-vis button { min-height: 36px; padding: 4px 6px; display: flex; align-items: center; justify-content: center; }
-  .atlas-app .sb-vis button svg { width: 16px; height: 16px; }
   /* Scrapbook actions: one row of five symbols. */
   .atlas-app .sb-actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 0; }
   .atlas-app .sb-actions .atlas-btn { min-height: 42px; padding: 0; display: grid; place-items: center; }
   .atlas-app .sb-actions .atlas-btn svg { width: 18px; height: 18px; }
-  /* Scenes: two symbol buttons. */
-  .atlas-app .sc-row-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .atlas-app .sc-action { min-height: 40px; padding: 0; justify-content: center; }
-  .atlas-app .sc-action svg { width: 18px; height: 18px; }
 }
 
 @media (max-width: 760px) {
   /* Short labels distinguish Curate, Play, Export and Clear at a glance. */
   .atlas-app .sb-actions .atlas-btn {
     display: flex; flex-direction: column; gap: 3px;
-    min-height: 52px; padding: 4px 2px; font-size: 10px; line-height: 1.1;
+    min-height: 52px; padding: 4px 2px; font-size: 11px; line-height: 1.1;
   }
   .atlas-app .sb-action-full { display: none; }
   .atlas-app .sb-action-short { display: inline; }
@@ -981,7 +953,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-app .atlas-interop .atlas-btn.primary,
   .atlas-app .atlas-interop .io-actions .atlas-btn {
     font-size: 12px; display: flex; align-items: center; justify-content: center;
-    gap: 6px; min-height: 42px; min-width: 0; padding: 7px 8px; text-align: center;
+    gap: 6px; min-height: 44px; min-width: 0; padding: 7px 8px; text-align: center;
   }
   .atlas-app .atlas-interop .atlas-btn svg { width: 16px; height: 16px; flex: none; }
 }
@@ -992,9 +964,8 @@ body { background: var(--atlas-bg); overflow: hidden; }
   /* The journey chip sat under the timeline and the tab bar. On a phone it goes under the stats. */
   .atlas-app .atlas-journey-chip { top: 52px; bottom: auto; max-width: calc(100% - 16px); font-size: 11px; padding: 6px 6px 6px 12px; }
   /* The readout shows the time of day as well as the date. */
-  .atlas-app .tm-readout .sub { display: flex; font-size: 10px; }
-  /* Scene editor: symbol for Delete, and no teaching notes. */
-  .atlas-app .sc-head-action span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .atlas-app .tm-readout .sub { display: flex; font-size: 11px; }
+  /* Scene editor: no teaching notes. */
   .atlas-app .sc-note { display: none; }
   /* Save is greyed out until a Companion Memory is connected. Hide it rather than show a dead control. */
   .atlas-app .sb-actions .atlas-btn[title^="Connect"] { display: none; }
@@ -1018,38 +989,12 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .atlas-sample-btn:hover { border-color: rgba(224,151,90,.8); }
 .atlas-sample .short { display: none; }
 
-/* The welcome card: what the demo is, and the two things to do next. */
-.atlas-welcome {
-  position: absolute; left: calc(60px + 18px); top: 104px; z-index: var(--z-panel);
-  width: min(380px, calc(100vw - 36px));
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px;
-  padding: 14px 40px 14px 16px; border-radius: 16px;
-  background: var(--atlas-glass); border: 1px solid var(--atlas-line-2);
-  box-shadow: var(--atlas-shadow); backdrop-filter: blur(16px);
-  color: var(--atlas-fg);
-}
-.atlas-welcome-copy { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45; }
-.atlas-welcome-copy strong { color: var(--atlas-fg-hi); font-size: 15px; letter-spacing: -.1px; }
-.atlas-welcome-mobile-title, .atlas-welcome-short-label { display: none; }
-.atlas-welcome-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
-.atlas-welcome-actions .atlas-btn { flex: 0 1 auto; min-width: 0; }
-.atlas-welcome-close {
-  position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 8px;
-  border: 0; background: transparent; color: var(--atlas-fg-dim); font-size: 18px; line-height: 1; cursor: pointer;
-}
-.atlas-welcome-close:hover { color: var(--atlas-fg-hi); background: rgba(64,155,155,.12); }
-
 @media (min-width: 761px) {
   /* Lift the timeline and the panels above the Cesium credit line at the bottom-left. */
   .atlas-timemachine { bottom: 28px; }
   .atlas-inspector, .atlas-drawer { bottom: 136px; }
 }
 
-/* Connection dialogs use .atlas-connect-scrim for the viewport overlay.
-   .atlas-connect is the inner native/approved-connection card. */
-.atlas-connect-card { width: min(420px, 100%); margin: 0; }
-.atlas-connect-card > strong { color: var(--atlas-fg-hi); font-size: 15px; }
-.atlas-connect-lede { color: var(--atlas-fg-dim); font-size: 12.5px; line-height: 1.5; }
 
 @media (max-width: 760px) {
   /* One row of chrome. The wordmark text and the rarer controls go; the mark and
@@ -1063,27 +1008,14 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-live, .atlas-sample {
     order: 0; flex: 0 1 auto; width: auto; height: auto; margin-top: 0;
     border-radius: 999px; border-width: 1px; padding: 3px 9px;
-    font-size: 10.5px; justify-content: flex-start;
+    font-size: 11px; justify-content: flex-start;
   }
   .atlas-top .atlas-places, .atlas-top .atlas-alerts { display: none; }
-  /* First-load prompt leaves the globe and its right-side navigation exposed. */
-  .atlas-welcome {
-    left: 10px; right: auto; top: 60px; width: max-content;
-    max-width: calc(100vw - 72px); padding: 6px 34px 6px 10px;
-    display: flex; align-items: center; gap: 8px;
-  }
-  .atlas-welcome-copy { flex: none; }
-  .atlas-welcome-copy strong { font-size: 12px; }
-  .atlas-welcome-desktop-title, .atlas-welcome-description, .atlas-welcome-long-label { display: none; }
-  .atlas-welcome-mobile-title, .atlas-welcome-short-label { display: inline; }
-  .atlas-welcome-actions { display: flex; flex-wrap: nowrap; gap: 6px; }
-  .atlas-welcome-actions .atlas-btn { min-height: 32px; padding: 5px 9px; font-size: 11px; }
-  .atlas-welcome-close { top: 8px; right: 5px; }
 
   /* The bottom bar says what each tab is, not only what it looks like. */
   .atlas-rail-btn::after {
     content: attr(data-label);
-    font: 600 9.5px/1 'Manrope', 'Avenir Next', system-ui, sans-serif;
+    font: 600 11px/1 'Manrope', 'Avenir Next', system-ui, sans-serif;
     display: block; color: inherit; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   }
   .atlas-rail-btn svg { width: 19px; height: 19px; }
@@ -1113,7 +1045,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 /* Phone detail sheets default to a glanceable strip. The map stays touchable
    while a memory is selected or a file has just been imported. */
 .atlas-insp-peek { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 590px) {
   .atlas-insp-peek {
     display: flex; align-items: center; width: 100%; min-height: 56px; flex: none;
     gap: 8px; padding: 9px 12px; border: 0; background: rgba(9, 32, 43, .85);
@@ -1122,11 +1054,12 @@ body { background: var(--atlas-bg); overflow: hidden; }
   .atlas-insp-peek-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .atlas-insp-peek-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
   .atlas-insp-peek-weather { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--primary); }
-  .atlas-insp-peek-date { flex: none; font-size: 10px; color: var(--atlas-fg-dim); }
-  .atlas-insp-peek-arrow { flex: none; font-size: 20px; line-height: 1; color: var(--atlas-aqua); }
-
+  .atlas-insp-peek-date { flex: none; font-size: 11px; color: var(--atlas-fg-dim); }
+  .atlas-insp-peek-arrow { flex: none; color: var(--atlas-aqua); }
+}
+@media (max-width: 760px) {
   .atlas-app .atlas-interop { max-height: min(42dvh, 360px); }
-  .atlas-app .atlas-interop.is-compact { height: 88px; max-height: 88px; overflow: hidden; }
+  .atlas-app .atlas-interop.is-compact { height: auto; max-height: none; overflow: hidden; }
   .atlas-app .atlas-interop.is-compact .io-section { display: none; }
   .atlas-app .atlas-interop.is-compact .io-peek { display: flex; }
   .atlas-app .atlas-interop .io-minimize {

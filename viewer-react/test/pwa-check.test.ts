@@ -12,7 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   assertPwa,
+  checkAppFiles,
+  checkAssetLinks,
   checkDist,
+  checkPages,
   checkSource,
   checkWorkerBuild,
   isKillSwitch,
@@ -24,7 +27,6 @@ const read = (path: string) => readFileSync(path, 'utf8');
 const KILL_SWITCH = read(fileURLToPath(new URL('../../docs/service-worker-kill-switch.js', import.meta.url)));
 /** With the kill switch as public/sw.js the worker is retired on purpose (README: retire it), and the checks of the real worker do not apply. */
 const RETIRED = isKillSwitch(read(join(PUBLIC, 'sw.js')));
-const OFFLINE_FILES = ['index.html', 'offline.css', 'mark.svg'];
 
 describe('checkSource on this repository', () => {
   it('finds nothing wrong', () => {
@@ -121,10 +123,7 @@ describe('checkWorkerBuild and checkDist: the worker in dist/', () => {
   /** A build output holding the worker (the real one by default) and the offline files it precaches. */
   const fakeDist = (sw = read(join(PUBLIC, 'sw.js'))) => {
     dist = mkdtempSync(join(tmpdir(), 'atlas-dist-'));
-    mkdirSync(join(dist, 'offline'));
-    for (const file of OFFLINE_FILES) {
-      if (existsSync(join(PUBLIC, 'offline', file))) cpSync(join(PUBLIC, 'offline', file), join(dist, 'offline', file));
-    }
+    if (existsSync(join(PUBLIC, 'offline'))) cpSync(join(PUBLIC, 'offline'), join(dist, 'offline'), { recursive: true });
     writeFileSync(join(dist, 'sw.js'), sw);
     return dist;
   };
@@ -210,6 +209,146 @@ describe('checkWorkerBuild and checkDist: the worker in dist/', () => {
   });
 });
 
+describe('checkAssetLinks', () => {
+  const PRINT = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0').toUpperCase()).join(':');
+  const statement = (change: Record<string, unknown> = {}, target: Record<string, unknown> = {}) => ({
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'com.companionintelligence.atlas.quest',
+      sha256_cert_fingerprints: [PRINT],
+      ...target,
+    },
+    ...change,
+  });
+  const check = (...statements: unknown[]) => checkAssetLinks(JSON.stringify(statements));
+
+  it('takes an empty list, which is right until there is a signing key, and Atlas’s own apps', () => {
+    expect(check()).toEqual([]);
+    expect(check(statement(), statement({}, { package_name: 'com.companionintelligence.atlas' }))).toEqual([]);
+  });
+
+  // Android reads any of these as a site that trusts no app, and the Quest app then does not open.
+  it('refuses what is not a list of statements', () => {
+    expect(checkAssetLinks('<!doctype html>')).toHaveLength(1);
+    expect(checkAssetLinks('{}')).toHaveLength(1);
+    expect(check('com.companionintelligence.atlas.quest')).toHaveLength(1);
+  });
+
+  it('refuses another app, a relation Android does not look at and a fingerprint of the wrong shape', () => {
+    expect(check(statement({}, { package_name: 'com.example.app' }))).toHaveLength(1);
+    expect(check(statement({ relation: ['delegate_permission/common.get_login_creds'] }))).toHaveLength(1);
+    for (const print of [PRINT.toLowerCase(), PRINT.replaceAll(':', ''), PRINT.slice(3), '']) {
+      expect(check(statement({}, { sha256_cert_fingerprints: [print] })), print).toHaveLength(1);
+    }
+    expect(check(statement({}, { sha256_cert_fingerprints: [] }))).toHaveLength(1);
+  });
+});
+
+describe('checkAppFiles', () => {
+  let tmp: string | undefined;
+  /** A copy of what it reads: both manifests, their pictures and assetlinks.json. */
+  const copy = () => {
+    tmp = mkdtempSync(join(tmpdir(), 'atlas-app-files-'));
+    for (const path of ['manifest.webmanifest', 'headset', 'icons', 'screenshots', '.well-known']) {
+      cpSync(join(PUBLIC, path), join(tmp, path), { recursive: true });
+    }
+    return tmp;
+  };
+  const change = (path: string, edit: (text: string) => string) => writeFileSync(path, edit(read(path)));
+  afterEach(() => {
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+    tmp = undefined;
+  });
+
+  it('finds nothing wrong here', () => {
+    expect(checkAppFiles(copy())).toEqual([]);
+  });
+
+  it('notices a page whose manifest is another app’s, or reaches over other pages', () => {
+    const dir = copy();
+    change(join(dir, 'manifest.webmanifest'), (text) => text.replace('"id": "/"', '"id": "/atlas"'));
+    change(join(dir, 'headset/manifest.webmanifest'), (text) => text.replace('"scope": "/headset/"', '"scope": "/"'));
+    expect(checkAppFiles(dir)).toEqual([
+      'manifest.webmanifest: id is /atlas, not /',
+      'headset/manifest.webmanifest: scope is /, not /headset/',
+    ]);
+  });
+
+  it('notices a missing picture and a missing assetlinks.json', () => {
+    const dir = copy();
+    rmSync(join(dir, 'icons/icon-512.png'));
+    rmSync(join(dir, '.well-known'), { recursive: true });
+    expect(checkAppFiles(dir)).toEqual([
+      'manifest.webmanifest: /icons/icon-512.png does not exist',
+      'headset/manifest.webmanifest: /icons/icon-512.png does not exist',
+      '.well-known/assetlinks.json is missing',
+    ]);
+  });
+});
+
+describe('checkPages: what each built page brings with it', () => {
+  let dist: string | undefined;
+  const manifestLink = (path: string) => `<link rel="manifest" href="${path}" crossorigin="use-credentials" />`;
+  const pageOf = (script: string, manifest: string) =>
+    `${manifestLink(manifest)}<script type="module" crossorigin src="/assets/${script}"></script>`;
+
+  /** A build the way Vite lays it out: the main page loads the map or the headset view later, and the two views share code. */
+  const build = (files: Record<string, string> = {}) => {
+    dist = mkdtempSync(join(tmpdir(), 'atlas-pages-'));
+    const all: Record<string, string> = {
+      'index.html': pageOf('index-1.js', '/manifest.webmanifest'),
+      'headset/index.html': pageOf('headset-1.js', '/headset/manifest.webmanifest'),
+      'assets/index-1.js': 'import{a}from"./shared-1.js";a(()=>import("./mapApp-1.js"),()=>import("./XRAtlasApp-1.js"));',
+      'assets/mapApp-1.js': 'import{a}from"./index-1.js";new Cesium.Viewer(a);',
+      'assets/XRAtlasApp-1.js': 'import{a}from"./index-1.js";import"./globe-1.js";',
+      'assets/headset-1.js': 'import{a}from"./shared-1.js";import"./globe-1.js";',
+      'assets/globe-1.js': 'const tiles="cesium/Assets/Textures/";export{tiles as g};',
+      'assets/shared-1.js': 'export const a="/cesium/Cesium.js";',
+      ...files,
+    };
+    for (const [file, text] of Object.entries(all)) {
+      mkdirSync(join(dist, file, '..'), { recursive: true });
+      writeFileSync(join(dist, file), text);
+    }
+    return checkPages(dist);
+  };
+  afterEach(() => {
+    if (dist) rmSync(dist, { recursive: true, force: true });
+    dist = undefined;
+  });
+
+  it('passes a map that loads Cesium and a headset view that does not', () => {
+    expect(build()).toEqual([]);
+  });
+
+  it('notices Cesium in anything a headset loads, now or later, and in the page itself', () => {
+    expect(build({ 'assets/globe-1.js': 'export default Cesium.buildModuleUrl("x");' }))
+      .toEqual(['assets/globe-1.js uses Cesium, and a headset loads it']);
+    expect(build({ 'assets/globe-1.js': 'const later=()=>import("./street-1.js");', 'assets/street-1.js': 'Cesium.Math.toRadians(1)' }))
+      .toEqual(['assets/street-1.js uses Cesium, and a headset loads it']);
+    expect(build({ 'assets/shared-1.js': 'Cesium.Ion.defaultAccessToken="";' }))
+      .toEqual(['assets/shared-1.js uses Cesium, and a headset loads it']);
+    expect(build({ 'index.html': `<script src="/cesium/Cesium.js"></script>${pageOf('index-1.js', '/manifest.webmanifest')}` }))
+      .toEqual(['index.html loads Cesium before Atlas has chosen a view']);
+  });
+
+  it('notices a page that is missing, or whose manifest a sign-in would hide', () => {
+    expect(build({ 'headset/index.html': pageOf('headset-1.js', '/manifest.webmanifest') }))
+      .toEqual(['headset/index.html does not link /headset/manifest.webmanifest with crossorigin="use-credentials"']);
+    expect(build({ 'index.html': pageOf('index-1.js', '/manifest.webmanifest').replace(' crossorigin="use-credentials"', '') }))
+      .toEqual(['index.html does not link /manifest.webmanifest with crossorigin="use-credentials"']);
+    build();
+    rmSync(join(dist!, 'headset'), { recursive: true });
+    expect(checkPages(dist)).toEqual(['headset/index.html was not built', 'assets/: the script of a page or of the headset view is missing']);
+  });
+
+  it('notices the emulated headset, which is for development', () => {
+    expect(build({ 'assets/emulate-1.js': 'new Quest().installRuntime();' }))
+      .toEqual(['assets/emulate-1.js carries the headset emulator, which is for development']);
+  });
+});
+
 describe('assertPwa', () => {
   let tmp: string | undefined;
   afterEach(() => {
@@ -289,6 +428,6 @@ describe('vite.config.ts', () => {
     expect(config).toMatch(/import \{ assertPwa \} from '\.\/scripts\/check-pwa\.mjs'/);
     expect(config).toMatch(/apply: 'build'/);
     expect(config).toMatch(/closeBundle\(\) \{[^}]*assertPwa\(\{ publicDir, dist: outDir \}\)/);
-    expect(config).toMatch(/plugins: \[[^\]]*pwaCheck\(\)\]/);
+    expect(config).toMatch(/plugins: \[[^\]]*pwaCheck\(\),?\s*\]/);
   });
 });
