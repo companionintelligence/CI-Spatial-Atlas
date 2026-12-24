@@ -14,6 +14,11 @@ export function showRows({ detail }: MouseEvent, show: () => void, last: Element
   if (!detail) (last?.[side] as HTMLElement | null | undefined)?.focus();
 }
 
+// Whoever clicks goes on with the mouse, and would find the space bar pressing a button instead of playing.
+let mouse = false;
+/** Whether the mouse was used last, and neither the keyboard nor a finger. */
+export const byMouse = () => mouse;
+
 /**
  * Keeps the place of somebody who uses the keyboard or a screen reader. When what they were on leaves
  * the page, because a panel closed or a row was removed, the browser starts again at the top. This
@@ -23,16 +28,15 @@ export function showRows({ detail }: MouseEvent, show: () => void, last: Element
 export function keepKeyboardPlace(): () => void {
   /** Where the focus was, the latest last. */
   let been: HTMLElement[] = [];
-  // Whoever clicks goes on with the mouse, and would find the space bar pressing a button instead of playing.
-  let mouse = false;
   // Whoever taps looks at the spot under the finger, and must not be taken away from it.
   let touch = false;
-  const pointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; touch = event.pointerType === 'touch'; };
-  const key = () => {
-    touch = false;
-    // A shortcut pressed on the page itself still goes with the mouse.
-    if (document.activeElement !== document.body) mouse = false;
+  const pointer = (event: PointerEvent) => {
+    mouse = event.pointerType === 'mouse';
+    touch = event.pointerType === 'touch';
+    // The next key is for the map, and not for what had the focus before the click.
+    if (mouse) been = [];
   };
+  const key = () => { mouse = touch = false; };
   const focus = ({ target }: FocusEvent) => {
     if (target instanceof HTMLElement) been = [...been.filter((el) => el !== target && el.isConnected), target].slice(-30);
   };

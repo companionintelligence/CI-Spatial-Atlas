@@ -1,9 +1,12 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { byMouse } from '../src/ui/keyboardPlace.js';
 import { MapLayers } from '../src/ui/MapLayers.js';
 import type { SatelliteSource } from '../src/renderers/openMaps.js';
 import { all, mount } from './mount.js';
+
+vi.mock('../src/ui/keyboardPlace.js', { spy: true });
 
 function basemapPanel(source: SatelliteSource, sceneMode?: '3d' | '2d' | 'columbus'): string {
   const noop = () => {};
@@ -84,6 +87,10 @@ describe('the keyboard in the menu', () => {
     expect([onClose, opener.focus].map((f) => vi.mocked(f).mock.calls.length)).toEqual([1, 1]);
     press('Escape');
     expect([onClose, opener.focus].map((f) => vi.mocked(f).mock.calls.length)).toEqual([2, 2]);
+    // After a click the arrows and the space bar are for the map again.
+    vi.mocked(byMouse).mockReturnValueOnce(true);
+    button('Close map menu').props.onClick();
+    expect([onClose, opener.focus].map((f) => vi.mocked(f).mock.calls.length)).toEqual([3, 2]);
     unmount();
   });
 

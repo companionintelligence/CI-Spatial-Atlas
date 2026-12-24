@@ -152,9 +152,9 @@ afterEach(() => {
 describe('a key while a shape is being drawn', () => {
   /** What `document.querySelector` finds: an open panel, or nothing. */
   let panel: object | null;
-  const press = (key: string, target: unknown = null) => {
+  const press = (key: string, target: unknown = null, defaultPrevented = false) => {
     let kept = false;
-    fire(windowStub, 'keydown', { key, target, preventDefault() { kept = true; } });
+    fire(windowStub, 'keydown', { key, target, defaultPrevented, preventDefault() { kept = true; } });
     return kept;
   };
   class Element { constructor(readonly button: boolean) {} closest() { return this.button ? this : null; } }
@@ -173,8 +173,22 @@ describe('a key while a shape is being drawn', () => {
     expect(press('Escape')).toBe(false);
     expect(controller.getDraft().vertexCount).toBe(2);
     panel = null;
+    // The search box is gone from the page by the time this key gets here.
+    expect(press('Escape', null, true)).toBe(false);
+    expect(controller.getDraft().vertexCount).toBe(2);
     expect(press('Escape')).toBe(true);
     expect(controller.getDraft().vertexCount).toBe(0);
+  });
+
+  it('finishes the shape with Enter after a click on "Undo point", which has the focus since then', () => {
+    click(2, 0);
+    click(3, 0);
+    const undoPoint = new Element(true);
+    fire(windowStub, 'pointerdown', { target: undoPoint });
+    controller.undoVertex();
+    expect(press('Enter', new Element(true))).toBe(false);
+    expect(press('Enter', undoPoint)).toBe(true);
+    expect(controller.getItems()).toHaveLength(1);
   });
 
   it('leaves Enter to the button that has the focus', () => {

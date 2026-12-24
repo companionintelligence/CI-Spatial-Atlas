@@ -1,10 +1,11 @@
 import { civilTime, photoZone } from '../model/civilTime.js';
-import { clockFace, clockStamp, clockTarget, daysWithMemories, solarShift } from '../model/clockPicker.js';
+import { clockFace, clockStamp, clockTarget, dayOf, daysWithMemories, solarShift } from '../model/clockPicker.js';
 import { storyFraction, storyTimeAt } from '../model/storyClock.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PlayIcon, PauseIcon, PrevIcon, NextIcon, SunIcon, MoonIcon } from './icons.js';
 import { activeMemoryAt, solarLocal, type AtlasMemory, type AtlasModel } from '../model/atlasModel.js';
 import { canLocate } from '../story/resume.js';
+import { byMouse } from './keyboardPlace.js';
 import { usePressOutside } from './pressOutside.js';
 import { groupStops, nearestStop, rulerLabels, seekAt, stepTime, timeStops } from './timeScale.js';
 import './TimeMachine.css';
@@ -43,7 +44,11 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
   // A map of days has them all right in UTC, whichever place is open.
   const [offset] = useState(() => (stops.length > 0 && stops.every((m) => m.timeEstimated && m.day) ? 0 : timeZone ?? solarShift(lon)));
   const [shift, setShift] = useState(offset);
-  const [value, setValue] = useState(() => clockStamp(ms, offset));
+  const [typed, setTyped] = useState(() => clockStamp(ms, offset));
+  // The place that was chosen by its day. Its moment can be on another day on this clock, where another place stands.
+  const [chosen, setChosen] = useState<AtlasMemory>();
+  const value = chosen ? `${dayOf(chosen, shift)}T${clockStamp(chosen.timeMs, shift).split('T')[1]}` : typed;
+  const setValue = (stamp: string) => { setChosen(undefined); setTyped(stamp); };
   const date = value.split('T')[0] ?? '';
   const time = value.split('T')[1] ?? '';
   const days = useMemo(() => daysWithMemories(stops, shift), [stops, shift]);
@@ -52,7 +57,7 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
   const next = dates.find(day => day > date);
   const group = days.get(date) ?? [];
   // On the clock of the open place, the last day of the journey can begin after the journey has ended.
-  const destination = clockTarget(value, shift, start, stop) ?? group.find((m) => m.timeEstimated)?.timeMs ?? null;
+  const destination = chosen?.timeMs ?? clockTarget(value, shift, start, stop) ?? group.find((m) => m.timeEstimated)?.timeMs ?? null;
   const from = clockStamp(start, shift).slice(0, 10);
   const until = clockStamp(stop, shift).slice(0, 10);
   const closest = nearestStop(group, destination ?? ms);
@@ -65,8 +70,8 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
     if (el && row) el.scrollTop = Math.max(0, row.offsetTop - el.clientHeight / 2);
   }, [date, closest]);
   const chooseDay = (day?: string) => {
-    const entry = day && days.get(day)?.[0];
-    if (entry) setValue(day + 'T' + clockStamp(entry.timeMs, shift).split('T')[1]);
+    const entry = day ? days.get(day)?.[0] : undefined;
+    if (entry) setChosen(entry);
     else setValue((day || '') + 'T' + (time || '12:00'));
   };
   const zone = typeof shift === 'string' ? civilTime(destination ?? ms, shift).zoneLabel : shift ? 'solar' : 'UTC';
@@ -102,7 +107,7 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
       {offset !== 0 && <button className="jump-zone" onClick={() => {
         const newShift = shift ? 0 : offset;
         setShift(newShift);
-        setValue(clockStamp(destination ?? ms, newShift));
+        if (!chosen) setValue(clockStamp(destination ?? ms, newShift));
       }}>{shift ? (timeZone ?? 'Approx. solar time here') + ' · Switch to UTC' : 'Switch to ' + (timeZone ?? 'solar time here')}</button>}
       {stops.length > 0 && <div className="time-jump-stops">
         <div className="jump-days">
@@ -230,7 +235,7 @@ export function TimeMachine({
   const next = last && (selected ? last.id !== selected.id : last.timeMs > ms || noDates);
   const closePicker = () => {
     setJumpOpen(false);
-    opener.current?.focus({ preventScroll: true });
+    if (!byMouse()) opener.current?.focus({ preventScroll: true });
   };
   const jump = (instant: number, memory?: AtlasMemory) => {
     closePicker();

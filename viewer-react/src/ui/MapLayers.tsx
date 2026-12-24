@@ -17,6 +17,7 @@ import {
   type LayerFormat,
 } from '../layers/index.js';
 import { LAYER_CATALOG } from '../layers/catalog.js';
+import { byMouse } from './keyboardPlace.js';
 import { usePressOutside } from './pressOutside.js';
 import { safeHref } from './safeUrl.js';
 import '../layers/layers.css';
@@ -60,7 +61,7 @@ export function MapLayers({
   const [typed, setTyped] = useState(NO_LAYER_YET);
 
   const [manage, setManage] = useState(false);
-  const close = useCallback(() => { onClose(); popRef.current?.querySelector('button')?.focus(); }, [onClose]);
+  const close = useCallback(() => { onClose(); if (!byMouse()) popRef.current?.querySelector('button')?.focus(); }, [onClose]);
   // The pressed row goes away with its page, so the keyboard goes on from the button that leads back.
   const showOffline = (show: boolean) => {
     setManage(show);

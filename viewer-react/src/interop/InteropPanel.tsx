@@ -12,7 +12,7 @@
  * nothing to do with reading a dropped file.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Story } from '@companion-atlas/story';
+import { storyEntities, type Story } from '@companion-atlas/story';
 import { INTEROP_ACCEPT } from './detectFormat.js';
 import { importFiles, type ImportedFile } from './importFile.js';
 import { downloadKml, downloadStoryJson } from './exportFile.js';
@@ -161,6 +161,8 @@ export function InteropPanel({
 
   const imported = files.filter((f) => !f.error);
   const failed = files.filter((f) => f.error);
+  // A journey, or a story written as scenes. Its KML would be a file without a single place.
+  const onlyScenes = !!story?.scenes.length && storyEntities(story).length === 0;
 
   return (
     <aside
@@ -287,10 +289,11 @@ export function InteropPanel({
         <h3>Take data out</h3>
         <p className="io-hint">
           {kept && 'This map is only on this device. Export it to share it or keep a copy. '}
-          KML for Google Earth; story JSON for the full Atlas story.
+          {onlyScenes ? 'This story is made of scenes, which KML can’t hold. Story JSON has all of it.'
+            : 'KML for Google Earth, without scenes; story JSON for the full Atlas story.'}
         </p>
         <div className="io-actions">
-          <button className="atlas-btn" disabled={!story} onClick={() => story && downloadKml(story)}>
+          <button className="atlas-btn" disabled={!story || onlyScenes} onClick={() => story && downloadKml(story)}>
             <DownloadIcon />Export KML
           </button>
           <button className="atlas-btn" disabled={!story} onClick={() => story && downloadStoryJson(story)}>

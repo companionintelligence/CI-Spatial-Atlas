@@ -354,8 +354,8 @@ export function Presenter({
   useEffect(() => {
     if (!open || count === 0) return;
     const onKey = (e: KeyboardEvent) => {
-      // The search box over the slides has closed itself already.
-      if (e.defaultPrevented || isTypingTarget(e.target as HTMLElement | null)) return;
+      // The search box lies over the slides, and its keys are its own. With this one it may have closed already.
+      if (e.defaultPrevented || (e.target as Element | null)?.closest?.('.atlas-cmdk') || isTypingTarget(e.target as HTMLElement | null)) return;
       // Space and Enter belong to a focused button first. Without this, hitting
       // Space on the focused "Contents" button steps the deck instead of
       // opening the list — the control appears not to work.

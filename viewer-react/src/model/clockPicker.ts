@@ -23,12 +23,15 @@ export function clockTarget(stamp: string, shift: Reference, start: number, end:
   return Math.min(end, Math.max(start, ms));
 }
 
+/** The day that a moment is listed under. Of a day without an hour, the clock of a place far away can show the day before or after. */
+export const dayOf = (stop: AtlasMemory, shift: Reference) =>
+  stop.timeEstimated && /^\d{4}-\d\d-\d\d$/.test(stop.day ?? '') ? stop.day! : clockStamp(stop.timeMs, shift).split('T')[0]!;
+
 export function daysWithMemories(stops: AtlasMemory[], shift: Reference) {
   const days = new Map<string, AtlasMemory[]>();
   for (const stop of stops) {
     if (!Number.isFinite(stop.timeMs)) continue;
-    // Of a day without an hour, the clock of a place far away can show the day before or after.
-    const label = stop.timeEstimated && /^\d{4}-\d\d-\d\d$/.test(stop.day ?? '') ? stop.day! : clockStamp(stop.timeMs, shift).split('T')[0]!;
+    const label = dayOf(stop, shift);
     const group = days.get(label);
     if (group) group.push(stop);
     else days.set(label, [stop]);

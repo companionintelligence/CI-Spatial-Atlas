@@ -104,7 +104,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Walks, routes and places whose file gives elevations lie on the map. In the mountains they hung high above it. Flights keep their height.
 - What you drew no longer appears twice when you open an export of your own map, play a journey or open a story that holds it.
 - A file that you open while a journey plays ends the journey and shows on the map, and so does an import from Companion Memory. Both seemed to do nothing.
-- An export made while a journey plays keeps the photos that are stored inside it.
+- An export made while a journey plays keeps the photos that are stored inside it. For a story made only of scenes, Atlas says that KML can't hold them, instead of saving an empty file.
 - Notes from two maps no longer replace each other when you bring one map into another, and two open windows of Atlas keep each other's notes, scenes and layers.
 - Two files no longer hide each other when their names are dates or in a script such as Japanese or Cyrillic, when they have the same name, or when their places carry the same ids.
 - A map that you exported with a saved view opens with all its places, not only that view. A view that you saved also has a place on the map and in VR.

@@ -82,6 +82,22 @@ it('leaves the space bar and the arrows to the map after a click that closed som
   expect(page.activeElement.name).toBe('open');
 });
 
+it('leaves them to the map also after a search that was opened by its key and closed with Escape', () => {
+  const [open, cross, field] = [new HTMLElement('open'), new HTMLElement('cross'), new HTMLElement('field', true)];
+  page.tell('pointerdown', { pointerType: 'mouse' });
+  open.focus();
+  page.tell('pointerdown', { pointerType: 'mouse' });
+  cross.focus();
+  leave(cross);
+  nextFrame();
+  page.tell('keydown');
+  field.focus();
+  page.tell('keydown');
+  leave(field);
+  nextFrame();
+  expect(page.activeElement).toBe(page.body);
+});
+
 it('does not scroll away from the finger that removed a row', () => {
   const [tab, more] = [new HTMLElement('tab'), new HTMLElement('show more')];
   for (const type of ['touch', 'keys']) {

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { InstallAtlas } from './InstallAtlas.js';
+import { byMouse } from './keyboardPlace.js';
 import { onPressOutside } from './pressOutside.js';
 import { commandKeys } from './shortcuts.js';
 import type { SceneModeName } from '../renderers/CesiumStoryViewer.js';
@@ -112,7 +113,7 @@ export function Rail({
       <nav aria-label="More tools">
         {items.map(({ label, Icon, onClick, active, badge }) =>
           <button type="button" key={label} aria-label={label} aria-pressed={active} onClick={() => {
-            if (menu.current) { menu.current.open = false; menu.current.querySelector('summary')?.focus(); }
+            if (menu.current) { menu.current.open = false; if (!byMouse()) menu.current.querySelector('summary')?.focus(); }
             onClick();
           }}>
             <Icon/>{label}{badge ? <b>{badge}</b> : null}

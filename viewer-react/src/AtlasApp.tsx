@@ -83,7 +83,7 @@ import { useFileDrop } from './interop/useFileDrop.js';
 import { onFileLaunched } from './interop/launchedFiles.js';
 import { rememberShortcuts, shortcutsEnabled } from './ui/shortcuts.js';
 import { watchCreditHeight } from './ui/creditHeight.js';
-import { FIELD, keepKeyboardPlace } from './ui/keyboardPlace.js';
+import { byMouse, FIELD, keepKeyboardPlace } from './ui/keyboardPlace.js';
 import { PHONE } from './ui/touch.js';
 import { useMediaQuery } from './ui/useMediaQuery.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
@@ -870,9 +870,10 @@ export function AtlasApp() {
   // A user-initiated jump: select + pause, so the camera settles on the memory
   // instead of the playback fly-through carrying on.
   const inspect = useCallback((m: AtlasMemory) => { select(m); pause(); }, [select, pause]);
-  /** The list closes and takes the pressed row with it, so the keyboard goes on in the card. */
+  /** The list closes and takes the pressed row with it, so the keyboard goes on in the card. After a click it goes on with the map. */
   const inspectFromList = useCallback((m: AtlasMemory) => {
     inspect(m);
+    if (byMouse()) return;
     requestAnimationFrame(() => {
       for (const part of document.querySelectorAll<HTMLElement>('.atlas-insp-peek, .memory-scroll')) part.focus({ preventScroll: true });
     });
@@ -1671,7 +1672,7 @@ export function AtlasApp() {
   }, [draw, closeDrawer]);
   const closeShare = useCallback(() => {
     setShareOpen(false);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('.atlas-more summary')?.focus());
+    if (!byMouse()) requestAnimationFrame(() => document.querySelector<HTMLElement>('.atlas-more summary')?.focus());
   }, []);
 
   // A "Saved" banner must not outlive the thing it described: editing the draft

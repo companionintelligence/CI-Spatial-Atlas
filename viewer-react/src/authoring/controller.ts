@@ -90,7 +90,7 @@ import {
  *   - the `ScreenSpaceEventHandler` (a leaked one survives a React remount and
  *     silently double-handles every click — two vertices per click, and no
  *     error anywhere to explain it),
- *   - the window `keydown` / `pointerup` / `pointercancel` listeners,
+ *   - the window `keydown` / `pointerdown` / `pointerup` / `pointercancel` listeners,
  *   - the `CustomDataSource` and every entity in it,
  *   - the viewer's own `LEFT_DOUBLE_CLICK` action, restored to the function
  *     Cesium installed,
@@ -943,6 +943,12 @@ export function createAuthoringController(
   /** What Enter presses. */
   const PRESSABLE = 'button, a[href], summary, select, [role="button"]';
 
+  /** The button or link that was clicked last. */
+  let clicked: Element | null = null;
+  const onAnyPointerDown = (event: PointerEvent): void => {
+    clicked = event.target instanceof Element ? event.target.closest(PRESSABLE) : null;
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
     // `inert()` is the "only while the authoring surface is armed" gate: a
     // disarmed controller must not eat the app's Ctrl+Z, and `typingInFormField`
@@ -964,7 +970,7 @@ export function createAuthoringController(
 
     if (event.key === 'Escape') {
       // What is open closes first. The points of a shape do not come back.
-      if (document.querySelector(OPEN_PANELS)) return;
+      if (event.defaultPrevented || document.querySelector(OPEN_PANELS)) return;
       if (isDrawingMode(draft.mode) && draft.vertices.length > 0) {
         draft = cancelDraft(draft);
         lastVertexWindow = null;
@@ -986,7 +992,10 @@ export function createAuthoringController(
     }
 
     if (event.key === 'Enter') {
-      if (!isDrawingMode(draft.mode) || (event.target instanceof Element && event.target.closest(PRESSABLE))) return;
+      if (!isDrawingMode(draft.mode)) return;
+      // A click on "Undo point" or on a color leaves the focus there, and Enter still means the shape.
+      const on = event.target instanceof Element ? event.target.closest(PRESSABLE) : null;
+      if (on && on !== clicked) return;
       event.preventDefault();
       commit();
       return;
@@ -1011,6 +1020,7 @@ export function createAuthoringController(
   };
 
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('pointerdown', onAnyPointerDown, true);
 
   // -------------------------------------------------------------------------
   // Public surface
@@ -1299,6 +1309,7 @@ export function createAuthoringController(
       if (destroyed) return;
       destroyed = true;
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onAnyPointerDown, true);
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
       // `handler.destroy()` removes its own canvas listeners. Calling it on an

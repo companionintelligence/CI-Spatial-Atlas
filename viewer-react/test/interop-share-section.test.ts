@@ -49,6 +49,22 @@ describe('a story that can be embedded', () => {
   });
 });
 
+describe('the KML export', () => {
+  const story = (parts: object) => ({ schema: 'companion.atlas/story@1', id: 's', title: 'Days', scenes: [], items: [], ...parts }) as never;
+  const scenes = [{ id: 'a', title: 'Arrival', camera: { location: { lat: 43.2, lon: 5.4 } } }];
+  const place = { id: 'p', type: 'marker', title: 'Harbor', position: { lat: 43.2, lon: 5.4 } };
+  const off = /<button class="atlas-btn" disabled="">(?:(?!<\/button>).)*Export KML/;
+
+  it('is not offered for a story that has only scenes, and says why', () => {
+    const html = panel({ story: story({ scenes }) });
+    expect(html).toMatch(off);
+    expect(html).toContain('made of scenes, which KML can’t hold');
+    const mixed = panel({ story: story({ scenes, items: [place] }) });
+    expect(mixed).not.toMatch(off);
+    expect(mixed).toContain('KML for Google Earth, without scenes');
+  });
+});
+
 describe('a memory-backed story, which cannot be embedded', () => {
   it('does not offer an iframe it will refuse to produce', () => {
     const html = panel({ memory: CONNECTED });
