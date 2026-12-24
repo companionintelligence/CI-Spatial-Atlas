@@ -7,6 +7,19 @@ git tag `vX.Y.Z` (`v0.1.0` and `v0.1.1` predate this policy) and sets the same
 version in every `package.json`, in `viewer-react/desktop` and in
 `viewer-react/mobile/ios/version.xcconfig`.
 
+## Unreleased
+
+### Added
+- A physically based sky on the desktop and mobile globe: scattering through real air from orbit to street level, volumetric clouds, sun glint on open water and city lights on the night side.
+- Clouds, haze, fog, rain, snow and lightning in the map view follow the weather report for a visit. Rain and snow are drawn with WebGPU where the browser has it, and more simply elsewhere. Reduced motion turns off lightning.
+- City lights, ocean glint, and shaded clouds that cast shadows on the WebXR globe.
+
+### Changed
+- The map redraws 8 times a second while nothing moves, or 30 times a second while weather drifts, instead of at the display's full rate. Any input or camera move restores the full rate at once.
+- If a moving view runs slowly, Atlas lowers cloud detail first and resolution second.
+- The atmosphere switch is now **Realistic sky and clouds** and appears in every browser. Where the new sky cannot run, Atlas keeps the previous one.
+- Hiding pins behind the horizon and placing scrapbook cards take less work per frame.
+
 ## 0.3.4 — 2026-12-23
 
 ### Changed
