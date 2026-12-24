@@ -18,7 +18,7 @@ import { drawnByTools, filePlaces, isFilePlace, isHidden, withoutDrawn } from '.
 import { isPin } from './renderers/filePins.js';
 import { northUp, tiltView } from './renderers/turnView.js';
 import { CesiumStoryViewer, type GlobeStatus, type SceneModeName } from './renderers/CesiumStoryViewer.js';
-import { fitAllCamera } from './renderers/fitAllCamera.js';
+import { fitAllCamera, type WholeMap } from './renderers/fitAllCamera.js';
 import { clockMs } from './model/cesiumClock.js';
 import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
 import { Rail, TopBar } from './ui/Shell.js';
@@ -957,10 +957,15 @@ export function AtlasApp() {
   // "Fit all places": frame the camera on every located memory at once.
   /** What they have drawn, for framing. `draw` itself is created further down. */
   const drawn = useRef<Item[]>([]);
-  const wholeMap = useCallback((): Cesium.Cartesian3[] => {
+  /** The stop on the time bar: the side that a globe shows of places all around it. */
+  const here = useRef(currentPlace); here.current = currentPlace;
+  const wholeMap = useCallback((): WholeMap => {
     const points = story ? framePoints(drawn.current.length ? mergeAuthoredItems(story, drawn.current) : story) : [];
+    const on = (p: { lat: number; lon: number }) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat);
     // An empty map is the whole globe.
-    return (points.length ? points : WHOLE_GLOBE).map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat));
+    if (!points.length) return { places: WHOLE_GLOBE.map(on) };
+    const { lat, lon } = here.current ?? {};
+    return { places: points.map(on), here: on(lat != null && lon != null ? { lat, lon } : points[0]!) };
   }, [story]);
   const frameAll = useCallback(() => {
     if (!story || !noMap && (!viewer || viewer.isDestroyed())) return;
@@ -978,7 +983,9 @@ export function AtlasApp() {
     setFraming({});
   }, [viewer, noMap, story, pause]);
   useEffect(() => {
-    if (framing && viewer) fitAllCamera(viewer, framing.points ?? wholeMap(), reduceMotion);
+    if (!framing || !viewer) return;
+    const { points: places } = framing;
+    fitAllCamera(viewer, places ? { places, here: places[0] } : wholeMap(), reduceMotion);
     // Once for each request, not again when the map or a setting changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [framing]);

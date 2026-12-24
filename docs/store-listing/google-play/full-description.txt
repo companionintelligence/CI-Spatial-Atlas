@@ -5,6 +5,7 @@ It opens with a made-up trip around the world: 300 stops in 20 chapters, with ph
 WHAT YOU CAN DO
 - Play a journey forwards or backwards, change the speed, or jump to a date.
 - View the globe in 3D, tilt it, or switch to a flat map.
+- See day and night cross the Earth, with clouds and city lights.
 - Make a map of your own with notes, pins and outlines.
 - Open KML, KMZ, GPX, GeoJSON and Atlas story files. Export to KML or an Atlas story.
 - Write scenes and present them as a guided journey.

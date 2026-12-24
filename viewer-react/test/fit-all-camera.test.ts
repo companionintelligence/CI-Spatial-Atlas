@@ -6,6 +6,8 @@ import type { Box } from '../src/ui/cardPlace.js';
 const { SCENE2D, SCENE3D, COLUMBUS_VIEW, MORPHING } = Cesium.SceneMode;
 const at = (lon: number, lat: number) => Cesium.Cartesian3.fromDegrees(lon, lat);
 const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom });
+const fit = (viewer: Cesium.Viewer, places: Cesium.Cartesian3[], still: boolean, over?: readonly Box[], here?: Cesium.Cartesian3) =>
+  fitAllCamera(viewer, { places, here }, still, over);
 
 /** Cesium's own camera, in a window of this size without a map in it. */
 function windowOf(mode: Cesium.SceneMode, width = 450, height = 800) {
@@ -86,7 +88,7 @@ describe('fit all places', () => {
 
   it.each(views)('shows a route $route in $name on $screen, with no place under a bar', ({ mode, places, width, height, over }) => {
     const map = windowOf(mode, width, height);
-    fitAllCamera(map.viewer, places, true, over);
+    fit(map.viewer, places, true, over);
     const pixels = places.map((place) => pixel(map, place));
     for (const [x, y] of pixels) {
       expect(x).toBeGreaterThan(30);
@@ -108,7 +110,7 @@ describe('fit all places', () => {
     const title = { ...screens['a laptop'], over: [...screens['a laptop'].over, box(38, 405, 403, 656)] };
     for (const { width, height, over } of [title, ...Object.values(screens)]) {
       const map = windowOf(mode, width, height);
-      fitAllCamera(map.viewer, [...places], true, over);
+      fit(map.viewer, [...places], true, over);
       for (const [x, y] of places.map((place) => pixel(map, place))) {
         expect(x > 0 && x < width && y > 0 && y < height, `${x}, ${y}`).toBe(true);
       }
@@ -117,7 +119,7 @@ describe('fit all places', () => {
 
   it('looks north, straight down on an upright screen and at an angle on a wide one', () => {
     const upright = windowOf(SCENE3D, 411, 731), wide = windowOf(SCENE3D, 1280, 800);
-    for (const { viewer } of [upright, wide]) fitAllCamera(viewer, routes.southward, true, []);
+    for (const { viewer } of [upright, wide]) fit(viewer, routes.southward, true, []);
     expect(upright.camera.pitch).toBeCloseTo(-Math.PI / 2, 4);
     const up = Cesium.Cartesian3.normalize(
       Cesium.BoundingSphere.fromPoints(routes.southward).center, new Cesium.Cartesian3());
@@ -136,7 +138,7 @@ describe('fit all places', () => {
     ];
     for (const { width, height, over } of windows) for (const places of [[reykjavik, tokyo], [anchorage, london], [anchorage, rome]]) {
       const map = windowOf(SCENE3D, width, height);
-      fitAllCamera(map.viewer, places, true, over);
+      fit(map.viewer, places, true, over);
       for (const place of places) {
         expect(Cesium.Cartesian3.dot(place, map.camera.positionWC)).toBeGreaterThan(Cesium.Cartesian3.magnitudeSquared(place));
         const [x, y] = pixel(map, place);
@@ -146,10 +148,41 @@ describe('fit all places', () => {
     }
   });
 
+  describe('around the Earth, which has no side that shows all of them', () => {
+    const cities = {
+      'San Francisco': at(-122.4, 37.8), 'New York': at(-74, 40.7), Reykjavik: at(-21.9, 64.1), Lisbon: at(-9.1, 38.7), Cairo: at(31.2, 30),
+      Mumbai: at(72.8, 19.1), Singapore: at(103.8, 1.4), Tokyo: at(139.7, 35.7), Sydney: at(151.2, -33.9), Auckland: at(174.8, -36.8),
+    };
+    const places = Object.values(cities);
+    /** The cities on the side that the camera sees, without its last ten degrees. */
+    const seen = ({ camera }: ReturnType<typeof windowOf>) => {
+      const eye = Cesium.Cartesian3.normalize(camera.positionWC, new Cesium.Cartesian3());
+      return Object.entries(cities).filter(([, place]) => Cesium.Cartesian3.angleBetween(eye, place) < Cesium.Math.toRadians(58)).map(([name]) => name);
+    };
+
+    it('faces the stop on the time bar, and as many others with it as it can', () => {
+      const map = windowOf(SCENE3D, 1280, 800);
+      fit(map.viewer, places, true, [], cities['San Francisco']);
+      expect(seen(map)).toEqual(['San Francisco', 'New York', 'Reykjavik', 'Lisbon']);
+      fit(map.viewer, places, true, [], cities.Sydney);
+      expect(seen(map)).toEqual(['Singapore', 'Tokyo', 'Sydney', 'Auckland']);
+      // North is up, and neither pole in the middle.
+      expect(Math.abs(Cesium.Math.toDegrees(map.camera.positionCartographic.latitude))).toBeLessThan(31);
+      expect(map.camera.upWC.z).toBeGreaterThan(0.8);
+    });
+
+    it('counts a town with a hundred photos once', () => {
+      const map = windowOf(SCENE3D, 411, 731);
+      const home = Array.from({ length: 100 }, (_, i) => at(-157.8 + i / 1000, 21.3));
+      fit(map.viewer, [...home, ...places], true, [], cities['San Francisco']);
+      expect(seen(map)).toContain('Lisbon');
+    });
+  });
+
   it('stays near a single place and a short walk, as far as the map has to be from a wide screen', () => {
     const range = (points: Cesium.Cartesian3[], width = 450) => {
       const map = windowOf(SCENE3D, width, 800);
-      fitAllCamera(map.viewer, points, true, []);
+      fit(map.viewer, points, true, []);
       const middle = Cesium.BoundingSphere.fromPoints(points).center;
       return Cesium.Cartesian3.distance(map.camera.positionWC, middle);
     };
@@ -162,7 +195,7 @@ describe('fit all places', () => {
 
   it('opens a usable flat map around one located moment', () => {
     const map = windowOf(SCENE2D);
-    fitAllCamera(map.viewer, [world[1]!], true, []);
+    fit(map.viewer, [world[1]!], true, []);
     // About 14 km from side to side, not a whole region.
     expect((map.camera.frustum as Cesium.OrthographicOffCenterFrustum).right! * 2).toBeCloseTo(14_400, -2);
     expect(pixel(map, world[1]!)).toEqual([expect.closeTo(225, 0), expect.closeTo(400, 0)]);
@@ -171,14 +204,14 @@ describe('fit all places', () => {
   it('takes the more central of two rooms that are as good, for a single place', () => {
     const { width, height, over } = screens['a phone'];
     const map = windowOf(SCENE3D, width, height);
-    fitAllCamera(map.viewer, [world[1]!], true, over);
+    fit(map.viewer, [world[1]!], true, over);
     expect(pixel(map, world[1]!)[0]).toBeCloseTo(width / 2, 0);
   });
 
   it('shows the whole flat map at the most, with its middle in a tall window', () => {
     const tall = windowOf(SCENE2D, 411, 731), wide = windowOf(SCENE2D, 1600, 900);
     const { width, height, over } = screens['a phone'];
-    for (const map of [tall, wide]) fitAllCamera(map.viewer, [at(-170, 60), at(0, 10), at(170, -40)], true, []);
+    for (const map of [tall, wide]) fit(map.viewer, [at(-170, 60), at(0, 10), at(170, -40)], true, []);
     const edge = Math.PI * Cesium.Ellipsoid.WGS84.maximumRadius;
     for (const { camera } of [tall, wide]) {
       expect((camera.frustum as Cesium.OrthographicOffCenterFrustum).right!).toBeLessThanOrEqual(edge * 1.0001);
@@ -187,13 +220,13 @@ describe('fit all places', () => {
     expect(pixel(tall, at(0, 0))[1]).toBeCloseTo(731 / 2, 0);
     // The places come first.
     const phone = windowOf(SCENE2D, width, height);
-    fitAllCamera(phone.viewer, world, true, over);
+    fit(phone.viewer, world, true, over);
     for (const place of world) expect(pixel(phone, place)[1]).toBeLessThan(416);
   });
 
   it('uses the whole window where the bars leave no room', () => {
     const map = windowOf(SCENE3D, 300, 200);
-    fitAllCamera(map.viewer, routes.southward, true, [box(0, 40, 300, 160)]);
+    fit(map.viewer, routes.southward, true, [box(0, 40, 300, 160)]);
     for (const place of routes.southward) {
       const [x, y] = pixel(map, place);
       expect(x > 0 && x < 300 && y > 0 && y < 200).toBe(true);
@@ -205,9 +238,9 @@ describe('fit all places', () => {
       for (const places of [routes.southward, world]) {
         const { viewer, scene, flyTo, cancelFlight } = windowOf(mode);
         flyTo.mockImplementation(() => {});
-        fitAllCamera(viewer, places, false, []);
+        fit(viewer, places, false, []);
         expect(flyTo.mock.lastCall?.[0].duration).toBe(1.6);
-        fitAllCamera(viewer, places, true, []);
+        fit(viewer, places, true, []);
         expect(flyTo.mock.lastCall?.[0].duration).toBe(0);
         expect(cancelFlight).toHaveBeenCalledTimes(2);
         expect(scene.requestRender).toHaveBeenCalledTimes(2);
@@ -219,7 +252,7 @@ describe('fit all places', () => {
     const { viewer, scene, flyTo } = windowOf(SCENE3D);
     scene.mode = MORPHING;
     flyTo.mockImplementation(() => {});
-    fitAllCamera(viewer, world, false, []);
+    fit(viewer, world, false, []);
     expect(scene.completeMorph).toHaveBeenCalledOnce();
     expect(flyTo).toHaveBeenCalledOnce();
     // Straight down, as a flat map is seen.
@@ -228,15 +261,15 @@ describe('fit all places', () => {
 
   it('leaves the camera alone without places, and after the map is gone', () => {
     const { viewer, flyTo } = windowOf(SCENE3D);
-    fitAllCamera(viewer, [], true);
-    fitAllCamera({ ...viewer, isDestroyed: () => true } as unknown as Cesium.Viewer, world, true);
+    fit(viewer, [], true);
+    fit({ ...viewer, isDestroyed: () => true } as unknown as Cesium.Viewer, world, true);
     expect(flyTo).not.toHaveBeenCalled();
   });
 
   it.each([[1440, 900, 0.72], [390, 844, 0.84]])(
     'frames the Earth disc with room for playback at %i × %i', (width, height, fraction) => {
       const { viewer, camera } = windowOf(SCENE3D, width, height);
-      fitAllCamera(viewer, world, true, []);
+      fit(viewer, world, true, []);
       const eye = camera.positionWC;
       const angle = Math.asin(Cesium.Ellipsoid.WGS84.maximumRadius / Cesium.Cartesian3.magnitude(eye));
       const diameter = height * Math.tan(angle) / Math.tan((camera.frustum as Cesium.PerspectiveFrustum).fovy! / 2);
@@ -262,7 +295,7 @@ describe('bars that grow after a fit', () => {
     const app = { style: { getPropertyValue: (name: string) => heights[name] ?? '' }, querySelectorAll: () => [] };
     const { viewer, scene } = windowOf(SCENE3D);
     Object.assign(scene.canvas, { closest: () => app });
-    const higher = vi.fn(() => fitAllCamera(viewer, routes.southward, true));
+    const higher = vi.fn(() => fit(viewer, routes.southward, true));
     const credit = (pixels: number) => { heights['--atlas-credit-height'] = `${pixels}px`; changed(); };
 
     const stop = watchBars(viewer, higher);
@@ -270,7 +303,7 @@ describe('bars that grow after a fit', () => {
     // Nothing was fitted yet.
     expect(higher).not.toHaveBeenCalled();
     credit(26);
-    fitAllCamera(viewer, routes.southward, true);
+    fit(viewer, routes.southward, true);
     credit(48);
     expect(higher).toHaveBeenCalledTimes(1);
     for (const pixels of [26, 48, 26, 48]) credit(pixels);

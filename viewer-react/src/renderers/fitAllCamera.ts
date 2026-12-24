@@ -135,14 +135,47 @@ function overFlatMap(
   };
 }
 
+/** What a whole globe shows of a place: all of it up to 45 degrees from the middle, and nothing at its edge. */
+const IN_SIGHT = Math.cos(Cesium.Math.toRadians(45)), AT_EDGE = Math.cos(Cesium.Math.toRadians(65));
+
+/**
+ * The side of the globe that has `here` well in sight, and with it as many of the other places as can be. North is
+ * up and the equator never far, as people know a globe. The middle of all places can be an empty ocean at night.
+ */
+function bestSide(positions: readonly Cesium.Cartesian3[], here: Cesium.Cartesian3): Cesium.Cartesian3 {
+  const { dot, normalize } = Cesium.Cartesian3;
+  // Places close together count once. A hundred photos of one town must not hide ten other towns.
+  const areas = new Map<string, Cesium.Cartesian3>();
+  for (const position of positions) {
+    const { x, y, z } = normalize(position, new Cesium.Cartesian3());
+    areas.set([x, y, z].map((side) => Math.round(side * 16)).join(), new Cesium.Cartesian3(x, y, z));
+  }
+  const stop = normalize(here, new Cesium.Cartesian3());
+  let best = stop, most = -Infinity;
+  for (let lat = -30; lat <= 30; lat += 10) {
+    for (let turn = -50; turn <= 50; turn += 5) {
+      const up = Cesium.Math.toRadians(lat), east = Math.atan2(stop.y, stop.x) + Cesium.Math.toRadians(turn);
+      const way = new Cesium.Cartesian3(Math.cos(up) * Math.cos(east), Math.cos(up) * Math.sin(east), Math.sin(up));
+      const shown = (place: Cesium.Cartesian3) => Cesium.Math.clamp((dot(way, place) - AT_EDGE) / (IN_SIGHT - AT_EDGE), 0, 1);
+      // Where a turn shows nothing more, `here` stays in the middle.
+      let sum = 1000 * shown(stop) - Math.abs(turn) / 100;
+      for (const area of areas.values()) sum += shown(area);
+      if (sum > most) [best, most] = [way, sum];
+    }
+  }
+  return best;
+}
+
 /** A whole side of the globe, for places all over the world. */
 function overWorld(
   { camera, scene }: Cesium.Viewer, positions: readonly Cesium.Cartesian3[], sphere: Cesium.BoundingSphere,
+  here: Cesium.Cartesian3 | undefined,
 ): Flight {
   const radius = scene.globe.ellipsoid.maximumRadius;
   // For a nearly symmetric round-the-world trip the sphere centre can be
   // at Earth's origin, which has no longitude. Use the first stop then.
-  const target = Cesium.Cartesian3.magnitude(sphere.center) < radius * 0.01 ? positions[0]! : sphere.center;
+  const target = here ? bestSide(positions, here)
+    : Cesium.Cartesian3.magnitude(sphere.center) < radius * 0.01 ? positions[0]! : sphere.center;
   const normal = Cesium.Cartesian3.normalize(target, new Cesium.Cartesian3());
   const { fovy, aspectRatio } = lens(camera, scene.canvas);
   return {
@@ -205,11 +238,14 @@ function overRegion(
   }
 }
 
+/** What a fit shows, and which side a globe faces when the places lie all around it. */
+export interface WholeMap { places: Cesium.Cartesian3[]; here?: Cesium.Cartesian3 }
+
 /** Fit the same located story in each projection, between the bars and beside the title. A 3D bounding
  * sphere is a poor 2D camera destination: Cesium interprets its offset in Earth-fixed coordinates,
  * leaving a planar map skewed or partly outside the viewport. */
 export function fitAllCamera(
-  viewer: Cesium.Viewer, positions: Cesium.Cartesian3[], reduceMotion: boolean, over?: readonly Box[],
+  viewer: Cesium.Viewer, { places: positions, here }: WholeMap, reduceMotion: boolean, over?: readonly Box[],
 ): void {
   if (positions.length === 0 || viewer.isDestroyed()) return;
   // On first mount Cesium may still have the aspect of its zero-sized host.
@@ -229,7 +265,7 @@ export function fitAllCamera(
   else {
     const sphere = Cesium.BoundingSphere.fromPoints(positions);
     flight = sphere.radius >= scene.globe.ellipsoid.maximumRadius * 0.65
-      ? overWorld(viewer, positions, sphere)
+      ? overWorld(viewer, positions, sphere, here)
       : overRegion(viewer, positions, sphere.center, boxes);
   }
   void camera.flyTo({ ...flight, duration: reduceMotion ? 0 : 1.6 });

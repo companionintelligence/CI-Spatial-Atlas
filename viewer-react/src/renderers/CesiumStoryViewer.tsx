@@ -23,7 +23,7 @@ import { skyQuality } from './sky/model.js';
 import { governFrames } from './frameGovernor.js';
 import { createTerrain, watchTerrainFailure } from './terrain.js';
 import { watchImageryHealth } from './imageryHealth.js';
-import { fitAllCamera, watchBars } from './fitAllCamera.js';
+import { fitAllCamera, watchBars, type WholeMap } from './fitAllCamera.js';
 import type { FilePlace } from '../story/filePlaces.js';
 import { recordedWays } from '../story/recordedWays.js';
 import { routeLines, wayThrough } from '../story/routeLines.js';
@@ -372,7 +372,7 @@ export function CesiumStoryViewer({
   buildings?: boolean;
   /** While the whole map is in view: what has to fit on the screen. Asked again when the screen changes
    *  its shape or the map its projection. Null leaves the camera where the reader put it. */
-  overview?: (() => Cesium.Cartesian3[]) | null;
+  overview?: (() => WholeMap) | null;
   /** What came from a file or a linked story and is no memory. Pins and notes are drawn from here; the
    *  lines, areas and tracks among them are in `story` and can be pressed as well. */
   filePlaces?: readonly FilePlace[];

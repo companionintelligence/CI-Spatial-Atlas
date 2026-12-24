@@ -1,4 +1,4 @@
-The sample journey on a turning globe, with photo cards for Paris, Tokyo and San Francisco.
+The sample journey on a globe by day, with clouds and photo cards for San Francisco and Paris.
 A memory in Sydney beside its place on the map: a photo of the Harbour Bridge, the date, the weather that day and a short note.
 A guided journey at its stop in Giza, with a photo of the Sphinx and a few words over the satellite map.
 A recorded walk along the coast of San Francisco, opened from a GPX file on a map that stays on the device.
