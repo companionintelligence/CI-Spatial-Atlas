@@ -103,7 +103,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Maps with many routes and trails, or with a detailed coast, take far less memory.
 
 #### Map files and exports
-- A recorded walk, ride or flight shows its whole way as soon as its file is open, and in full color the part already traveled. It opened as a single dot. No straight dashed line runs beside it between stops that it passed.
+- A recorded walk, ride or flight shows its whole way as soon as its file is open, and in full color the part already traveled. It opened as a single dot. No straight dashed line runs beside it between stops that it passed, also when it was paused on the way.
 - Walks, routes and places whose file gives elevations lie on the map. In the mountains they hung high above it. Flights keep their height.
 - What you drew no longer appears twice when you open an export of your own map, play a journey or open a story that holds it.
 - A file that you open while a journey plays ends the journey and shows on the map, and so does an import from Companion Memory. Both seemed to do nothing.

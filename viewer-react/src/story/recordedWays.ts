@@ -5,10 +5,23 @@ import { haversineMetres, type LatLon } from '../location/logic.js';
 const NEAR = 1000;
 
 interface Stop extends LatLon { timeMs: number }
-interface Recording { path: readonly TrackSample[]; start: number; stop: number }
+interface Recording { path: TrackSample[]; start: number; stop: number }
 
 const recordingOf = (path: readonly TrackSample[]): Recording =>
-  ({ path, start: Date.parse(path[0]!.time), stop: Date.parse(path[path.length - 1]!.time) });
+  ({ path: [...path], start: Date.parse(path[0]!.time), stop: Date.parse(path[path.length - 1]!.time) });
+
+/** A pause splits a recording into tracks. One that begins where the last one ended goes on with it. */
+function joined(recordings: Recording[]): Recording[] {
+  const whole: Recording[] = [];
+  for (const next of recordings.sort((a, b) => a.start - b.start)) {
+    const last = whole[whole.length - 1];
+    if (last && last.stop <= next.start && haversineMetres(last.path[last.path.length - 1]!, next.path[0]!) <= NEAR) {
+      for (const sample of next.path) last.path.push(sample);
+      last.stop = next.stop;
+    } else whole.push(next);
+  }
+  return whole;
+}
 
 /** Where a recording was at a moment, or nothing outside its time. */
 function positionAt({ path, start: first, stop }: Recording, ms: number): LatLon | undefined {
@@ -32,8 +45,8 @@ function positionAt({ path, start: first, stop }: Recording, ms: number): LatLon
  * and a straight line beside it would be a wrong guess.
  */
 export function recordedWays(story: Pick<Story, 'items'> | null | undefined): (from: Stop, to: Stop) => boolean {
-  const recordings = (story?.items ?? []).flatMap((item) =>
-    (item.type === 'track' && item.path.length > 1 ? [recordingOf(item.path)] : []));
+  const recordings = joined((story?.items ?? []).flatMap((item) =>
+    (item.type === 'track' && item.path.length > 1 ? [recordingOf(item.path)] : [])));
   const passed = (recording: Recording, stop: Stop) => {
     const there = positionAt(recording, stop.timeMs);
     return !!there && haversineMetres(there, stop) <= NEAR;

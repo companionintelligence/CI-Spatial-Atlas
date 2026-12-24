@@ -36,10 +36,24 @@ describe('the way that a recording shows', () => {
 
   it('needs one recording for both stops, and holds over the date line', () => {
     const morning = track('morning', [[0, 179.9, -17], [10, -179.9, -17]]);
-    const evening = track('evening', [[60, -179.9, -17], [70, 179.9, -17]]);
+    const evening = track('evening', [[60, -179.7, -17], [70, 179.9, -17]]);
     const recorded = recordedWays(story(morning, evening));
     expect(recorded(stop('a', 0, 179.9, -17), stop('b', 5, 180, -17))).toBe(true);
-    expect(recorded(stop('b', 5, 180, -17), stop('c', 65, 180, -17))).toBe(false);
+    expect(recorded(stop('b', 5, 180, -17), stop('c', 65, -179.9, -17))).toBe(false);
+  });
+
+  it('goes on after a pause, in whatever order the parts are listed', () => {
+    const before = track('before', [[0, -122.5, 37.7], [30, -122.5, 37.75]]);
+    const after = track('after', [[90, -122.501, 37.75], [120, -122.45, 37.75]]);
+    const recorded = recordedWays(story(after, before));
+    const lunch = stop('lunch', 60, -122.502, 37.75);
+    const home = stop('home', 120, -122.45, 37.75);
+    expect(recorded(start, home)).toBe(true);
+    expect(recorded(start, lunch)).toBe(true);
+    expect(recorded(lunch, home)).toBe(true);
+    // Something else that was recorded at the same time does not go on with it.
+    const dog = track('dog', [[10, -122.5, 37.75], [40, -122.52, 37.75]]);
+    expect(recordedWays(story(before, dog))(start, stop('pond', 40, -122.52, 37.75))).toBe(false);
   });
 
   it('gets no straight line and no second dot beside it on the map', () => {
