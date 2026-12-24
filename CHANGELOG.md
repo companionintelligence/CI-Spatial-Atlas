@@ -160,7 +160,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - On a phone, your location and what Atlas says about it stay in sight. They could lie behind an open card or panel.
 - Drawing works on a phone: the panel is smaller, "Finish" stays in sight, and closing the panel keeps a pin, line or area that is complete.
 - Exports did nothing on iPhone, iPad, Android and the Mac.
-- Fields and buttons are large enough for a finger, and a phone on its side keeps its title and controls.
+- Fields and buttons are large enough for a finger, and a phone on its side keeps its title and controls. That includes older Android devices whose screen also takes a pen: Atlas took them for a computer with a mouse.
 - The scene editor and the "Add a note" tool work on a phone.
 - When Android ends the globe to free memory, Atlas opens it again instead of closing, with the file you opened in the meantime.
 - Nearby alerts come as one, which counts the memories around you and opens the nearest. Every memory used to send its own.

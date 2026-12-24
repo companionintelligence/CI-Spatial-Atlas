@@ -874,7 +874,7 @@
 /* ---- Touch ----------------------------------------------------------------
  * Last, so it wins over the panels' own compact sizes. iOS zooms the page in on
  * a field with text under 16px and leaves it there. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .atlas-app :is(input:not([type=range], [type=checkbox], [type=radio]), select, textarea) { font-size: 16px !important; }
   .atlas-app :is(.laym-eye, .laym-btn, .io-close, .io-remove, .io-link, .sc-close, .sc-mini, .sb-close, .lb-close, .dismiss-memory, .draw-action, .draw-unit, .draw-measure-mode-btn) {
     min-width: 44px; min-height: 44px;
@@ -893,6 +893,6 @@
   .atlas-app kbd { display: none; }
 }
 /* These links lie right below each other. A low window has no room for more. */
-@media (pointer: coarse) and (min-height: 640px) {
+@media (pointer: coarse) and (min-height: 640px), (hover: none) and (min-height: 640px) {
   .route-intro .browse-moments { min-height: 36px; }
 }

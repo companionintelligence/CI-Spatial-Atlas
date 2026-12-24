@@ -25,6 +25,7 @@ import type { PinAddress } from './pinAddress.js';
 import type { GeoPlace } from '../memory/geocode.js';
 import { PlaceSearchNotice } from '../ui/PlaceSearchNotice.js';
 import { commandKeys } from '../ui/shortcuts.js';
+import { byTouch } from '../ui/touch.js';
 import '../theme/authoring.css';
 
 /**
@@ -200,7 +201,7 @@ function AddressBox({
 }
 
 /** What a press on the globe is called on this device. */
-const press = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
+const press = byTouch() ? 'Tap' : 'Click';
 
 const MODE_LABEL: Record<AuthoringMode, string> = {
   idle: 'Select',

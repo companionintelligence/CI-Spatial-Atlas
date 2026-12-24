@@ -443,7 +443,7 @@
 }
 
 /* Coarse pointers need real tap targets — matching `atlas.css`'s own rule. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .draw-mode { position: relative; min-height: 44px; }
   /* The gaps between the tools count as well: without them a tool is 42px wide. */
   .draw-mode::after { content: ''; position: absolute; inset: -1px -2px; }

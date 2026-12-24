@@ -419,6 +419,6 @@
 
 /* Coarse pointers need real tap targets whatever the viewport, matching the
    `(pointer: coarse)` block in atlas.css. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .pr-step, .pr-exit, .pr-contents-btn, .pr-audio-btn { min-width: 40px; min-height: 40px; }
 }

@@ -84,6 +84,7 @@ import { onFileLaunched } from './interop/launchedFiles.js';
 import { rememberShortcuts, shortcutsEnabled } from './ui/shortcuts.js';
 import { watchCreditHeight } from './ui/creditHeight.js';
 import { FIELD, keepKeyboardPlace } from './ui/keyboardPlace.js';
+import { PHONE } from './ui/touch.js';
 import { useMediaQuery } from './ui/useMediaQuery.js';
 import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
 import { readItems } from './authoring/persist.js';
@@ -538,7 +539,7 @@ export function AtlasApp() {
     rememberShortcuts(!shortcuts);
     setShortcuts(!shortcuts);
   };
-  const phone = useMediaQuery('(pointer: coarse) and (max-width: 760px)');
+  const phone = useMediaQuery(PHONE);
 
   // The scrapbook always collects against the *base* story, so a draft survives
   // playing a journey built from it.

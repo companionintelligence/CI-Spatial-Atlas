@@ -4,6 +4,6 @@
   color: var(--muted-foreground);
   font: 500 12px/1.45 var(--font-sans);
 }
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .atlas-app .atlas-cmdk .browse-switch button { min-height: 44px; }
 }

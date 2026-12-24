@@ -2,6 +2,6 @@
 .lb-credit { display: block; width: fit-content; margin-top: 4px; color: var(--muted-foreground); font: 500 12px/1.45 var(--font-sans); text-underline-offset: .2em; }
 .lb-credit:is(:hover, :focus-visible) { color: var(--foreground); }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .lb-credit { margin-top: 0; padding-block: 13px; }
 }

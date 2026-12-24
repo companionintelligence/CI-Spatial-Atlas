@@ -6,6 +6,7 @@ import {
   type RendererChoice,
   type XRSupport,
 } from './rendererChoice.js';
+import { byTouch } from '../ui/touch.js';
 
 /** The part of `navigator.xr` this file uses. */
 export interface XRLike {
@@ -44,7 +45,7 @@ async function deviceFacts(): Promise<DeviceFacts> {
   return {
     userAgent,
     formFactors: hints?.formFactors,
-    touchFirst: globalThis.matchMedia?.('(pointer: coarse)').matches ?? false,
+    touchFirst: byTouch(),
   };
 }
 

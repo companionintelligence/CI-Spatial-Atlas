@@ -700,7 +700,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 }
 
 /* Coarse pointers need real tap targets regardless of width. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .atlas-rail-btn, .atlas-icon-btn, .tm-btn { min-width: 44px; min-height: 44px; }
   .tm-play { min-width: 44px; min-height: 44px; }
   /* A 12px dot is findable with a mouse and invisible under a fingertip. The

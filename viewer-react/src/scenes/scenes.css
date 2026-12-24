@@ -458,7 +458,7 @@
 
 /* Coarse pointers need real tap targets — matching `atlas.css`'s own rule and
    `authoring.css`'s. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .sc-action { min-height: 40px; }
   .sc-mini { width: 34px; height: 34px; }
   .sc-layout { min-height: 52px; }
