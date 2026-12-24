@@ -83,12 +83,14 @@ const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: Travel
 const NO_SELECTION: ReadonlySet<string> = new Set();
 
 export function ScrapbookDrawer({
-  open, entries, title, canSave, canConnect = true, canClear, saveState, undo,
+  open, loading = false, entries, title, canSave, canConnect = true, canClear, saveState, undo,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
   onClose, onTitle, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
 }: Partial<TravelEditorProps> & {
   open: boolean;
+  /** The files of a map that is kept on this device are on their way, and stops in them are not known yet. */
+  loading?: boolean;
   entries: AtlasMemory[];
   title: string;
   canSave: boolean;
@@ -135,7 +137,7 @@ export function ScrapbookDrawer({
     <aside className="atlas-sbdrawer" aria-label="Scrapbook">
       <header className="sb-head">
         <b>Scrapbook</b>
-        <span className="sb-count">{entries.length}</span>
+        {!loading && <span className="sb-count">{entries.length}</span>}
         <button className="sb-close" aria-label="Close scrapbook" onClick={onClose}>✕</button>
       </header>
 
@@ -147,7 +149,7 @@ export function ScrapbookDrawer({
         onChange={(e) => onTitle(e.target.value)}
       />}
 
-      {empty ? (
+      {loading ? <p className="sb-empty" role="status">Loading your files…</p> : empty ? (
         <p className="sb-empty">
           Select a moment on the globe, then use <b><SaveIcon /> Save</b> on its card to add it here.
           <button type="button" className="sb-browse" onClick={onClose}>Explore moments</button>
@@ -212,7 +214,7 @@ export function ScrapbookDrawer({
         text={undo.all ? 'The scrapbook was cleared.' : 'The memory was removed.'}
         label={undo.all ? 'Undo clearing the scrapbook' : 'Undo removing the memory'} />}
 
-      {(!nothingToSave || canClear) && <div className="sb-actions">
+      {!loading && (!nothingToSave || canClear) && <div className="sb-actions">
         {!nothingToSave && <>
         <button className="atlas-btn primary" disabled={journeyEmpty} onClick={onCurate} aria-label="Draft story" title="Add a draft title and narration on this device">
           <SparkIcon /><span className="sb-action-full">Draft story</span><span className="sb-action-short" aria-hidden="true">Draft</span>

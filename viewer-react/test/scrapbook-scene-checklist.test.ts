@@ -39,6 +39,14 @@ const render = (over: Record<string, unknown> = {}) =>
 const draftButton = (html: string): string =>
   html.match(/<button\b[^>]*aria-label="Draft story"[^>]*>/)?.[0] ?? '';
 
+it('waits for the files of a kept map, because stops can be in them', () => {
+  const html = render({ loading: true, entries: [], scenes: SCENES, canClear: true });
+  expect(html).toContain('Loading your files…');
+  // Not "nothing collected", and no download without those stops.
+  expect(html).not.toMatch(/Select a moment|sb-count|Download story|Save to Memory|aria-label="Clear"/);
+  expect(render({ entries: [], scenes: SCENES })).toMatch(/Select a moment[^]*Download story/);
+});
+
 describe('offering the deck as journey stops', () => {
   it('is absent when there are no authored scenes at all', () => {
     const html = render({ scenes: [] });

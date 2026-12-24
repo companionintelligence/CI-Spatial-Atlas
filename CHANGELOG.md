@@ -75,6 +75,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The view of all places of a trip around the world faces the stop on the time bar, and shows as many of the others as it can with it. It could face an empty ocean at night.
 - Seen at a slant, the land no longer falls into lighter and darker squares.
 - After a slow start, the globe gets its offline map as soon as that has loaded. It stayed without one until the next start.
+- A list or panel that somebody opens before the globe is there stays open. On a slow device it closed again once the globe came up, and a file chosen at that moment was lost.
 - **Fit all** keeps every place clear of the menu, the title, an open card, the bars and the header of an embedded map, in all three projections. The end of a route from north to south used to lie under the time bar, and on a phone the flat map of a journey around the world stood to one side. It also goes closer to a small map, which was never shown from less than 35 km.
 - Hundreds of memories in one town no longer melt into a black spot. Pins that have no room come out as you go closer. In such a town the route leaves out the ways from stop to stop, and a way that you took often is drawn once. A scrapbook keeps every connection.
 - Clouds look like clouds. They were ellipses full of fine lines.

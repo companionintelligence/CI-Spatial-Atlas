@@ -59,6 +59,7 @@ describe('container SQLite store', () => {
       `const { DatabaseSync } = require('node:sqlite');
        const { parentPort, workerData } = require('node:worker_threads');
        const db = new DatabaseSync(workerData);
+       db.exec('PRAGMA busy_timeout = 5000'); // As the server itself does.
        db.exec('BEGIN IMMEDIATE');
        parentPort.postMessage('making it');
        setTimeout(() => { db.exec('COMMIT'); db.close(); }, 100);`,

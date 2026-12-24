@@ -80,6 +80,9 @@ export function mount(element: ReactElement, more?: More): { page: Node; unmount
   return { page, unmount: () => show(null) };
 }
 
+/** Clicks a button. As in a browser, React has drawn what comes of it when this returns. */
+export const click = (button: Node): void => { renderer.flushSync(() => { button.props.onClick({}); }); };
+
 /** Waits until React has drawn a change. On a busy computer one timer can come before it. */
 export async function settle(): Promise<void> {
   for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setTimeout(() => setImmediate(resolve)); });
