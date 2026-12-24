@@ -502,6 +502,7 @@ export function AtlasApp() {
   const [rooftop, setRooftop] = useState<RooftopStatus | null>(null);
   const [routeIntro, setRouteIntro] = useState<HTMLElement | null>(null);
   const [exploreButtons, setExploreButtons] = useState<HTMLElement | null>(null);
+  const [mapNotice, setMapNotice] = useState<HTMLElement | null>(null);
   const cancelRooftop = useRef<() => void>(() => {});
   const approach = rooftop?.phase === 'sampling' || rooftop?.phase === 'flying';
   useEffect(() => {
@@ -2231,7 +2232,7 @@ export function AtlasApp() {
             memory={viewContext === 'memory' ? currentPlace : null} searchedPlace={searchedPlace} />}
           {!presenting && chrome.scrapbook && showLabels && !focused && !searchedPlace && (
             <ScrapbookFrames memories={scrapbook} hoveredId={hoveredId} onSelect={inspect} viewer={viewer}
-              title={routeIntro} buttons={exploreButtons} />
+              title={routeIntro} buttons={exploreButtons} notice={mapNotice} />
           )}
         </div>
         {!presenting && chrome.topBar && !focused && !openDrawer && !journalOpen && !drawing &&
@@ -2267,7 +2268,7 @@ export function AtlasApp() {
         {rooftop && <div className="rooftop-status" role="status">{rooftop.message}
           {approach && <button onClick={stopMotion}>Cancel</button>}</div>}
         {!rooftop && (globeStatus === 'loading' || globeStatus === 'slow' || mapWarning) &&
-          <div className="atlas-load" role="status">
+          <div ref={setMapNotice} className="atlas-load" role="status">
             {mapWarning ?? (globeStatus === 'slow' ? 'Still loading imagery' : 'Preparing Earth…')}
             {(globeStatus === 'slow' || mapWarning) && <button onClick={() => {
               chooseMap(mapWarning ? DEFAULT_BASEMAP : 'natural');

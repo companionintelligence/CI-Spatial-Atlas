@@ -890,3 +890,7 @@
   /* Keys that a touch screen doesn't have. */
   .atlas-app kbd { display: none; }
 }
+/* These links lie right below each other. A low window has no room for more. */
+@media (pointer: coarse) and (min-height: 640px) {
+  .route-intro .browse-moments { min-height: 36px; }
+}

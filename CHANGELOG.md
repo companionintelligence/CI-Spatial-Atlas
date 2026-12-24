@@ -65,7 +65,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Hundreds of memories in one town no longer melt into a black spot. Pins that have no room come out as you go closer. In such a town the route leaves out the ways from stop to stop, and a way that you took often is drawn once. A scrapbook keeps every connection.
 - Clouds look like clouds. They were ellipses full of fine lines.
 - On the flat map with height, Fit all, "Point north" and "Tilt" keep the place that you look at. Changing the projection keeps the title and the photo cards, and shows the whole map again.
-- Photo cards on the globe no longer slip under the title of the journey or the map's buttons, and cards within one city say what each photo shows.
+- Photo cards on the globe no longer slip under the title of the journey, the map's buttons or the notice that the satellite picture is unavailable, and cards within one city say what each photo shows.
 - The North Pole no longer looks like a hole in the map.
 - "Earth today" was empty for every day after November 2, when the satellite behind it stopped sending pictures. It now uses the next one.
 - NASA's daily pictures, in "Earth today" and in the daily layer, show the day at the memory's own place. One stop in ten of the sample journey had the day before or after.

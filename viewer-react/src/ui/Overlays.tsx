@@ -64,7 +64,7 @@ export function PlaceChip({ memory, searchedPlace, overview = false }: {
  * Cesium and hide when the globe rotates them out of view, so what you see is
  * the data's geography rather than a fixed decorative arrangement.
  */
-export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, buttons }: {
+export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, buttons, notice }: {
   memories: AtlasMemory[];
   hoveredId?: string | null;
   onSelect: (m: AtlasMemory) => void;
@@ -73,6 +73,8 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
    *  map's bar: on a phone they float over the globe, above it. */
   title?: HTMLElement | null;
   buttons?: HTMLElement | null;
+  /** What Atlas says about the map, such as that the satellite picture is unavailable. */
+  notice?: HTMLElement | null;
 }) {
   const [placed, setPlaced] = useState<{ m: AtlasMemory; x: number; y: number; below: boolean }[]>([]);
   // `memories` is a fresh array on every render, so it must not be an effect
@@ -88,7 +90,7 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
 
     // Read when one of them or the globe changes size, or the bars below move, because measuring in
     // every frame costs a layout.
-    const parts = [title, buttons, buttons?.closest('.atlas-app')?.querySelector('.atlas-projection')].filter((part) => part != null);
+    const parts = [title, buttons, notice, buttons?.closest('.atlas-app')?.querySelector('.atlas-projection')].filter((part) => part != null);
     let boxes: Box[] = [];
     let floor: number | undefined;
     const measure = () => {
@@ -141,7 +143,7 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
     if (app) moved.observe(app, { attributes: true, attributeFilter: ['style'] });
     const remove = scene.postRender.addEventListener(project);
     return () => { remove(); measured.disconnect(); moved.disconnect(); };
-  }, [viewer, title, buttons]);
+  }, [viewer, title, buttons, notice]);
 
   if (!viewer) return null;
   return (
