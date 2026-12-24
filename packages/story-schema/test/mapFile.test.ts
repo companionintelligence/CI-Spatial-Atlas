@@ -72,6 +72,16 @@ describe('a date in a file', () => {
     }
   });
 
+  it('has an hour that the reader\'s own clocks skip in spring', () => {
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      expect(['3/10/2024 2:30 AM', '10-Mar-2024 02:30:00', '10.03.2024 2:30', 'March 10, 2024 2:30 AM'].map(dateIn))
+        .toEqual(Array.from({ length: 4 }, () => '2024-03-10T02:30:00'));
+    } finally {
+      delete process.env.TZ;
+    }
+  });
+
   it('has the hour that is written, wherever it is read', () => {
     for (const text of ['13.05.2024 10:30', '5/13/2024 10:30 AM', '2024/05/13 10:30:00', 'May 13, 2024 10:30']) {
       expect([text, dateIn(text)]).toEqual([text, '2024-05-13T10:30:00']);

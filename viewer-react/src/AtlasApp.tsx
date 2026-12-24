@@ -547,8 +547,6 @@ export function AtlasApp() {
   // The scrapbook always collects against the *base* story, so a draft survives
   // playing a journey built from it.
   const captions = useMemo(() => new Map(sb.draft.captions?.map(c => [c.id, c.text])), [sb.draft.captions]);
-  /** With the ids that the stops of a journey have, for its slides. */
-  const slideCaptions = useMemo(() => new Map([...captions].flatMap(([id, text]) => [[id, text], ['sb-' + id, text]] as const)), [captions]);
   const sbEntries = useMemo(() => {
     if (!baseModel) return [];
     const originals = new Map(baseModel.memories.map(m => [m.id, m]));
@@ -1279,6 +1277,11 @@ export function AtlasApp() {
   // an `sb-` prefix — the exporter names every scene `sb-<id>`, so a downloaded
   // journey re-opened as the base story would have had its own ids mangled.
   const toBaseId = useCallback((id: string) => journeyMapRef.current.get(id) ?? id, []);
+  /** The captions, under the ids that the stops have in an open journey. */
+  const slideCaptions = useMemo(() => (journey ? new Map(journey.scenes.flatMap(({ id }) => {
+    const text = captions.get(toBaseId(id));
+    return text ? [[id, text] as const] : [];
+  })) : captions), [journey, captions, toBaseId]);
   const collected = useCallback((m: AtlasMemory) => sb.has(toBaseId(m.id)), [sb, toBaseId]);
   /** Whether a journey stop can be collected at all — it can only if its base
    *  id names something the scrapbook could ever resolve back to. A stop built

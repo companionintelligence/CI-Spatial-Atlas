@@ -68,15 +68,20 @@ export function dateIn(text: string | undefined): string | undefined {
   }
   if (text.startsWith('-') || !YEAR.test(text.replace(ZONE, ''))) return undefined;
   // With dots, the day comes first. Browsers would take it for the month.
-  const at = new Date(text.replace(/^(\d\d?)\.(\d\d?)\.(\d{4})/, '$3/$2/$1'));
+  const plain = text.replace(/^(\d\d?)\.(\d\d?)\.(\d{4})/, '$3/$2/$1');
+  const at = new Date(plain);
   const year = at.getFullYear();
   // `12/31/9999` is one more way to write that there is no date.
   if (!(year > 0 && year < 9999)) return undefined;
   if (ZONED.test(text)) return at.toISOString();
   const digits = (value: number, length = 2): string => String(value).padStart(length, '0');
   const day = `${digits(year, 4)}-${digits(at.getMonth() + 1)}-${digits(at.getDate())}`;
-  // Without a zone it stays without one. It is not the zone of whoever opens the file.
-  return text.includes(':') ? `${day}T${digits(at.getHours())}:${digits(at.getMinutes())}:${digits(at.getSeconds())}` : day;
+  if (!text.includes(':')) return day;
+  // Without a zone it stays without one. It is not the zone of whoever opens the file, whose clocks may
+  // skip that hour in spring. Safari does not know every one of these spellings with a zone.
+  const utc = new Date(`${plain} UTC`);
+  return Number.isNaN(utc.getTime()) ? `${day}T${digits(at.getHours())}:${digits(at.getMinutes())}:${digits(at.getSeconds())}`
+    : utc.toISOString().slice(0, 19);
 }
 
 /**

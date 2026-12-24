@@ -129,6 +129,13 @@ function urlParam(url: string, name: string): string | undefined {
 installSafeCredits();
 drawWholeWords();
 
+// A wheel turned or a pinch made exactly in the middle of the map asks Cesium to turn the camera around an
+// axis without a direction. The camera would then stand nowhere, and the map stops for good.
+const { rotate } = Cesium.Camera.prototype;
+Cesium.Camera.prototype.rotate = function turn(axis, angle) {
+  if (Cesium.Cartesian3.magnitudeSquared(axis) > 0) rotate.call(this, axis, angle);
+};
+
 const MARKUP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const asText = (text: string) => text.replace(/[&<>"']/g, (character) => MARKUP[character]!);
 
@@ -161,11 +168,14 @@ export function resolvedDimensions(
   return { ...dims, Time: day };
 }
 
+/** With the camera and canvas, a file that a KML layer links to is asked for the part of the map in
+ *  view, which tells its server where the user is looking. Only a layer that the user added gets them. */
+const tellsView = (layer: AtlasLayer): boolean => layer.format === 'kml' && !!layer.addedByUser && !isStoryLayer(layer);
+
 /** Everything that decides what gets fetched. Change it and the provider is
  *  rebuilt; leave it and only show/alpha/order are touched. */
 function fingerprint(layer: AtlasLayer, atMs: number | null | undefined, lon?: number): string {
-  const follows = layer.format === 'kml' && layer.addedByUser;
-  return JSON.stringify([layer.format, layer.url, layer.options ?? null, resolvedDimensions(layer, atMs, lon) ?? null, follows]);
+  return JSON.stringify([layer.format, layer.url, layer.options ?? null, resolvedDimensions(layer, atMs, lon) ?? null, tellsView(layer)]);
 }
 
 /** The smaller the pictures, the more of them Cesium prepares. A story that names a tiny size must
@@ -557,13 +567,8 @@ export function createLayerScene(viewer: Cesium.Viewer, onFailed?: (ids: Readonl
 async function loadDataSource(layer: AtlasLayer, viewer: Cesium.Viewer): Promise<Cesium.DataSource> {
   switch (layer.format) {
     case 'kml':
-      // The camera and canvas let a linked file follow the view, which tells the
-      // file's server where the user is looking. Only a layer the user added
-      // themselves gets them.
       return Cesium.KmlDataSource.load(layer.url, {
-        ...(layer.addedByUser && !isStoryLayer(layer)
-          ? { camera: viewer.scene.camera, canvas: viewer.scene.canvas }
-          : {}),
+        ...(tellsView(layer) ? { camera: viewer.scene.camera, canvas: viewer.scene.canvas } : {}),
         clampToGround: layer.options?.clampToGround !== false,
       });
     case 'czml':

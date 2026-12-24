@@ -151,7 +151,8 @@ export function TimeMachine({
   const [room, setRoom] = useState(620);
   const [hover, setHover] = useState<{ ms: number; index: number } | null>(null);
   const drag = useRef<{ pointer: number; origin: number; last: number } | null>(null);
-  const stops = useMemo(() => timeStops(model.memories.filter(canLocate), start, stop), [model.memories, start, stop]);
+  const located = useMemo(() => model.memories.filter(canLocate), [model.memories]);
+  const stops = useMemo(() => timeStops(located, start, stop), [located, start, stop]);
   /** The ones that have a place on the clock. */
   const dated = useMemo(() => stops.filter((m) => !m.undated), [stops]);
   const timeZone = searchedPlace ? photoZone(searchedPlace.lat, searchedPlace.lon) : activeMemory?.timeZone ?? model.timeline.timeZone;
@@ -227,12 +228,14 @@ export function TimeMachine({
   const reverse = playbackRate < 0;
   const replay = !playing && (reverse ? ms <= start : ms >= stop);
   // Two photographs can share either endpoint. The physical order of these
-  // ties must agree with adjacentMemory, which preserves source order.
-  const first = stops[0];
-  const last = stops.at(-1);
-  const selected = activeMemory && (activeMemory.undated || activeMemory.timeMs === ms) && canLocate(activeMemory) ? activeMemory : null;
-  const prev = first && (selected ? first.id !== selected.id : first.timeMs < ms);
-  const next = last && (selected ? last.id !== selected.id : last.timeMs > ms || last.undated);
+  // ties must agree with adjacentMemory, which preserves source order. Like it,
+  // they go on to the places that a story has after the end of its own clock.
+  const first = located[0];
+  const last = located.at(-1);
+  const at = Number.isFinite(currentMs) ? currentMs : start;
+  const selected = activeMemory && (activeMemory.undated || activeMemory.timeMs === at) && canLocate(activeMemory) ? activeMemory : null;
+  const prev = first && (selected ? first.id !== selected.id : first.timeMs < at);
+  const next = last && (selected ? last.id !== selected.id : last.timeMs > at || last.undated);
   const closePicker = () => {
     setJumpOpen(false);
     if (!byMouse()) opener.current?.focus({ preventScroll: true });

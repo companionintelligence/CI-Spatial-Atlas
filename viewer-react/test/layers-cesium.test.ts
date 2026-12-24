@@ -456,6 +456,21 @@ describe('credits', () => {
   });
 });
 
+describe('the camera', () => {
+  // As the wheel does it exactly in the middle of the map.
+  it('stays where it is when it is turned around no axis', () => {
+    const { Cartesian3 } = Cesium;
+    const camera = Object.assign(Object.create(Cesium.Camera.prototype) as Cesium.Camera, {
+      position: new Cartesian3(7e6, 0, 0), direction: new Cartesian3(-1, 0, 0), up: new Cartesian3(0, 0, 1), right: new Cartesian3(0, 1, 0),
+      _adjustOrthographicFrustum: () => {},
+    });
+    camera.rotate(new Cartesian3(), 0.1);
+    expect(camera.position).toEqual(new Cartesian3(7e6, 0, 0));
+    camera.rotate(Cartesian3.UNIT_Z, Math.PI / 2);
+    expect([camera.position.x, camera.position.y].map((metres) => Math.round(metres))).toEqual([0, -7e6]);
+  });
+});
+
 describe('a layer picked from the catalog', () => {
   it('counts as added by the user', () => {
     for (const entry of LAYER_CATALOG) expect(layerFromCatalog(entry).addedByUser).toBe(true);

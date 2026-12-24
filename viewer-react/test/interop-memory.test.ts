@@ -220,6 +220,18 @@ describe('importFilteredMemory', () => {
     expect(outcome.ok && outcome.result.story.items).toMatchObject([{ id: 'dinner', time: '2024-05-01T18:00:00.000Z' }]);
   });
 
+  it('brings the rest when one thing that Atlas saved is damaged', async () => {
+    const saved = (sourceId: string, item: unknown) => ({
+      sourceSystem: 'companion-atlas', eventType: 'atlas-media', sourceId, metadata: { atlas: 'media', item },
+    });
+    mem = await startFakeMemory({
+      events: [photoEvent(1), markerEvent(2, saved('local:walk', { id: 'walk', type: 'track', title: 'A walk without a way' }))],
+    });
+    const outcome = await importFilteredMemory({ url: mem.url }, EMPTY_MEMORY_FILTER);
+    expect(outcome.ok && [outcome.result.story.media?.length, outcome.result.warnings.join()])
+      .toEqual([1, expect.stringContaining('are missing')]);
+  });
+
   it('reports every phase as it goes, with counts', async () => {
     mem = await startFakeMemory({
       events: [photoEvent(1), markerEvent(2)],

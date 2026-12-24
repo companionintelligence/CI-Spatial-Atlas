@@ -46,7 +46,7 @@ import {
   type Place,
   type Story,
 } from '@companion-atlas/story';
-import { exactItems, exactTimes } from '../story/exactTimes.js';
+import { exactTimes } from '../story/exactTimes.js';
 import { MAX_PAGE_SIZE, fetchPlaces, memoryGraphQL, memoryOrigin, type MemorySource } from './client.js';
 
 // ---------------------------------------------------------------------------
@@ -715,7 +715,7 @@ export async function importFromMemory(
 
   const items = [...(base.items ?? [])];
   const seen = new Set(items.map((i) => i.id));
-  for (const item of exactItems(authored)) if (!seen.has(item.id)) { items.push(item); seen.add(item.id); }
+  for (const item of authored) if (!seen.has(item.id)) { items.push(item); seen.add(item.id); }
 
   const media = enrichMedia(base.media ?? [], byMemoryId);
   // Re-validate rather than trusting our own edits: this is the document every
@@ -724,7 +724,7 @@ export async function importFromMemory(
   let story: Story;
   try {
     // `base` knows only the dates of the archive, and what Atlas saved can have others.
-    story = loadStory({ ...base, timeline: undefined, media, items });
+    story = exactTimes(loadStory({ ...base, timeline: undefined, media, items }));
   } catch (e) {
     warnings.push(`Some place names and photo details are missing (${scrub(e, src)}).`);
     story = base;

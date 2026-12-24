@@ -74,6 +74,19 @@ describe('a map on which nothing has a date', () => {
   });
 });
 
+describe('a story whose own clock ends before its last places', () => {
+  it('goes on to them with Next, as the arrow keys do', () => {
+    const photo = (id: string, capturedAt: string) => ({
+      id, kind: 'image' as const, uri: `https://example.test/${id}.jpg`, caption: id, capturedAt, location: { lat: 35.4, lon: -120.9 } });
+    const model = deriveModel({ ...sample, timeline: { start: '2024-05-01T00:00:00Z', stop: '2024-05-03T23:59:59Z' },
+      media: [photo('Bridge', '2024-05-01T18:00:00Z'), photo('Seals', '2024-05-03T19:00:00Z'), photo('Sunset', '2024-05-04T02:40:00Z')] });
+    const off = (active: AtlasMemory) => ['Previous', 'Next'].map((name) => new RegExp(`<button[^>]*aria-label="${name}[^>]*disabled=""`)
+      .test(renderToStaticMarkup(bar(model, { active, ms: active.timeMs }))));
+    expect(model.memories.map((m) => [m.title, ...off(m)])).toEqual([['Bridge', true, false], ['Seals', false, false], ['Sunset', false, true]]);
+    expect(adjacentMemory(model.memories, model.memories[1]!.timeMs, model.memories[1]!.id, 1)?.title).toBe('Sunset');
+  });
+});
+
 describe('places without a date beside others that have one', () => {
   it('come last, and leave the clock to the others', () => {
     const { model } = trip();

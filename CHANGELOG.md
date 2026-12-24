@@ -226,7 +226,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - An Atlas server that has a Memory key of its own (`CI_MEMORY_API_KEY`) no longer uses it for the requests of people who signed in. Without a sign-in service set, the server answers only the computer it runs on, unless `HOST` says otherwise.
 - After "Show my location", Atlas does not remember a map view near you.
 - The pages run only the scripts that come with Atlas. The website sends security headers on every page, and asks Cloudflare not to add its measurement script.
-- A KML layer that comes with a story or a file is not told where you look. Only one that you add yourself can follow the view.
+- A KML layer that comes with a story or a file is not told where you look. Only one that you add yourself learns which part of the map you see when it loads.
 - Cesium 1.148.1 (DOMPurify 3.5.1) and Vite 7.3.8.
 
 ### Releases
