@@ -5,6 +5,7 @@
 # Update these by hand:
 # - the base images of viewer-react/Dockerfile and server/Dockerfile. Dependabot cannot read a FROM line
 #   that starts with a build argument.
+# - major versions of Capacitor, by its migration guide.
 # - Gradle, the Android libraries and the Swift packages. They move with Capacitor.
 # - Rust: viewer-react/desktop/src-tauri/rust-toolchain.toml, and the two desktop workflows with it.
 version: 2
@@ -26,6 +27,10 @@ updates:
       - '/viewer-react/desktop'
     schedule:
       interval: 'weekly'
+    # A major version of Capacitor also changes the iPhone and Android projects, all of its packages at once.
+    ignore:
+      - dependency-name: '@capacitor/*'
+        update-types: ['version-update:semver-major']
     groups:
       capacitor:
         patterns: ['@capacitor/*']
