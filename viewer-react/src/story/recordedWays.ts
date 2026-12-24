@@ -5,9 +5,15 @@ import { haversineMetres, type LatLon } from '../location/logic.js';
 const NEAR = 1000;
 
 interface Stop extends LatLon { timeMs: number }
+interface Recording { path: readonly TrackSample[]; start: number; stop: number }
+
+const recordingOf = (path: readonly TrackSample[]): Recording =>
+  ({ path, start: Date.parse(path[0]!.time), stop: Date.parse(path[path.length - 1]!.time) });
 
 /** Where a recording was at a moment, or nothing outside its time. */
-function positionAt(path: readonly TrackSample[], ms: number): LatLon | undefined {
+function positionAt({ path, start: first, stop }: Recording, ms: number): LatLon | undefined {
+  // Asked for every pair of stops, and most recordings are of another day.
+  if (!(first <= ms && ms <= stop)) return undefined;
   const time = (i: number) => Date.parse(path[i]!.time);
   let lo = 0, hi = path.length - 1;
   while (hi - lo > 1) {
@@ -15,7 +21,6 @@ function positionAt(path: readonly TrackSample[], ms: number): LatLon | undefine
     if (time(mid) <= ms) lo = mid; else hi = mid;
   }
   const start = time(lo), end = time(hi);
-  if (!(start <= ms && ms <= end)) return undefined;
   const a = path[lo]!, b = path[hi]!;
   const share = end > start ? (ms - start) / (end - start) : 0;
   const east = ((b.lon - a.lon + 540) % 360) - 180;
@@ -27,10 +32,11 @@ function positionAt(path: readonly TrackSample[], ms: number): LatLon | undefine
  * and a straight line beside it would be a wrong guess.
  */
 export function recordedWays(story: Pick<Story, 'items'> | null | undefined): (from: Stop, to: Stop) => boolean {
-  const paths = (story?.items ?? []).flatMap((item) => (item.type === 'track' && item.path.length > 1 ? [item.path] : []));
-  const passed = (path: readonly TrackSample[], stop: Stop) => {
-    const there = positionAt(path, stop.timeMs);
+  const recordings = (story?.items ?? []).flatMap((item) =>
+    (item.type === 'track' && item.path.length > 1 ? [recordingOf(item.path)] : []));
+  const passed = (recording: Recording, stop: Stop) => {
+    const there = positionAt(recording, stop.timeMs);
     return !!there && haversineMetres(there, stop) <= NEAR;
   };
-  return (from, to) => paths.some((path) => passed(path, from) && passed(path, to));
+  return (from, to) => recordings.some((recording) => passed(recording, from) && passed(recording, to));
 }

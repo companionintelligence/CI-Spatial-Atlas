@@ -5,6 +5,7 @@ import { activeLeg, travelLegs } from './story/travel.js';
 import { applyTravelEdits, canTrace } from './story/travelDisplay.js';
 import { scrapbookPlan, showTravelPosition } from './renderers/journeyTravel.js';
 import { TravelReadout } from './ui/TravelReadout.js';
+import { reloadAtlas } from './ui/AppStopped.js';
 import { coversPlace, savedMap, serverMaps, rememberMap, type MapPack } from './offline/maps.js';
 import { BootScreen } from './ui/BootScreen.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,7 +17,7 @@ import { usePlaces } from './story/usePlaces.js';
 import { drawnByTools, filePlaces, isFilePlace, isHidden, withoutDrawn } from './story/filePlaces.js';
 import { isPin } from './renderers/filePins.js';
 import { northUp, tiltView } from './renderers/turnView.js';
-import { CesiumStoryViewer, type SceneModeName } from './renderers/CesiumStoryViewer.js';
+import { CesiumStoryViewer, type GlobeStatus, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera } from './renderers/fitAllCamera.js';
 import { clockMs } from './model/cesiumClock.js';
 import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
@@ -403,7 +404,7 @@ export function AtlasApp() {
   const [focusedNote, setFocusedNote] = useState<(Item & { type: 'note' }) | null>(null);
   const [currentMs, setCurrentMs] = useState<number>(NaN);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [globeStatus, setGlobeStatus] = useState<'loading' | 'ready' | 'offline' | 'slow'>('loading');
+  const [globeStatus, setGlobeStatus] = useState<GlobeStatus>('loading');
   const [mapWarning, setMapWarning] = useState<string | null>(null);
   const [failedLayers, setFailedLayers] = useState<ReadonlySet<string>>(new Set());
   const [weatherEffects, setWeatherEffects] = useState(true);
@@ -1051,9 +1052,11 @@ export function AtlasApp() {
     frameAll();
   }, [viewer, story, frameImportVersion, frameAll, usingLocalStory, stories, displaySample]);
 
+  const playSlides = useRef(() => {});
   const togglePlay = useCallback(() => {
     if (!model || model.timeline.stopMs <= model.timeline.startMs) return;
-    if (!viewer || viewer.isDestroyed()) { setSearchedPlace(null); setViewContext('memory'); setPlaying((p) => !p); return; }
+    // The clock belongs to the map. Without one, the journey goes from slide to slide.
+    if (!viewer || viewer.isDestroyed()) { playSlides.current(); return; }
     const clock = viewer.clock;
     if (!clock.shouldAnimate) {
       cancelRooftop.current();
@@ -1747,6 +1750,7 @@ export function AtlasApp() {
     setPresenting(true);
     return true;
   };
+  playSlides.current = () => { startPresent(true); };
 
   const addFiles = useCallback((added: ImportedFile[]) => {
     if (added.some((file) => !file.error)) {
@@ -2013,6 +2017,13 @@ export function AtlasApp() {
     }
   }, [hasUnsavedLocalView, loadedStory, drawnStory, exportStory, source, journey, memory, visitWeather]);
 
+  /** What there is to say about the map, over its middle. */
+  const notice: { says: string; button?: string; press?: () => void } | null =
+    globeStatus === 'off' ? { says: 'The map is off.', button: 'Reload Atlas', press: reloadAtlas }
+      : mapWarning ? { says: mapWarning, button: 'Retry satellite', press: () => chooseMap(DEFAULT_BASEMAP) }
+        : globeStatus === 'slow' ? { says: 'Still loading imagery', button: 'Use offline map', press: () => chooseMap('natural') }
+          : globeStatus === 'loading' ? { says: 'Preparing Earth…' } : null;
+
   const viewInAR = directViewInAR
     ? () => { void handoffToXR(directViewInAR); }
     : undefined;
@@ -2248,7 +2259,7 @@ export function AtlasApp() {
             setBuildings(false);
             setBuildingsError(reason);
           }}
-          onViewer={setViewer}
+          onViewer={(next) => { setViewer(next); if (!next) setPlaying(false); }}
           onPick={draw.mode === 'idle' ? inspect : undefined}
           onPickPlace={draw.mode === 'idle' ? pickPlace : undefined}
           onHover={setHoveredId}
@@ -2295,12 +2306,10 @@ export function AtlasApp() {
         </div>
         {rooftop && <div className="rooftop-status" role="status">{rooftop.message}
           {approach && <button onClick={stopMotion}>Cancel</button>}</div>}
-        {!rooftop && (globeStatus === 'loading' || globeStatus === 'slow' || mapWarning) &&
+        {!rooftop && notice &&
           <div ref={setMapNotice} className="atlas-load" role="status">
-            {mapWarning ?? (globeStatus === 'slow' ? 'Still loading imagery' : 'Preparing Earth…')}
-            {(globeStatus === 'slow' || mapWarning) && <><span className="gap"> </span><button onClick={() => {
-              chooseMap(mapWarning ? DEFAULT_BASEMAP : 'natural');
-            }}>{mapWarning ? 'Retry satellite' : 'Use offline map'}</button></>}
+            {notice.says}
+            {notice.press && <><span className="gap"> </span><button onClick={notice.press}>{notice.button}</button></>}
           </div>}
         {(journey || (leg && !chrome.embedded && (playing || viewContext === 'memory'))) && (
           <TravelReadout title={story.title || 'Scrapbook'} leg={leg} ms={currentMs} playing={playing}

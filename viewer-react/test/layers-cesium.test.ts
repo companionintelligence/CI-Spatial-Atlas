@@ -286,6 +286,22 @@ describe('a layer whose source does not answer', () => {
     expect(console.error).toHaveBeenCalledOnce();
   });
 
+  it('is not asked for while it is switched off, because it may be what stopped the map', async () => {
+    const load = vi.spyOn(Cesium.GeoJsonDataSource, 'load').mockResolvedValue(new Cesium.GeoJsonDataSource());
+    const { viewer, scene } = setUp();
+    const walks = layer({ id: 'walks', format: 'geojson', url: 'https://example.test/walks.geojson', visible: false });
+    scene.sync([walks, layer({ visible: false })], 0);
+    expect(load).not.toHaveBeenCalled();
+    expect(viewer.imageryLayers.length).toBe(0);
+    scene.sync([{ ...walks, visible: true }], 0);
+    await vi.waitFor(() => expect(viewer.dataSources.add).toHaveBeenCalledOnce());
+    // It is only hidden when somebody switches it off now, and is back at once.
+    scene.sync([walks], 0);
+    scene.sync([{ ...walks, visible: true }], 0);
+    expect(load).toHaveBeenCalledOnce();
+    expect(viewer.dataSources.remove).not.toHaveBeenCalled();
+  });
+
   it('puts the credit of a terrain on the map while it is the ground', () => {
     vi.spyOn(Cesium.CesiumTerrainProvider, 'fromUrl').mockReturnValue(new Promise(() => {}));
     const { viewer, scene } = setUp();
@@ -335,6 +351,19 @@ describe('the lines of a web map', () => {
     const broken = [1e20, -3.4e38, 1e308].map((height) => Cesium.Cartesian3.fromDegrees(10, 40, height));
     const { lines } = await mount({ polyline: { positions: [berlin, ...broken, ronda] } }, { wall: { positions: broken } });
     expect(lines()).toEqual([[berlin, ronda], []]);
+  });
+
+  it('and an area whose north lies below its south, which would stop the map too, is turned over', async () => {
+    const { west, south, east, north } = Cesium.Rectangle.fromDegrees(8.4, 47.3, 8.7, 47.5);
+    const upsideDown = new Cesium.Rectangle(west, north, east, south);
+    const { ds } = await mount(
+      { rectangle: { coordinates: upsideDown } }, { rectangle: { coordinates: new Cesium.CallbackProperty(() => upsideDown, false) } },
+      { rectangle: { coordinates: new Cesium.Rectangle(west, south, east, north) } },
+      // Over the date line, west is more than east.
+      { rectangle: { coordinates: new Cesium.Rectangle(3, south, -3, north) } },
+    );
+    expect(ds.entities.values.map((entity) => entity.rectangle!.coordinates!.getValue(now))).toEqual([
+      ...Array.from({ length: 3 }, () => new Cesium.Rectangle(west, south, east, north)), new Cesium.Rectangle(3, south, -3, north)]);
   });
 
   it('are otherwise as the file has them, and so is a line that does not follow the shortest way', async () => {

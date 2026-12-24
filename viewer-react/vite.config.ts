@@ -50,7 +50,8 @@ const PAGES = { index: page('index.html'), headset: page('headset/index.html') }
  * What /headset/ needs stays out of it: the design tokens, and the styles beside its code.
  */
 const stylesheet = (id: string) =>
-  /\/src\/(?!theme\/theme\.css|renderers\/xr\/).+\.css$/.test(id) ? 'styles' : undefined;
+  // The last "src" of the address: the repository can lie in a folder of that name.
+  /\/src\/(?!theme\/theme\.css|renderers\/xr\/|.*\/src\/).+\.css$/.test(id) ? 'styles' : undefined;
 
 /**
  * The build inlines every `VITE_*` value into the JavaScript it writes, and that file is public:

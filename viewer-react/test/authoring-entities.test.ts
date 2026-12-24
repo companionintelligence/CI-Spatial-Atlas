@@ -170,6 +170,8 @@ describe('markers and notes', () => {
     expect(cropNoteLabel(exact)).toBe(exact);
     expect(cropNoteLabel(`${exact}y`)).toBe(`${exact}…`);
     expect(cropNoteLabel('short')).toBe('short');
+    // An emoji takes two places in the text, and is not cut in half.
+    expect(cropNoteLabel(`${'x'.repeat(NOTE_LABEL_MAX_CHARS - 1)}🏖🏖`)).toBe(`${'x'.repeat(NOTE_LABEL_MAX_CHARS - 1)}🏖…`);
   });
 
   it('leaves the story’s own entity types to the CZML layer', () => {

@@ -4,6 +4,7 @@ import { guardRootTileStalls, watchTerrainFailure } from '../renderers/terrain.j
 import { safeHref } from '../ui/safeUrl.js';
 import { catalogCredit } from './catalog.js';
 import { dayAt, isAvailableAt, isStoryLayer, parseInstant, sortLayers, type AtlasLayer, type LayerOptions } from './model.js';
+import { drawWholeWords } from '../renderers/wholeWords.js';
 import { installSafeCredits } from './safeCredits.js';
 
 /**
@@ -126,6 +127,7 @@ function urlParam(url: string, name: string): string | undefined {
 
 // Before any credit is drawn.
 installSafeCredits();
+drawWholeWords();
 
 const MARKUP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const asText = (text: string) => text.replace(/[&<>"']/g, (character) => MARKUP[character]!);
@@ -386,7 +388,7 @@ export function createLayerScene(viewer: Cesium.Viewer, onFailed?: (ids: Readonl
           .then((ds) => {
             if (!alive() || record.cancelled) return;
             record.dataSource = ds;
-            mendLines(ds);
+            mendShapes(ds);
             ds.show = record.shown;
             applyVectorAppearance(ds, { ...layer, opacity: record.opacity });
             void viewer.dataSources.add(ds).then(() => {
@@ -469,7 +471,8 @@ export function createLayerScene(viewer: Cesium.Viewer, onFailed?: (ids: Readonl
         }
         continue;
       }
-      if (!mounted.has(layer.id)) mount(layer, atMs, lon, fp);
+      // One that is switched off waits until it is wanted. It may be the one that stopped the globe.
+      if (layer.visible && !mounted.has(layer.id)) mount(layer, atMs, lon, fp);
     }
 
     // Cheap per-frame properties. `sync` runs on every clock tick as well as on
@@ -582,18 +585,24 @@ function drawable(path: Cesium.Cartesian3[] | undefined): Cesium.Cartesian3[] | 
   return real.length === path?.length ? path : real;
 }
 
-/** Cesium reads the file of a web map itself, and stops at some of the lines that a file can have. */
-function mendLines(ds: Cesium.DataSource): void {
+/** An area whose north lies below its south, as a hand-written file can have it, stops Cesium. */
+function upright(area: Cesium.Rectangle | undefined): Cesium.Rectangle | undefined {
+  return area && area.north < area.south ? new Cesium.Rectangle(area.west, area.north, area.east, area.south) : area;
+}
+
+/** Cesium reads the file of a web map itself, and stops at some of the shapes that a file can have. */
+function mendShapes(ds: Cesium.DataSource): void {
   const now = Cesium.JulianDate.now();
-  const mended = (positions: Cesium.Property): Cesium.Property => (positions.isConstant
-    ? new Cesium.ConstantProperty(drawable(positions.getValue(now)))
-    : new Cesium.CallbackProperty((time) => drawable(positions.getValue(time)), false));
-  const mend = ({ polyline, wall }: Cesium.Entity) => {
+  const mended = <T,>(property: Cesium.Property, repair: (value: T | undefined) => T | undefined): Cesium.Property => (
+    property.isConstant ? new Cesium.ConstantProperty(repair(property.getValue(now)))
+      : new Cesium.CallbackProperty((time) => repair(property.getValue(time)), false));
+  const mend = ({ polyline, wall, rectangle }: Cesium.Entity) => {
     // Lines of the other kinds do not follow the shortest way.
     const shortest = (polyline?.arcType?.getValue(now) ?? Cesium.ArcType.GEODESIC) === Cesium.ArcType.GEODESIC;
-    if (polyline?.positions && shortest) polyline.positions = mended(polyline.positions);
+    if (polyline?.positions && shortest) polyline.positions = mended(polyline.positions, drawable);
     // A wall can have a list of heights beside its points.
-    if (wall?.positions && !wall.maximumHeights && !wall.minimumHeights) wall.positions = mended(wall.positions);
+    if (wall?.positions && !wall.maximumHeights && !wall.minimumHeights) wall.positions = mended(wall.positions, drawable);
+    if (rectangle?.coordinates) rectangle.coordinates = mended(rectangle.coordinates, upright);
   };
   ds.entities.values.forEach(mend);
   // What a KML file links to comes later.

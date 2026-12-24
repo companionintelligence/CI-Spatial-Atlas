@@ -5,6 +5,7 @@ import { isDesktopShell, isInstalledApp } from '../src/native/bridge.js';
 import { closeInAppBrowser, openInAppBrowser } from '../src/native/inAppBrowser.js';
 import { thisDevice } from '../src/native/wording.js';
 import { AppErrorBoundary, AppStopped } from '../src/ui/AppStopped.js';
+import { all, mount, words } from './mount.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -46,6 +47,26 @@ describe('when Atlas stops', () => {
     const html = renderToStaticMarkup(<AppStopped what="The map"/>);
     expect(html).toContain('The map stopped.');
     expect(html).toContain('Reload Atlas');
+    expect(html).not.toContain('Carry on without the map');
     expect(AppErrorBoundary.getDerivedStateFromError()).toEqual({ failed: true });
+  });
+
+  it('lets people go on without a map that cannot run, and take away what stops it', () => {
+    const goOn = vi.fn();
+    const { page, unmount } = mount(<AppStopped what="The map" withLayers goOn={goOn}/>);
+    expect(words(page)).toContain('If it stops again, carry on without the map and turn off its layers.');
+    const buttons = all(page, 'button');
+    expect(buttons.map((button) => words(button))).toEqual(['Reload Atlas', 'Carry on without the map']);
+    (buttons[1]!.props as { onClick: () => void }).onClick();
+    expect(goOn).toHaveBeenCalledOnce();
+    unmount();
+  });
+
+  it('says what is missing where the map cannot start', () => {
+    const html = renderToStaticMarkup(<AppStopped what="The map" noGraphics withLayers goOn={() => {}}/>);
+    expect(html).toContain('The map can’t start here.');
+    expect(html).toContain('turn on graphics acceleration');
+    expect(html).not.toContain('layers');
+    expect(html).toContain('Carry on without the map');
   });
 });

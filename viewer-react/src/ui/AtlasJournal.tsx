@@ -1,6 +1,7 @@
 import type { Story } from '@companion-atlas/story';
 import { ChapterPicker } from './ChapterPicker.js';
 import { useMemo, useState } from 'react';
+import { showRows } from './keyboardPlace.js';
 import { mediaThumb, mediaVideo, type AtlasMemory } from '../model/atlasModel.js';
 import { matchesMemory, matchesPlace, terms } from '../model/browse.js';
 import { byTime } from '../model/storyClock.js';
@@ -120,7 +121,8 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
         : view === 'Media' ? 'No photos or videos match this view.' : 'No matches. Try a place or year.'}</p>}
       {!count && underPlaces && <button type="button" className="journal-more" onClick={() => { setView('Places'); reset(); }}>
         {`Show ${others.length.toLocaleString()} under Places`}</button>}
-      {limit < count && <button className="journal-more" onClick={() => setLimit(limit + 36)}>Show more · {count - limit} left</button>}
+      {limit < count && <button className="journal-more" onClick={(event) =>
+        showRows(event, () => setLimit(limit + 36), event.currentTarget.previousElementSibling?.lastElementChild)}>Show more · {count - limit} left</button>}
       {sample && <a className="photo-credit" href={ownPageHref('/stories/credits.html')} target="_blank" rel="noopener">About the sample photographs ↗</a>}
     </section>
   );

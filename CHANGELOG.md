@@ -88,7 +88,10 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A click on a note opens all of it without the drawing tools.
 - A note whose place you choose first waits there for its words, and Enter or **Place note** puts it down. Atlas went on asking for words that you had already written.
 - A line between places on opposite sides of the Earth, such as Spain and New Zealand, is drawn. It never appeared, and neither did any line after it.
-- Numbers that cannot be right no longer stop the map: a height of 1e15 meters, a view from absurdly far away, or a story with its places in meters instead of degrees.
+- Numbers that cannot be right no longer stop the map: a height of 1e15 meters, a view from absurdly far away, a picture overlay whose north lies below its south, or a story with its places in meters instead of degrees.
+- When the map cannot run, as in a browser without WebGL, you can carry on without it. The lists, the search, the scrapbook and the slides still work, and a layer that stops the map can be turned off there. A layer that is off is not loaded.
+- Names in Arabic, Hebrew, Persian and Urdu run from right to left on the globe, and the letters of Arabic, Hindi, Khmer and Burmese join as they should. They stood backwards or came apart.
+- The name of the memory that you chose is cut after 40 characters on the globe. A longer one ran off both sides of a phone. The card has all of it.
 - Opening a second file no longer makes the lines and areas of the first one disappear.
 - Areas from files and shared stories have their outline, in its color and width, and around their holes too. It was missing or as thin as a hair.
 - The dot of a long flight stays on its line. It cut through the Earth.
@@ -176,7 +179,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - Place search failed in every language but English, German and French.
 - Place search goes to the United States, New Zealand, Fiji, Norway and Tokyo themselves. It ended on the other side of the globe or out at sea. A continent or an ocean shows as a whole, and a far city is found while a memory is open.
 - In the search box, the Enter key that accepts a word in Japanese or Chinese no longer opens the first result. The box stays quick on a map with thousands of memories.
-- With the keyboard or a screen reader, you stay where you were when a panel closes, a lookup ends or something is removed. The focus went back to the top of the page. Escape closes one thing at a time, and now also the scrapbook, People, Scenes and Import & export. A line or area that you are drawing keeps its points until nothing else is open, and Enter presses the button that you are on. The Tab key reaches "Play journey" right after the menu, no longer behind the whole map.
+- With the keyboard or a screen reader, you stay where you were when a panel closes, a lookup ends or something is removed, and "Show more" takes you to the first new row. The focus went back to the top of the page. Escape closes one thing at a time, and now also the scrapbook, People, Scenes and Import & export. A line or area that you are drawing keeps its points until nothing else is open, and Enter presses the button that you are on. The Tab key reaches "Play journey" right after the menu, no longer behind the whole map.
 - An address that does not exist answers 404 instead of the viewer.
 - When Atlas cannot start, it blames the connection only when there is none.
 - The size fields of Share > Embed take what you type. They jumped to 320 at the first digit. The Share panel stays on the screen with the largest text.

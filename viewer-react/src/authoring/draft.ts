@@ -42,7 +42,8 @@ export const shapeWord = (type?: string): string => (type && SHAPE_WORD[type]) |
 export const NOTE_LABEL_MAX_CHARS = 20;
 
 export function cropNoteLabel(text: string, most = NOTE_LABEL_MAX_CHARS): string {
-  return text.length > most ? `${text.slice(0, most).trimEnd()}…` : text;
+  const letters = [...text]; // An emoji takes two places in a text, and must not be cut in half.
+  return letters.length > most ? `${letters.slice(0, most).join('').trimEnd()}…` : text;
 }
 
 /**

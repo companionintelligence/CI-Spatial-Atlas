@@ -27,6 +27,7 @@ import { recordedWays } from '../story/recordedWays.js';
 import { byTime } from '../model/storyClock.js';
 import { onTheWay, routeLines } from '../story/routeLines.js';
 import { buildPinLayer, choosePin, pinNames } from './filePins.js';
+import { cropNoteLabel } from '../authoring/draft.js';
 import { MEMORY_PREFIX, PIN_PREFIX, PLACE_PREFIX } from '../authoring/ids.js';
 import { notePointer, pressedEntity, toCartesians } from '../authoring/pick.js';
 import { GOOGLE_ION_ASSET_ID, requestGoogleTiles } from './googleTiles.js';
@@ -256,7 +257,7 @@ export function mapName(memories: number, mode: SceneModeName, places = 0): stri
 /** The three projections Cesium can draw, named for the app rather than for
  *  Cesium's enum — `SCENE2D` is not a phrase anyone says out loud. */
 export type SceneModeName = '3d' | '2d' | 'columbus';
-export type GlobeStatus = 'loading' | 'ready' | 'offline' | 'slow';
+export type GlobeStatus = 'loading' | 'ready' | 'offline' | 'slow' | 'off';
 
 /** Who draws the satellite map without ion. */
 const OWN_SATELLITE = satelliteTiles().provider;
@@ -483,7 +484,8 @@ export function CesiumStoryViewer({
   const [ionFailed, setIonFailed] = useState(false);
   const [floor, setFloor] = useState<Floor>('waiting');
   const [ionReady, setIonReady] = useState(false);
-  const [stopped, setStopped] = useState(false);
+  /** Why there is no map. `off` once somebody carries on without it. */
+  const [stopped, setStopped] = useState<'stopped' | 'no-graphics' | 'off' | null>(null);
   const mountedImageryRef = useRef<MountedBasemapLayers>({ offline: null, ion: null, ionExpected: false });
 
   // Latest callbacks / focus without re-running the mount + picking effect.
@@ -537,7 +539,7 @@ export function CesiumStoryViewer({
       // Cesium reports every drawing error here, in words for developers.
       v.cesiumWidget.showErrorPanel = (title, _message, error) => {
         console.error('[cesium]', title, error);
-        if (alive()) setStopped(true);
+        if (alive()) setStopped((was) => was ?? 'stopped');
       };
       const token = Cesium.Ion.defaultAccessToken;
       const hasIon = basemapRef.current !== 'saved' && Boolean(token) && token !== PLACEHOLDER_TOKEN;
@@ -704,7 +706,7 @@ export function CesiumStoryViewer({
       const lost = () => {
         if (!alive()) return;
         v.useDefaultRenderLoop = false;
-        setStopped(true);
+        setStopped((was) => was ?? 'stopped');
       };
       canvas.addEventListener('webglcontextlost', lost);
       canvas.addEventListener('pointerdown', press);
@@ -746,7 +748,7 @@ export function CesiumStoryViewer({
       const v = ref.current?.cesiumElement;
       if (v && !v.isDestroyed()) { configure(v); return; }
       // Without WebGL there will never be a viewer, only Cesium's error panel.
-      if (hostRef.current?.querySelector('.cesium-widget-errorPanel')) { setStopped(true); return; }
+      if (hostRef.current?.querySelector('.cesium-widget-errorPanel')) { setStopped('no-graphics'); return; }
       raf = requestAnimationFrame(wait);
     };
     wait();
@@ -1133,8 +1135,16 @@ export function CesiumStoryViewer({
     };
   }, [viewer, buildings, sceneMode]);
 
+  /** The same as before the map is there: lists, search, the scrapbook and slides need none. */
+  const goOn = () => {
+    setStopped('off');
+    setViewerReady(null);
+    onViewerRef.current?.(null);
+    onGlobeStatusRef.current?.('off');
+  };
+
   return (
-    <div className="atlas-globe" ref={hostRef}>
+    <div className="atlas-globe" ref={hostRef} hidden={stopped === 'off'}>
       <Viewer
         ref={ref}
         full={false}
@@ -1168,7 +1178,8 @@ export function CesiumStoryViewer({
           <Cesium3DTileset key={t.id} url={t.url} />
         ))}
       </Viewer>
-      {stopped && createPortal(<AppStopped what="The map" />, document.body)}
+      {stopped && stopped !== 'off' && createPortal(<AppStopped what="The map" noGraphics={stopped === 'no-graphics'}
+        withLayers={layers?.some((layer) => layer.visible)} goOn={goOn} />, document.body)}
     </div>
   );
 }
@@ -1254,7 +1265,8 @@ export function buildMemoryLayer(
         disableDepthTestDistance: onTop,
       },
       label: {
-        text: m.title,
+        // The card has the whole title. On a phone a longer one would run off both sides.
+        text: cropNoteLabel(m.title, 40),
         show: m.id === focusedId,
         heightReference: m.id === focusedId ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
         font: MEMORY_LABEL_FONT,
@@ -1352,7 +1364,7 @@ function buildPlacesLayer(places: Place[]): Cesium.CustomDataSource {
         disableDepthTestDistance: onTop,
       },
       label: big ? {
-        text: p.name ?? p.placeKind ?? 'Place',
+        text: cropNoteLabel(p.name ?? p.placeKind ?? 'Place', 40),
         font: '600 12px Manrope, sans-serif',
         fillColor: fg,
         showBackground: true,

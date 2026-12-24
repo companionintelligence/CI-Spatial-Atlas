@@ -1,5 +1,18 @@
+import { flushSync } from 'react-dom';
+import type { MouseEvent } from 'react';
+
 /** What somebody types in. */
 export const FIELD = 'textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="range"])';
+
+/**
+ * Puts more rows into a list. For somebody with a keyboard the next one is the new row beside `last`:
+ * the button that was pressed may be gone, or below all of them.
+ */
+export function showRows({ detail }: MouseEvent, show: () => void, last: Element | null | undefined,
+  side: 'nextElementSibling' | 'previousElementSibling' = 'nextElementSibling'): void {
+  flushSync(show);
+  if (!detail) (last?.[side] as HTMLElement | null | undefined)?.focus();
+}
 
 /**
  * Keeps the place of somebody who uses the keyboard or a screen reader. When what they were on leaves

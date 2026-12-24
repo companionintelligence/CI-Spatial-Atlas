@@ -5,6 +5,7 @@ import { useNearbyPlaces } from '../memory/nearbyPlaces.js';
 import { DayWeather } from './DayWeather.js';
 import { PlaceContext } from './PlaceContext.js';
 import { CaptionEditor } from './CaptionEditor.js';
+import { showRows } from './keyboardPlace.js';
 import { samplePlaceContext } from '../story/samplePlaces.js';
 import { coversPlace, type MapPack } from '../offline/maps.js';
 import { useLayoutEffect, useRef, useId, useState } from 'react';
@@ -145,7 +146,8 @@ function VisitList({ title, items, selected, choose }: {
   const [limit, setLimit] = useState(start + 30);
   return <section className="memory-stops">
     <h3>{title}</h3>
-    {start > 0 && <button className="info-text-action" onClick={() => setStart(Math.max(0, start - 30))}>Show previous</button>}
+    {start > 0 && <button className="info-text-action" onClick={(event) =>
+      showRows(event, () => setStart(Math.max(0, start - 30)), event.currentTarget.nextElementSibling, 'previousElementSibling')}>Show previous</button>}
     {items.slice(start, limit).map(m => {
       const photo = mediaThumb(m);
       return <button type="button" key={m.id} className="visit-row"
@@ -155,7 +157,8 @@ function VisitList({ title, items, selected, choose }: {
         {m.id === selected && <span className="current-stop">Here</span>}
       </button>;
     })}
-    {limit < items.length && <button className="info-text-action" onClick={() => setLimit(limit + 30)}>Show more</button>}
+    {limit < items.length && <button className="info-text-action" onClick={(event) =>
+      showRows(event, () => setLimit(limit + 30), event.currentTarget.previousElementSibling)}>Show more</button>}
   </section>;
 }
 
