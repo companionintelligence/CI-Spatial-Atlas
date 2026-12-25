@@ -1,10 +1,13 @@
 # Weekly pull requests for newer versions, grouped to keep them few. A major version comes on its own,
-# because it needs reading first. Security updates come one by one, once Dependabot alerts are on in the
-# repository settings.
+# because it needs reading first. Security updates come one by one, once Dependabot alerts and Dependabot
+# security updates are both on in the repository settings.
 #
 # Update these by hand:
 # - the base images of viewer-react/Dockerfile and server/Dockerfile. Dependabot cannot read a FROM line
 #   that starts with a build argument.
+# - the images in docker-compose.yml, docker-compose.dev.yml and docker/Dockerfile.worker.
+# - NOTICE.md and THIRD_PARTY.md, when an update raises a package that NOTICE.md names. Its last lines say
+#   how. Until then the check is red.
 # - major versions of Capacitor, by its migration guide.
 # - major versions of React and of Vite, each with everything that is built on it, and 3d-tiles-renderer.
 # - Tauri's command line tool, with its Rust crates.

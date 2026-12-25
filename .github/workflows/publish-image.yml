@@ -20,8 +20,8 @@ name: Publish images
 #   gh workflow run publish-image.yml --ref main -f tag=v1.0.0 -f commit=<full commit id> -f publish=true
 # The commit must be on main and carry the tag's version. The images are first pushed only as
 # :sha-<short>. Once the tag exists on that same commit, the last job adds :<tag>, and :latest for
-# the newest release. Hubs pull :latest, so a release that fails, or a tag on another commit, must
-# not move it.
+# the newest release. People who run the images themselves pull :latest, so a release that fails, or a
+# tag on another commit, must not move it. A Hub installs the digest that its Marketplace listing names.
 #
 # The viewer resolves private @companionintelligence packages from GitHub
 # Packages with the job's GITHUB_TOKEN, passed as a BuildKit secret.
@@ -168,7 +168,7 @@ jobs:
           # Docker tags cannot contain '/', so sanitise a branch-style ref.
           safe="$(printf '%s' "${INPUT_TAG}" | tr '/' '-')"
           tags="${IMAGE_NAME}:sha-${short},${IMAGE_NAME}:${safe}"
-          # A Hub installs :latest, so only the newest release moves it.
+          # People pull :latest, so only the newest release moves it.
           newest="$(git tag --list 'v*' --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')"
           if [ "${INPUT_TAG}" != "$newest" ]; then
             echo "::notice::${INPUT_TAG} is not the newest release (${newest:-there is none}) - leaving :latest untouched"
@@ -314,7 +314,7 @@ jobs:
           fi
           safe="$(printf '%s' "${INPUT_TAG}" | tr '/' '-')"
           tags="${IMAGE_NAME}:sha-${short},${IMAGE_NAME}:${safe}"
-          # A Hub installs :latest, so only the newest release moves it.
+          # People pull :latest, so only the newest release moves it.
           newest="$(git tag --list 'v*' --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')"
           if [ "${INPUT_TAG}" != "$newest" ]; then
             echo "::notice::${INPUT_TAG} is not the newest release (${newest:-there is none}) - leaving :latest untouched"

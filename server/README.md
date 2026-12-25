@@ -46,9 +46,10 @@ deno task test            # vitest, run under Deno's npm/Node compat
 The container (`server/Dockerfile`) starts with `start.sh`, which gives `/data`
 to the `deno` user and then runs the compiled server as that user with a scoped
 permission set (`--allow-net --allow-env --allow-read=.,/data
---allow-write=/data --allow-sys`). There is no `--allow-run`, and no ffmpeg or
-exiftool in the image, since `src/pipeline.ts`'s `exiftool-vendored` calls are
-still orchestration stubs. See the Dockerfile's comments for the exact
+--allow-write=/data --allow-sys`). There is no `--allow-run`, since
+`src/pipeline.ts`'s `exiftool-vendored` calls are still orchestration stubs.
+The image has the files of ExifTool, which come with that npm package, but
+nothing runs them. It has no ffmpeg. See the Dockerfile's comments for the exact
 `--allow-run` scoping to add once that's wired up.
 
 The container sets `ATLAS_DB_PATH=/data/atlas.db`. Mount `/data` on a named

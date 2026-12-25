@@ -38,7 +38,7 @@
 //                        workflow merges the desktop and Android data into one notices file.
 //   --gradle <dir>       Run Gradle in the Android project <dir> to list its libraries.
 //   --gradle-deps <file> Read that list from a saved `gradlew :app:dependencies` report instead.
-//   --docs               Rewrite THIRD_PARTY.md and NOTICE.md at the repository root. Needs every scope.
+//   --docs               Rewrite THIRD_PARTY.md and NOTICE.md at the repository root. Needs every scope and --gradle.
 //   --strict             Fail when a component has no licence, a licence outside the allowed
 //                        list, or no licence text. Without it these are warnings. Release builds
 //                        use it (ATLAS_NOTICES_STRICT=1 in the environment does the same).
@@ -1197,6 +1197,7 @@ function parseArgs(argv) {
   for (const s of options.scope) if (!SCOPES[s]) throw new Error(`unknown scope "${s}" (use ${Object.keys(SCOPES).join(', ')})`);
   const missing = Object.keys(SCOPES).filter((s) => !options.scope.includes(s));
   if (options.docs && missing.length) throw new Error(`--docs describes every app: add ${missing.join(', ')} to --scope`);
+  if (options.docs && !options.gradle && !options.gradleDeps) throw new Error('--docs describes every app: add --gradle viewer-react/mobile/android');
   return options;
 }
 

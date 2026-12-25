@@ -153,10 +153,12 @@ test('NOTICE.md and THIRD_PARTY.md are not rewritten from only some of the apps'
   const dir = mkdtempSync(path.join(tmpdir(), 'atlas-notices-'));
   try {
     for (const file of ['scripts/third-party-notices.mjs', 'scripts/licenses']) cpSync(path.join(root, file), path.join(dir, file), { recursive: true });
-    const run = spawnSync(process.execPath, [path.join(dir, 'scripts/third-party-notices.mjs'), '--scope', 'quest', '--docs'], { encoding: 'utf8' });
-    assert.equal(run.status, 1);
-    assert.match(run.stderr, /web, desktop, ios, android/);
-    assert.ok(!existsSync(path.join(dir, 'NOTICE.md')) && !existsSync(path.join(dir, 'THIRD_PARTY.md')));
+    for (const [scope, missing] of [['quest', /web, desktop, ios, android/], ['web,desktop,ios,android,quest', /--gradle/]]) {
+      const run = spawnSync(process.execPath, [path.join(dir, 'scripts/third-party-notices.mjs'), '--scope', scope, '--docs'], { encoding: 'utf8' });
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, missing);
+      assert.ok(!existsSync(path.join(dir, 'NOTICE.md')) && !existsSync(path.join(dir, 'THIRD_PARTY.md')));
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
