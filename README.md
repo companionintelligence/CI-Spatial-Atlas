@@ -474,9 +474,9 @@ publishes unless asked.
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| [`critical-recovery.yml`](.github/workflows/critical-recovery.yml) | Pull requests, nightly, manual | Focused story-persistence, Memory import and authorization tests |
+| [`critical-recovery.yml`](.github/workflows/critical-recovery.yml) | Pull requests, merges into `main`, nightly, manual | Story-persistence, Memory import and authorization tests. Except at night also: the web app builds, starts in Chrome and passes all tests, those of the server too, and the phone and desktop projects match their packages |
 | [`build.yml`](.github/workflows/build.yml) | Manual | Full test suites, viewer build, and both container images (built and booted, not pushed) |
-| [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker; with `deploy=true`, which works only from `main`, applies D1 migrations and deploys to atlas.ci.computer |
+| [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker; with `deploy=true`, which works only from `main`, applies D1 migrations and deploys to atlas.ci.computer. To go back, choose [Rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) for the Worker `ci-atlas-prod` in the Cloudflare dashboard. The database stays as it is |
 | [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; with `publish=true`, which works only from `main`, pushes them. `:latest` moves only for the newest `vX.Y.Z` |
 | [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux, on x64 and ARM64 |
 | [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build. No later build can update the APK |

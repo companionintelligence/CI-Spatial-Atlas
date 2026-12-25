@@ -6,6 +6,9 @@
 # - the base images of viewer-react/Dockerfile and server/Dockerfile. Dependabot cannot read a FROM line
 #   that starts with a build argument.
 # - major versions of Capacitor, by its migration guide.
+# - major versions of React and of Vite, each with everything that is built on it, and 3d-tiles-renderer.
+# - Tauri's command line tool, with its Rust crates.
+# - @companionintelligence/*. Dependabot cannot sign in to GitHub's package registry.
 # - Gradle, the Android libraries and the Swift packages. They move with Capacitor.
 # - Rust: viewer-react/desktop/src-tauri/rust-toolchain.toml, and the two desktop workflows with it.
 version: 2
@@ -16,6 +19,24 @@ updates:
     directory: '/'
     schedule:
       interval: 'weekly'
+    # React without react-dom, or without the libraries of the VR view, leaves a page that never starts.
+    # Vite and its plugins go together in the same way. Below 1.0, a minor version can change anything.
+    ignore:
+      - dependency-name: 'react*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'react-reconciler'
+        update-types: ['version-update:semver-minor']
+      - dependency-name: '@types/react*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@react-three/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '3d-tiles-renderer'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: 'vite'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@vitejs/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@companionintelligence/*'
     groups:
       minor-and-patch:
         update-types: ['minor', 'patch']
@@ -31,12 +52,14 @@ updates:
     ignore:
       - dependency-name: '@capacitor/*'
         update-types: ['version-update:semver-major']
+      - dependency-name: '@tauri-apps/cli'
     groups:
       capacitor:
         patterns: ['@capacitor/*']
       minor-and-patch:
         update-types: ['minor', 'patch']
 
+  # The check on pull requests does not compile Rust: run desktop-build.yml on the branch first.
   - package-ecosystem: 'cargo'
     directory: '/viewer-react/desktop/src-tauri'
     schedule:
@@ -45,6 +68,7 @@ updates:
       minor-and-patch:
         update-types: ['minor', 'patch']
 
+  # The check on pull requests runs only its own actions: start the changed workflow on the branch first.
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
