@@ -102,7 +102,8 @@ export function HeadsetApp() {
   const [attempt, setAttempt] = useState(0);
   const again = useCallback(() => setAttempt((n) => n + 1), []);
   const [connected, setConnected] = useState(false);
-  const [refused, setRefused] = useState(false);
+  /** What there is to say about the last press on the button. */
+  const [answer, setAnswer] = useState<'waiting' | 'refused'>();
   const [credits, setCredits] = useState<string[]>([]);
   const supported = useXRSessionModeSupported('immersive-vr');
   const asking = useRef(false);
@@ -111,6 +112,7 @@ export function HeadsetApp() {
   const enter = useCallback(async (press: boolean) => {
     if (xrStore.getState().session) return;
     pressed.current ||= press;
+    if (press) setAnswer('waiting');
     if (asking.current) return;
     asking.current = true;
     unlockSound();
@@ -122,9 +124,9 @@ export function HeadsetApp() {
       opened = await xrStore.enterVR().then(() => true, () => false);
       if (opened) cue('open');
       // Without a press it is up to the browser, and the button is there.
-      setRefused(!opened && wanted);
+      if (opened || !pressed.current) setAnswer(!opened && wanted ? 'refused' : undefined);
     }
-    asking.current = false;
+    asking.current = pressed.current = false;
   }, []);
 
   const connect = useCallback(() => {
@@ -160,7 +162,9 @@ export function HeadsetApp() {
             Enter VR
           </button>
         )}
-        {refused && <p role="alert">VR did not start. Check the headset for a message, then try again.</p>}
+        {/* A headset that sleeps, or has a question of its own on the screen, does not answer. */}
+        {answer === 'waiting' && <p role="status">Waiting for the headset. Check it for a message.</p>}
+        {answer === 'refused' && <p role="alert">VR did not start. Check the headset for a message, then try again.</p>}
         <nav aria-label="Credits">
           <a href="/stories/credits.html" target="_blank" rel="noopener noreferrer">Photo credits</a>
           <a href="/map-credits.html" target="_blank" rel="noopener noreferrer">Map credits</a>
