@@ -2,7 +2,7 @@
 import { createElement, useLayoutEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GlobeSceneProps, JourneyControls } from '../src/renderers/xr/GlobeScene.js';
-import { all, mount, words, type Node } from './mount.js';
+import { all, mount, settle, words, type Node } from './mount.js';
 
 const view = vi.hoisted(() => ({
   /** The button that has the keyboard focus. */
@@ -11,12 +11,16 @@ const view = vi.hoisted(() => ({
   before: '',
   enterVR: (): Promise<void> => Promise.resolve(),
   session: undefined as object | undefined,
+  heard: undefined as ((state: { session?: object }) => void) | undefined,
 }));
 
 vi.mock('@react-three/xr', () => ({ useXRSessionModeSupported: () => false }));
 vi.mock('../src/memory/available.js', () => ({ memoryConnectAvailable: () => true }));
 vi.mock('../src/renderers/xr/xrStore.js', () => ({
-  createAtlasXRStore: () => ({ getState: () => ({ session: view.session }), enterVR: () => view.enterVR() }),
+  createAtlasXRStore: () => ({
+    getState: () => ({ session: view.session }), enterVR: () => view.enterVR(),
+    subscribe: (heard: typeof view.heard) => { view.heard = heard; return () => {}; },
+  }),
 }));
 vi.mock('../src/renderers/xr/XRCanvas.js', () => ({ XRCanvas: ({ children }: { children: ReactNode }) => children }));
 vi.mock('../src/renderers/xr/GlobeScene.js', () => ({
@@ -97,7 +101,16 @@ it('keeps Enter VR in reach while the headset is asked, and asks it once', async
   await vi.waitFor(() => expect(button('Enter VR').props['aria-disabled']).toBe(false));
   const alert = () => all(page, 'div').find((node) => node.props.role === 'alert');
   expect([words(status), words(alert()!)]).toEqual(['', 'Could not start VR. Check headset permissions and try again.']);
+  // With the button of the browser.
+  view.heard!({});
+  await settle();
+  expect(alert()).toBeDefined();
+  view.heard!({ session: {} });
+  await vi.waitFor(() => expect(alert()).toBeUndefined());
 
+  view.enterVR = vi.fn(async () => { throw new Error('Declined'); });
+  press('Enter VR');
+  await vi.waitFor(() => expect(alert()).toBeDefined());
   view.enterVR = vi.fn(async () => {});
   press('Enter VR');
   await vi.waitFor(() => expect([words(status), alert(), !!button('Enter VR')]).toEqual(['', undefined, true]));

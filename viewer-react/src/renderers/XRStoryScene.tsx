@@ -128,6 +128,9 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
     };
   }, []);
 
+  // The browser has a button of its own for it as well.
+  useEffect(() => xrStore.subscribe(({ session }) => { if (session) setEntryError(null); }), []);
+
   // What had the keyboard focus goes with the panel, so the button that opened it gets it.
   const closeControls = () => {
     controlsButton.current?.focus();
