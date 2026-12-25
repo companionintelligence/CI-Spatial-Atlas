@@ -189,9 +189,9 @@ export function resolveImportedStory(
   });
   let names = fileNames(parts, own, same);
   const items = parts.flatMap((part) => part.items).filter(({ id }) => !same.has(id));
-  const over = under && overMemory(under, items, names);
+  // "Import from Memory" brings places with the ids that they have in their files, and `names` has none for those.
+  const over = under && overMemory(under, items, fileNames(parts, undefined, same));
   if (over?.events.size) {
-    // "Import from Memory" brings places with the ids that they have in their files.
     const { under } = names;
     own = new Set([...own].filter((id) => !over.events.has(id)));
     names = fileNames(parts, own, same);

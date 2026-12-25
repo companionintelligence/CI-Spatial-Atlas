@@ -100,12 +100,14 @@ Memory has only the proxy, on port 8642, and only the proxy serves the pictures.
   Everything is saved as `private`. Memory needs a date for every event, so an `atlas-place` has the day on
   which it was drawn or saved. A day without an hour is sent as 18:00, 11:00 or 04:00 UTC of that day, by
   longitude, and the item in the metadata keeps the day.
-- **Which event is whose.** The `sourceId` of a drawing is its own id, and that of something from a story has the
-  ids of both. A place from a map file goes by its name, spot, date and picture, and by the name of the file,
-  because its number changes with the file. So another file never changes what this one saved. An export sends up
-  to 499 things and the map itself, the next one goes on with the rest, and after each the viewer loads the Memory
-  again. "Import from Memory" brings things as they were sent, with the title, text, date and place that somebody
-  has given them in Memory since.
+- **Which event is whose.** The `sourceId` of a drawing is its own id. Everything else from an opened file goes
+  by its name, spot, date and picture, and by the name of the map file or its ids in the story: its number changes
+  with a map file, and two stories can have the same ids. So a file with another name, or another story, never
+  changes what this one saved. A file with the same name, or a story with the same id, is a newer version of it,
+  whose text replaces the earlier one. An export sends up to 499 things and the map itself. While the page stays
+  open, the next one goes on with the rest. After each the viewer loads the Memory again. "Import from Memory"
+  brings things with the title, text, date and place that somebody has given them in Memory since, and journeys
+  as they were saved.
 - **The server.** `atlas_query_memory` searches in the same way, for words too. Publishing a story saves a
   copy with its link, and the answer says whether that worked (`savedToMemory`, `memoryError`). The story is
   published in either case ([`mcp-api.md`](mcp-api.md#output)).

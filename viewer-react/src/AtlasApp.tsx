@@ -2160,14 +2160,16 @@ export function AtlasApp() {
   /** The story with the drawn shapes and layers. */
   const drawnStory = useMemo(() => {
     // Their own work replaces what has the same id, and a file can use that id for something else.
-    const base = story && !journey && usingLocalStory
-      ? withOwnIds(story, idsOf(draw.items, sceneControl.scenes), 'file') : story;
+    // What they took over from somebody's story takes its place there.
+    const theirs = new Set(loadedStory?.items?.map((item) => item.id));
+    const own = usingLocalStory ? idsOf(draw.items, sceneControl.scenes) : idsOf(draw.items.filter((item) => !theirs.has(item.id)));
+    const base = story && !journey ? withOwnIds(story, own, 'file') : story;
     // `story` is still nullable here — the loading/error guards sit below.
     // `toStory` returns its argument unchanged when the stack is empty, so a
     // user with no layers keeps today's object identity and the viewer does not
     // rebuild its CZML data source for nothing.
     return layerControl.toStory(base && draw.items.length ? mergeAuthoredItems(base, draw.items) : base);
-  }, [story, journey, usingLocalStory, draw.items, sceneControl.scenes, layerControl.toStory]);
+  }, [story, journey, usingLocalStory, loadedStory, draw.items, sceneControl.scenes, layerControl.toStory]);
   /** What leaves the app: everything on the globe, and the authored deck. The
    *  scrapbook's own Save is a different artifact with its own scenes, so it
    *  deliberately does not absorb these (see draftStory). */
@@ -2556,6 +2558,7 @@ export function AtlasApp() {
             placeDescription={focused?.placeId ? places.find(p => p.id === focused.placeId)?.description : undefined}
             onRead={playing ? pause : undefined}
             caption={focused ? captions.get(toBaseId(focused.id)) : undefined}
+            notKept={sb.notKept && !sbOpen}
             onCaption={chrome.collect && chrome.scrapbook && focused && canCollect(focused)
               ? text => sb.setCaption(toBaseId(focused.id), text) : undefined}
             onDismiss={() => { pause(); setFocusedId(null); }}
@@ -2751,7 +2754,7 @@ export function AtlasApp() {
         onImported={addFiles}
         onRemoveFile={files.removeFile}
         onClearImported={() => imported.files.forEach(files.removeFile)}
-        onExported={(saved) => { files.markSaved(saved); return reload(); }}
+        onExported={(saved) => { files.markSaved(saved); reload(); }}
         onFrameImported={requestFrameImported}
         memory={memory}
         onMemoryImported={onMemoryImported}

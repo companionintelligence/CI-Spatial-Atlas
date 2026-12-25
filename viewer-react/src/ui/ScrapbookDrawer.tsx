@@ -178,8 +178,8 @@ export function ScrapbookDrawer({
         aria-label="Journey title"
         onChange={(e) => onTitle(e.target.value)}
       />}
-      {notKept && <p className="sb-status err" role="alert">
-        Not everything could be kept on this device. Download the story before you close Atlas.
+      {notKept && hasDraft && <p className="sb-status err" role="alert">
+        Not everything could be kept on this device. {nothingToSave ? 'Open the file again, then download' : 'Download'} the story before you close Atlas.
       </p>}
 
       {loading ? <p className="sb-empty" role="status">Loading your files…</p> : empty ? (

@@ -146,8 +146,8 @@ export function useStory(): {
   historyGrantActive: boolean;
   /** The Companion Hub's discovery, when the build names a Hub. Null otherwise. */
   companion: CompanionState | null;
-  /** Loads the story again. What is on the map stays until then, and also when that fails. Resolves in either case. */
-  reload: () => Promise<void>;
+  /** Loads the story again. What is on the map stays until then, and also when that fails. */
+  reload: () => void;
 } {
   const [story, setStory] = useState<Story | null>(null);
   const [partial, setPartial] = useState<PartialMemory | null>(null);
@@ -159,11 +159,7 @@ export function useStory(): {
   const [resolved, setResolved] = useState<{ source: StorySource; memory: MemorySource } | null>(null);
   const [companion, setCompanion] = useState<CompanionState | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const waiting = useRef<(() => void)[]>([]);
-  const reload = useCallback(() => new Promise<void>((done) => {
-    waiting.current.push(done);
-    setAttempt((n) => n + 1);
-  }), []);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
   const shown = useRef(false);
   useState(takeUrlCredentials); // Before anything below reads the address.
 
@@ -232,7 +228,7 @@ export function useStory(): {
         if (cancelled) return;
         setError(null);
         setLoading(true);
-        void reload();
+        reload();
       })();
       return () => { cancelled = true; };
     }
@@ -263,15 +259,17 @@ export function useStory(): {
           return;
         }
         // Nothing configured: ask the Companion Hub where the Memory server is. Only when
-        // the build names a Hub, and never over an explicit `?story=`.
+        // the build names a Hub, and never over an explicit `?story=`. Once is enough: when the
+        // Hub does not answer later, the sample must not take the place of their Memory.
+        const found = resolved?.memory.url;
         let discovered: CompanionResources | null = null;
-        if (!configuredMemoryUrl && !explicit && COMPANION_HUB) {
+        if (!configuredMemoryUrl && !explicit && !found && COMPANION_HUB) {
           discovered = await discoverCompanionResources(COMPANION_HUB);
         }
-        if (!cancelled && COMPANION_HUB) {
+        if (!cancelled && !found && COMPANION_HUB) {
           setCompanion({ hub: COMPANION_HUB, memory: Boolean(discovered?.memory), llm: discovered?.llm ?? null });
         }
-        const target = explicit ? null : configuredMemoryUrl ?? discovered?.memory?.url ?? memoryUrl ?? null;
+        const target = explicit ? null : configuredMemoryUrl ?? found ?? discovered?.memory?.url ?? memoryUrl ?? null;
         if (target) {
           // The build's Memory keeps its build credentials. A discovered or
           // user-saved Memory gets only the token this tab signed in with for
@@ -308,10 +306,7 @@ export function useStory(): {
       } catch (e) {
         if (!cancelled && !shown.current) setError(e instanceof Error ? e.message : String(e));
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-          for (const done of waiting.current.splice(0)) done();
-        }
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };

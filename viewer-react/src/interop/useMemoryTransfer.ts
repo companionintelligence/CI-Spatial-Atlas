@@ -51,11 +51,8 @@ export interface UseMemoryTransferOptions {
   onImported?: (result: MemoryImport) => void;
   /** The opened files, which are part of the story that is exported. */
   files?: readonly ImportedFile[];
-  /**
-   * Called when an export has changed the Memory, with the files that were open when it began and that the Memory now
-   * has as a whole. The next export waits until it is done, to know what is there by then.
-   */
-  onExported?: (files: readonly ImportedFile[]) => void | Promise<void>;
+  /** Called when an export has changed the Memory, with the files that were open when it began and that the Memory now has as a whole. */
+  onExported?: (files: readonly ImportedFile[]) => void;
   /** Link to store on the exported story event. */
   shareUrl?: () => string | undefined;
 }
@@ -168,11 +165,11 @@ export function useMemoryTransfer(
       places: lastImport?.places,
       shareUrl: shareUrl.current?.(),
       onProgress: (p) => { if (!ctl.signal.aborted) setExportProgress(p); },
-    }).then(async (result) => {
+    }).then((result) => {
       if (ctl.signal.aborted) return;
       setLastExport(result);
       const complete = result.ok && !result.failed.length && !result.warnings.length;
-      if (result.ok || result.mediaEventIds.length) await onExported.current?.(complete ? whole : []);
+      if (result.ok || result.mediaEventIds.length) onExported.current?.(complete ? whole : []);
     }).finally(() => {
       if (exportCtl.current === ctl) {
         exportCtl.current = null;

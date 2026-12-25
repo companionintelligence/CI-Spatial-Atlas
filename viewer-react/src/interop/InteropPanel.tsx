@@ -50,7 +50,7 @@ export interface InteropPanelProps {
   onRemoveFile: (file: ImportedFile) => void;
   onClearImported: () => void;
   /** An export has changed their Memory, which now has these files as a whole. */
-  onExported?: (files: readonly ImportedFile[]) => void | Promise<void>;
+  onExported?: (files: readonly ImportedFile[]) => void;
   /** Fly the globe to everything that just arrived. */
   onFrameImported?: () => void;
   /** The connected CI-Server, or null. Null disables the two Memory sections

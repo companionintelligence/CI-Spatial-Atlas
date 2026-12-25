@@ -71,6 +71,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - When the sound of a scene has ended, its button plays it again. It went on offering a pause.
 - Two windows with the same scene both show what you wrote last. The next letter in the other window brought the old text back.
 - A caption that you have not saved is still there when you open the memory again.
+- When this device has no room for what you draw, write or collect, Atlas says so, and how to save it. It was gone at the next start, without a word.
 
 #### The map
 - The view of all places of a trip around the world faces the stop on the time bar, and shows as many of the others as it can with it. It could face an empty ocean at night.
@@ -150,18 +151,19 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 
 #### Companion Memory
 - Photos and videos from a private Memory stopped opening after five minutes. Atlas now asks the Memory for a new link, in VR too. Photos imported from a Memory open again too.
-- **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again, and what you changed there stays as you changed it. A journey with places from a map file is added once more if you saved it with an earlier version, or if one of those places has changed in the file since.
-- **A file never changes what another one saved in Companion Memory.** Two files with the same name, or two stories that use the same ids, mixed up each other's places there.
+- **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again, and what you changed there stays as you changed it. A journey with places from a file is added once more if you saved it with an earlier version, or if one of those places has changed in the file since.
+- **Files no longer mix up each other's places in Companion Memory.** Two files with the same name did, and so did two stories whose places have the same ids. A file with the same name counts as a newer version of the first one: for a place that both have, its text replaces the earlier text.
+- An export to Companion Memory has everything from the files you opened. It left out a friend's first note when you had drawn one yourself, because version 0.3 gave both the same id.
 - A journey keeps the photos stored inside an opened story file when you save it to Companion Memory, and also when you save it again without that file. When they are too large to send, Atlas saves the journey or map without them and says so. An export that is too large altogether says that too. It blamed the connection.
 - Pins and notes without a date have none in Companion Memory either. "Export to Memory" gave them the day of your oldest memory, or January 1, 1970, and after an import they were missing from the map.
 - A note reaches Companion Memory with its words. Journeys made only of scenes no longer replace each other there, and a saved journey no longer lies on the map as a pin without a name.
 - Atlas offered sign-ins that could not work. "Sign in with Companion" is gone from atlas.ci.computer, because it never opened a Memory. "Connect with Companion" shows only where Companion answers, which a copy of Atlas on a Hub is not yet, and it says why a Memory did not let Atlas in.
-- "Import from Memory" brings what you corrected in Companion Memory. It brought everything as Atlas had sent it.
-- After "Export to Memory", the places of a file stay on the map when you remove the file, now from your Memory. A map with more than 499 memories takes several exports, and each one goes on where the last one stopped. Every export sent the same first 499.
+- "Import from Memory" brings places as you corrected them in Companion Memory. It brought them as Atlas had sent them. A journey still opens as it was saved.
+- After "Export to Memory", the places of a file stay on the map when you remove the file, now from your Memory, as long as they are among its newest 2,000. A map with more than 499 things takes several exports. While Atlas stays open, each one goes on where the last one stopped. Every export sent the same first 499.
 - "Import from Memory" goes by the days on the cards. From and To counted days in UTC, so the last dinner of a trip to California was missing.
 - A place with only a day goes to Companion Memory as that day, and one on the date line stays there. It was saved near Greenwich.
 - When one thing that Atlas saved in Companion Memory can't be read, an import brings all the others and names that one.
-- Open a file whose places are already in your Companion Memory, and each place is on the map once. They were all there twice. So is each place that is the same in two versions of a file.
+- Open a file whose places are already in your Companion Memory, and each place is on the map once. They were all there twice. A place that is the same in two versions of a file is on the map only once, too.
 - A time without a time zone reaches Companion Memory as the hour at its place. Each Memory read it in a time zone of its own.
 
 #### Phones and tablets

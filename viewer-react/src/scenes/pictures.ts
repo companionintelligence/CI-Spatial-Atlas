@@ -27,10 +27,13 @@ export interface Deck {
   shows: readonly Entry[];
 }
 
+/** Each for itself: two scenes can show the same thing, one by the name that it had in an older version of its file. */
+const each = (shows: Deck['shows']): { entries: Entry[] }[] => shows.map((entry) => ({ entries: [entry] }));
+
 /** The scenes with the ids that what they show has on the map now. */
 export function scenesOn({ scenes, shows }: Deck, map?: OnMap): Scene[] {
   if (!map) return scenes;
-  const on = placed({ entries: shows }, map);
+  const on = new Map(each(shows).flatMap((one) => [...placed(one, map)]));
   const then = shows.flatMap(({ id, from }) => (from?.guessed ? [[from.guessed, on.get(id) ?? id] as const] : []));
   return showing(scenes, new Map([...map.names.ids, ...then, ...on]));
 }
@@ -56,7 +59,7 @@ export function deckOf(scenes: Scene[], before: Deck, map?: OnMap): Deck {
     }
     return showing([scene], exact)[0]!;
   });
-  return { scenes: named, shows: upToDate({ entries: [...entries.values()] }, map).entries };
+  return { scenes: named, shows: each([...entries.values()]).flatMap((one) => upToDate(one, map).entries) };
 }
 
 /** Without what no scene shows any more. */
