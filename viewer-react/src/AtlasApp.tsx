@@ -235,7 +235,7 @@ export function AtlasApp() {
     const found = memImport?.story ?? (source === 'memory' ? loadedStory : null);
     return found && withoutDrawn(found, readItems(memory?.url ?? null));
   }, [memImport, source, loadedStory, memory?.url]);
-  const { baseStory, importedItems, stories, hasLocalFiles, unsavedFiles, usingLocalStory } = useMemo(
+  const { baseStory, importedItems, earlier, stories, hasLocalFiles, unsavedFiles, usingLocalStory } = useMemo(
     () => resolveImportedStory(memoryStory ?? loadedStory, isSample && !memImport, imported.files, onMyMap),
     [memoryStory, loadedStory, isSample, memImport, imported, onMyMap],
   );
@@ -510,12 +510,12 @@ export function AtlasApp() {
   // Scope the draft to the story it collects from — memory ids only mean
   // something within one story, so a global draft counted memories the current
   // story can't resolve. Their own map has one draft, whatever files are on it.
+  const linkedId = sharedStory && baseStory?.id !== OWN_MAP ? baseStory?.id : undefined;
   const sb = useScrapbook(
     baseStory && source === 'memory' ? localHandoffScope(baseStory, source, memory)
       : usingLocalStory ? OWN_MAP : sharedStory ? ownWork : baseStory?.id ?? null,
-    // Where version 0.3.4 and earlier kept it.
-    usingLocalStory ? imported.files.find((file) => file.story)?.story?.id
-      : sharedStory && baseStory?.id !== OWN_MAP ? baseStory?.id : undefined);
+    useMemo(() => usingLocalStory ? earlier
+      : { ...earlier, drafts: linkedId ? [{ scope: linkedId, ids: earlier.ids }] : [] }, [earlier, usingLocalStory, linkedId]));
 
   // Detail opens only for a memory the reader chooses. An implicit featured
   // memory left a stale inspector over the map after Explore or a time scrub.
@@ -1529,7 +1529,7 @@ export function AtlasApp() {
 
   // Authored scenes. Same account bucket as the layer stack and the drawing
   // tools, so two accounts on one browser never inherit each other's narration.
-  const sceneControl = useScenes(ownWork);
+  const sceneControl = useScenes(ownWork, { earlierIds: earlier.ids });
 
   /**
    * The selected scenes, converted to the same `AtlasMemory` shape a collected

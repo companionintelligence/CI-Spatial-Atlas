@@ -30,6 +30,7 @@ import {
 import { exactItems, exactTimes } from '../story/exactTimes.js';
 import { detectFormat, type InteropFormat } from './detectFormat.js';
 import { kmlFromKmz } from './kmz.js';
+import type { TakenIds } from './ownIds.js';
 
 export interface ImportedFile {
   fileName: string;
@@ -201,6 +202,22 @@ export function fileKey(fileName: string, text: string): string {
     for (let i = 0; i < part.length; i += 1) hash = Math.imul(hash ^ part.charCodeAt(i), 0x01000193);
   }
   return (hash >>> 0).toString(36);
+}
+
+/**
+ * The ids that the places of these files had until version 0.3.4, when no id ended in the key of its file,
+ * and the ones that they have now. Scrapbooks, scenes and Memories from then go by them. An id that is on
+ * the map as it is (`taken`) stands for what has it there.
+ */
+export function earlierIds(files: readonly ImportedFile[], taken: TakenIds): ReadonlyMap<string, string> {
+  const ids = new Map<string, string>();
+  for (const { key, items } of files) {
+    for (const { id } of key ? items : []) {
+      const before = id.slice(0, -`-${key}`.length);
+      if (id === `${before}-${key}` && !ids.has(before) && !taken.items.has(before) && !taken.scenes.has(before)) ids.set(before, id);
+    }
+  }
+  return ids;
 }
 
 function describe(err: unknown): string {

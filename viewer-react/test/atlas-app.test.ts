@@ -248,6 +248,21 @@ it('does not call the scrapbook empty before the files are there', async () => {
   unmount();
 }, 120_000);
 
+it('has the scrapbooks that version 0.3.4 kept for the files, with the ids that places had then', async () => {
+  const draft = (scope: string, id: string, text: string) => kept.set(`atlas.scrapbook.v1:${scope}`,
+    JSON.stringify({ title: '', visibility: 'private', memoryIds: [id], captions: [{ id, text }], curated: false, travel: [] }));
+  draft('local-imports', 'walk_wpt_0', 'So much fog.');
+  draft('trip', 'sb-2', 'Sardines at noon.');
+  const { says, button, press, unmount } = await ownMap();
+  bringBack([{ fileName: 'walk.gpx', text: WALK }]);
+  await until(() => expect(words(button('Scrapbook')!)).toBe('Scrapbook 1'));
+  drop('lisbon.story.json', JOURNEY);
+  await until(() => expect(words(button('Scrapbook')!)).toBe('Scrapbook 2'));
+  await press('Scrapbook');
+  expect(says()).toMatch(/Alfama[^]*Baker Beach/);
+  unmount();
+}, 120_000);
+
 it('leaves open what somebody taps while Atlas is drawing the files', async () => {
   const { says, button, unmount } = await ownMap();
   globeOff();

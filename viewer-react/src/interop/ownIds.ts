@@ -21,6 +21,19 @@ const content = (thing: unknown): string => JSON.stringify(thing, (_key, value: 
     : value;
 });
 
+/** The scenes with the new ids of what they show. One that shows none of it stays the same object. */
+export function showing(scenes: Scene[], ids: ReadonlyMap<string, string>): Scene[] {
+  const has = (list: string[] = []) => list.some((id) => ids.has(id));
+  const listed = (list: string[]) => list.map((id) => ids.get(id) ?? id);
+  const shown = scenes.map((scene): Scene => has(scene.itemIds) || has(scene.items) || has(scene.mediaIds) ? {
+    ...scene,
+    ...(scene.itemIds && { itemIds: listed(scene.itemIds) }),
+    ...(scene.items && { items: listed(scene.items) }),
+    ...(scene.mediaIds && { mediaIds: listed(scene.mediaIds) }),
+  } : scene);
+  return shown.every((scene, i) => scene === scenes[i]) ? scenes : shown;
+}
+
 /** Notes what `things` stand for, and gives a new id for each one whose id already stands for something else. */
 function newIds(things: readonly Named[], taken: Map<string, Named>, suffix: string): Map<string, string> {
   const changed = new Map<string, string>();
@@ -45,17 +58,12 @@ export function withOwnIds(story: Story, taken: TakenIds, suffix: string): Story
   const items = newIds([...story.items ?? [], ...story.media ?? []], taken.items, suffix);
   const renamed = <T extends Named>(thing: T): T =>
     items.has(thing.id) ? { ...thing, id: items.get(thing.id)! } : thing;
-  const listed = (ids: string[]) => ids.map((id) => items.get(id) ?? id);
   // Before the scenes are compared: one that shows a renamed item is no longer the same scene.
-  const shown = items.size ? story.scenes.map((scene): Scene => ({
-    ...scene,
-    ...(scene.itemIds && { itemIds: listed(scene.itemIds) }),
-    ...(scene.items && { items: listed(scene.items) }),
-    ...(scene.mediaIds && { mediaIds: listed(scene.mediaIds) }),
-  })) : story.scenes;
+  const shown = showing(story.scenes, items);
   const scenes = newIds(shown, taken.scenes, suffix);
   if (!items.size && !scenes.size) return story;
 
+  // `changedIds` counts on the order staying the same.
   return {
     ...story,
     ...(story.items && { items: story.items.map(renamed) }),
@@ -69,4 +77,11 @@ export function withOwnIds(story: Story, taken: TakenIds, suffix: string): Story
       };
     }),
   };
+}
+
+/** The new ids that `withOwnIds` gave, by what they were. */
+export function changedIds(story: Story, own: Story): Map<string, string> {
+  const listed = ({ items = [], media = [], scenes }: Story) => [...items, ...media, ...scenes].map(({ id }) => id);
+  const now = story === own ? [] : listed(own);
+  return new Map(now.length ? listed(story).map((id, i) => [id, now[i]!] as const).filter(([was, is]) => was !== is) : []);
 }

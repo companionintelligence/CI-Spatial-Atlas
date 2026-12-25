@@ -15,6 +15,7 @@ import {
   type ScenePatch,
   type SceneSourceMemory,
 } from './model.js';
+import { showing } from '../interop/ownIds.js';
 import { useOtherWindows } from '../story/otherWindows.js';
 import { keyFor, readScenes, writeScenes, type SceneStorage } from './persist.js';
 import { adoptStoryScenes, withAuthoredScenes } from './story.js';
@@ -113,7 +114,11 @@ export interface UseScenesOptions {
   /** Injected in tests. `undefined` means localStorage; an explicit `null`
    *  means do not persist at all. */
   storage?: SceneStorage | null;
+  /** The ids that places had in an earlier version, with those of today. What is kept stays as it is. */
+  earlierIds?: ReadonlyMap<string, string>;
 }
+
+const NONE: ReadonlyMap<string, string> = new Map();
 
 /**
  * @param scope Account id (the connected memory's URL, as `useLayers` and the
@@ -122,7 +127,9 @@ export interface UseScenesOptions {
  *   narration is content, not a list of sources. See `persist.ts`.
  */
 export function useScenes(scope: string | null, opts: UseScenesOptions = {}): SceneControl {
-  const [scenes, setScenesState] = useState<Scene[]>([]);
+  const [kept, setScenesState] = useState<Scene[]>([]);
+  const { earlierIds = NONE } = opts;
+  const scenes = useMemo(() => showing(kept, earlierIds), [kept, earlierIds]);
   const [adoptedFrom, setAdoptedFrom] = useState<string | null>(null);
   const [notKept, setNotKept] = useState(false);
   const [removed, setRemoved] = useState<{ scene: Scene; at: number } | null>(null);
@@ -130,8 +137,8 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   /** The deck as of *now*, readable from a callback that must not be rebuilt
    *  every time it changes — and the value each mutation derives the next deck
    *  from, so two mutations in one tick chain instead of racing. */
-  const scenesRef = useRef(scenes);
-  scenesRef.current = scenes;
+  const scenesRef = useRef(kept);
+  scenesRef.current = kept;
   const adoptedRef = useRef(adoptedFrom);
   adoptedRef.current = adoptedFrom;
   // Storage is read once per scope and written on every change; keeping the

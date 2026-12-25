@@ -14,10 +14,11 @@ import {
 } from '@companion-atlas/story';
 import { placeInView } from '../authoring/camera.js';
 import { withoutEventsOf } from '../memory/export.js';
+import type { Earlier } from '../scrapbook/useScrapbook.js';
 import { localStoryBase, OWN_MAP } from '../story/localStory.js';
 import { dropFile, keepFile, keptFiles } from '../story/myMap.js';
-import { fileKey, importText, safeIdPrefix, type ImportedFile } from './importFile.js';
-import { idsOf, withOwnIds } from './ownIds.js';
+import { earlierIds, fileKey, importText, safeIdPrefix, type ImportedFile } from './importFile.js';
+import { changedIds, idsOf, withOwnIds } from './ownIds.js';
 
 export interface ImportedState {
   /** Every item currently merged into the view, in import order. */
@@ -111,6 +112,8 @@ export function useImported(kept = false): ImportedState {
 interface Part {
   items: Item[];
   story?: Story;
+  /** The story as it is in the file, with its own ids. */
+  read?: Story;
 }
 
 /** The stops of a journey, as pins. One that shows something with a place needs none: that is on the map already. */
@@ -146,13 +149,20 @@ export function resolveImportedStory(
     if (!story) return { items };
     const own = withOwnIds(story, taken, key);
     const things = own === story ? items : storyEntities(own);
-    return { story: own, items: usingLocalStory ? things : [...things, ...stopsOf(own, things)] };
+    return { read: story, story: own, items: usingLocalStory ? things : [...things, ...stopsOf(own, things)] };
   });
   const items = parts.flatMap((part) => part.items);
+  const earlier: Earlier = {
+    ids: earlierIds(read, taken),
+    // A copy of somebody's own map has the id of every such map.
+    drafts: parts.flatMap(({ read: was, story }) => was && story && was.id !== OWN_MAP ? [{ scope: was.id, ids: changedIds(was, story) }] : []),
+  };
   return {
-    baseStory: base && (usingLocalStory ? ownMap(base, parts) : withImported(withoutEventsOf(items, base), items)),
+    baseStory: base && (usingLocalStory ? ownMap(base, parts) : withImported(withoutEventsOf(items, base, earlier.ids), items)),
     /** What the files brought, with the ids that `baseStory` has. */
     importedItems: items,
+    /** What an earlier version kept for these files in another way. */
+    earlier,
     /** How many of the files are stories. */
     stories: parts.filter((part) => part.story).length,
     hasLocalFiles,

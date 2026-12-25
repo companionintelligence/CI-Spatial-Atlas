@@ -189,10 +189,16 @@ function momentOf(time: string | undefined, lon: number): string | undefined {
 /**
  * A Memory's story without the events that it has for these items, which are on the map themselves. An
  * event that has another place or date by now stays beside its item.
+ *
+ * @param earlier The ids that items had in an earlier version, which may have sent them.
  */
-export function withoutEventsOf(items: readonly Item[], story: Story): Story {
+export function withoutEventsOf(items: readonly Item[], story: Story, earlier: ReadonlyMap<string, string> = new Map()): Story {
   if (!items.length || !story.items?.length) return story;
   const sent = new Map(items.map((item) => [sourceIdOf(item, story), item]));
+  for (const [before, now] of earlier) {
+    const item = sent.get(`${story.id}:${now}`);
+    if (item) sent.set(`${story.id}:${before}`, item);
+  }
   const others = story.items.filter((event) => {
     const item = sent.get(event.source?.sourceId ?? '');
     const [here, there] = [item && positionOf(item), positionOf(event)];
