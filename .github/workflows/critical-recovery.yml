@@ -47,3 +47,38 @@ jobs:
             printf 'Story persistence, migration recovery, Memory removal and API authorization: %s\n' "${TESTS:-skipped}"
             printf 'Physical devices and live production: skipped (isolated CI)\n'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  apps:
+    name: The apps build and start
+    # A new version of one package can stop the app while the tests above still pass. The lockfiles pin
+    # every package, so a night without a change brings nothing new.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Install the packages of the lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: npm ci --no-audit --no-fund
+      - name: Build the web app
+        env:
+          ATLAS_NOTICES_STRICT: '1'
+        run: npm run build
+      - name: Test the web app
+        run: npm test -w viewer-react
+      # The shells have lockfiles of their own. npm refuses one whose packages do not fit together.
+      - name: Check the phone app
+        if: ${{ !cancelled() }}
+        working-directory: viewer-react/mobile
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run test:native
+      - name: Check the desktop app
+        if: ${{ !cancelled() }}
+        working-directory: viewer-react/desktop
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run test:native

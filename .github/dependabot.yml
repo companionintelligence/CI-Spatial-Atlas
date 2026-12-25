@@ -6,6 +6,7 @@
 # - the base images of viewer-react/Dockerfile and server/Dockerfile. Dependabot cannot read a FROM line
 #   that starts with a build argument.
 # - major versions of Capacitor, by its migration guide.
+# - major versions of React and of Vite, each with everything that is built on it.
 # - Gradle, the Android libraries and the Swift packages. They move with Capacitor.
 # - Rust: viewer-react/desktop/src-tauri/rust-toolchain.toml, and the two desktop workflows with it.
 version: 2
@@ -16,6 +17,19 @@ updates:
     directory: '/'
     schedule:
       interval: 'weekly'
+    # React without react-dom, or without the libraries of the VR view, leaves a page that never starts.
+    # Vite, its plugins and vitest depend on each other in the same way.
+    ignore:
+      - dependency-name: 'react*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/react*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@react-three/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'vite*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@vitejs/*'
+        update-types: ['version-update:semver-major']
     groups:
       minor-and-patch:
         update-types: ['minor', 'patch']
