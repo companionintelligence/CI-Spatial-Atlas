@@ -150,11 +150,14 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 
 #### Companion Memory
 - Photos and videos from a private Memory stopped opening after five minutes. Atlas now asks the Memory for a new link, in VR too. Photos imported from a Memory open again too.
-- **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again, and what you changed there stays as you changed it. A journey with places from a map file is added once more if you saved it with an earlier version, or if the file has changed since.
-- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory. When they are too large to send, Atlas saves the journey or map without them and says so. An export that is too large altogether says that too. It blamed the connection.
+- **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again, and what you changed there stays as you changed it. A journey with places from a map file is added once more if you saved it with an earlier version, or if one of those places has changed in the file since.
+- **A file never changes what another one saved in Companion Memory.** Two files with the same name, or two stories that use the same ids, mixed up each other's places there.
+- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory, and also when you save it again without that file. When they are too large to send, Atlas saves the journey or map without them and says so. An export that is too large altogether says that too. It blamed the connection.
 - Pins and notes without a date have none in Companion Memory either. "Export to Memory" gave them the day of your oldest memory, or January 1, 1970, and after an import they were missing from the map.
 - A note reaches Companion Memory with its words. Journeys made only of scenes no longer replace each other there, and a saved journey no longer lies on the map as a pin without a name.
 - Atlas offered sign-ins that could not work. "Sign in with Companion" is gone from atlas.ci.computer, because it never opened a Memory. "Connect with Companion" shows only where Companion answers, which a copy of Atlas on a Hub is not yet, and it says why a Memory did not let Atlas in.
+- "Import from Memory" brings what you corrected in Companion Memory. It brought everything as Atlas had sent it.
+- After "Export to Memory", the places of a file stay on the map when you remove the file, now from your Memory. A map with more than 499 memories takes several exports, and each one goes on where the last one stopped. Every export sent the same first 499.
 - "Import from Memory" goes by the days on the cards. From and To counted days in UTC, so the last dinner of a trip to California was missing.
 - A place with only a day goes to Companion Memory as that day, and one on the date line stays there. It was saved near Greenwich.
 - When one thing that Atlas saved in Companion Memory can't be read, an import brings all the others and names that one.

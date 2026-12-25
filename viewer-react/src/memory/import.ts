@@ -510,8 +510,8 @@ function enrichMedia(media: MediaItem[], byMemoryId: Map<string, EventNode>): Me
  * since. Throws where it is damaged.
  */
 function itemFromAtlasMedia(node: EventNode): Item | undefined {
-  const { item, mediaItem } = readMetadata(node.metadata) ?? {};
-  return item ? asCorrected(Item.parse(item), node, mediaItem as MediaItem | undefined) : undefined;
+  const item = readMetadata(node.metadata)?.item;
+  return item ? asCorrected(Item.parse(item), node) : undefined;
 }
 
 // ---------------------------------------------------------------------------

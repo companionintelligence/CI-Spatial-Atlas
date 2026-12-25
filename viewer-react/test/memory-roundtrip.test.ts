@@ -436,6 +436,27 @@ describe('story → memory → story', () => {
     expect(await imported(line!, { title: undefined })).toEqual({ text: 'Meet here' });
   });
 
+  it('imports a time without a zone as the hour at its place, whatever time zone the Memory read it in', async () => {
+    mem = await startFakeMemory();
+    const pier: Item = { id: 'pier', type: 'marker', title: 'Pier', position: { lat: 37.8, lon: -122.5 }, time: '2026-04-03T10:00:00' };
+    await exportStoryToMemory({ url: mem.url }, { ...sampleStory(), media: [], items: [pier] });
+    const imported = async (startTime: string) => {
+      mem.events[0]!.startTime = startTime;
+      return (await importFromMemory({ url: mem.url })).story.items![0]!.time;
+    };
+    // In UTC, and in Berlin.
+    for (const read of ['2026-04-03T10:00:00.000Z', '2026-04-03T08:00:00.000Z']) expect(await imported(read)).toBe('2026-04-03T17:00:00.000Z');
+    // Somebody has corrected the day.
+    expect(await imported('2026-04-02T10:00:00.000Z')).toEqual({ at: '2026-04-02T10:00:00.000Z' });
+  });
+
+  it('gives a scan the name back that only its photo in the story had', async () => {
+    mem = await startFakeMemory();
+    const scan = { id: 'pier-3d', kind: 'gaussian-splat', uri: 'https://a.example/pier.spz', caption: 'The pier in 3D', location: { lat: 37.8, lon: -122.5 } };
+    await exportStoryToMemory({ url: mem.url }, { ...sampleStory(), media: [scan] as Story['media'], items: [] });
+    expect((await importFromMemory({ url: mem.url })).story.items).toMatchObject([{ id: 'pier-3d', type: 'splat', title: 'The pier in 3D' }]);
+  });
+
   it('goes on with the rest of a large map when that is exported again', async () => {
     mem = await startFakeMemory();
     const items = Array.from({ length: 8 }, (_, i): Item => ({ id: `p${i}`, type: 'marker', title: `Place ${i}`, position: { lat: i, lon: 2 }, time: '2026-05-01T10:00:00Z' }));

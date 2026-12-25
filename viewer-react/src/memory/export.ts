@@ -229,14 +229,11 @@ function sentEarlier(time: string | undefined, event: string | undefined): boole
 /**
  * What Atlas saved as `item`, with the title, text, date and place that somebody has given its event in their Memory
  * since. A place without a date stays without one: Memory has the day on which it was saved.
- *
- * @param media The photo of a story that `item` was made of.
  */
 export function asCorrected(
   item: Item, event: { title?: string | null; description?: string | null; startTime?: string | null; endTime?: string | null; locationCoordinates?: unknown },
-  media?: MediaItem,
 ): Item {
-  const sent = wordsOf(item, media);
+  const sent = wordsOf(item);
   const [title, text] = [event.title?.trim() || sent.title?.trim(), event.description?.trim() || sent.description?.trim()];
   const changed = { ...item };
   if (title !== sent.title?.trim() || text !== sent.description?.trim()) {
@@ -261,11 +258,10 @@ export function asCorrected(
 
 /** At most one change apart: the same thing in another version of its story, and not one that has the same id in another story. */
 function isVersion(a: Item, b: Item): boolean {
-  const [moment, spot] = [momentAt(a), sameSpot(a, b)];
-  const same = [nameIn(a) === nameIn(b), spot, moment === momentAt(b)].filter(Boolean).length;
+  const moment = momentAt(a);
+  const same = [nameIn(a) === nameIn(b), sameSpot(a, b), moment === momentAt(b)].filter(Boolean).length;
   // Without a date there is less to tell them apart by, and many places have a hotel.
-  return same > 1 && (moment !== undefined || nameIn(a) !== ''
-    && (spot || haversineMetres(positionOf(a)!, positionOf(b)!) <= CORRECTED_METRES));
+  return same > 1 && (moment !== undefined || nameIn(a) !== '' && haversineMetres(positionOf(a)!, positionOf(b)!) <= CORRECTED_METRES);
 }
 
 /**

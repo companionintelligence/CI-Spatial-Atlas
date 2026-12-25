@@ -88,16 +88,24 @@ Memory has only the proxy, on port 8642, and only the proxy serves the pictures.
   returns events with a place. Atlas pages through them 100 at a time and puts them back in time order.
   The type is `"event"`: `"EventType"` returns nothing. Preview and media addresses are signed paths
   relative to the Memory. A journey that Atlas saved (`eventType: "atlas-story"`) opens as a story and is
-  not shown as a memory. A note or pin that Atlas saved without a date (`"atlas-place"`) is shown as a place.
+  not shown as a memory. What Atlas saved without a date (`"atlas-place"`) has none on the map either: a place from
+  a file is a memory there, and what somebody drew is a place.
 - **Writing.** `createEvent` makes one event for each source. Sent again, it changes only the title, time
   and place, so `updateEvent` follows with the description and the metadata, which holds the story. An
   update replaces all of the metadata, where Memory keeps notes of its own too, so Atlas sends those back
-  with it: `createEvent` answers with them. It also answers with the description, which Atlas replaces only
-  if nobody has changed it since the last save. If `updateEvent` answers null, the person deleted the event in
-  Memory: `restoreEvent` brings it back, and `updateEvent` is sent again. Everything is saved as `private`.
-  Memory needs a date for every event, so an `atlas-place` has the day on which it was drawn or saved. A day
-  without an hour is sent as 18:00, 11:00 or 04:00 UTC of that day, by longitude, and the item in the metadata
-  keeps the day.
+  with it: `createEvent` answers with them. So it does with pictures that only Memory has, such as those of a
+  journey that is saved again without the file they came from. `createEvent` also answers with the description,
+  which Atlas replaces only if nobody has changed it since the last save. If `updateEvent` answers null, the
+  person deleted the event in Memory: `restoreEvent` brings it back, and `updateEvent` is sent again.
+  Everything is saved as `private`. Memory needs a date for every event, so an `atlas-place` has the day on
+  which it was drawn or saved. A day without an hour is sent as 18:00, 11:00 or 04:00 UTC of that day, by
+  longitude, and the item in the metadata keeps the day.
+- **Which event is whose.** The `sourceId` of a drawing is its own id, and that of something from a story has the
+  ids of both. A place from a map file goes by its name, spot, date and picture, and by the name of the file,
+  because its number changes with the file. So another file never changes what this one saved. An export sends up
+  to 499 things and the map itself, the next one goes on with the rest, and after each the viewer loads the Memory
+  again. "Import from Memory" brings things as they were sent, with the title, text, date and place that somebody
+  has given them in Memory since.
 - **The server.** `atlas_query_memory` searches in the same way, for words too. Publishing a story saves a
   copy with its link, and the answer says whether that worked (`savedToMemory`, `memoryError`). The story is
   published in either case ([`mcp-api.md`](mcp-api.md#output)).

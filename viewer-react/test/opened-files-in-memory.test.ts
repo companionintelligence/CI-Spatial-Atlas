@@ -190,7 +190,16 @@ it('leaves to each of two places its own event, when the other one is gone from 
   expect(texts(saved)).toEqual(['Pier: First.', 'Pier: Second.']);
   for (const left of ['First.', 'Second.']) expect(texts(save(saved, [pier(left)]))).toEqual(texts(saved));
   // The second one has other words by now.
-  expect(texts(save(saved, [pier('First.', 'Second, in the rain.')]))).toEqual(['Pier: First.', 'Pier: Second, in the rain.']);
+  const now = [pier('First.', 'Second, in the rain.')];
+  expect(texts(save(saved, now))).toEqual(['Pier: First.', 'Pier: Second, in the rain.']);
+  expect(shown(saved, now)).toEqual(['Pier (marker)', 'Pier (marker)']);
+});
+
+it('shows a place once, however many events its Memory has of it', () => {
+  const [file, renamed] = ['trip.kml', 'holiday.kml'].map((name) => opened(name, kml(bare('Hotel', -9, 'Booking 4711.'))));
+  const events = [file!, renamed!].flatMap((one, i) => save([], [one]).map((row) => ({ ...row, id: `event-${i}` })));
+  expect(events).toHaveLength(2);
+  expect(shown(events, [file!])).toEqual(['Hotel (marker)']);
 });
 
 it('never changes what another file saved, whose place looks the same', () => {
@@ -221,14 +230,16 @@ it('never changes what another file saved, whose place looks the same', () => {
 });
 
 it('takes a place for another one where two maps without dates have the same name', () => {
-  const town = (lat: number, text: string) => opened('Untitled map.json', JSON.stringify({
+  const town = (lat: number, text: string, title: string | undefined = 'Hotel') => opened('Untitled map.json', JSON.stringify({
     schema: 'companion.atlas/story@1', id: 'untitled', title: 'Untitled map', scenes: [], items: [
-      { id: 'a', type: 'marker', title: 'Hotel', description: text, position: { lat, lon: -9 } }],
+      { id: 'a', type: 'marker', title, description: text, position: { lat, lon: -9 } }],
   }));
   const lisbon = save([], [town(38, 'Lisbon.')]);
   expect(texts(save(lisbon, [town(41, 'Porto.')]))).toEqual(['Hotel: Lisbon.', 'Hotel: Porto.']);
   // Somebody moved it a little.
   expect(texts(save(lisbon, [town(38.001, 'Around the corner.')]))).toEqual(['Hotel: Around the corner.']);
+  // Points without a name can be anything, however close they are.
+  expect(save(save([], [town(38, 'Oak.', '')]), [town(38.001, 'Elm.', '')])).toHaveLength(2);
 });
 
 it('changes the events that version 0.3.4 made of places without a date, and none of another file', () => {
@@ -251,18 +262,36 @@ it('changes the events that version 0.3.4 made of places without a date, and non
   // A dated event of another file is not that place.
   const dated = then(opened('trip.kml', kml(place('Hotel', -9.2))), 'trip');
   expect(save(dated, [opened('hotels.kml', kml(bare('Hotel', -9.2)))])).toHaveLength(2);
+  // Nor is a place of a story that has the same number.
+  const [other] = then(opened('trip.kml', kml(bare('Hotel', -9.2, 'Theirs.'))), 'trip');
+  expect(texts(save([{ ...other!, eventType: 'atlas-place', sourceId: 'a-story-of-ours-:trip_0' }], [opened('trip.kml', kml(bare('Hotel', -9.2, 'Ours.')))]))).toEqual(['Hotel: Theirs.', 'Hotel: Ours.']);
   // An app that writes a file with one name for each day.
   const home = (day: number) => opened('doc.kml', kml(place('Home', -9, day)));
   expect(save(then(home(3), 'doc'), [home(4)])).toHaveLength(2);
 });
 
+it('changes the event of a time without a zone that version 0.3.4 sent, which Memory read as UTC, also when the file has another name', () => {
+  const pier = (name: string, text: string) => opened(name, kml(`<Placemark><name>Pier</name><description>${text}</description>
+    <TimeStamp><when>2026-04-03T10:00:00</when></TimeStamp><Point><coordinates>-122.5,37.8</coordinates></Point></Placemark>`));
+  const [event] = save([], [pier('trip.kml', 'Fog.')]);
+  expect(event!.startTime).toBe('2026-04-03T17:00:00.000Z');
+  const then = [{ ...event!, eventType: 'atlas-media', sourceId: 'companion-memory:trip_0', startTime: '2026-04-03T10:00:00.000Z' }];
+  expect(save(then, [pier('trip.kml', 'No fog.')])).toHaveLength(1);
+  expect(save(then, [pier('holiday.kml', 'Fog.')])).toHaveLength(1);
+  // It can be another day at the same pier.
+  expect(save(then, [pier('holiday.kml', 'No fog.')])).toHaveLength(2);
+  expect(save([{ ...then[0]!, startTime: '2026-04-01T10:00:00.000Z' }], [pier('trip.kml', 'Fog.')])).toHaveLength(2);
+});
+
 it('changes the event of a note without a date that version 0.3.4 made, which has no title', () => {
-  const note = (text: string) => opened('map.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'map', title: 'Map', scenes: [], items: [
-    { id: 'n1', type: 'note', text, position: { lat: 38, lon: -9 } }] }));
+  const note = (text: string, lat = 38) => opened('map.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'map', title: 'Map', scenes: [], items: [
+    { id: 'n1', type: 'note', text, position: { lat, lon: -9 } }] }));
   const [event] = save([], [note('Meet here')]);
   const then = { ...event!, title: undefined, description: undefined, eventType: 'atlas-media', sourceId: 'companion-memory:n1', startTime: '2026-03-01T10:00:00.000Z' };
   expect(shown([then], [note('Meet here')])).toEqual(['undefined (note)']);
   expect(save([then], [note('Meet here')]).map(({ id }) => id)).toEqual([event!.id]);
+  // Another map has a note with that id somewhere else.
+  expect(save([then], [note('Meet there', 41)])).toHaveLength(2);
 });
 
 it('knows a place beyond 180 degrees again, which Memory has on the other side of the line', () => {
