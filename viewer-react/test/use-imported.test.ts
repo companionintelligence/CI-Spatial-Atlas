@@ -81,7 +81,7 @@ it('shows every file that was kept before each had ids of its own, and none twic
 
   map.files.removeFile(map.files.files[0]!);
   await until(async () => expect(await keptFiles()).toEqual([SECOND, THIRD]));
-  expect(map.titles()).toEqual(['second', 'third']);
+  await until(() => expect(map.titles()).toEqual(['second', 'third']));
 });
 
 it('shows and removes two files with the same name on their own', async () => {
@@ -93,7 +93,7 @@ it('shows and removes two files with the same name on their own', async () => {
   expect(map.titles()).toEqual(['first', 'newer']);
   map.files.removeFile(map.files.files[0]!);
   await until(async () => expect(await keptFiles()).toEqual([newer]));
-  expect(map.titles()).toEqual(['newer']);
+  await until(() => expect(map.titles()).toEqual(['newer']));
 });
 
 it('removes all that is listed, and none that Atlas opened without', async () => {
@@ -105,7 +105,7 @@ it('removes all that is listed, and none that Atlas opened without', async () =>
   await until(async () => expect(await keptFiles()).toEqual([SECOND, THIRD]));
   map.files.files.forEach(map.files.removeFile);
   await until(async () => expect(await keptFiles()).toEqual([]));
-  expect(map.titles()).toEqual([]);
+  await until(() => expect(map.titles()).toEqual([]));
   expect(await leftOutFiles()).toMatchObject([{ fileName: FIRST.fileName }]);
 });
 

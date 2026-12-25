@@ -40,6 +40,12 @@ export function showing(scenes: Scene[], ids: ReadonlyMap<string, string>): Scen
   return shown.every((scene, i) => scene === scenes[i]) ? scenes : shown;
 }
 
+/** The story without older copies of things. `copies` has the id of the thing itself by that of each copy. */
+export function withoutCopies(story: Story, copies: ReadonlyMap<string, string>): Story {
+  if (!copies.size) return story;
+  return { ...story, items: story.items?.filter(({ id }) => !copies.has(id)), scenes: showing(story.scenes, copies) };
+}
+
 /**
  * Notes what `things` stand for, and gives a new id for each one whose id already stands for something else.
  *

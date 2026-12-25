@@ -150,8 +150,8 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   // cannot cause a re-read loop (the same guard `useLayers` uses).
   const storageRef = useRef(opts.storage);
   storageRef.current = opts.storage;
+  /** Whose scenes these are: until the next ones are read, a change belongs to the ones on the screen. */
   const scopeRef = useRef(scope);
-  scopeRef.current = scope;
 
   /** Commit a new deck: state, ref and storage, in that order, under the scope
    *  in force right now. Every mutation below goes through here so there is one
@@ -180,6 +180,7 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
     // `undefined` means "use localStorage"; an explicit `null` means "do not
     // persist at all", which is how a test opts out.
     const { scenes, adoptedFrom, shows = [] } = readScenes(scope, storageRef.current);
+    scopeRef.current = scope;
     scenesRef.current = scenes;
     showsRef.current = shows;
     adoptedRef.current = adoptedFrom;

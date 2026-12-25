@@ -105,6 +105,7 @@ describe('a scrapbook from then', () => {
     await vi.waitFor(() => expect(kept()).toMatchObject({ entries: [{ id: lisbon }], travel: [] }));
     book.current().undo!.run();
     await vi.waitFor(() => expect(book.current().draft).toMatchObject(spring));
+    await vi.waitFor(() => expect(kept().entries).toHaveLength(2));
     book.current().remove(cascais!);
     await vi.waitFor(() => expect(kept().entries).toHaveLength(1));
     book.unmount();

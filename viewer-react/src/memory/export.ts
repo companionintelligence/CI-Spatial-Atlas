@@ -60,6 +60,7 @@
 import {
   createEventInputFromStory,
   PLACE_EVENT,
+  plainText,
   pointAt,
   readGeoJsonPoint,
   resolveInstant,
@@ -213,6 +214,11 @@ function lookOf(item: Item): string {
 const pictureIn = (item: Item): string | undefined => ('media' in item ? item.media.url : undefined);
 
 const textIn = (item: Item): string | undefined => wordsOf(item).description?.trim() || undefined;
+/** Whether the event has the text of the place. Version 0.3.4 and earlier sent it with the marks of its formatting. */
+function hasText(event: Item, item: Item): boolean {
+  const [then = '', now = ''] = [textIn(event), textIn(item)];
+  return then === now || plainText(then, true).trim() === now;
+}
 
 /** What else there is to it. Memory gives an event back without its picture or its recording: only "Import from Memory" brings those. */
 const detailsOf = (item: Item): string =>
@@ -372,7 +378,7 @@ export function overMemory(
     // Memory names a place without a name after its surroundings. With other words it is another place, also one with
     // a name: version 0.3.4 sent that of a waypoint for both.
     const unnamed = event.title !== event.placeName ? undefined : byLook.get(lookOf({ ...event, title: undefined, placeName: undefined }))
-      ?.filter(({ item }) => wasOf(id, item) && textIn(event) === textIn(item));
+      ?.filter(({ item }) => wasOf(id, item) && hasText(event, item));
     const alike = !nameIn(event) && bare && sameSpot(bare.item, event) ? [bare] : byLook.get(lookOf(event)) ?? unnamed ?? [];
     const left = isEarly(id) ? alike.filter((thing) => {
       const time = timeOf(thing.item);

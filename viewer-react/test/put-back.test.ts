@@ -113,9 +113,9 @@ describe('the scrapbook', () => {
     book.current().undo!.run();
     await vi.waitFor(() => expect(book.current().draft).toEqual(before));
     expect(book.current().undo).toBeUndefined();
-    expect(JSON.parse(stored.get('atlas.scrapbook.v2:trip')!)).toMatchObject({
+    await vi.waitFor(() => expect(JSON.parse(stored.get('atlas.scrapbook.v2:trip')!)).toMatchObject({
       title: 'Summer', entries: [{ id: 'harbor' }, { id: 'market', caption: 'We ate far too much.' }],
-    });
+    }));
     book.unmount();
   });
 

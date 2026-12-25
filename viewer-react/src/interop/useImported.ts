@@ -81,9 +81,13 @@ export function useImported(kept = false): ImportedState {
     setFiles((prev) => unique([...prev, ...added.map(({ text: _text, ...file }) => file)]));
   }, [kept]);
 
-  // Kept only now that Atlas has drawn it: a file that stops Atlas must not come back at every start.
+  // Kept only now that Atlas has drawn it: a file that stops Atlas must not come back at every start. One that was added
+  // since is still to be drawn.
   useEffect(() => {
-    for (const file of unkept.current.splice(0)) {
+    const drawn = new Set(files.map((file) => file.key));
+    const now = unkept.current.filter((file) => drawn.has(file.key));
+    unkept.current = unkept.current.filter((file) => !drawn.has(file.key));
+    for (const file of now) {
       void keepFile({ fileName: file.fileName, text: textOf(file) }).then((stored) => {
         if (!stored) setFiles((prev) => prev.map((f) => f.key === file.key ? { ...f, notKept: true } : f));
       });
@@ -91,6 +95,7 @@ export function useImported(kept = false): ImportedState {
   }, [files]);
 
   const removeFile = useCallback((file: ImportedFile) => {
+    unkept.current = unkept.current.filter((f) => f.key !== file.key);
     setFiles((prev) => prev.filter((f) => f.key !== file.key));
     if (kept) void dropFile(file);
   }, [kept]);

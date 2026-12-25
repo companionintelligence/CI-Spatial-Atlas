@@ -59,7 +59,8 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
 
   // What is on a new map is kept with what it is there, for the next version of its file. Version 0.3.4 and earlier
   // kept only numbers, which mean other places in that one. Not when another window wrote: it may have deleted all this.
-  useEffect(() => { setKept(upToDate(book, map)); }, [scope, map]);
+  // A tap can come before this runs, so it starts from what is in the scrapbook by then.
+  useEffect(() => { setKept((k) => upToDate(withOlder(k, scope, map), map)); }, [scope, map]);
 
   useEffect(() => {
     if (!scope || kept === stored.current) return; // Nothing is kept for no story.

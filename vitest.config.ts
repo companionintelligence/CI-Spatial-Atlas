@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 // A stand-in Maps key, so the Street View tests can exercise the real code path
@@ -14,6 +15,7 @@ export default defineConfig({
     // Loading a whole page with its map takes a second, and more than ten on a busy computer.
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    setupFiles: [fileURLToPath(new URL('viewer-react/test/patience.ts', import.meta.url))],
     // `viewer-react/tests` belongs to Playwright (see
     // viewer-react/playwright.capture.config.js `testDir`); the Vitest suites
     // live in `viewer-react/test`. Without this, vitest's default spec glob

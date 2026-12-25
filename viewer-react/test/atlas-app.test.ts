@@ -1368,11 +1368,13 @@ const drew = (memory: FakeMemoryServer, ...items: object[]) => kept.set(`atlas.d
 
 it('exports the first note of a file and the first one that they drew, which version 0.3 called the same', () => {
   return withMemory(async (_, memory) => { drew(memory, note('draw-note-1', 'Our camp.', 40)); }, async (app, memory) => {
-    drop('friend.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'local-imports', title: 'My map', scenes: [], items: [note('draw-note-1', 'Best pizza.', 41)] }));
-    await until(() => expect(app.says()).toMatch(/Import & export\s+1/));
+    for (const [i, text] of ['Best pizza.', 'Great view.'].entries()) {
+      drop(`friend ${i}.json`, JSON.stringify({ schema: 'companion.atlas/story@1', id: 'local-imports', title: 'My map', scenes: [], items: [note('draw-note-1', text, 41)] }));
+      await until(() => expect(app.says()).toMatch(new RegExp(`Import & export\\s+${i + 1}`)));
+    }
     for (let i = 0; i < 2; i += 1) {
       await exportMap(app, memory);
-      expect(saves(memory, false).map(({ title }) => title).sort()).toEqual(['Best pizza.', 'Our camp.']);
+      expect(saves(memory, false).map(({ title }) => title).sort()).toEqual(['Best pizza.', 'Great view.', 'Our camp.']);
     }
   });
 }, 120_000);
@@ -1387,20 +1389,31 @@ async function exportedStory(app: Awaited<ReturnType<typeof start>>): Promise<St
   return story;
 }
 
-it('saves a note as they wrote it last, and gives it away once, while an older copy of their map is open', () => {
+it('saves a note as they wrote it last, and gives it away once, while older copies of their map are open', async () => {
   const id = 'draw-note-3f9a2c01';
-  let copy = '';
-  return withMemory(async (_, memory) => { drew(memory, note(id, 'Our camp.', 40)); }, async (app, memory) => {
+  const copies: string[] = [];
+  await withMemory(async (_, memory) => { drew(memory, note(id, 'Our camp.', 40)); }, async (app, memory) => {
     await exportMap(app, memory);
-    copy = JSON.stringify(await exportedStory(app));
+    copies.push(JSON.stringify(await exportedStory(app)));
     drew(memory, note(id, 'Our camp, second night.', 40));
   }, async (app, memory) => {
-    drop('copy.json', copy);
-    await until(() => expect(app.says()).toMatch(/Import & export\s+2/));
-    await exportMap(app, memory);
-    expect(saves(memory, false).map(({ title }) => title)).toEqual(['Our camp, second night.']);
-    expect((await exportedStory(app)).items!.filter(({ type }) => type === 'note')).toMatchObject([note(id, 'Our camp, second night.', 40)]);
+    copies.push(copies[0]!.replaceAll('Our camp.', 'Our camp, first night.'));
+    for (const [i, copy] of copies.entries()) {
+      drop(`copy ${i}.json`, copy);
+      await until(() => expect(app.says()).toMatch(new RegExp(`Import & export\\s+${2 * i + 2}`)));
+      await exportMap(app, memory);
+      expect(saves(memory, false).map(({ title }) => title)).toEqual(['Our camp, second night.']);
+      expect((await exportedStory(app)).items!.filter(({ type }) => type === 'note')).toMatchObject([note(id, 'Our camp, second night.', 40)]);
+    }
   });
+
+  // On a map of their own the files are part of it, and nothing that it shows is missing in an export.
+  at('/');
+  kept.set('atlas.drawn.v1', JSON.stringify({ v: 1, items: [note(id, 'Our camp, second night.', 40)] }));
+  const app = await start(copies.map((text, i) => ({ fileName: `copy ${i}.json`, text })));
+  const notes = (await exportedStory(app)).items!.flatMap((item) => (item.type === 'note' ? item.text : []));
+  expect(notes.sort()).toEqual(['Our camp, first night.', 'Our camp, second night.', 'Our camp.']);
+  app.unmount();
 }, 120_000);
 
 it('gives a story from a link away with what its author drew as they changed it, and only once', async () => {

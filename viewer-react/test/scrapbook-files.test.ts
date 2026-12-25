@@ -632,6 +632,7 @@ it('until they take out what is not on the map, which leaves the rest as it is',
   await vi.waitFor(() => expect(atlas.current()).toMatchObject({ count: 2, away: [], undo: { what: 'several' } }));
   atlas.current().undo!.run();
   await vi.waitFor(() => expect(atlas.current()).toMatchObject({ count: 4, away: rest }));
+  await vi.waitFor(() => expect(saved().entries).toHaveLength(3));
   atlas.current().removeAway();
   await vi.waitFor(() => expect(saved().entries).toHaveLength(2));
   atlas.unmount();

@@ -76,7 +76,7 @@ import { InteropPanel, DropOverlay } from './interop/InteropPanel.js';
 import { atlasApiFromEnv } from './upload/index.js';
 import { downloadBlob, fileStem } from './interop/exportFile.js';
 import type { ImportedFile } from './interop/importFile.js';
-import { idsOf, withOwnIds } from './interop/ownIds.js';
+import { idsOf, withOwnIds, withoutCopies } from './interop/ownIds.js';
 import { resolveImportedStory, useImported } from './interop/useImported.js';
 import { applyMemoryPlaces, type MemoryImport } from './memory/import.js';
 import { placeView, type GeoPlace } from './memory/geocode.js';
@@ -2165,12 +2165,19 @@ export function AtlasApp() {
     const theirs = new Set(loadedStory?.items?.map((item) => item.id));
     const own = usingLocalStory ? idsOf(draw.items, sceneControl.scenes) : idsOf(draw.items.filter(({ id }) => !theirs.has(id) && !isUniqueId(id)));
     const base = story && !journey ? withOwnIds(story, own, 'file') : story;
+    // With two older copies open, the drawing in the second one has another id here than in its file.
+    const mine = new Set(usingLocalStory ? [] : draw.items.map(({ id }) => id).filter(isUniqueId));
+    const copies = new Map(base?.items?.flatMap(({ id }) => {
+      const inFile = names.of.get(id)?.inStory ?? '';
+      return mine.has(inFile) ? [[id, inFile] as const] : [];
+    }));
+    const once = base && withoutCopies(base, copies);
     // `story` is still nullable here — the loading/error guards sit below.
     // `toStory` returns its argument unchanged when the stack is empty, so a
     // user with no layers keeps today's object identity and the viewer does not
     // rebuild its CZML data source for nothing.
-    return layerControl.toStory(base && draw.items.length ? mergeAuthoredItems(base, draw.items) : base);
-  }, [story, journey, usingLocalStory, loadedStory, draw.items, sceneControl.scenes, layerControl.toStory]);
+    return layerControl.toStory(once && draw.items.length ? mergeAuthoredItems(once, draw.items) : once);
+  }, [story, journey, usingLocalStory, loadedStory, names, draw.items, sceneControl.scenes, layerControl.toStory]);
   /** What leaves the app: everything on the globe, and the authored deck. The
    *  scrapbook's own Save is a different artifact with its own scenes, so it
    *  deliberately does not absorb these (see draftStory). */

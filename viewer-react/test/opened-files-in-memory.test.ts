@@ -458,6 +458,17 @@ it('changes the event of a place without a name that version 0.3.4 made, which M
   expect(save(then.map((row) => ({ ...row, description: 'Where Ana and I met.' })), [file])).toHaveLength(4);
   expect(save(then, [points('Parking.')])).toHaveLength(4);
   expect(save(then.map((row) => ({ ...row, sourceId: row.sourceId!.replace('points', 'trees') })), [file])).toHaveLength(4);
+  // That version sent the text as it was in the file, with the marks of its formatting.
+  const met = '<b>Here</b> we met.<br>It rained.';
+  expect(save(then.map((row) => ({ ...row, description: met })), [points(met)]).map(({ description }) => description))
+    .toEqual(Array(2).fill('Here we met.\nIt rained.'));
+  // This can be what somebody wrote, and stays as it is.
+  expect(save(then.map((row) => ({ ...row, description: 'Fish &amp; chips' })), [points('Fish &amp; chips')]).map(({ description }) => description))
+    .toEqual(Array(2).fill('Fish &amp; chips'));
+  const html = (text: string) => opened('points.kml', `<kml><Document>${[-9.14, -9.15].map((lon) => `<Placemark><description><![CDATA[${text}]]></description>
+    <TimeStamp><when>2026-04-04T19:00:00Z</when></TimeStamp><Point><coordinates>${lon},38.71</coordinates></Point></Placemark>`).join('')}</Document></kml>`);
+  expect(save(then.map((row) => ({ ...row, description: 'Fish &amp; chips' })), [html('Fish &amp; chips')]).map(({ description }) => description))
+    .toEqual(Array(2).fill('Fish & chips'));
 });
 
 it('changes the event of a note without a date that version 0.3.4 made, which has no title', () => {
