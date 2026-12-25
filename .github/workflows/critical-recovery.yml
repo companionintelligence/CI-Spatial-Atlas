@@ -14,7 +14,8 @@ permissions:
   packages: read
 
 concurrency:
-  group: critical-recovery-${{ github.event.pull_request.number || github.ref }}
+  # By event too: a push to main must not take the place of the nightly run that waits.
+  group: critical-recovery-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -73,7 +74,12 @@ jobs:
       - name: Build the web app
         env:
           ATLAS_NOTICES_STRICT: '1'
-        run: npm run build
+        run: |
+          npm run build
+          # What Cesium loads while it runs, from where vite-plugin-cesium puts it.
+          test -f viewer-react/dist/cesium/Assets/approximateTerrainHeights.json
+          test -d viewer-react/dist/cesium/Widgets/CesiumWidget
+          test -n "$(ls -A viewer-react/dist/cesium/Workers)"
       - name: Open the map and the VR page in Chrome
         run: node viewer-react/scripts/check-start.mjs
       # From here on every step runs, so that one failure does not hide the others.
@@ -96,6 +102,11 @@ jobs:
           npm run test:native
           npx cap sync
           git diff --exit-code
+          # Both apps have the website in them, without the pages that only a browser can use.
+          for copy in ios/App/App/public android/app/src/main/assets/public; do
+            test -f "$copy/index.html"
+            test ! -e "$copy/headset"
+          done
       - name: Check the desktop app
         if: ${{ !cancelled() }}
         working-directory: viewer-react/desktop
