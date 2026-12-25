@@ -136,6 +136,10 @@ jobs:
           grep -q '^Web viewer (npm packages):' "$notices"
           grep -q '^Quest app: Android libraries (Maven):' "$notices"
 
+      # The check on pull requests has built the site without the keys.
+      - name: Open the map and the VR page in Chrome
+        run: node viewer-react/scripts/check-start.mjs
+
       - name: Bundle the Worker (dry run)
         if: ${{ !inputs.deploy }}
         working-directory: server
@@ -166,15 +170,34 @@ jobs:
         if: inputs.deploy
         run: |
           set -euo pipefail
-          get() { curl --fail --silent --show-error --retry 5 --retry-all-errors "$@"; }
+          get() { curl --fail --silent --show-error --max-time 20 "$@"; }
           # Right after a deploy, a Cloudflare location can still answer with the version before.
-          check() {
+          within_a_minute() {
             for wait in 0 10 10 10 10 10; do
               sleep "$wait"
-              type=$(get --output /dev/null --write-out '%{content_type}' "https://atlas.ci.computer$1")
-              case "$type" in "$2"*) return ;; esac
+              if "$@"; then return; fi
             done
-            echo "::error::$1 answers as $type, not $2"
+            return 1
+          }
+
+          # Where a page is lost, the map answers in its place. The page of this build loads this script.
+          script=$(grep -om1 '/assets/headset-[^"]*\.js' viewer-react/dist/headset/index.html)
+          is_new() {
+            page=$(get --header 'Accept: text/html' \
+              --user-agent 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/41.0 Chrome/140.0.0.0 VR Safari/537.36' \
+              https://atlas.ci.computer/headset/) && [[ "$page" == *"$script"* ]]
+          }
+          if ! within_a_minute is_new; then
+            echo "::error::/headset/ does not answer with the page of this build, which loads $script. 'CI and releases' in README.md says how to go back to the version before."
+            exit 1
+          fi
+
+          has_type() {
+            type=$(get --output /dev/null --write-out '%{content_type}' "https://atlas.ci.computer$1") && [[ "$type" == "$2"* ]]
+          }
+          check() {
+            if within_a_minute has_type "$@"; then return; fi
+            echo "::error::$1 answers as ${type:-nothing}, not $2"
             exit 1
           }
           check /headset/ text/html
@@ -183,9 +206,6 @@ jobs:
 
           # viewer-react/public/_headers asks Cloudflare to keep its Web Analytics script out of the pages.
           # It would add it only for a request that asks for HTML, as a browser does.
-          page=$(get --header 'Accept: text/html' \
-            --user-agent 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/41.0 Chrome/140.0.0.0 VR Safari/537.36' \
-            https://atlas.ci.computer/headset/)
           case "$page" in
             *cloudflareinsights*)
               echo "::error::The deploy worked, but Cloudflare adds its Web Analytics script to /headset/. The Quest app opens that page, and its store listing says there is no analytics. In the Cloudflare dashboard, open the ci.computer zone and add a configuration rule for atlas.ci.computer with 'Disable Real User Monitoring (RUM)'. Section 7 of viewer-react/mobile/STORE_SUBMISSION.md says where."
