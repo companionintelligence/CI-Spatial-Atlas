@@ -54,8 +54,8 @@ These are the defaults the work follows. Each can still be changed by the owner.
 
 1. Fix what a store would refuse, then what a person would notice, then the rest.
 2. Build every platform, and look at each one running.
-3. Publish the privacy and support pages.
-4. Deploy the web version. The Quest package and every credit link depend on it.
+3. Deploy the web version. The Quest package and every credit link depend on it.
+4. Publish the privacy and support pages. Atlas links to them, and every store asks for them.
 5. Send the iPhone and iPad app to TestFlight, then to review.
 6. Send the Android app to internal testing, then to production.
 7. Sign the macOS and Windows downloads, then the two desktop stores.
