@@ -15,6 +15,7 @@ const view = vi.hoisted(() => ({
   story: { status: 'loading' } as XRStory,
   card: undefined as ActionCardProps | undefined,
   enterVR: (): Promise<void> => Promise.reject(new Error('Without a press')),
+  heard: [] as string[],
 }));
 
 vi.mock('@react-three/fiber', () => ({ useFrame: () => {} }));
@@ -25,6 +26,7 @@ vi.mock('@react-three/xr', () => ({
 vi.mock('../src/renderers/xr/xrStore.js', () => ({
   createAtlasXRStore: () => ({ getState: () => ({ session: view.session }), enterVR: () => view.enterVR() }),
 }));
+vi.mock('../src/story/sound.js', async (actual) => ({ ...await actual<object>(), cue: (name: string) => { view.heard.push(name); } }));
 vi.mock('../src/renderers/xr/XRCanvas.js', () => ({ XRCanvas: ({ children }: { children: ReactNode }) => children }));
 vi.mock('../src/renderers/xr/GlobeScene.js', () => ({ GlobeScene: () => null }));
 vi.mock('../src/renderers/xr/useXRStory.js', () => ({ useXRStory: () => view.story }));
@@ -84,7 +86,9 @@ describe('the button', () => {
     const [button] = all(page, 'button');
     const said = () => all(page, 'p').map((line) => `${line.props.role}: ${words(line)}`);
     expect(button!.props.disabled).toBe(false);
-    expect(said()).toEqual([]);
+    // A screen reader has to know the place before there is something to read.
+    const [status] = all(page, 'p');
+    expect(said()).toEqual(['status: ']);
 
     let answer!: { opens: () => void; refuses: () => void };
     view.enterVR = () => new Promise((opens, refuses) => { answer = { opens, refuses }; });
@@ -92,15 +96,37 @@ describe('the button', () => {
     click(button!);
     await settle();
     expect(said()).toEqual(waits);
+    expect(all(page, 'p')[0]).toBe(status);
     answer.refuses();
     await settle();
-    expect(said()).toEqual(['alert: VR did not start. Check the headset for a message, then try again.']);
+    expect(said()).toEqual(['status: ', 'alert: VR did not start. Check the headset for a message, then try again.']);
     click(button!);
     await settle();
     expect(said()).toEqual(waits);
+    view.heard.length = 0;
     answer.opens();
     await settle();
-    expect(said()).toEqual([]);
+    expect(said()).toEqual(['status: ']);
+    expect(view.heard).toEqual(['open']);
+    // It is open now.
+    view.session = { end: async () => {} };
+    view.enterVR = vi.fn(async () => {});
+    click(button!);
+    await settle();
+    expect(view.enterVR).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('is not needed by somebody who comes from another page in VR', async () => {
+    const xr = new EventTarget();
+    vi.stubGlobal('navigator', { onLine: true, xr });
+    view.enterVR = vi.fn(async () => { throw new Error('Without a press'); });
+    const { unmount } = mount(createElement(HeadsetApp));
+    await settle();
+    const before = vi.mocked(view.enterVR).mock.calls.length;
+    xr.dispatchEvent(new Event('sessiongranted'));
+    await settle();
+    expect(view.enterVR).toHaveBeenCalledTimes(before + 1);
     unmount();
   });
 
@@ -110,7 +136,7 @@ describe('the button', () => {
     view.enterVR = () => new Promise((_, refuses) => { asked.push(() => refuses(new Error('No'))); });
     const { page, unmount } = mount(createElement(HeadsetApp));
     await settle();
-    expect(all(page, 'p')).toEqual([]);
+    expect(words(all(page, 'p')[0]!)).toBe('');
     click(all(page, 'button')[0]!);
     await settle();
     expect(words(all(page, 'p')[0]!)).toMatch(/^Waiting/);
@@ -120,7 +146,7 @@ describe('the button', () => {
     expect(words(all(page, 'p')[0]!)).toMatch(/^Waiting/);
     asked[1]!();
     await settle();
-    expect(words(all(page, 'p')[0]!)).toMatch(/^VR did not start/);
+    expect(words(all(page, 'p')[1]!)).toMatch(/^VR did not start/);
     unmount();
   });
 });

@@ -162,8 +162,9 @@ export function HeadsetApp() {
             Enter VR
           </button>
         )}
-        {/* A headset that sleeps, or has a question of its own on the screen, does not answer. */}
-        {answer === 'waiting' && <p role="status">Waiting for the headset. Check it for a message.</p>}
+        {/* A headset that sleeps, or has a question of its own on the screen, does not answer. There from
+            the start, because a screen reader reads out only what changes in a status that it knows. */}
+        <p role="status">{answer === 'waiting' && 'Waiting for the headset. Check it for a message.'}</p>
         {answer === 'refused' && <p role="alert">VR did not start. Check the headset for a message, then try again.</p>}
         <nav aria-label="Credits">
           <a href="/stories/credits.html" target="_blank" rel="noopener noreferrer">Photo credits</a>
