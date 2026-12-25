@@ -284,8 +284,10 @@ const inStoryOf = (sourceId: string): string => /^place:[^/]+\/(.+)$/s.exec(sour
  * `events` has the ids of the things by those of the events that are left out for them.
  */
 export function overMemory(
-  memory: Story, things: readonly Item[], names: FileNames,
+  memory: Story, opened: readonly Item[], names: FileNames,
 ): { memory: Story; things: readonly Item[]; events: ReadonlyMap<string, string> } {
+  // What is the same in two files is one thing.
+  const things = [...new Map(opened.map((item) => [item.id, item])).values()];
   const events = new Map<string, string>();
   // Another story has no events.
   if (memory.id !== 'companion-memory' || !things.length) return { memory, things, events };
@@ -296,7 +298,8 @@ export function overMemory(
   const idsOf = (item: Item, look: string, moment?: string): { now: string; name?: string; before?: string; numbered?: string } => {
     const { loose, inStory, file = '' } = names.of.get(item.id) ?? {};
     if (isUniqueId(item.id)) return { now: sourceIdOf(item, memory) };
-    const place = `place:${fingerprint(content([look, moment, pictureIn(item)]))}`;
+    // A recording can begin at a place with the same name.
+    const place = `place:${fingerprint(content([look, moment, pictureIn(item), item.type === 'track']))}`;
     if (loose && inStory !== undefined) return { now: `${place}/${loose}`, name: loose, before: `${memory.id}:${inStory}` };
     return { now: `${place}.${fingerprint(file)}`, numbered: `${memory.id}:${safeIdPrefix(file)}_` };
   };
@@ -366,9 +369,10 @@ export function overMemory(
     const id = sourceIdOf(event, memory);
     // It sent a note without its words.
     const bare = byId.get(id);
-    // Memory names a place without a name after its surroundings.
+    // Memory names a place without a name after its surroundings. With other words it is another place, also one with
+    // a name: version 0.3.4 sent that of a waypoint for both.
     const unnamed = event.title !== event.placeName ? undefined : byLook.get(lookOf({ ...event, title: undefined, placeName: undefined }))
-      ?.filter(({ item }) => wasOf(id, item));
+      ?.filter(({ item }) => wasOf(id, item) && textIn(event) === textIn(item));
     const alike = !nameIn(event) && bare && sameSpot(bare.item, event) ? [bare] : byLook.get(lookOf(event)) ?? unnamed ?? [];
     const left = isEarly(id) ? alike.filter((thing) => {
       const time = timeOf(thing.item);

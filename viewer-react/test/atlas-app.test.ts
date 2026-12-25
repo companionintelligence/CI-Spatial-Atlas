@@ -1362,12 +1362,13 @@ it('exports one story after another that calls its stops the same, and changes n
   expect(saves(memory, false).map(({ title }) => title)).toEqual(['Porto, morning', 'Porto, evening', 'Faro, morning', 'Faro, evening']);
 }), 120_000);
 
+const note = (id: string, text: string, lat: number) => ({ id, type: 'note', text, position: { lat, lon: -8 }, source: { kind: 'manual' } });
+/** What somebody drew on the map of their Memory. */
+const drew = (memory: FakeMemoryServer, ...items: object[]) => kept.set(`atlas.drawn.v1:${memory.url}`, JSON.stringify({ v: 1, items }));
+
 it('exports the first note of a file and the first one that they drew, which version 0.3 called the same', () => {
-  const note = (text: string, lat: number) => ({ id: 'draw-note-1', type: 'note', text, position: { lat, lon: -8 }, source: { kind: 'manual' } });
-  return withMemory(async (_, memory) => {
-    kept.set(`atlas.drawn.v1:${memory.url}`, JSON.stringify({ v: 1, items: [note('Our camp.', 40)] }));
-  }, async (app, memory) => {
-    drop('friend.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'local-imports', title: 'My map', scenes: [], items: [note('Best pizza.', 41)] }));
+  return withMemory(async (_, memory) => { drew(memory, note('draw-note-1', 'Our camp.', 40)); }, async (app, memory) => {
+    drop('friend.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'local-imports', title: 'My map', scenes: [], items: [note('draw-note-1', 'Best pizza.', 41)] }));
     await until(() => expect(app.says()).toMatch(/Import & export\s+1/));
     for (let i = 0; i < 2; i += 1) {
       await exportMap(app, memory);
@@ -1385,6 +1386,22 @@ async function exportedStory(app: Awaited<ReturnType<typeof start>>): Promise<St
   file.mockRestore();
   return story;
 }
+
+it('saves a note as they wrote it last, and gives it away once, while an older copy of their map is open', () => {
+  const id = 'draw-note-3f9a2c01';
+  let copy = '';
+  return withMemory(async (_, memory) => { drew(memory, note(id, 'Our camp.', 40)); }, async (app, memory) => {
+    await exportMap(app, memory);
+    copy = JSON.stringify(await exportedStory(app));
+    drew(memory, note(id, 'Our camp, second night.', 40));
+  }, async (app, memory) => {
+    drop('copy.json', copy);
+    await until(() => expect(app.says()).toMatch(/Import & export\s+2/));
+    await exportMap(app, memory);
+    expect(saves(memory, false).map(({ title }) => title)).toEqual(['Our camp, second night.']);
+    expect((await exportedStory(app)).items!.filter(({ type }) => type === 'note')).toMatchObject([note(id, 'Our camp, second night.', 40)]);
+  });
+}, 120_000);
 
 it('gives a story from a link away with what its author drew as they changed it, and only once', async () => {
   kept.set(`atlas.drawn.v1:story:${fingerprint('/stories/porto.json')}`, JSON.stringify({ v: 1, items: [
@@ -1449,6 +1466,12 @@ it('says at once that words which somebody wrote on a card were not kept, and wh
   expect(app.says()).toMatch(new RegExp(`${NOT_KEPT}\\s+Download\\s+the story before you close Atlas`));
   expect(app.says()).not.toContain('Open the scrapbook and');
   expect(app.button('Download story')).toBeDefined();
+  // Without what was not kept, there is nothing to download.
+  await app.press('Remove Baker Beach');
+  await app.press('Close scrapbook');
+  expect(app.open()).toContain('inspector');
+  expect(app.says()).not.toContain(NOT_KEPT);
+  expect(kept.get('atlas.scrapbook.v2:local-imports')).toContain('Fog.');
   app.unmount();
 
   // Its file is not open, so that there is no story to download.

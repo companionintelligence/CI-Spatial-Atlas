@@ -276,6 +276,16 @@ const exported = (title: string, lat: number, text: string, day = '2019-05-01') 
     { id: 'trip_0', type: 'marker', title, description: text, position: { lat, lon: -9 }, time: { at: `${day}T10:00:00Z` } }],
 }));
 
+it('leaves the event of a waypoint to it, and not to the recording that begins there, once somebody has written about it', () => {
+  const start = (text: string) => opened('walk.gpx', `<gpx version="1.1" creator="t">
+    <wpt lat="38" lon="-9"><time>2026-04-03T17:00:00Z</time><name>Start</name>${text && `<desc>${text}</desc>`}</wpt>
+    <trk><name>Start</name><trkseg>${[0, 1].map((i) => `<trkpt lat="38.${i}" lon="-9"><time>2026-04-03T17:0${i}:00Z</time></trkpt>`).join('')}</trkseg></trk></gpx>`);
+  const saved = save([], [start('')]);
+  const what = (from: Row[]) => from.map(({ id, description, metadata }) => `${id} ${metadata!.item.type}: ${description}`).sort();
+  expect(what(saved)).toEqual(['e0 marker: undefined', 'e1 track: undefined']);
+  for (const from of orders(saved)) expect(what(save(from, [start('Here we met.')]))).toEqual(['e0 marker: Here we met.', 'e1 track: undefined']);
+});
+
 it('never changes what another story saved under the same ids, also when the map has not loaded that', () => {
   const [majestic, harbor] = [exported('Cafe Majestic', 41, 'With Ana.'), exported('Harbor cafe', 37, 'Too hot.', '2020-06-01')];
   const saved = save([], [majestic]);
@@ -305,6 +315,22 @@ it('has both of two versions of a story whose place differs only in its text, an
   for (const file of [one, two]) expect(texts(save(both, [file]))).toEqual(texts(both));
   // The second one has other words by now.
   expect(texts(save(both, [one, exported('Pier', 41, 'Sun.')]))).toEqual(['Pier: Fog.', 'Pier: Sun.']);
+});
+
+it('has what is the same in two open files once, however often they are saved', () => {
+  const pier = exported('Pier', 41, 'Fog.');
+  const longer = opened('longer.json', JSON.stringify({ ...pier.story, items: [...pier.story!.items!, { ...exported('Beach', 41, '').story!.items![0]!, id: 'trip_1' }] }));
+  // Another story has the same place, and one is what somebody exported of a map file.
+  const best = opened('best.json', JSON.stringify({ ...pier.story, id: 'best', title: 'The best of it' }));
+  const copy = opened('copy.json', JSON.stringify({ ...resolveImportedStory(memory([]), true, [trip], true).baseStory, id: 'copy' }));
+  for (const [first, second, all] of [[pier, longer, ['Beach', 'Pier']], [pier, best, ['Pier']], [trip, copy, ['Lisbon', 'Sintra']]] as const) {
+    for (const open of [[first, second], [second, first]]) for (const from of [[], save([], [first])]) {
+      const saved = save(from, open);
+      expect(titles(saved)).toEqual(all);
+      expect(save(saved, open)).toEqual(saved);
+      expect(shown(saved, open)).toEqual(shown(saved, []));
+    }
+  }
 });
 
 it('changes the event of a story whose place got another name, spot or date, when the older one is loaded', () => {
@@ -420,14 +446,17 @@ it('tells two events of version 0.3.4 from one place without a date apart by the
 });
 
 it('changes the event of a place without a name that version 0.3.4 made, which Memory named after its surroundings', () => {
-  const file = opened('points.geojson', JSON.stringify({ type: 'FeatureCollection', features: [-9.14, -9.15].map((lon) => (
-    { type: 'Feature', properties: { time: '2026-04-04T19:00:00Z' }, geometry: { type: 'Point', coordinates: [lon, 38.71] } })) }));
+  const points = (description?: string) => opened('points.geojson', JSON.stringify({ type: 'FeatureCollection', features: [-9.14, -9.15].map((lon) => (
+    { type: 'Feature', properties: { time: '2026-04-04T19:00:00Z', description }, geometry: { type: 'Point', coordinates: [lon, 38.71] } })) }));
+  const file = points();
   const then = save([], [file]).map((row, i) => ({ ...row, sourceId: `companion-memory:points_${i}`, locationName: 'Lisbon, Portugal' }));
   expect(then.map(({ title }) => title)).toEqual([undefined, undefined]);
   expect(save(then, [file]).map(({ id }) => id)).toEqual(then.map(({ id }) => id));
   expect(shown(then, [file])).toHaveLength(2);
-  // A place that has this name is another one, and so is one in another file.
+  // A place that has this name is another one, and so is one in another file, or one with other words.
   expect(save(then.map((row) => ({ ...row, title: 'Rossio' })), [file])).toHaveLength(4);
+  expect(save(then.map((row) => ({ ...row, description: 'Where Ana and I met.' })), [file])).toHaveLength(4);
+  expect(save(then, [points('Parking.')])).toHaveLength(4);
   expect(save(then.map((row) => ({ ...row, sourceId: row.sourceId!.replace('points', 'trees') })), [file])).toHaveLength(4);
 });
 

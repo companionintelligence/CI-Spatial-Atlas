@@ -111,6 +111,7 @@
 .memory-detail .nearby-context article { padding-top: 7px; }
 .memory-detail .nearby-context article p { margin-top: 4px; }
 .memory-detail :is(.visit-caption, .memory-details) { border-top: 1px solid var(--atlas-line); padding-top: 9px; }
+.memory-detail .visit-caption .sb-status { margin-bottom: 9px; }
 .memory-detail .visit-caption label { font-size: 14px; font-weight: 700; }
 .memory-detail .visit-caption textarea {
   width: 100%; resize: vertical; font: 500 15px/1.5 var(--font-sans); color: var(--foreground);
