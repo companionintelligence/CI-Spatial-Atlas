@@ -2,6 +2,7 @@
 import { memoryToStory, storyToKml, type Item, type Story } from '@companion-atlas/story';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { importText } from '../src/interop/importFile.js';
+import { itemFromUpload } from '../src/interop/MediaUploadSection.js';
 import { resolveImportedStory } from '../src/interop/useImported.js';
 import { planExport } from '../src/memory/export.js';
 import { deriveModel } from '../src/model/atlasModel.js';
@@ -15,9 +16,10 @@ const kml = (...places: string[]) => `<kml xmlns="http://www.opengis.net/kml/2.2
 const undated = (name: string, lon: number) => place(name, lon).replace(/<TimeStamp>.*<.TimeStamp>/s, '');
 const file = (name: string, ...places: string[]) => importText(name, kml(...places));
 const trip = file('trip.kml', place('Lisbon', -9), place('Sintra', -9.4, 4));
-const told = (id: string, lat: number, items: Item[] = []) => importText(`${id}.json`, JSON.stringify({
+/** The first of its two scenes can stand for places. */
+const told = (id: string, lat: number, items: Item[] = [], itemIds?: string[]) => importText(`${id}.json`, JSON.stringify({
   schema: 'companion.atlas/story@1', id, title: id, items, scenes: [1, 2].map((n) => (
-    { id: `scene-${n}`, title: `${id} ${n}`, time: `2026-05-0${n}T10:00:00Z`, camera: { location: { lat, lon: -8 } } })),
+    { id: `scene-${n}`, title: `${id} ${n}`, time: `2026-05-0${n}T10:00:00Z`, camera: { location: { lat, lon: -8 } }, ...(n === 1 && { itemIds }) })),
 }));
 const sample = { schema: 'companion.atlas/story@1', id: 'sample', title: 'Sample', scenes: [], items: [] } as Story;
 
@@ -263,11 +265,16 @@ it('and not at the place that has its number once it is deleted, when that has w
   atlas.unmount();
 });
 
-it('at what stands at its spot, but not in a file whose name says nothing here', () => finds(
-  file('Лиссабон.kml', undated('Hotel', -9)),
-  [file('Лиссабон.kml', undated('Bar', -9)), 'Bar'],
-  [file('Порту.kml', undated('Bar', -9)), undefined],
-));
+it('at what stands at its spot, but not in a file whose name says nothing here', async () => {
+  await finds(
+    file('Лиссабон.kml', undated('Hotel', -9)),
+    [file('Лиссабон.kml', undated('Bar', -9)), 'Bar'],
+    [file('Порту.kml', undated('Bar', -9)), undefined],
+  );
+  // Two systems write an accent in two ways.
+  const [apart, one] = (['NFD', 'NFC'] as const).map((form) => 'Café.kml'.normalize(form));
+  await finds(file(apart!, undated('Hotel', -9)), [file(one!, undated('Bar', -9)), 'Bar']);
+});
 
 it('after a correction of a place without a date, and not in another map that has the same name', () => finds(
   file('Untitled map.kml', undated('Point 1', -9), undated('Point 2', -9.4)),
@@ -328,10 +335,12 @@ it('at what a file itself calls the same, whatever two things about that have ch
   await finds(words('So we left.'), [words('And so we left.'), 'Memory 1'], [story({ id: 'start', narrative: 'So we left.' }), undefined]);
   // The server numbers the scenes that it makes from photos anew each time.
   await finds(story(scene('scene_auto_0', 'Hotel', 1, 41)), [story(scene('scene_auto_0', 'Hotel', 2, 41)), undefined]);
-  // A KML or GeoJSON file can have ids too, or only numbers from a program.
+  // A KML or GeoJSON file can have ids too, or only numbers. Whoever counted can have taken out one since.
   const own = (id: string, name: string, day: number) => file('trip.kml', place(name, -9, day).replace('<Placemark', `<Placemark id="${id}"`));
-  await finds(own('hotel', 'Hotel', 1), [own('hotel', 'Hotel Ibis', 2), 'Hotel Ibis']);
-  await finds(own('trip.1', 'Hotel', 1), [own('trip.1', 'Hotel Ibis', 2), undefined]);
+  for (const id of ['hotel', '1746093600']) await finds(own(id, 'Hotel', 1), [own(id, 'Hotel Ibis', 2), 'Hotel Ibis']);
+  for (const id of ['trip.1', 'place-1', 'place_1']) await finds(own(id, 'Hotel', 1), [own(id, 'Hotel Ibis', 2), undefined]);
+  const second = (title: string, lat: number) => story({ id: 'scene-2', title, camera: { location: { lat, lon: -8 } } });
+  await finds(second('Church', 41), [second('Bar', 41.003), undefined], [second('The church', 41), 'The church']);
 });
 
 it('with nothing but a title at that of its own story', async () => {
@@ -356,8 +365,7 @@ it('with two stories that call their scenes the same, whichever of them is open'
 
 it('where a scene stands for a place, or a Memory has it', async () => {
   const river: Item = { id: 'river', type: 'marker', title: 'The river', time: '2026-05-01T10:00:00Z', position: { lat: 41, lon: -8 } };
-  const porto = told('Porto', 41, [river]);
-  porto.story!.scenes[0]!.itemIds = ['river'];
+  const porto = told('Porto', 41, [river], ['river']);
   stored.set('atlas.scrapbook.v1:local-imports', JSON.stringify({ memoryIds: ['river'], captions: [{ id: 'river', text: 'So wide.' }] }));
   let atlas = open([porto, trip]);
   expect(atlas.lists()).toEqual(['Porto 1: So wide.']);
@@ -374,9 +382,12 @@ it('where a scene stands for a place, or a Memory has it', async () => {
   atlas.current().setTitle('Spring');
   await vi.waitFor(() => expect(saved().title).toBe('Spring'));
   atlas.unmount();
-  atlas = open([told('Porto', 41, [river, { ...river, id: 'bridge', title: 'The bridge' }]), trip]);
-  expect(atlas.lists()).toEqual(['The river: So wide.']);
-  atlas.unmount();
+  const bridge: Item = { ...river, id: 'bridge', title: 'The bridge' };
+  for (const shown of [undefined, ['bridge']]) {
+    atlas = open([told('Porto', 41, [river, bridge], shown), trip]);
+    expect(atlas.lists()).toEqual(['The river: So wide.']);
+    atlas.unmount();
+  }
 
   const event = { __typename: 'EventType', id: 'e0', participantEntityIds: [], eventType: 'photo', title: 'Lisbon', startTime: '2026-04-03T17:00:00Z',
     locationCoordinates: { type: 'Point', coordinates: [-9, 38] } };
@@ -407,6 +418,22 @@ it('at a memory of their Companion Memory, for which the place in its file stand
   expect(atlas.lists()).toEqual(['Lisbon: And wind.']);
   atlas.unmount();
 
+  // "Import from Memory" brings places with the ids that they had when they were sent, also with version 0.3.4.
+  const imported = { ...sample, id: 'companion-memory', items: trip.items.map((item, i) => ({ ...item, id: `trip_${i}` })) };
+  const other = file('trip.kml', place('Porto', -8.6), place('Braga', -8.4, 4));
+  for (const before of [false, true]) {
+    stored.clear();
+    if (before) stored.set('atlas.scrapbook.v1:memory', JSON.stringify({ memoryIds: ['trip_0'], captions: [{ id: 'trip_0', text: 'So much light.' }] }));
+    for (const files of [[], [trip], [other], [trip, other], []]) {
+      atlas = open(files, imported, 'memory');
+      if (!before && !saved('memory')) atlas.current().setCaption(atlas.idOf('Lisbon'), 'So much light.');
+      await vi.waitFor(() => expect(saved('memory').entries).toEqual([{ id: 'trip_0', caption: 'So much light.' }]));
+      expect(atlas.lists()).toEqual(['Lisbon: So much light.']);
+      atlas.unmount();
+    }
+  }
+  stored.clear();
+
   // The scenes of a file are pins there.
   const [porto, faro] = [told('Porto', 41), told('Faro', 37)];
   atlas = open([porto, faro], memory, 'memory');
@@ -415,8 +442,7 @@ it('at a memory of their Companion Memory, for which the place in its file stand
   atlas.unmount();
   for (const [files, words] of [[[faro], true], [[porto], false], [[faro, porto], true]] as const) {
     atlas = open([...files], memory, 'memory');
-    expect(atlas.lists().includes('Faro 1: Sun.')).toBe(words);
-    expect(atlas.lists()).toHaveLength(words ? 2 : 1);
+    expect(atlas.lists()).toEqual(words ? ['Faro 1: Sun.'] : []);
     atlas.unmount();
   }
 });
@@ -438,6 +464,22 @@ it('on a story from a link, whatever is opened over it', async () => {
       atlas.unmount();
     }
   }
+  // So is what they wrote there with version 0.3.4, until the story is without that place.
+  const places = (...items: Item[]) => linked('places', { items }).story!;
+  stored.clear();
+  stored.set('atlas.scrapbook.v1:places', JSON.stringify({ memoryIds: ['trip_1'], captions: [{ id: 'trip_1', text: 'So many boats.' }] }));
+  // Another version of the story can be open over it.
+  const other = linked('places', { items: [{ ...harbor, title: 'The harbor' }] });
+  for (const [i, files] of [[trip], [], [other], [], [trip]].entries()) {
+    const atlas = open(files, places(harbor), 'places');
+    expect(atlas.lists()).toEqual(['Harbor: So many boats.']);
+    atlas.current().setTitle(`${i}`);
+    await vi.waitFor(() => expect(saved('places').title).toBe(`${i}`));
+    atlas.unmount();
+  }
+  const later = open([trip], places({ ...harbor, id: 'beach', title: 'Beach' }), 'places');
+  expect(later.lists()).toEqual([]);
+  later.unmount();
   // It has changed since: no file that somebody could open has what is gone.
   stored.set('atlas.scrapbook.v1:short', JSON.stringify({ memoryIds: ['start', 'end'], captions: [{ id: 'start', text: 'Off we go.' }] }));
   const short = linked('short', { scenes: [{ id: 'end', title: 'The end' }] }).story!;
@@ -461,9 +503,11 @@ it('with a place of one story and a scene of another that have the same id', asy
   stored.clear();
   const both = importText('both.json', JSON.stringify({ ...cities.story, id: 'both', items: walks.story!.items }));
   await collect([walks, both], ['A week in Lisbon', 'Too short.']);
-  const atlas = open([both]);
-  expect(atlas.lists()).toEqual(['A week in Lisbon: Too short.']);
-  atlas.unmount();
+  for (const files of [[both], [both, trip]]) {
+    const atlas = open(files);
+    expect(atlas.lists()).toEqual(['A week in Lisbon: Too short.']);
+    atlas.unmount();
+  }
 });
 
 it('with an older version of its file beside it, which has each unchanged place once', async () => {
@@ -483,6 +527,13 @@ it('with an older version of its file beside it, which has each unchanged place 
   atlas = open([file('trip.kml', place('Porto', -8.6), place('Lisboa', -9)), file('trip (1).kml', place('Porto', -8.6), place('Lissabon', -9))]);
   expect(atlas.lists()).toEqual(['Lissabon: So much light.']);
   atlas.unmount();
+  // So it is where the first of three is without it, or all have it.
+  const [lisbon, porto, evora] = [place('Lisbon', -9), place('Porto', -8.6), place('Evora', -7.9)];
+  for (const first of [file('trip.kml', evora), file('trip.kml', lisbon)]) {
+    atlas = open([first, file('trip (1).kml', lisbon, porto), file('trip (2).kml', porto, lisbon, evora)]);
+    expect(atlas.memories.map(({ title }) => title).sort()).toEqual(['Evora', 'Lisbon', 'Porto']);
+    atlas.unmount();
+  }
   // A newer one can have it twice.
   expect(open([file('trip.kml', place('Lisbon', -9)), file('trip (1).kml', place('Lisbon', -9), place('Lisbon', -9))]).memories).toHaveLength(2);
 });
@@ -528,6 +579,14 @@ it('until they clear it: first what is on the map, then the rest', async () => {
   await vi.waitFor(() => expect(atlas.current().draft.title).toBe('Spring'));
   atlas.current().clear();
   await vi.waitFor(() => expect(atlas.current()).toMatchObject({ count: 3, draft: { title: '' } }));
+  // So are the scenes that they chose for the journey, but not a way from a scene to what is not on the map.
+  atlas.current().setTravel(atlas.idOf('Lisbon'), way.fromId, 'walk');
+  await vi.waitFor(() => expect(saved().travel).toHaveLength(2));
+  atlas.current().clear(true);
+  await vi.waitFor(() => expect(saved().travel).toHaveLength(1));
+  expect(atlas.current()).toMatchObject({ count: 3, away: rest });
+  atlas.current().setTravel(atlas.idOf('Lisbon'), way.fromId, 'walk');
+  await vi.waitFor(() => expect(saved().travel).toHaveLength(2));
   atlas.current().clear();
   await vi.waitFor(() => expect(atlas.current().count).toBe(0));
   atlas.unmount();
@@ -572,10 +631,43 @@ it('until they take out what is not on the map, which leaves the rest as it is',
   atlas.unmount();
 });
 
-it('for a drawing, which has one id on this device and in every export', async () => {
+it('for a drawing or an uploaded photo, which have one id everywhere', async () => {
   const drawing: Item = { id: 'draw-marker-3f9a2c01', type: 'marker', title: 'Our tree', position: { lat: 38, lon: -9 } };
-  const atlas = open([told('local-imports', 41, [drawing]), trip]);
-  atlas.current().add(drawing.id);
-  await vi.waitFor(() => expect(saved().entries).toEqual([{ id: drawing.id }]));
+  const photo = itemFromUpload({ key: 'media/abc123', kind: 'image', url: 'https://example.test/abc123.jpg' }, 'IMG_1.jpg', { lat: 38, lon: -9 })!;
+  const [copy, upload] = [told('copy', 41, [drawing]), { ...trip, fileName: 'IMG_1.jpg', key: 'abc', items: [photo] }];
+  await collect([copy, upload, trip], ['Our tree', 'We kissed here.'], ['IMG_1.jpg', 'Grandma.']);
+  // They clear the rest while the files with them are closed.
+  const atlas = open([trip]);
+  const rest = [{ title: 'Our tree', words: 'We kissed here.' }, { title: 'IMG_1.jpg', words: 'Grandma.' }];
+  atlas.current().add(atlas.idOf('Lisbon'));
+  await vi.waitFor(() => expect(atlas.current()).toMatchObject({ count: 3, away: rest }));
+  atlas.current().clear();
+  await vi.waitFor(() => expect(atlas.current()).toMatchObject({ count: 2, away: rest }));
+  atlas.unmount();
+  for (const files of [[copy, upload], [upload, told('Another copy', 38, [drawing]), trip]]) {
+    const both = open(files);
+    expect(both.lists().sort()).toEqual(['IMG_1.jpg: Grandma.', 'Our tree: We kissed here.']);
+    both.unmount();
+  }
+});
+
+it('under the name of its file, when it has none and that is not open', async () => {
+  await collect([file('trip.kml', place('', -9).replace('<name></name>', ''))], ['Memory 1', 'So quiet.']);
+  const atlas = open([]);
+  expect(atlas.current().away).toEqual([expect.objectContaining({ title: 'trip.kml', words: 'So quiet.' })]);
+  atlas.unmount();
+});
+
+it('that is damaged, with all that is right in it', async () => {
+  const lisbon = { id: 'trip_0-abc', caption: 'So much light.', from: { name: 'trip.kml/0', title: 'Lisbon', lat: 38, lon: -9 } };
+  stored.set('atlas.scrapbook.v2:local-imports', JSON.stringify({
+    title: 5, entries: [null, 7, { id: 3 }, lisbon, { ...lisbon, caption: 'Rain.' }, { id: 'harbor', from: 'trip.kml' }],
+    travel: [null, { fromId: 'harbor' }], curated: 'yes', joined: { 'local-imports/trip_0': 5 },
+  }));
+  const atlas = open([]);
+  expect(atlas.current().draft).toEqual({ title: '', memoryIds: [], captions: [], travel: [], curated: false });
+  expect(atlas.current().away).toEqual([{ id: 'trip_0-abc', title: 'Lisbon', words: 'Rain.' }]);
+  atlas.current().setTitle('Spring');
+  await vi.waitFor(() => expect(saved()).toEqual({ title: 'Spring', entries: [{ ...lisbon, caption: 'Rain.' }, { id: 'harbor' }], travel: [], curated: false, joined: {} }));
   atlas.unmount();
 });

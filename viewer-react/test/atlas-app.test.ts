@@ -155,6 +155,7 @@ for (const [name, value] of Object.entries({
   fetch: async (what: unknown) => {
     if (String(what).includes('world-postcards.json')) return new Response(STORY);
     if (String(what).includes('porto.json')) return new Response(LINKED);
+    if (String(what).includes('my-map.json')) return new Response(LINKED.replace('"porto"', '"local-imports"'));
     if (String(what).includes('japan.json')) return new Response(JAPAN);
     throw new TypeError('Failed to fetch');
   },
@@ -315,6 +316,15 @@ it('has the scrapbook of a story from a link, and of a place that a scene stands
   expect(app.button('Remove Ribeira')).toBeDefined();
   app.unmount();
 
+  // Somebody's own map behind a link is not the one that is on this device.
+  draft('local-imports', 'ribeira', 'Mine.');
+  at('/?story=/stories/my-map.json');
+  app = await start();
+  await until(() => expect(bar.model.memories).toHaveLength(2));
+  expect(words(app.button('Scrapbook')!)).toBe('Scrapbook');
+  app.unmount();
+  draft('local-imports', 'river', 'So wide.');
+
   at('/');
   const time = '2026-05-01T10:00:00Z';
   app = await ownMap();
@@ -327,6 +337,35 @@ it('has the scrapbook of a story from a link, and of a place that a scene stands
   await app.press('Scrapbook');
   expect(app.button('Remove By the river')).toBeDefined();
   app.unmount();
+}, 120_000);
+
+it('clears the scenes of the journey first where nothing else is on the map, and says when the device is full', async () => {
+  kept.set('atlas.scenes.v1', JSON.stringify({ v: 1, adoptedFrom: null, scenes: [
+    { id: 'atlas-scene-3f9a2c01', title: 'The bridge', time: '2026-05-18T10:00:00Z', camera: { location: { lat: 38.7, lon: -122 } } },
+  ] }));
+  kept.set('atlas.scrapbook.v2:local-imports', JSON.stringify({ entries: [
+    { id: 'lake_wpt_0-abc', caption: 'So blue.', from: { name: 'lake.gpx/wpt_0', title: 'Lake Tahoe', lat: 39.1, lon: -120 } },
+  ] }));
+  // What they made is on their own map, so that Atlas opens it.
+  const { says, button, press, page: atlas, unmount } = await start([{ fileName: 'walk.gpx', text: WALK }]);
+  await until(() => expect(says()).not.toContain(LOADING));
+  await press('Scrapbook');
+  const scene = () => all(atlas, 'label').find((label) => words(label).includes('The bridge'))!;
+  const [box] = all(scene(), 'input');
+  (box!.props.onChange as () => void)();
+  await until(() => expect(says()).toMatch(/1\s+scene\s+will play as part of this journey/));
+  await press('Clear');
+  expect(says()).toMatch(/Unchecked scenes still save[^]*The scrapbook was cleared/);
+  expect(says()).toMatch(/1\s+memory is\s+not on the map[^]*So blue\./);
+
+  const { setItem } = storage;
+  storage.setItem = (name, value) => { if (name.startsWith('atlas.scrapbook')) throw new Error('full'); setItem(name, value); };
+  await press('Clear');
+  expect(says()).not.toContain('So blue.');
+  expect(says()).toContain('Not everything could be kept on this device.');
+  storage.setItem = setItem;
+  expect(button('Undo')).toBeDefined();
+  unmount();
 }, 120_000);
 
 it('shows in their scenes what is in the file by now, and takes that along in a story file', async () => {

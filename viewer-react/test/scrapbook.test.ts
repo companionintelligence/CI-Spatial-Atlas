@@ -6,7 +6,7 @@ import { deriveModel } from '../src/model/atlasModel.js';
 import { fileNames } from '../src/interop/fileNames.js';
 import { useStoryGlobe } from '../src/renderers/xr/useStoryGlobe.js';
 import { useScrapbook } from '../src/scrapbook/useScrapbook.js';
-import { use } from './mount.js';
+import { settle, use } from './mount.js';
 
 let stored: Map<string, string>;
 let full: boolean;
@@ -41,6 +41,16 @@ it('is there again after a start, with the texts of the Companion', async () => 
   // Their Memory no longer has it. That is no file which could be opened.
   book = open(mapOf({ ...story, scenes: [] }));
   expect(book.current()).toMatchObject({ count: 1, away: [] });
+  book.current().clear();
+  await vi.waitFor(() => expect(saved().entries).toEqual([]));
+  book.unmount();
+});
+
+it('collects nothing when somebody leaves a caption empty', async () => {
+  const book = open();
+  book.current().setCaption('pier', ' ');
+  await settle();
+  expect(book.current().count).toBe(0);
   book.unmount();
 });
 

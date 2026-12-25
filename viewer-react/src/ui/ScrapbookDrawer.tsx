@@ -98,7 +98,7 @@ function NotOnTheMap({ away, more, onRemove }: { away: readonly Away[]; more: bo
       <summary>{away.length}{more ? ' more' : ''} {one ? 'memory is' : 'memories are'} not on the map</summary>
       <p>{one ? 'Its file is not open, or has changed.' : 'Their files are not open, or have changed.'}</p>
       <ul>
-        {away.filter(({ title, words }) => title || words).map(({ id, title, words }) => (
+        {away.map(({ id, title, words }) => (
           <li key={id}><div><strong>{title ?? 'No title'}</strong>{words && <span>{words}</span>}</div></li>
         ))}
       </ul>
@@ -244,7 +244,10 @@ export function ScrapbookDrawer({
         <TravelEditor travel={travel} onTravelMode={onTravelMode} />
       )}
 
-      {undo && <UndoLine key={`${entries.length} ${away.length}`} onUndo={undo.run} text={TAKEN_OUT[undo.what][0]} label={TAKEN_OUT[undo.what][1]} />}
+      {/* "Clear" can stay, and keep the focus. */}
+      <div role="status">
+        {undo && <UndoLine key={`${entries.length} ${away.length}`} onUndo={undo.run} text={TAKEN_OUT[undo.what][0]} label={TAKEN_OUT[undo.what][1]} />}
+      </div>
 
       {!loading && (!nothingToSave || canClear) && <div className="sb-actions">
         {!nothingToSave && <>

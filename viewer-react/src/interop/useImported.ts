@@ -109,11 +109,6 @@ export function useImported(kept = false): ImportedState {
     [items, layers, files, add, removeFile, markSaved, ready]);
 }
 
-/** What one file brings to a map. The items of a story include its media. */
-interface Part extends NamedPart {
-  items: Item[];
-}
-
 /** The places that an older version of their file has as well, unchanged, by their ids, with the ids that they have there. */
 function unchanged(maps: readonly NamedPart[]): Map<string, string> {
   const versions = new Map<string, NamedPart[]>();
@@ -183,7 +178,7 @@ export function resolveImportedStory(
     const place = places.get(then.get(item.id) ?? '');
     return place && samePlace(item, place) ? [[item.id, place.id] as const] : [];
   }));
-  const parts = read.map(({ story, fileName, items, key = '' }): Part => {
+  const parts = read.map(({ story, fileName, items, key = '' }): NamedPart => {
     if (!story) return { fileName, key, items };
     const renamed = withOwnIds(story, taken, key, alsoIn(story));
     const things = renamed === story ? items : storyEntities(renamed);
@@ -194,15 +189,16 @@ export function resolveImportedStory(
   const over = under && overMemory(under, items, names);
   if (over?.events.size) {
     // "Import from Memory" brings places with the ids that they have in their files.
+    const { under } = names;
     own = new Set([...own].filter((id) => !over.events.has(id)));
     names = fileNames(parts, own, same);
     // Somebody can have collected the event of a place.
-    names = { ...names, ids: new Map([...names.ids, ...over.events]) };
+    names = { ...names, under, ids: new Map([...names.ids, ...over.events]) };
   }
   return {
     baseStory: base && (over ? withImported(over.memory, over.things) : ownMap(base, parts, same)),
     /** What the files brought, with the ids that `baseStory` has. */
-    importedItems: over?.things ?? items,
+    importedItems: items,
     /** What the things in the files go by, whatever else is open. */
     names,
     /** How many of the files are stories. */
@@ -214,7 +210,7 @@ export function resolveImportedStory(
 }
 
 /** One story file is the map. With other files it still gives its name and its scenes, and several give their scenes. */
-function ownMap(base: Story, parts: Part[], same: ReadonlyMap<string, string>): Story {
+function ownMap(base: Story, parts: readonly NamedPart[], same: ReadonlyMap<string, string>): Story {
   const stories = parts.flatMap(({ story }) => story ?? []);
   const [first] = stories;
   if (first && parts.length === 1) return first;

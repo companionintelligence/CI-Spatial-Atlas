@@ -20,7 +20,8 @@ export interface FileName {
  * An id on the map is not enough to find a thing again. Of two stories that both have a `scene-1`, the
  * later one has another id only as long as the first one is open (`ownIds.ts`). And the places of a map
  * file have new ids as soon as somebody changes the file. The scrapbook (`scrapbook/book.ts`) and the scenes
- * that somebody makes (`scenes/pictures.ts`) keep these names, and `memory/export.ts` finds the events of a Memory.
+ * that somebody makes (`scenes/pictures.ts`) keep these names, and `memory/export.ts` finds the events of a Memory
+ * by them.
  */
 export interface FileNames {
   /** By the id on the map. What the map has without the files has none here. */
@@ -31,9 +32,14 @@ export interface FileNames {
   then: ReadonlyMap<string, string>;
   /** The stories among the files, by the ids that they have themselves. */
   stories: readonly string[];
+  /** The ids of the Memory or the linked story below the files, also of events that something from a file stands for now. */
+  under: ReadonlySet<string>;
 }
 
-/** What one file brings. A story has `read`, as it is in the file, beside `story`, with its ids on the map. */
+/**
+ * What one file brings. The items of a story include its media. It has `read`, as it is in the file, beside `story`,
+ * with its ids on the map.
+ */
 export interface NamedPart {
   fileName: string;
   key: string;
@@ -56,13 +62,13 @@ export function fileNames(
   parts: readonly NamedPart[], own: ReadonlySet<string> = new Set(), same: ReadonlyMap<string, string> = new Map(),
 ): FileNames {
   const of = new Map<string, FileName>();
-  const exact = new Map<string, string>();
+  const ids = new Map<string, string>();
   const loose = new Map<string, string>();
   const then = new Map<string, string>();
   // The last one stays: of two versions of a file, that is the newer one.
   const add = (id: string, name: FileName) => {
     if (!own.has(id)) of.set(id, name);
-    exact.set(name.exact, id);
+    ids.set(name.exact, id);
     loose.set(name.loose, id);
   };
 
@@ -73,7 +79,7 @@ export function fileNames(
       // From the last to the first, so that of two things with one id the first keeps it.
       for (const [id, onMap] of new Map(listed(read).map((id, i) => [id, now[i]!] as const).reverse())) {
         // A drawing of version 1.0 or later has an id that nothing else has. The original on this device has the same.
-        if (!isUniqueId(onMap)) add(onMap, named(id));
+        add(onMap, { ...named(id), ...(isUniqueId(onMap) && { exact: onMap }) });
       }
       // Over somebody's Memory, the scenes of a file are pins.
       read.scenes.forEach(({ id }, i) => add(`stop-${story.scenes[i]!.id}`, named(`stop-${id}`)));
@@ -81,9 +87,9 @@ export function fileNames(
     } else {
       const file = nameOfFile(fileName);
       const prefix = `${safeIdPrefix(fileName)}_`;
-      for (const item of key ? items : []) {
-        if (!item.id.endsWith(`-${key}`)) continue;
-        const id = item.id.slice(0, -key.length - 1);
+      for (const item of items) {
+        // An uploaded photo has an id of its own, without the key.
+        const id = item.id.endsWith(`-${key}`) ? item.id.slice(0, -key.length - 1) : item.id;
         const onMap = same.get(item.id) ?? item.id;
         add(onMap, { exact: item.id, file, loose: `${file}/${id.startsWith(prefix) ? id.slice(prefix.length) : id}` });
         // Two files could use one id. The place of the last one was on the map.
@@ -92,11 +98,10 @@ export function fileNames(
     }
   }
 
-  const ids = new Map(exact);
   const used = new Set([...own, ...parts.flatMap(({ items, story }) => [...items, ...story?.scenes ?? []].map(({ id }) => id))]);
   for (const [name, id] of [...then, ...loose]) {
     // An export has the ids that things have today. They stand for the originals, also for a drawing, which is in no file.
     if (!ids.has(name) && !used.has(name) && !isDrawingId(name)) ids.set(name, id);
   }
-  return { of, ids, then, stories: parts.flatMap(({ read }) => read?.id ?? []) };
+  return { of, ids, then, stories: parts.flatMap(({ read }) => read?.id ?? []), under: own };
 }

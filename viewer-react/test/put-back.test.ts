@@ -140,8 +140,11 @@ describe('the scrapbook', () => {
       open: true, entries: [], title: '', canSave: false, canClear: false, saveState: { s: 'idle' }, onClose: none, onTitle: none,
       onRemove: none, onClear: none, onCurate: none, onPlay: none, onSave: none, onDownload: none, ...more,
     })).page;
-    expect(undo(drawer({}))).toBeUndefined();
+    // Where a screen reader hears of it, from the start.
+    const status = (page: ReturnType<typeof drawer>) => all(page, 'div').filter(({ props }) => props.role === 'status').map(words);
+    expect(status(drawer({}))).toEqual(['']);
     const page = drawer({ undo: { what: 'all', run } });
+    expect(status(page)).toEqual([expect.stringContaining('The scrapbook was cleared.')]);
     expect(words(page)).toContain('The scrapbook was cleared.');
     undo(page)!.props.onClick();
     expect(run).toHaveBeenCalledOnce();
@@ -154,7 +157,7 @@ describe('the scrapbook', () => {
     expect(notHere({ entries: [entry] })).toEqual([]);
     expect(notHere({ entries: [entry], away: away.slice(0, 1) }))
       .toEqual(['1 more memory is not on the map Its file is not open, or has changed. Lisbon So much light. Remove it from the scrapbook']);
-    expect(notHere({ away })).toEqual(['3 memories are not on the map Their files are not open, or have changed. Lisbon So much light. No title Rain. Remove them from the scrapbook']);
+    expect(notHere({ away })).toEqual(['3 memories are not on the map Their files are not open, or have changed. Lisbon So much light. No title Rain. No title Remove them from the scrapbook']);
     expect(notHere({ away, loading: true })).toEqual([]);
   });
 });

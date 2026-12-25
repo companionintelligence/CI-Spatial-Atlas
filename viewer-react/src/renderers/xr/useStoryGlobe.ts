@@ -28,7 +28,7 @@ export interface StoryGlobeProps {
 }
 
 /** Nothing here comes from a file that somebody opened beside the story. */
-const NO_FILES: FileNames = { of: new Map(), ids: new Map(), then: new Map(), stories: [] };
+const NO_FILES: FileNames = { of: new Map(), ids: new Map(), then: new Map(), stories: [], under: new Set() };
 
 export function useStoryGlobe({
   story, memories, focusedId, openingMs = null, localHandoff = false, fromMemory = false,

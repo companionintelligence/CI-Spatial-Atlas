@@ -46,7 +46,6 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
   const readAgain = () => {
     stored.current = readBook(scope);
     setKept(stored.current);
-    setTaken(null);
     setNotKept(false);
   };
   // Reset before committing a new account, so the persistence effect never
@@ -74,10 +73,13 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
   // Changing the set invalidates any curation written for the previous set.
   const add = useCallback((id: string) => change((b) =>
     entriesOf(b, placed(b, map), id).length ? b : { ...b, entries: [...b.entries, entryFor(id, map)], curated: false }), [change, map]);
-  const takeOut = useCallback((left: Book, what: 'all' | 'one' | 'several' = 'one') => {
+  const takeOut = useCallback((rest: Book, what: 'all' | 'one' | 'several' = 'one') => {
+    // What is listed as not on the map must not come to a place that is free now.
+    const left = { ...rest, entries: rest.entries.map((entry) =>
+      entry.from?.guessed && !on.has(entry.id) ? { ...entry, from: { ...entry.from, guessed: undefined } } : entry) };
     setTaken({ what, from: book, left });
     setKept(left);
-  }, [book]);
+  }, [book, on]);
   const remove = useCallback((id: string) => {
     const gone = entriesOf(book, on, id);
     const ids = [id, ...gone.map((entry) => entry.id)];
@@ -100,7 +102,7 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
       ],
     };
   }), [change, map]);
-  const clear = useCallback(() => takeOut(cleared(book, scope, map), 'all'), [book, scope, map, takeOut]);
+  const clear = useCallback((stops = false) => takeOut(cleared(book, scope, map, stops), 'all'), [book, scope, map, takeOut]);
   const setTitle = useCallback((title: string) => change((b) => ({ ...b, title })), [change]);
   const setCurated = useCallback((curated: boolean) => change((b) => ({ ...b, curated })), [change]);
   const has = useCallback((id: string) => draft.memoryIds.includes(id), [draft.memoryIds]);

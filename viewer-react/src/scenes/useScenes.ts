@@ -18,7 +18,7 @@ import {
 import type { Entry, OnMap } from '../scrapbook/book.js';
 import { useOtherWindows } from '../story/otherWindows.js';
 import { keyFor, readScenes, writeScenes, type SceneStorage } from './persist.js';
-import { deckOf, inUse, onMap } from './pictures.js';
+import { deckOf, inUse, scenesOn } from './pictures.js';
 import { adoptStoryScenes, withAuthoredScenes } from './story.js';
 
 /**
@@ -129,7 +129,7 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   const [kept, setScenesState] = useState<Scene[]>([]);
   const [shows, setShows] = useState<readonly Entry[]>([]);
   const { map } = opts;
-  const scenes = useMemo(() => onMap({ scenes: kept, shows }, map), [kept, shows, map]);
+  const scenes = useMemo(() => scenesOn({ scenes: kept, shows }, map), [kept, shows, map]);
   const [adoptedFrom, setAdoptedFrom] = useState<string | null>(null);
   const [notKept, setNotKept] = useState(false);
   const [removed, setRemoved] = useState<{ scene: Scene; at: number } | null>(null);
@@ -156,17 +156,14 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   /** Commit a new deck: state, ref and storage, in that order, under the scope
    *  in force right now. Every mutation below goes through here so there is one
    *  place that can get the write wrong. */
-  const commit = useCallback((changed: Scene[], nextAdopted?: string | null) => {
-    const deck = deckOf(changed, showsRef.current, mapRef.current);
+  const commit = useCallback((changed: Scene[], adopted = adoptedRef.current) => {
+    const deck = deckOf(changed, { scenes: scenesRef.current, shows: showsRef.current }, mapRef.current);
     scenesRef.current = deck.scenes;
     setScenesState(deck.scenes);
     showsRef.current = deck.shows;
     setShows(deck.shows);
-    const adopted = nextAdopted === undefined ? adoptedRef.current : nextAdopted;
-    if (nextAdopted !== undefined) {
-      adoptedRef.current = nextAdopted;
-      setAdoptedFrom(nextAdopted);
-    }
+    adoptedRef.current = adopted;
+    setAdoptedFrom(adopted);
     setNotKept(!writeScenes(scopeRef.current, { scenes: deck.scenes, adoptedFrom: adopted, shows: inUse(deck) }, storageRef.current));
   }, []);
 
@@ -191,6 +188,11 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
     setAdoptedFrom(adoptedFrom);
   }, [scope]);
   useEffect(hydrate, [hydrate]);
+  // What the scenes show on a new map is kept with what it is there, for the next version of its file.
+  useEffect(() => {
+    const before = { scenes: scenesRef.current, shows: showsRef.current };
+    if (deckOf(before.scenes, before, map).shows.some((entry, i) => entry !== before.shows[i])) commit(before.scenes);
+  }, [scope, map, commit]);
   // What was removed from one deck is not put into another.
   useEffect(() => setRemoved(null), [scope]);
   useOtherWindows([keyFor(scope)], hydrate);
@@ -233,7 +235,9 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   const putBack = useCallback(() => {
     if (!removed) return;
     setRemoved(null);
-    commit(moveSceneToIndex(upsertScene(scenesRef.current, removed.scene), removed.scene.id, removed.at));
+    // It has the names already that are kept.
+    scenesRef.current = moveSceneToIndex(upsertScene(scenesRef.current, removed.scene), removed.scene.id, removed.at);
+    commit(scenesRef.current);
   }, [removed, commit]);
 
   const move = useCallback((id: string, delta: 1 | -1) => {

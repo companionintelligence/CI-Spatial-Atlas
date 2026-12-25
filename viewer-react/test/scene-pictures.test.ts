@@ -21,10 +21,11 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function open(...files: File[]) {
-  const { baseStory, names } = resolveImportedStory(sample, true, files, true);
+const open = (...files: File[]) => openOver(sample, null, ...files);
+function openOver(base: Story, scope: string | null, ...files: File[]) {
+  const { baseStory, names } = resolveImportedStory(base, base === sample, files, true);
   const pictures = showable(baseStory!, names);
-  const deck = use(() => useScenes(null, { map: pictures }));
+  const deck = use(() => useScenes(scope, { map: pictures }));
   /** What the scene shows, and '?' for what is not on the map. */
   const shows = (scene = 0) => deck.current().scenes[scene]!.itemIds?.map((id) => {
     const item = baseStory!.items!.find((one) => one.id === id);
@@ -58,11 +59,12 @@ it('has its picture again in every newer version of the file, and none in place 
   atlas.unmount();
 });
 
+const told = (id: string, lat: number) => importText(`${id}.json`, JSON.stringify({
+  ...sample, id, title: id, items: [{ id: 'harbor', type: 'marker', title: 'Harbor', time: '2026-05-01T10:00:00Z', position: { lat, lon: -8 } } satisfies Item],
+}));
+const [porto, faro] = [told('porto', 41), told('faro', 37)];
+
 it('shows what is in its own story, whichever other story has the same ids', async () => {
-  const told = (id: string, lat: number) => importText(`${id}.json`, JSON.stringify({
-    ...sample, id, title: id, items: [{ id: 'harbor', type: 'marker', title: 'Harbor', time: '2026-05-01T10:00:00Z', position: { lat, lon: -8 } } satisfies Item],
-  }));
-  const [porto, faro] = [told('porto', 41), told('faro', 37)];
   let atlas = open(porto, faro);
   atlas.current().create({ title: 'Boats', itemIds: [atlas.idOf('Harbor', 37)] });
   await vi.waitFor(() => expect(atlas.shows()).toEqual(['Harbor, 37']));
@@ -82,6 +84,70 @@ it('shows what is in its own story, whichever other story has the same ids', asy
   for (const [file, shows] of [[porto, '?'], [faro, 'Harbor, 37']] as const) {
     atlas = open(file);
     await vi.waitFor(() => expect(atlas.shows()).toEqual([shows]));
+    atlas.unmount();
+  }
+});
+
+it('of version 0.3.4 keeps the ids that it has, whatever is open when somebody changes the deck', async () => {
+  const deck = JSON.stringify({ v: 1, adoptedFrom: null, scenes: [
+    { id: 'boats', title: 'Boats', itemIds: ['harbor'] }, { id: 'tram', title: 'By the river', itemIds: ['photos_0'] }, { id: 'end', title: 'The end' },
+  ] });
+  stored.set('atlas.scenes.v1', deck);
+  const first = photos(photo('Tram', -9.1), photo('Castle', -9.2));
+  const newer = photos(photo('Beach', -9.4), photo('Tram', -9.1), photo('Castle', -9.2));
+  for (const [i, [files, ...shows]] of ([
+    [[faro], 'Harbor, 37', '?'], [[porto], 'Harbor, 41', '?'], [[porto, first], 'Harbor, 41', 'Tram, 38'], [[newer], '?', 'Tram, 38'],
+    [[photos(photo('Beach', -9.4))], '?', '?'], [[first], '?', 'Tram, 38'], [[porto], 'Harbor, 41', '?'],
+  ] as [File[], string, string][]).entries()) {
+    const atlas = open(...files);
+    await vi.waitFor(() => expect([atlas.shows(0), atlas.shows(1)]).toEqual(shows.map((one) => [one])));
+    atlas.current().update('end', { title: `The end ${i}` });
+    await vi.waitFor(() => expect(kept().scenes[2].title).toBe(`The end ${i}`));
+    expect(kept().scenes.slice(0, 2)).toEqual(JSON.parse(deck).scenes.slice(0, 2));
+    atlas.unmount();
+  }
+
+  // So does one that somebody deletes and puts back.
+  const atlas = open(first);
+  await vi.waitFor(() => expect(atlas.current().count).toBe(3));
+  atlas.current().remove('tram');
+  await vi.waitFor(() => expect(atlas.current().count).toBe(2));
+  atlas.current().putBack();
+  await vi.waitFor(() => expect(atlas.shows(1)).toEqual(['Tram, 38']));
+  expect(kept().scenes[1]).toEqual(JSON.parse(deck).scenes[1]);
+  // What somebody chooses now is kept with its exact name.
+  atlas.current().update('tram', { itemIds: [...atlas.current().scenes[1]!.itemIds!, atlas.idOf('Castle')] });
+  await vi.waitFor(() => expect(atlas.shows(1)).toEqual(['Tram, 38', 'Castle, 38']));
+  expect(kept().scenes[1].itemIds).toEqual(first.items.map(({ id }) => id));
+  atlas.unmount();
+});
+
+it('shows what their Companion Memory has, whichever file is open over it', async () => {
+  const first = photos(photo('Tram', -9.1), photo('Castle', -9.2));
+  // "Import from Memory" brings photos with the ids that they had in version 0.3.4.
+  const memory = (title: string): Story => ({ ...sample, id: 'companion-memory', items: first.items.map((item, i) => ({ ...item, id: `photos_${i}`, ...(!i && { title }) })) });
+  const scenes = [{ id: 'tram', title: 'By the river', itemIds: ['photos_0'] }];
+  stored.set('atlas.scenes.v1:memory', JSON.stringify({ v: 1, adoptedFrom: null, scenes }));
+  for (const [i, [files, title]] of ([
+    [[first], 'Tram'], [[photos(photo('Beach', -9.4))], 'Tram'], [[], 'Tram'], [[first], 'Tram 28'], [[], 'Tram 28'],
+  ] as [File[], string][]).entries()) {
+    const atlas = openOver(memory(title), 'memory', ...files);
+    await vi.waitFor(() => expect(atlas.shows()).toEqual([`${title}, 38`]));
+    atlas.current().update('tram', { narrative: `${i}` });
+    await vi.waitFor(() => expect(JSON.parse(stored.get('atlas.scenes.v1:memory')!)).toEqual({ v: 1, adoptedFrom: null, scenes: [{ ...scenes[0], narrative: `${i}` }] }));
+    atlas.unmount();
+  }
+});
+
+it('has a picture that changes a little in each version of its file', async () => {
+  let atlas = open(photos(photo('Tram', -9.1)));
+  atlas.current().create({ title: 'By the river', itemIds: [atlas.idOf('Tram')] });
+  await vi.waitFor(() => expect(kept().shows).toHaveLength(1));
+  atlas.unmount();
+  const beach = photo('Beach', -9.4);
+  for (const [title, lon] of [['Tram 28', -9.1], ['Tram 28', -9.103], ['The tram', -9.103], ['The tram', -9.106]] as const) {
+    atlas = open(photos(beach, photo(title, lon), beach));
+    await vi.waitFor(() => expect(atlas.shows()).toEqual([`${title}, 38`]));
     atlas.unmount();
   }
 });

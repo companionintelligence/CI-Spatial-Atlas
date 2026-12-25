@@ -2631,7 +2631,7 @@ export function AtlasApp() {
         // Clearing the scrapbook draft while leaving scenes checked into a
         // journey that no longer has a scrapbook draft to go with it would
         // leave the drawer half-reset. Clear resets both.
-        onClear={() => { cleared.current = journeySceneIds; sb.clear(); setJourneySceneIds(new Set()); }}
+        onClear={() => { cleared.current = journeySceneIds; sb.clear(journeySceneMemories.length > 0); setJourneySceneIds(new Set()); }}
         onCurate={curate}
         onPlay={playScrapbook}
         onSave={() => void saveScrapbook()}

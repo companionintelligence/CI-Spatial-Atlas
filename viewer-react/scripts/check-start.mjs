@@ -21,7 +21,8 @@ const site = await preview({
   preview: { host: '127.0.0.1', port: 0 },
 });
 const home = `http://127.0.0.1:${site.httpServer.address().port}`;
-const satellite = /^https:\/\/tiles\.maps\.eox\.at\//;
+/** Esri's are there instead of EOX's in a build with a key for them. */
+const satellite = /^https:\/\/(tiles\.maps\.eox\.at|ibasemaps-api\.arcgis\.com)\//;
 const elsewhere = /^https?:\/\/(?!127\.0\.0\.1)/;
 const browser = await chromium.launch({
   channel: 'chrome',

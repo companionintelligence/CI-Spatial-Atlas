@@ -307,12 +307,13 @@ export function deriveModel(story: Story): AtlasModel {
   // So does an exported file whose scenes are all such views.
   if (story.id === OWN_MAP || scenes.every(({ sc }) => sc.id.startsWith('atlas-scene-'))) {
     const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; day?: string; timeEstimated?: boolean; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number; sourceKind?: string; itemType?: string; weather?: unknown }[] = [];
+    const listed = new Set(memories.map(({ id }) => id));
     for (const e of entities) {
       const pos = 'position' in e ? e.position : undefined;
       const ms = itemInstant(e);
       const dated = Number.isFinite(ms);
       const media = source.get(e.id);
-      if (pos && (dated || listedWithoutDate(e)) && !covered.has(e.id)) {
+      if (pos && (dated || listedWithoutDate(e)) && !covered.has(e.id) && !listed.has(e.id)) {
         const day = dayOnly(e.time)?.text;
         const extra = byId.get(e.id);
         const ex = e as { placeId?: string; placeName?: string; category?: string; durationMinutes?: number };

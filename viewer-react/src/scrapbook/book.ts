@@ -43,7 +43,7 @@ export interface Book {
   joined: Readonly<Record<string, string>>;
 }
 
-/** The same with the ids that the memories have on the map. Memories that are not there are left out, and a way to one of them says nothing. */
+/** The same with the ids that the memories have on the map. Those that are not there are left out. The ways to them are still in `travel`, and have no effect. */
 export interface ScrapbookDraft {
   title: string;
   memoryIds: string[];
@@ -121,8 +121,7 @@ const lookOf = ({ title, lat, lon, timeMs, undated }: OnMap['memories'][number])
 /** Undefined when that is not known of both, like the date below. */
 function metresApart({ lat, lon }: Look, to: Look): number | undefined {
   if (lat == null || lon == null || to.lat == null || to.lon == null) return undefined;
-  // A large map is mostly far away, which is quick to see.
-  return Math.abs(lat - to.lat) > 0.01 ? Infinity : haversineMetres({ lat, lon }, { lat: to.lat, lon: to.lon });
+  return haversineMetres({ lat, lon }, { lat: to.lat, lon: to.lon });
 }
 const sameDate = (a: Look, b: Look): boolean | undefined => (a.ms == null || b.ms == null ? undefined : a.ms === b.ms);
 
@@ -134,8 +133,8 @@ function alike(a: Look, b: Look): boolean {
   return !(metres! > 1) && [a.title, date, metres !== undefined].filter(Boolean).length > 1;
 }
 
-/** Whether the name is only a number: the place has no id in its file, or a program counted there. */
-const isCounted = ({ loose, inStory }: FileName): boolean => (inStory === undefined ? /\/(?:.*[._])?\d+$/ : /scene_auto_\d+$/).test(loose);
+/** Whether the name is only a number: the place has no id in its file, or somebody counted there. A long number is an id. */
+const isCounted = ({ loose }: FileName): boolean => /[/._-]\d{1,6}$/.test(loose);
 
 /** How far somebody may have moved a pin to where it belongs. */
 const CORRECTED_METRES = 1000;
@@ -210,26 +209,17 @@ const looksOn = remembered(({ memories, names }: OnMap) => {
   };
 });
 
-const found = new WeakMap<Book['entries'], { map?: OnMap; on: ReadonlyMap<string, string> }>();
-
-/** The ids that the entries have on the map now. What is not there is left out. Before there is a map, everything goes by its own id. */
-export function placed({ entries }: Pick<Book, 'entries'>, map?: OnMap): ReadonlyMap<string, string> {
-  const before = found.get(entries);
-  if (before && before.map === map) return before.on;
+const find = remembered((map: OnMap) => remembered((entries: Book['entries']): ReadonlyMap<string, string> => {
   const on = new Map<string, string>();
-  found.set(entries, { map, on });
-  if (!map) {
-    for (const { id } of entries) on.set(id, id);
-    return on;
-  }
   if (!entries.length) return on;
 
   const at = locate(map);
   const looks = looksOn(map);
-  const { ids, of } = map.names;
+  const { ids, of, under } = map.names;
   const unsure: { id: string; from: NonNullable<Entry['from']>; there?: OnMap['memories'][number] }[] = [];
   for (const { id, from } of entries) {
-    const here = at(ids.get(id) ?? id);
+    // What is from no file is in the story or the Memory below them, or was made here. A file can call something else the same.
+    const here = at(from || under.has(id) ? ids.get(id) ?? id : of.has(id) && !isMade(id) ? undefined : id);
     if (here) on.set(id, here.id);
     if (here || !from) continue;
     const there = at(ids.get(from.name));
@@ -237,25 +227,29 @@ export function placed({ entries }: Pick<Book, 'entries'>, map?: OnMap): Readonl
     if (same) on.set(id, same.id);
     else unsure.push({ id, from, there });
   }
-  let taken = new Set(on.values());
+  let found = new Set(on.values());
   const left = unsure.filter(({ id, from }) => {
     const file = looks.fileOf(from);
     const [one, ...others] = new Set(file === undefined || from.twin ? [] : looks.marked(file, from).flat().map((memory) => memory.id));
-    if (one === undefined || others.length || taken.has(one)) return true;
+    if (one === undefined || others.length || found.has(one)) return true;
     on.set(id, one);
     return false;
   });
-  taken = new Set(on.values());
+  found = new Set(on.values());
   for (const { id, from, there } of left) {
     const name = of.get(ids.get(from.name) ?? '');
     const alone = looks.called(from.title).length === 1;
     const now = there && changed(from, lookOf(there), !name || isCounted(name), alone) ? there
       // Another file can have what it is about under the same id.
-      : from.guessed && looks.fileOf(from) === undefined ? at(ids.get(from.guessed)) : undefined;
-    if (now && !taken.has(now.id)) on.set(id, now.id);
+      : from.guessed && looks.fileOf(from) === undefined ? at(ids.get(from.guessed) ?? from.guessed) : undefined;
+    if (now && !found.has(now.id)) on.set(id, now.id);
   }
   return on;
-}
+}));
+
+/** The ids that the entries have on the map now. What is not there is left out. Before there is a map, everything goes by its own id. */
+export const placed = ({ entries }: Pick<Book, 'entries'>, map?: OnMap): ReadonlyMap<string, string> =>
+  map ? find(map)(entries) : new Map(entries.map(({ id }) => [id, id]));
 
 /** What to keep of something from an opened file, to find it again. */
 function lookIn(map: OnMap, { file, loose }: FileName, memory: OnMap['memories'][number]): NonNullable<Entry['from']> {
@@ -326,7 +320,8 @@ export function upToDate<Kept extends Pick<Book, 'entries'>>(book: Kept, map?: O
     const memory = locate(map)(on.get(entry.id));
     const name = of.get(memory?.id ?? '');
     // A scene can stand for a place, and has a name of its own. So has the same place in another file.
-    if (!name || !entry.from?.name.startsWith(`${name.file}/`) || map.covered.has(ids.get(entry.id) ?? '')) return entry;
+    if (!name || !entry.from?.name.startsWith(`${name.file}/`)
+      || map.covered.has(ids.get(entry.id) ?? ids.get(entry.from.name) ?? '')) return entry;
     const from = { ...lookIn(map, name, memory!), guessed: entry.from.guessed };
     return JSON.stringify(from) === JSON.stringify(entry.from) ? entry : { ...entry, from };
   });
@@ -356,21 +351,25 @@ const mark = (words = '') => (words ? fingerprint(words) : '');
 
 /** The drafts that belong to this book. Every story had one, under its id. */
 function oldDrafts(scope: string, map: OnMap): Older[] {
-  const { ids: named, then, stories } = map.names;
+  const { of, ids: named, then, stories, under } = map.names;
   return [...new Set([scope, ...map.drafts])].map((from) => {
     const kept = parse(oldKeyFor(from));
     const ids = [...new Set(list(kept.memoryIds).filter((id) => typeof id === 'string'))];
     const inStory = (id: string) => (from === scope ? undefined : named.get(`${from}/${id}`));
+    // What the story or the Memory below the files has itself comes first: the draft is about that one.
     // A newer version of a story can be without it. Another story has something else under that id.
-    const idNow = (id: string) => inStory(id) ?? (from !== scope && stories.includes(from) && !isMade(id) ? undefined : then.get(id) ?? id);
+    const idNow = (id: string) => (under.has(id) ? named.get(id) ?? id
+      : inStory(id) ?? (from !== scope && stories.includes(from) && !isMade(id) ? undefined : then.get(id) ?? named.get(id) ?? id));
     return {
       ids, title: text(kept.title), curated: kept.curated === true,
       words: new Map(readCaptions(kept.captions, ids).map((caption) => [caption.id, caption.text])),
       ways: new Map(list(kept.travel).filter(isTravelEdit).map((edit) => [`${edit.fromId} > ${edit.toId}`, edit])),
       idNow,
       entry: (id) => {
+        if (under.has(id)) return { id };
         const now = entryFor(idNow(id)!, map);
-        return now.from && inStory(id) === undefined ? { ...now, from: { ...now.from, guessed: id } } : now;
+        // In a story it has a name of its own. In a map file that is often only a number.
+        return now.from && of.get(idNow(id)!)?.inStory === undefined ? { ...now, from: { ...now.from, guessed: id } } : now;
       },
       nameOf: (id) => `${from}/${id}`,
     };
@@ -399,37 +398,37 @@ export function withOlder(book: Book, scope: string | null, map?: OnMap): Book {
     /** Whether it is what came from there, so that what is there now takes its place. */
     const came = (id: string, now: string) => mark(now) === joined[nameOf(id)];
 
-    const now = new Map(ids.flatMap((id) => {
+    const memoryOf = new Map(ids.flatMap((id) => {
       const memory = at(idNow(id));
       return memory ? [[id, memory] as const] : [];
     }));
-    const waits = new Set(ids.filter((id) => !now.has(id)));
-    const news = [...now.keys()].filter(isNew);
+    const waits = new Set(ids.filter((id) => !memoryOf.has(id)));
+    const news = [...memoryOf.keys()].filter(isNew);
     const newWays = [...ways].filter(([way, { fromId, toId }]) => isNew(way) && !waits.has(fromId) && !waits.has(toId));
-    const named = title !== '' && isNew('');
-    if (!news.length && !newWays.length && !named) continue;
+    const hasTitle = title !== '' && isNew('');
+    if (!news.length && !newWays.length && !hasTitle) continue;
 
     const entries = [...all.entries];
     const on = placed(all, map);
     /** By memory, where its entry is in the list. */
-    const own = new Map<string, number>();
+    const indexOf = new Map<string, number>();
     entries.forEach(({ id }, i) => {
       const memory = on.get(id);
-      if (memory !== undefined && !own.has(memory)) own.set(memory, i);
+      if (memory !== undefined && !indexOf.has(memory)) indexOf.set(memory, i);
     });
     for (const id of news) {
-      const memory = now.get(id)!;
+      const memory = memoryOf.get(id)!;
       const theirs = words.get(id);
-      const i = own.get(memory.id);
+      const i = indexOf.get(memory.id);
       if (i === undefined) {
-        own.set(memory.id, entries.push({ ...old.entry(id), caption: theirs }) - 1);
+        indexOf.set(memory.id, entries.push({ ...old.entry(id), caption: theirs }) - 1);
       } else if (theirs) {
         const { caption = '' } = entries[i]!;
         entries[i] = { ...entries[i]!, caption: caption && came(id, caption) ? theirs : together(caption, theirs) };
       }
     }
 
-    const keptAs = (id: string) => entries[own.get(now.get(id)?.id ?? '') ?? -1]?.id ?? id;
+    const keptAs = (id: string) => entries[indexOf.get(memoryOf.get(id)?.id ?? '') ?? -1]?.id ?? id;
     let { travel } = all;
     for (const [way, edit] of newWays) {
       const [fromId, toId] = [keptAs(edit.fromId), keptAs(edit.toId)];
@@ -440,11 +439,11 @@ export function withOlder(book: Book, scope: string | null, map?: OnMap): Book {
 
     const first = !all.entries.length && !Object.keys(joined).length;
     all = {
-      title: named && (!all.title || came('', all.title)) ? title : all.title,
+      title: hasTitle && (!all.title || came('', all.title)) ? title : all.title,
       entries,
       travel,
       curated: first ? old.curated && !waits.size : all.curated && !news.length,
-      joined: { ...joined, ...Object.fromEntries([...(named ? [''] : []), ...news, ...newWays.map(([way]) => way)].map((id) => [nameOf(id), marks[nameOf(id)]!])) },
+      joined: { ...joined, ...Object.fromEntries([...(hasTitle ? [''] : []), ...news, ...newWays.map(([way]) => way)].map((id) => [nameOf(id), marks[nameOf(id)]!])) },
     };
   }
   return all;
@@ -452,7 +451,9 @@ export function withOlder(book: Book, scope: string | null, map?: OnMap): Book {
 
 /** What is in files that are not open, or that changed too much for it to be found again. */
 export const away = ({ entries }: Book, on: ReadonlyMap<string, string>): Away[] =>
-  entries.flatMap(({ id, caption, from }) => (from && !on.has(id) ? [{ id, title: from.title, words: caption }] : []));
+  entries.flatMap(({ id, caption, from }) => (from && !on.has(id)
+    // The name of its file says which one to open.
+    ? [{ id, title: from.title ?? from.name.slice(0, from.name.lastIndexOf('/')), words: caption }] : []));
 
 /** The same in the drafts from then, which know no titles. Only somebody's own map is made of files. */
 export function waiting({ joined }: Book, scope: string | null, map?: OnMap): Away[] {
@@ -461,7 +462,7 @@ export function waiting({ joined }: Book, scope: string | null, map?: OnMap): Aw
   for (const { ids, words, nameOf } of oldDrafts(scope, map)) {
     for (const id of ids) {
       // What somebody made here and deleted since was in no file.
-      if (nameOf(id) in joined || isMade(id)) continue;
+      if (nameOf(id) in joined || (isMade(id) && !words.get(id))) continue;
       all.set(id, { id, words: together(all.get(id)?.words, words.get(id)) || undefined });
     }
   }
@@ -479,12 +480,17 @@ export function withoutAway(book: Book, scope: string | null, map?: OnMap): Book
   };
 }
 
-/** Without what is on the map. What is in files that are not open stays, and the scrapbook goes on listing it. Once there is nothing else, it goes too. */
-export function cleared(book: Book, scope: string | null, map?: OnMap): Book {
+/**
+ * Without what is on the map. What is in files that are not open stays, and the scrapbook goes on listing it. Once
+ * there is nothing else, it goes too.
+ *
+ * @param stops The journey has scenes as well, which are not in the book.
+ */
+export function cleared(book: Book, scope: string | null, map: OnMap | undefined, stops: boolean): Book {
   const on = placed(book, map);
   const entries = book.entries.filter(({ id, from }) => from && !on.has(id));
   const left = new Set(entries.map(({ id }) => id));
   const travel = book.travel.filter(({ fromId, toId }) => left.has(fromId) && left.has(toId));
-  if (book.title || entries.length < book.entries.length || travel.length < book.travel.length) return { ...EMPTY, entries, travel, joined: book.joined };
+  if (stops || book.title || entries.length < book.entries.length) return { ...EMPTY, entries, travel, joined: book.joined };
   return withoutAway(book, scope, map);
 }

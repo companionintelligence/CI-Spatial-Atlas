@@ -131,8 +131,25 @@ describe('a scrapbook from then', () => {
     book.unmount();
   });
 
+  it('keeps a way when somebody writes about one of its ends in a newer version of the file', async () => {
+    keep('local-imports', ['trip_0', 'trip_1'], { travel: [{ fromId: 'trip_0', toId: 'trip_1', mode: 'bike' }] });
+    let book = open(trip);
+    book.current().setTitle('Spring');
+    await vi.waitFor(() => expect(kept()).toMatchObject({ title: 'Spring' }));
+    book.unmount();
+    const newer = importText('trip.kml', kml(place('Lisbon', -9), place('Sintra', -9.4), place('Evora', -7.9)));
+    const [fromId, toId] = newer.items.map(({ id }) => id);
+    book = open(newer);
+    book.current().setCaption(fromId!, 'So much light.');
+    await vi.waitFor(() => expect(book.current().draft.captions).toHaveLength(1));
+    expect(book.current().draft).toMatchObject({ memoryIds: [fromId, toId], travel: [{ fromId, toId, mode: 'bike' }] });
+    book.unmount();
+  });
+
+  /** Two files that used the same ids. */
+  const [first, second] = ['Bench', 'Bakery'].map((name, i) => importText(`2024050${i + 1}_walk.kml`, kml(place(name, i), place(`${name} 2`, i + 0.5))));
+
   it('has its own places again after it was shown at those of another file that uses the same ids', async () => {
-    const [first, second] = ['Bench', 'Bakery'].map((name, i) => importText(`2024050${i + 1}_walk.kml`, kml(place(name, i), place(`${name} 2`, i + 0.5))));
     keep('local-imports', ['_walk_0'], { captions: [{ id: '_walk_0', text: 'So quiet.' }] });
     const at = ({ id }: Item) => ({ memoryIds: [id], captions: [{ id, text: 'So quiet.' }] });
     let book = open(second!);
@@ -150,6 +167,28 @@ describe('a scrapbook from then', () => {
     book.unmount();
     book = open(first!);
     expect(book.current()).toMatchObject({ draft: { memoryIds: [] }, away: [{ title: 'Bakery', words: 'Fresh bread.' }, { title: 'Bakery 2' }] });
+    book.unmount();
+  });
+
+  it.each(['remove', 'clear'] as const)('does not come from another file to a place there that somebody has just taken out (%s)', async (what) => {
+    keep('local-imports', ['_walk_0'], { captions: [{ id: '_walk_0', text: 'So quiet.' }] });
+    let book = open(first!);
+    book.current().setTitle('Walks');
+    await vi.waitFor(() => expect(kept()).toMatchObject({ title: 'Walks' }));
+    book.unmount();
+    book = open(first!, second!);
+    const bakery = second!.items[0]!.id;
+    book.current().setCaption(bakery, 'Fresh bread.');
+    await vi.waitFor(() => expect(kept().entries).toHaveLength(2));
+    book.unmount();
+    book = open(second!);
+    const away = [{ title: 'Bench', words: 'So quiet.' }];
+    expect(book.current()).toMatchObject({ draft: { captions: [{ id: bakery, text: 'Fresh bread.' }] }, away });
+    book.current()[what](bakery as never);
+    await vi.waitFor(() => expect(book.current()).toMatchObject({ draft: { memoryIds: [] }, away }));
+    book.unmount();
+    book = open(first!);
+    expect(book.current().draft.captions).toEqual([{ id: first!.items[0]!.id, text: 'So quiet.' }]);
     book.unmount();
   });
 
@@ -171,6 +210,13 @@ describe('a scrapbook from then', () => {
     book.unmount();
     book = open(first!);
     expect(book.current().draft).toMatchObject(says('The blue door.'));
+    book.unmount();
+  });
+
+  it('of their own map is there beside the story file that they saved of that map', () => {
+    keep('local-imports', ['trip_0'], { captions: [{ id: 'trip_0', text: 'So much light.' }] });
+    const book = open(trip, told('local-imports'));
+    expect(book.current().draft.captions).toEqual([{ id: lisbon, text: 'So much light.' }]);
     book.unmount();
   });
 
@@ -246,6 +292,20 @@ describe('a scrapbook from then', () => {
     }
   });
 
+  it('of their own map has no words at what another story calls the same, once it is known what they are about', async () => {
+    keep('local-imports', ['harbor'], { captions: [{ id: 'harbor', text: 'Rain.' }] });
+    const [porto, faro] = [['porto', 41], ['faro', 37]].map(([id, lat]) =>
+      told(id as string, [{ id: 'harbor', type: 'marker', title: `${id} harbor`, time: '2026-05-01T10:00:00Z', position: { lat: lat as number, lon: -8 } }], []));
+    // Beside a map file it is on their own map.
+    let book = open(porto!, trip);
+    expect(book.current().draft.captions).toEqual([{ id: 'harbor', text: 'Rain.' }]);
+    await vi.waitFor(() => expect(kept()).toMatchObject({ entries: [{ caption: 'Rain.' }] }));
+    book.unmount();
+    book = open(faro!, trip);
+    expect(book.current()).toMatchObject({ draft: { memoryIds: [] }, away: [{ title: 'porto harbor', words: 'Rain.' }] });
+    book.unmount();
+  });
+
   it('of a story that was made anew since has no words at another photo, once somebody changed the scrapbook', async () => {
     const photo = (title: string, time: string, lat: number) => importText('porto.json', JSON.stringify({
       ...sample, id: 'porto', scenes: [{ id: 'scene_auto_0', title, time, camera: { location: { lat, lon: -8 } } }],
@@ -267,10 +327,24 @@ describe('a scrapbook from then', () => {
     book.unmount();
   });
 
-  it('does not wait for what somebody made here and deleted since', () => {
-    keep('local-imports', ['draw-marker-3', 'atlas-scene-3f9a2c01', 'trip_0']);
-    const book = open();
+  it('does not wait for what somebody made here and deleted since, but lists what they wrote about it', () => {
+    const ids = ['draw-marker-3', 'atlas-scene-3f9a2c01', 'trip_0'];
+    keep('local-imports', ids);
+    let book = open();
     expect(book.current()).toMatchObject({ count: 1, away: [{ id: 'trip_0' }] });
+    book.unmount();
+    // It can be in a file as well.
+    keep('local-imports', ids, { captions: [{ id: 'draw-marker-3', text: 'Our tree.' }] });
+    book = open();
+    expect(book.current()).toMatchObject({ count: 2, away: [{ id: 'draw-marker-3', words: 'Our tree.' }, { id: 'trip_0' }] });
+    book.unmount();
+  });
+
+  it('lists once what is in two of them under one id', () => {
+    keep('local-imports', ['harbor'], { captions: [{ id: 'harbor', text: 'Rain.' }] });
+    keep('porto', ['harbor'], { captions: [{ id: 'harbor', text: 'Sun.' }] });
+    const book = open(told('porto'));
+    expect(book.current().away).toEqual([{ id: 'harbor', words: 'Rain.\nSun.' }]);
     book.unmount();
   });
 
@@ -378,8 +452,10 @@ it('a story file that kept the places of a map file then shows them once beside 
     expect(items!.map(({ id }) => id).sort()).toEqual([lisbon, sintra, cascais].sort());
     expect(scenes.map(({ itemIds }) => itemIds)).toEqual([[lisbon], ['else']]);
   }
-  // Another file with the same name has another place under the same id.
+  // Another file with the same name has another place under the same id. A story can have one with the same title.
   expect(map(other, kept).baseStory!.items).toHaveLength(4);
+  const usa = told('usa', [{ ...before[0]!, position: { lat: 41.6, lon: -73 } } as Item]);
+  expect(map(trip, usa).baseStory!.items!.filter(({ title }) => title === 'Lisbon')).toHaveLength(2);
 });
 
 /** That version said of each place that it was a photo, and a photo without a date comes back with one. */
@@ -395,8 +471,10 @@ it('a place that went to a Memory then is on the map once', () => {
   const memory = memoryOf(sentThen(trip));
   expect(memory.items).toHaveLength(3);
   expect(resolveImportedStory(memory, false, [trip]).baseStory!.items!.map((item) => item.id)).toEqual([lisbon, sintra, cascais]);
-  // Another file with the same name has another place under the same id.
+  // Another file with the same name has another place under the same id. Another app can have sent a photo of that moment.
   expect(resolveImportedStory(memory, false, [other]).baseStory!.items).toHaveLength(4);
+  const photo = { ...sentThen(trip)[0], eventType: 'photo', sourceSystem: 'phone', sourceId: 'IMG_1', metadata: {} };
+  expect(resolveImportedStory(memoryOf([photo]), false, [trip]).baseStory!.items).toHaveLength(4);
 });
 
 it('so is one without a time of day, which that version sent as it was, or without any date', () => {

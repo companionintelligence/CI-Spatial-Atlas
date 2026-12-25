@@ -67,7 +67,7 @@ it('scrapbook drafts, without writing back what was only read', async () => {
 
 it('scrapbook drafts that another window deletes, also when one of an earlier version is still there', async () => {
   stored.set('atlas.scrapbook.v1:trip', JSON.stringify({ memoryIds: ['harbor'] }));
-  const map = { memories: [{ id: 'harbor', timeMs: 0 }], covered: new Map(), names: { of: new Map(), ids: new Map(), then: new Map(), stories: [] }, drafts: [] };
+  const map = { memories: [{ id: 'harbor', timeMs: 0 }], covered: new Map(), names: { of: new Map(), ids: new Map(), then: new Map(), stories: [], under: new Set(['harbor']) }, drafts: [] };
   const book = use(() => useScrapbook('trip', map));
   await vi.waitFor(() => expect(writes).toEqual(['atlas.scrapbook.v2:trip']));
   // It deletes one after the other.

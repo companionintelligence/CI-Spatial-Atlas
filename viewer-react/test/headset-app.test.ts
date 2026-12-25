@@ -37,7 +37,10 @@ vi.mock('../src/renderers/xr/ActionCard.js', () => ({
 const render = () => renderToStaticMarkup(createElement(HeadsetApp));
 const close = vi.fn();
 beforeEach(() => {
-  Object.assign(view, { supported: true, session: undefined, story: { status: 'loading' }, card: undefined });
+  Object.assign(view, {
+    supported: true, session: undefined, story: { status: 'loading' }, card: undefined, heard: [],
+    enterVR: () => Promise.reject(new Error('Without a press')),
+  });
   close.mockClear();
   vi.stubGlobal('window', { location: { host: 'atlas.example.org' }, close });
   vi.stubGlobal('navigator', { onLine: true });
@@ -103,7 +106,6 @@ describe('the button', () => {
     click(button!);
     await settle();
     expect(said()).toEqual(waits);
-    view.heard.length = 0;
     answer.opens();
     await settle();
     expect(said()).toEqual(['status: ']);
