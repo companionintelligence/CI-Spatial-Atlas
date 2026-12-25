@@ -112,6 +112,7 @@ flowchart TD
 | `src/renderers/xr/` | The WebXR globe: locomotion, sky shell, memory pins, wrist menu, Street View plates |
 | `src/ui/` | Shell, rail, inspector, place card, time machine, command palette, lightbox |
 | `src/scrapbook/book.ts` | The local scrapbook draft, kept in `localStorage` as `atlas.scrapbook.v2:<story or account>`, and how a memory from an opened file is found again. The drafts of version 0.3.4 and earlier, under `atlas.scrapbook.v1:`, are only read. `useScrapbook.ts` is its hook |
+| `src/scenes/` | The scenes that somebody writes themselves, kept in `localStorage` as `atlas.scenes.v1[:<account>]`. `pictures.ts` finds what they show again, with the scrapbook's rules |
 | `src/interop/fileNames.ts` | The names by which things from opened files are found again when a file changes, or when another one uses the same ids |
 | `src/theme/` | `theme.css` (imports the canonical `tokens.css`) + the Atlas surface CSS. CSS only — the WebGL layers carry their own hex literals mirroring `atlas.css` |
 
