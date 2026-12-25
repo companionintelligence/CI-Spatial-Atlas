@@ -151,6 +151,11 @@ describe('the scrapbook', () => {
     const entry = { id: 'a', title: 'Pier', timeMs: 0, whenDate: '', whenTime: '', tod: 'day', gradient: '' } as AtlasMemory;
     expect(words(drawer({ entries: [entry], undo: { what: 'one', run } }))).toContain('The memory was removed.');
     expect(words(drawer({ undo: { what: 'several', run } }))).toContain('The memories were removed.');
+    // What this device has no room for is lost with Atlas, if there is anything.
+    const lost = 'Not everything could be kept on this device.';
+    expect(words(drawer({ notKept: true }))).not.toContain(lost);
+    expect(words(drawer({ notKept: true, entries: [entry] }))).toContain(lost);
+
     const notHere = (more: Partial<ComponentProps<typeof ScrapbookDrawer>>) => all(drawer(more), 'details')
       .filter(({ props }) => String(props.className).includes('sb-away')).map((part) => words(part).replace(/\s+/g, ' ').trim());
     const away = [{ id: 'b', title: 'Lisbon', words: 'So much light.' }, { id: 'c', words: 'Rain.' }, { id: 'd' }];

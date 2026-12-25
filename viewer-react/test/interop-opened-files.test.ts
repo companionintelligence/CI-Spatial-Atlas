@@ -27,7 +27,7 @@ function panel(files: (typeof walk)[], kept: boolean, inJourney = false) {
 }
 
 /** The panel over a connected Memory, with its export. */
-function exporting(story: Story, files: (typeof walk)[], onExported: (files: readonly (typeof walk)[]) => void | Promise<void>) {
+function exporting(story: Story, files: (typeof walk)[], onExported: (files: readonly (typeof walk)[]) => void) {
   const { page, unmount } = mount(createElement(InteropPanel, {
     open: true, onClose: none, story, files, onImported: none, onRemoveFile: none, onClearImported: none,
     memory: { url: 'https://ci.example/graphql', token: 't' }, onMemoryImported: none, onExported,
@@ -113,15 +113,12 @@ describe('files opened in Atlas', () => {
     expect([[june], [saved]].map((some) => resolveImportedStory(memory, false, some).unsavedFiles)).toEqual([true, false]);
   });
 
-  it('wait with the next export until the map has what the last one saved', async () => {
-    let loaded!: () => void;
+  it('are said to be saved as soon as they are, however long the map takes to load them again', async () => {
     const { save, says, unmount } = exporting({ schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [], items: walk.items }, [walk],
-      () => new Promise<void>((resolve) => { loaded = resolve; }));
+      () => new Promise<void>(() => {}));
     await save([]);
-    expect(says()).toContain('Saving…');
-    loaded();
-    await settle();
     expect(says()).toMatch(/Export to Memory[^]*Saved to Companion Memory/);
+    expect(says()).not.toContain('Saving…');
     unmount();
   });
 

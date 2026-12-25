@@ -136,13 +136,42 @@ it('loads the story again when it is asked to, and keeps what is on the map when
     return null;
   }));
   await vi.waitFor(() => expect(now.loading).toBe(false));
-  await now.reload();
+  now.reload();
   await settle();
+  expect(answers).toHaveLength(1);
   expect(now.story!.title).toBe('Before');
-  await now.reload();
-  await settle();
+  now.reload();
+  await vi.waitFor(() => expect(now.story!.title).toBe('After'));
   unmount();
   expect([...seen]).toEqual(['nothing (loading)', 'Before', 'After']);
+});
+
+it('asks the Companion Hub for a Memory once, and goes on with that one when the Hub is gone later', async () => {
+  vi.resetModules();
+  // As in a build with VITE_COMPANION_HUB_URL.
+  vi.doMock('../src/discovery/companion.js', async (actual) => ({ ...await actual<object>(), companionHubFromEnv: () => 'https://hub.example' }));
+  const { useStory } = await import('../src/story/useStory.js');
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (what: unknown) => {
+    const { host } = new URL(String(what));
+    asked.push(host);
+    if (host === 'memory.example') return Response.json({ data: { search: { totalCount: 0, edges: [] } } });
+    return asked.length > 1 ? new Response('', { status: 502 })
+      : Response.json({ memory: { url: 'https://memory.example/api' } });
+  });
+  open('https://atlas.example/');
+  let now!: ReturnType<typeof useStory>;
+  const { unmount } = mount(createElement(() => { now = useStory(); return null; }));
+  await vi.waitFor(() => expect(now.loading).toBe(false));
+  const connected = { hub: 'https://hub.example', memory: true };
+  expect(now).toMatchObject({ source: 'memory', isSample: false, companion: connected, story: { id: 'companion-memory' } });
+  const before = now.story;
+  now.reload();
+  await vi.waitFor(() => expect(now.story).not.toBe(before));
+  expect(now).toMatchObject({ source: 'memory', isSample: false, companion: connected, story: { id: 'companion-memory' } });
+  unmount();
+  expect(asked).toEqual(['hub.example', 'memory.example', 'memory.example']);
+  vi.doUnmock('../src/discovery/companion.js');
 });
 
 describe('a Memory with more than Atlas loads at once', () => {

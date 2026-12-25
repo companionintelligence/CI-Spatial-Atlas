@@ -3,7 +3,7 @@ import { memoryToStory, storyEntities, type Item, type Story } from '@companion-
 import { expect, it } from 'vitest';
 import { fileKey, importText } from '../src/interop/importFile.js';
 import { resolveImportedStory } from '../src/interop/useImported.js';
-import { planExport } from '../src/memory/export.js';
+import { asCorrected, planExport } from '../src/memory/export.js';
 import { deriveModel } from '../src/model/atlasModel.js';
 
 const opened = (name: string, text: string) => ({ ...importText(name, text), key: fileKey(name, text) });
@@ -26,15 +26,17 @@ const map = opened('my-map.story.json', JSON.stringify({
 }));
 const files = [trail, walk, map];
 
-interface Row { id: string; sourceId?: string; title?: string; description?: string; startTime?: string; locationCoordinates?: object }
+interface Row {
+  id: string; sourceId?: string; title?: string; description?: string; startTime?: string; locationCoordinates?: object; locationName?: string; metadata?: { item: Item };
+}
 const memory = (rows: Row[]): Story => memoryToStory({ search: { edges: rows.map((row) => ({ node: {
   __typename: 'EventType', eventType: 'event', sourceSystem: 'phone', sharingLevel: 'private', participantEntityIds: [], metadata: {}, ...row,
 } })) } } as never);
 const woods: Row = { id: 'e0', title: 'Muir Woods', startTime: '2026-04-05T19:00:00Z', locationCoordinates: { type: 'Point', coordinates: [-122.58, 37.89] } };
-/** What the Memory has once the whole map went there. It has one event for each `sourceId`. */
-function save(before: Row[], open = files): Row[] {
+/** What the Memory has once the whole map went there. It has one event for each `sourceId`. The map has only those that are `loaded`. */
+function save(before: Row[], open = files, loaded = before): Row[] {
   const after = new Map(before.map((row) => [row.sourceId ?? row.id, row]));
-  for (const event of planExport(resolveImportedStory(memory(before), false, open).baseStory!).media)
+  for (const event of planExport(resolveImportedStory(memory(loaded), false, open).baseStory!).media)
     after.set(event.sourceId, { id: `e${after.size}`, ...after.get(event.sourceId), ...event } as Row);
   return [...after.values()];
 }
@@ -85,6 +87,45 @@ const kml = (...places: string[]) => `<kml xmlns="http://www.opengis.net/kml/2.2
 const trip = opened('trip.kml', kml(place('Lisbon', -9), place('Sintra', -9.4)));
 const longer = opened('trip.kml', kml(place('Porto', -8.6), place('Lisbon', -9), place('Sintra', -9.4)));
 const titles = (from: Row[]) => from.map((row) => row.title).sort();
+
+/** The same rows in every order. */
+const orders = <T>(all: T[]): T[][] => all.length < 2 ? [all]
+  : all.flatMap((one, i) => orders([...all.slice(0, i), ...all.slice(i + 1)]).map((others) => [one, ...others]));
+
+it('gives a pin, a photo and a recording that begin at one place their own events again, in whatever order Memory has them', () => {
+  const [time, spot] = ['2026-04-04T19:00:00Z', { lat: 38.71, lon: -9.14 }];
+  const what = { title: 'Hotel Avenida', time: { at: time } };
+  const path = [{ ...spot, time }, { lat: 38.72, lon: -9.15, time: '2026-04-04T20:00:00Z' }];
+  const lisbon = opened('lisbon.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'lisbon', title: 'Lisbon', scenes: [], items: [
+    { ...what, id: 'hotel', type: 'marker', position: spot },
+    { ...what, id: 'front', type: 'photo', position: spot, media: { url: 'https://atlas.example/front.jpg' } },
+    { ...what, id: 'room', type: 'photo', position: spot, media: { url: 'https://atlas.example/room.jpg' } },
+    { ...what, id: 'way', type: 'track', path }] }));
+  const walks = opened('walks.gpx', `<gpx version="1.1" creator="t"><wpt lat="38.71" lon="-9.14"><time>${time}</time><name>Hotel Avenida</name></wpt>
+    <trk><name>Hotel Avenida</name><trkseg>${path.map((at) => `<trkpt lat="${at.lat}" lon="${at.lon}"><time>${at.time}</time></trkpt>`).join('')}</trkseg></trk></gpx>`);
+  for (const [file, count] of [[lisbon, 4], [walks, 2]] as const) {
+    const saved = save([], [file]);
+    expect(saved).toHaveLength(count);
+    const kinds = (rows: Row[]) => rows.map(({ id, metadata }) => `${id} ${metadata!.item.type}`).sort();
+    for (const rows of orders(saved)) expect(kinds(save(rows, [file]))).toEqual(kinds(saved));
+    const then = saved.map((row) => ({ ...row, sourceId: `companion-memory:${row.metadata!.item.id.replace(/-\w+$/, '')}` }));
+    for (const rows of orders(then)) expect(kinds(save(rows, [file]))).toEqual(kinds(saved));
+  }
+});
+
+it('changes the same events when somebody saves again before the map has loaded them', () => {
+  expect(save(rows, files, [woods]).map(({ id, title }) => [id, title])).toEqual(rows.map(({ id, title }) => [id, title]));
+});
+
+it('changes the same events after "Import from Memory", also with the file still open', () => {
+  const saved = save([], [trip]);
+  for (const change of [{ title: 'Lisboa' }, { description: 'By the river.' }, { startTime: '2026-04-04T17:00:00Z' }]) {
+    const now = saved.map((row) => row.title === 'Lisbon' ? { ...row, ...change } : row);
+    const imported = { ...memory([]), items: now.map((row) => asCorrected(row.metadata!.item, row)) };
+    const { media } = planExport(resolveImportedStory(imported, false, [trip]).baseStory!);
+    expect(media.map(({ sourceId }) => sourceId).sort()).toEqual(saved.map(({ sourceId }) => sourceId).sort());
+  }
+});
 
 it('has each place of a file once, however often the file grows and is saved again', () => {
   const saved = save(save([], [trip]), [trip]);
@@ -224,8 +265,94 @@ it('never changes what another file saved, whose place looks the same', () => {
   for (const time of [undefined, '2026-04-04T18:00:00Z']) {
     const [ours, theirs] = [album('ours', 'https://a.example/1.jpg', time), album('theirs', 'https://a.example/2.jpg', time)];
     const both = save(save([], [ours]), [theirs]);
-    expect(both.map(({ sourceId }) => sourceId)).toEqual(['ours/p1', 'theirs/p1']);
+    expect(both.map(({ sourceId }) => sourceId)).toEqual([expect.stringMatching(/^place:\w+\/ours\/p1$/), expect.stringMatching(/^place:\w+\/theirs\/p1$/)]);
     expect(shown(both, [ours, theirs])).toEqual(['Pier (photo)', 'Pier (photo)']);
+  }
+});
+
+/** Version 0.3.4 numbers the places of every map that it exports, and calls every such map the same. */
+const exported = (title: string, lat: number, text: string, day = '2019-05-01') => opened(`${title}.json`, JSON.stringify({
+  schema: 'companion.atlas/story@1', id: 'local-imports', title: 'My map', scenes: [], items: [
+    { id: 'trip_0', type: 'marker', title, description: text, position: { lat, lon: -9 }, time: { at: `${day}T10:00:00Z` } }],
+}));
+
+it('never changes what another story saved under the same ids, also when the map has not loaded that', () => {
+  const [majestic, harbor] = [exported('Cafe Majestic', 41, 'With Ana.'), exported('Harbor cafe', 37, 'Too hot.', '2020-06-01')];
+  const saved = save([], [majestic]);
+  // The map has only the newest memories of a Memory.
+  const both = save(saved, [harbor], []);
+  expect(texts(both)).toEqual(['Cafe Majestic: With Ana.', 'Harbor cafe: Too hot.']);
+  for (const loaded of [both, []]) for (const file of [majestic, harbor])
+    expect(save(both, [file], loaded).map(({ id, title, description }) => [id, title, description])).toEqual(both.map(({ id, title, description }) => [id, title, description]));
+});
+
+it('neither hides nor changes another meal at the same table, once it has an event of its own', () => {
+  const [lunch, dinner] = [exported('Lunch', 41, ''), exported('Dinner', 41, '')];
+  const both = save(save([], [lunch]), [dinner], []);
+  for (const rows of [both, [...both].reverse()]) {
+    expect(shown(rows, [dinner])).toEqual(['Dinner (marker)', 'Lunch (marker)']);
+    expect(titles(save(rows, [dinner]))).toEqual(['Dinner', 'Lunch']);
+  }
+  // Until then it is another version of the same map.
+  expect(titles(save(save([], [lunch]), [dinner]))).toEqual(['Dinner']);
+});
+
+it('has both of two versions of a story whose place differs only in its text, and each keeps its event', () => {
+  const [one, two] = [exported('Pier', 41, 'Fog.'), exported('Pier', 41, 'No fog.')];
+  const both = save([], [one, two]);
+  expect(texts(both)).toEqual(['Pier: Fog.', 'Pier: No fog.']);
+  expect(save(both, [one, two])).toEqual(both);
+  for (const file of [one, two]) expect(texts(save(both, [file]))).toEqual(texts(both));
+  // The second one has other words by now.
+  expect(texts(save(both, [one, exported('Pier', 41, 'Sun.')]))).toEqual(['Pier: Fog.', 'Pier: Sun.']);
+});
+
+it('changes the event of a story whose place got another name, spot or date, when the older one is loaded', () => {
+  const saved = save([], [exported('Pier', 41, 'Fog.')]);
+  const now = [exported('Old pier', 41, 'Fog.'), exported('Pier', 41.5, 'Fog.'), exported('Pier', 41, 'Fog.', '2019-05-02')];
+  for (const file of now) expect(save(saved, [file]).map(({ id }) => id)).toEqual(saved.map(({ id }) => id));
+  // Two things about it are different.
+  expect(save(saved, [exported('Old pier', 41.5, 'Fog.')])).toHaveLength(2);
+});
+
+it('has a place and a photo on the map once that got another name in their story', () => {
+  const pier = (title: string) => opened('pier.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'pier', title: 'Pier', scenes: [], items: [
+    { id: 'p1', type: 'marker', title, position: { lat: 41, lon: -9 }, time: { at: '2026-04-04T19:00:00Z' } },
+    { id: 'p2', type: 'photo', title: `${title} at dusk`, position: { lat: 41, lon: -9 }, time: { at: '2026-04-04T20:00:00Z' }, media: { url: 'https://atlas.example/p.jpg' } }] }));
+  const saved = save([], [pier('Pier')]);
+  expect(shown(saved, [pier('Old pier')])).toEqual(['Old pier (marker)', 'Old pier at dusk (photo)']);
+  expect(save(saved, [pier('Old pier')]).map(({ id }) => id)).toEqual(saved.map(({ id }) => id));
+});
+
+it('gives a place the event that has its id, whatever else goes by the same name in its story', () => {
+  const [lunch, dinner] = [exported('Lunch', 41, ''), exported('Dinner', 41, '')];
+  const [first, second] = [save([], [lunch])[0]!, { ...save([], [dinner])[0]!, id: 'e1' }];
+  const ids = (from: Row[], file: ReturnType<typeof opened>) => save(from, [file]).map(({ id, title }) => `${id} ${title}`).sort();
+  // Version 0.3.4 made one of them.
+  const then = (event: Row): Row => ({ ...event, sourceId: 'companion-memory:trip_0' });
+  for (const from of [...orders([then(first), second]), ...orders([first, then(second)])]) {
+    expect(ids(from, dinner)).toEqual(['e0 Lunch', 'e1 Dinner']);
+    expect(shown(from, [dinner])).toEqual(['Dinner (marker)', 'Lunch (marker)']);
+  }
+  // By now, each of them has the number that the other one had.
+  const both = opened('both.json', JSON.stringify({ ...dinner.story, items: [dinner.story!.items![0]!, { ...lunch.story!.items![0]!, id: 'trip_1' }] }));
+  for (const from of orders([then(first), { ...second, sourceId: 'companion-memory:trip_1' }])) expect(ids(from, both)).toEqual(['e0 Lunch', 'e1 Dinner']);
+  // In their Memory, somebody gave this one another place and date.
+  const moved = { ...second, startTime: '2020-08-01T10:00:00.000Z', locationCoordinates: { type: 'Point', coordinates: [2, 48] } };
+  for (const from of orders([first, moved])) expect(ids(from, dinner)).toEqual(['e0 Lunch', 'e1 Dinner']);
+  // Or the name of the other one.
+  for (const from of orders([first, { ...second, title: 'Lunch' }])) expect(save(from, [both]).map(({ id }) => id).sort()).toEqual(['e0', 'e1']);
+});
+
+it('has two versions of a photo on the map once each, after they were saved from two files', () => {
+  const photo = (text: string) => opened('pier.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'pier', title: 'Pier', scenes: [], items: [
+    { id: 'p1', type: 'photo', title: 'Pier', description: text, position: { lat: 41, lon: -9 }, time: { at: '2026-04-04T19:00:00Z' }, media: { url: 'https://atlas.example/p.jpg' } }] }));
+  const two = [photo('Fog.'), photo('No fog.')];
+  const saved = save([], two);
+  expect(texts(saved)).toEqual(['Pier: Fog.', 'Pier: No fog.']);
+  for (const rows of orders(saved)) {
+    expect(shown(rows, two)).toEqual(['Pier (photo)', 'Pier (photo)']);
+    expect(texts(save(rows, two)).sort()).toEqual(texts(saved));
   }
 });
 
@@ -283,6 +410,27 @@ it('changes the event of a time without a zone that version 0.3.4 sent, which Me
   expect(save([{ ...then[0]!, startTime: '2026-04-01T10:00:00.000Z' }], [pier('trip.kml', 'Fog.')])).toHaveLength(2);
 });
 
+it('tells two events of version 0.3.4 from one place without a date apart by their texts', () => {
+  const file = opened('home.kml', kml(...['Moved in.', 'Moved out.'].map((text) => bare('Home', -9, text))));
+  const saved = save([], [file]);
+  // It gave them the time at which the map began.
+  const then = saved.map((row, i) => ({ ...row, eventType: 'atlas-media', sourceId: `companion-memory:home_${i}`, startTime: '2026-04-03T08:00:00.000Z' }));
+  const what = ({ id, description }: Row) => `${id} ${description}`;
+  for (const rows of orders(then)) expect(save(rows, [file]).map(what).sort()).toEqual(saved.map(what).sort());
+});
+
+it('changes the event of a place without a name that version 0.3.4 made, which Memory named after its surroundings', () => {
+  const file = opened('points.geojson', JSON.stringify({ type: 'FeatureCollection', features: [-9.14, -9.15].map((lon) => (
+    { type: 'Feature', properties: { time: '2026-04-04T19:00:00Z' }, geometry: { type: 'Point', coordinates: [lon, 38.71] } })) }));
+  const then = save([], [file]).map((row, i) => ({ ...row, sourceId: `companion-memory:points_${i}`, locationName: 'Lisbon, Portugal' }));
+  expect(then.map(({ title }) => title)).toEqual([undefined, undefined]);
+  expect(save(then, [file]).map(({ id }) => id)).toEqual(then.map(({ id }) => id));
+  expect(shown(then, [file])).toHaveLength(2);
+  // A place that has this name is another one, and so is one in another file.
+  expect(save(then.map((row) => ({ ...row, title: 'Rossio' })), [file])).toHaveLength(4);
+  expect(save(then.map((row) => ({ ...row, sourceId: row.sourceId!.replace('points', 'trees') })), [file])).toHaveLength(4);
+});
+
 it('changes the event of a note without a date that version 0.3.4 made, which has no title', () => {
   const note = (text: string, lat = 38) => opened('map.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'map', title: 'Map', scenes: [], items: [
     { id: 'n1', type: 'note', text, position: { lat, lon: -9 } }] }));
@@ -316,7 +464,7 @@ it('lists a saved place without a date among the memories, as its file does, and
   expect(listed(resolveImportedStory(memory([woods]), false, [cafes]).baseStory!)).toEqual(names);
   expect(listed(memory(saved))).toEqual(names);
   // Older ones have a number, and are in the map of that time or in a story.
-  for (const sourceId of ['companion-memory:draw-marker-1', 'drawn/draw-marker-1'])
+  for (const sourceId of ['companion-memory:draw-marker-1', 'place:1x2y3z/drawn/draw-marker-1'])
     expect(listed(memory(saved.map((row) => row.title === 'Our tree' ? { ...row, sourceId } : row)))).toEqual(names);
 });
 

@@ -59,6 +59,25 @@ it('has its picture again in every newer version of the file, and none in place 
   atlas.unmount();
 });
 
+it('shows one place in two scenes that somebody made with two versions of its file, whichever is open', async () => {
+  const [older, newer] = [photos(photo('Bridge', -9.1)), photos(photo('Old bridge', -9.1))];
+  let atlas = open(older);
+  atlas.current().create({ title: 'One', itemIds: [atlas.idOf('Bridge')] });
+  await vi.waitFor(() => expect(kept().shows).toHaveLength(1));
+  atlas.unmount();
+  atlas = open(older, newer);
+  atlas.current().create({ title: 'Two', itemIds: [atlas.idOf('Old bridge')] });
+  await vi.waitFor(() => expect(kept().shows).toHaveLength(2));
+  atlas.unmount();
+  for (const [file, title] of [[newer, 'Old bridge'], [older, 'Bridge'], [newer, 'Old bridge']] as const) {
+    atlas = open(file);
+    await vi.waitFor(() => expect([0, 1].map(atlas.shows)).toEqual([[`${title}, 38`], [`${title}, 38`]]));
+    atlas.current().update(atlas.current().scenes[0]!.id, { narrative: `Beside ${title}.` });
+    await vi.waitFor(() => expect(kept().scenes[0].narrative).toBe(`Beside ${title}.`));
+    atlas.unmount();
+  }
+});
+
 const told = (id: string, lat: number) => importText(`${id}.json`, JSON.stringify({
   ...sample, id, title: id, items: [{ id: 'harbor', type: 'marker', title: 'Harbor', time: '2026-05-01T10:00:00Z', position: { lat, lon: -8 } } satisfies Item],
 }));

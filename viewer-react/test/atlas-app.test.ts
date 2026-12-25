@@ -5,7 +5,7 @@
  */
 import * as Cesium from 'cesium'; // Before the stand-ins for a page, which it would take for a real one.
 import { readFileSync } from 'node:fs';
-import { loadStory } from '@companion-atlas/story';
+import { loadStory, type Story } from '@companion-atlas/story';
 import { createElement, useEffect, useLayoutEffect, useState } from 'react';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { markerEvent, startFakeMemory, type FakeMemoryServer } from './memory-server.js';
@@ -132,13 +132,18 @@ vi.mock('../src/location/useDeviceLocation.js', async (actual) => ({
 const element = (): Record<string, unknown> => ({
   addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, append() {}, remove() {},
   classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, dataset: {}, style: { setProperty() {}, removeProperty() {} },
-  querySelector: () => null, querySelectorAll: () => [], contains: () => false, getContext: () => null, closest: () => null,
+  querySelector: () => null, querySelectorAll: () => [], contains: () => false, getContext: () => null, closest: () => null, click() {},
 });
 class Observer { observe() {} disconnect() {} }
 const kept = new Map<string, string>();
 const storage = {
   getItem: (name: string) => kept.get(name) ?? null, setItem: (name: string, value: string) => { kept.set(name, value); },
   removeItem: (name: string) => { kept.delete(name); }, key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size; },
+};
+const { setItem } = storage;
+/** The device has no room for the scrapbook, until the next test. */
+const noRoom = () => {
+  storage.setItem = (name, value) => { if (name.startsWith('atlas.scrapbook')) throw new Error('full'); setItem(name, value); };
 };
 const page = new EventTarget();
 const at = (url: string) => vi.stubGlobal('location', new URL(url, 'https://localhost/'));
@@ -165,8 +170,9 @@ for (const [name, value] of Object.entries({
 })) vi.stubGlobal(name, value);
 const { AtlasApp } = await import('../src/AtlasApp.js');
 const { importText } = await import('../src/interop/importFile.js');
+const { fingerprint } = await import('../src/story/resume.js');
 
-beforeEach(() => { kept.clear(); whenDrawn = alertAbout = undefined; at('/'); });
+beforeEach(() => { kept.clear(); storage.setItem = setItem; whenDrawn = alertAbout = undefined; at('/'); });
 afterAll(() => vi.unstubAllGlobals());
 
 const until = (check: () => void) => vi.waitFor(check, { timeout: 30_000 });
@@ -361,12 +367,10 @@ it('clears the scenes of the journey first where nothing else is on the map, and
   expect(says()).toMatch(/Unchecked scenes still save[^]*The scrapbook was cleared/);
   expect(says()).toMatch(/1\s+memory is\s+not on the map[^]*So blue\./);
 
-  const { setItem } = storage;
-  storage.setItem = (name, value) => { if (name.startsWith('atlas.scrapbook')) throw new Error('full'); setItem(name, value); };
+  noRoom();
   await press('Clear');
   expect(says()).not.toContain('So blue.');
   expect(says()).toContain('Not everything could be kept on this device.');
-  storage.setItem = setItem;
   expect(button('Undo')).toBeDefined();
   unmount();
 }, 120_000);
@@ -1323,11 +1327,13 @@ const openPanel = async (app: Awaited<ReturnType<typeof start>>) => {
   if (!app.says().includes(PANEL)) await app.press('Import & export');
   await until(() => expect(app.says()).toContain(PANEL));
 };
-/** Until the map has loaded what the Memory has by then. */
-async function exportMap(app: Awaited<ReturnType<typeof start>>) {
+/** Until the map loads what the Memory has by then. */
+async function exportMap(app: Awaited<ReturnType<typeof start>>, memory: FakeMemoryServer) {
+  const loads = memory.searches.length;
   await openPanel(app);
   await app.press('Export to Memory');
   await until(() => expect(app.says()).toMatch(/Export to Memory[^]*Saved to Companion Memory/));
+  await until(() => expect(memory.searches.length).toBeGreaterThan(loads));
   await settle();
 }
 const saves = (memory: FakeMemoryServer, story: boolean) => memory.events.filter((row) => row.sourceSystem === 'companion-atlas' && (row.eventType === 'atlas-story') === story);
@@ -1340,9 +1346,7 @@ it('exports one story after another that calls its stops the same, and changes n
   await app.press('Memories');
   await app.pick('Porto, evening');
   const [moment, went] = [bar.currentMs, globe.went.length];
-  const loads = memory.searches.length;
-  await exportMap(app);
-  expect(memory.searches.length).toBeGreaterThan(loads);
+  await exportMap(app, memory);
   // What they look at stays: the card, the clock and the view.
   expect(app.open()).toContain('inspector');
   expect(bar.currentMs).toBe(moment);
@@ -1351,30 +1355,111 @@ it('exports one story after another that calls its stops the same, and changes n
 
   await app.press('Remove porto.json');
   // They are memories by now.
-  expect(onTheMap()).toEqual(['Porto, evening', 'Porto, morning', 'Visit 1']);
+  await until(() => expect(onTheMap()).toEqual(['Porto, evening', 'Porto, morning', 'Visit 1']));
   drop('faro.json', composed('Faro', 37, 2026));
   await until(() => expect(onTheMap()).toHaveLength(5));
-  await exportMap(app);
+  await exportMap(app, memory);
   expect(saves(memory, false).map(({ title }) => title)).toEqual(['Porto, morning', 'Porto, evening', 'Faro, morning', 'Faro, evening']);
 }), 120_000);
+
+it('exports the first note of a file and the first one that they drew, which version 0.3 called the same', () => {
+  const note = (text: string, lat: number) => ({ id: 'draw-note-1', type: 'note', text, position: { lat, lon: -8 }, source: { kind: 'manual' } });
+  return withMemory(async (_, memory) => {
+    kept.set(`atlas.drawn.v1:${memory.url}`, JSON.stringify({ v: 1, items: [note('Our camp.', 40)] }));
+  }, async (app, memory) => {
+    drop('friend.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 'local-imports', title: 'My map', scenes: [], items: [note('Best pizza.', 41)] }));
+    await until(() => expect(app.says()).toMatch(/Import & export\s+1/));
+    for (let i = 0; i < 2; i += 1) {
+      await exportMap(app, memory);
+      expect(saves(memory, false).map(({ title }) => title).sort()).toEqual(['Best pizza.', 'Our camp.']);
+    }
+  });
+}, 120_000);
+
+/** What "Export story JSON" writes. */
+async function exportedStory(app: Awaited<ReturnType<typeof start>>): Promise<Story> {
+  const file = vi.spyOn(URL, 'createObjectURL');
+  await openPanel(app);
+  await app.press('Export story JSON');
+  const story = JSON.parse(await (file.mock.lastCall![0] as Blob).text()) as Story;
+  file.mockRestore();
+  return story;
+}
+
+it('gives a story from a link away with what its author drew as they changed it, and only once', async () => {
+  kept.set(`atlas.drawn.v1:story:${fingerprint('/stories/porto.json')}`, JSON.stringify({ v: 1, items: [
+    { id: 'ribeira', type: 'marker', title: 'Ribeira at night', position: { lat: 41.14, lon: -8.61 }, source: { kind: 'manual' } },
+  ] }));
+  at('/?story=/stories/porto.json');
+  const app = await start();
+  expect((await exportedStory(app)).items!.map(({ title }) => title)).toEqual(['Ribeira at night', 'Foz do Douro']);
+  app.unmount();
+}, 120_000);
+
+it('gives a scene of theirs away beside the one with its id in an older copy of their map', async () => {
+  const scene = (title: string) => ({ id: 'atlas-scene-1', title, time: '2026-05-16T10:00:00Z', camera: { lon: -8.6, lat: 41 } });
+  kept.set('atlas.scenes.v1', JSON.stringify({ v: 1, adoptedFrom: null, scenes: [scene('Ribeira in June')] }));
+  const copy = { schema: 'companion.atlas/story@1', id: 'local-imports', title: 'My map', scenes: [scene('Ribeira in May')] };
+  const app = await start([{ fileName: 'my-map.json', text: JSON.stringify(copy) }]);
+  await until(() => expect(onTheMap()).toEqual(['Ribeira in May']));
+  expect((await exportedStory(app)).scenes.map(({ title }) => title).sort()).toEqual(['Ribeira in June', 'Ribeira in May']);
+  app.unmount();
+}, 120_000);
 
 it('keeps the map when the Memory does not answer after an export', () => withMemory(async (app, memory) => {
   drop('porto.json', composed('Porto', 41, 2025));
   await until(() => expect(onTheMap()).toHaveLength(3));
-  const { events } = memory;
-  // It is gone once it has the last event, which is the story itself.
-  memory.events = new Proxy(events, { get: (rows, name) => {
-    if (events.some((row) => row.eventType === 'atlas-story' && row.metadata?.words !== undefined)) memory.mode = 'unauth';
-    return Reflect.get(rows, name);
-  } });
+  // It takes everything, and is gone when the map asks for it.
+  const { fetch } = globalThis;
+  const gone = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+  globalThis.fetch = (what, init) => /\bsearch\s*\(/.test(String(init?.body)) ? gone() : fetch(what, init);
   await openPanel(app);
   await app.press('Export to Memory');
-  await until(() => expect(memory.mode).toBe('unauth'));
-  await until(() => expect(app.says()).not.toContain('Saving…'));
+  await until(() => expect(app.says()).toContain('Saved to Companion Memory'));
+  await until(() => expect(gone).toHaveBeenCalled());
   await settle();
+  globalThis.fetch = fetch;
+  expect(saves(memory, true)).toHaveLength(1);
   expect(app.says()).toContain(PANEL);
   expect(onTheMap()).toHaveLength(3);
 }), 120_000);
+
+it('says at once that words which somebody wrote on a card were not kept, and what they can do', async () => {
+  const app = await ownMap();
+  bringBack([{ fileName: 'walk.gpx', text: WALK }]);
+  await until(() => expect(onTheMap()).toEqual(['Baker Beach']));
+  const write = async (words: string) => {
+    if (!app.open().includes('inspector')) {
+      await app.press('Memories');
+      await app.pick('Baker Beach');
+    }
+    await app.press(app.button('Edit caption') ? 'Edit caption' : 'Draft a scrapbook caption');
+    (all(app.page, 'textarea')[0]!.props.onChange as (event: object) => void)({ target: { value: words } });
+    await settle();
+    await app.press('Save caption');
+  };
+  await write('Fog.');
+  expect(app.says()).not.toContain('Not everything could be kept');
+
+  noRoom();
+  await write('No fog at all.');
+  const NOT_KEPT = 'Not everything could be kept on this device.';
+  expect(app.says()).toContain(`${NOT_KEPT} Open the scrapbook and download the story before you close Atlas.`);
+  await app.press('Scrapbook');
+  expect(app.says()).toMatch(new RegExp(`${NOT_KEPT}\\s+Download\\s+the story before you close Atlas`));
+  expect(app.says()).not.toContain('Open the scrapbook and');
+  expect(app.button('Download story')).toBeDefined();
+  app.unmount();
+
+  // Its file is not open, so that there is no story to download.
+  const later = await start([]);
+  await until(() => expect(later.says()).not.toContain(LOADING));
+  await later.press('Scrapbook');
+  (all(later.page, 'input').find((field) => field.props['aria-label'] === 'Journey title')!.props.onChange as (event: object) => void)({ target: { value: 'My May' } });
+  await until(() => expect(later.says()).toMatch(new RegExp(`${NOT_KEPT}\\s+Open the file again, then download\\s+the story`)));
+  expect(later.button('Download story')).toBeUndefined();
+  later.unmount();
+}, 120_000);
 
 /** Collects both stops of a story, saves the journey, and leaves the scrapbook empty. */
 async function saveJourney(app: Awaited<ReturnType<typeof start>>, title: string) {
@@ -1433,7 +1518,7 @@ it('keeps the photo of a scene in a journey that is saved again: while it plays,
     await settle();
     await openPanel(app);
     saves(memory, true)[0]!.metadata = {};
-    await exportMap(app);
+    await exportMap(app, memory);
     expect(journeys(memory)).toEqual([[['Visit 1', 'The fog'], [4027]]]);
   }, async (app, memory) => {
     // It went there with the journey, and comes back without its picture.
