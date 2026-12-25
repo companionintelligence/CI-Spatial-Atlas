@@ -46,7 +46,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The iPhone and Android apps have the same icon as the web app.
 - The headset view no longer downloads the map's engine, which was three quarters of its code. Controller models come from Atlas and not from another site, and the emulated headset for developers is out of every build.
 - The desktop app has a new identity, `com.companionintelligence.atlas`, so it starts empty, and it replaces an earlier pre-release. On Windows and Linux, open the old one and save your scrapbook with **Export story JSON** before you install this one. On a Mac the old version cannot save a file. Rename it in Applications before you copy this one there, and keep it as long as you need the map you made in it.
-- iPhone and iPad need iOS 16.4, Android needs Android System WebView 111, and the Mac app needs macOS 13.3.
+- The website needs Safari 16.4, Firefox 121, or Chrome or Edge 111. iPhone and iPad need iOS 16.4, Android needs Android System WebView 111, and the Mac app needs macOS 13.3.
 - The Android test builds had a throwaway key. Uninstall one before you install this version, and connect once more. That deletes what you made in it.
 - **For servers.** Compose stores uploads in RustFS instead of MinIO, whose free images stopped getting fixes, and needs a login that you choose. Files in an old MinIO volume stay there, so copy them yourself. The API image runs as its own user. The MCP server on stdio keeps its stories in the file that `ATLAS_DB_PATH` names, where the API can open them. It needs Node.js 22.13. `hub/` is gone: Hubs install Atlas from the Marketplace. The hosted API keeps up to 1 GB of uploads per account and limits how often an account can change something.
 
