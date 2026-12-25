@@ -167,9 +167,15 @@ jobs:
         run: |
           set -euo pipefail
           get() { curl --fail --silent --show-error --retry 5 --retry-all-errors "$@"; }
+          # Right after a deploy, a Cloudflare location can still answer with the version before.
           check() {
-            type=$(get --output /dev/null --write-out '%{content_type}' "https://atlas.ci.computer$1")
-            case "$type" in "$2"*) ;; *) echo "::error::$1 answers as $type, not $2"; exit 1 ;; esac
+            for wait in 0 10 10 10 10 10; do
+              sleep "$wait"
+              type=$(get --output /dev/null --write-out '%{content_type}' "https://atlas.ci.computer$1")
+              case "$type" in "$2"*) return ;; esac
+            done
+            echo "::error::$1 answers as $type, not $2"
+            exit 1
           }
           check /headset/ text/html
           check /headset/manifest.webmanifest application/manifest+json
