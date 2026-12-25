@@ -21,9 +21,9 @@
     "test:ci": "node --test scripts/ci/*.test.mjs viewer-react/offline-maps/test-server.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.55.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^25.5.0",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "@companionintelligence/config": "^1.0.0"
   }
