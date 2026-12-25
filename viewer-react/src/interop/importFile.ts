@@ -90,6 +90,8 @@ export function importText(fileName: string, text: string): ImportedFile {
 }
 
 const NO_MAP = "Not a KML, KMZ, GPX, GeoJSON or Atlas story file. Check the file's contents, not just its name.";
+/** What a KML or GPX file has, also one without places. Some KML files are only a part of one. */
+const MAP_XML = /<(?:[\w.-]+:)?(?:kml|Document|Folder|Placemark|gpx)[\s/>]/i;
 const NEWER_STORY = 'This story is from a newer version of Atlas. Update Atlas, or reload this page, and open it again.';
 
 const isGeoJson = (doc: unknown): boolean =>
@@ -117,10 +119,13 @@ function parse(fileName: string, text: string): ImportedFile {
   try {
     switch (format) {
       case 'kml':
-        return { fileName, format, items: kmlToItems(text, { idPrefix }) };
-
+      case 'kmz': // Only its name says so: the map in it begins with a comment.
       case 'gpx':
-        return { fileName, format, items: gpxToItems(text, { idPrefix }) };
+        // A site that asks for a sign-in sends its web page under the name of the map file.
+        if (!MAP_XML.test(text)) return { fileName, format: 'unknown', items: [], error: NO_MAP };
+        return format === 'gpx'
+          ? { fileName, format, items: gpxToItems(text, { idPrefix }) }
+          : { fileName, format: 'kml', items: kmlToItems(text, { idPrefix }) };
 
       case 'geojson':
       case 'story': {

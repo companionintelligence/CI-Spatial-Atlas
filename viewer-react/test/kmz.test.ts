@@ -47,9 +47,11 @@ describe('a KMZ file', () => {
     expect(file.items.map((item) => item.title)).toEqual(['Tromsø']);
   });
 
-  it('opens when it isn’t compressed, and when it ends with a comment', async () => {
-    const file = await open('tour.kmz', zip([{ name: 'doc.kml', content: kml('Stored'), stored: true }], 'made by hand'));
-    expect(file.items.map((item) => item.title)).toEqual(['Stored']);
+  it('opens when it isn’t compressed, when it ends with a comment, and when its map begins with one', async () => {
+    const content = kml('Stored').replace(/^<\?xml.*?\?>/, '<!-- Made by hand -->');
+    expect(content).toMatch(/^<!-- Made/);
+    const file = await open('tour.kmz', zip([{ name: 'doc.kml', content, stored: true }], 'made by hand'));
+    expect(file).toMatchObject({ format: 'kml', items: [{ title: 'Stored' }] });
   });
 
   it('opens the map at the top, not one in a folder that comes first', async () => {

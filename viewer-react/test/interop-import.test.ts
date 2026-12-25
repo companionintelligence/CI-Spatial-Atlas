@@ -119,6 +119,22 @@ describe('importText', () => {
     expect(importText('empty.geojson', '{"type":"FeatureCollection","features":[]}').error).toBeUndefined();
   });
 
+  it('says so of a web page that has the name of a map file, and opens a map without places', () => {
+    const page = '<!DOCTYPE html><html lang="en"><body><p>Sign in to see this Document.</p><a href="/signin?to=/trip.kml">Sign in</a><kml-viewer></kml-viewer></body></html>';
+    for (const text of [page, 'AccessDenied', '']) {
+      for (const name of ['trip.kml', 'trip.kmz', 'trip.gpx']) expect([text, importText(name, text).error]).toEqual([text, expect.stringContaining('Not a KML')]);
+    }
+    for (const [name, text] of [
+      ['trip.kml', '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Soon</name></Document></kml>'],
+      ['trip.kml', '<my-kml.2:kml xmlns:my-kml.2="http://www.opengis.net/kml/2.2"/>'], ['trip.kml', '<Document><Folder/></Document>'],
+      ['trip.kml', `<!-- ${'Made by hand. '.repeat(400)}--><kml xmlns="http://www.opengis.net/kml/2.2"/>`],
+      ['trip.gpx', '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"/>'],
+    ] as const) {
+      const file = importText(name, text);
+      expect([text, file.format, file.items, file.error]).toEqual([text, name.slice(5), [], undefined]);
+    }
+  });
+
   it('names what is not on the globe in a story, as with latitude and longitude swapped', () => {
     const story = (more: object) => importText('trip.json', JSON.stringify({ schema: 'companion.atlas/story@1', id: 's', title: 'S', scenes: [], ...more })).error;
     const market = { id: 'a', type: 'marker', title: 'Fish market' };
