@@ -4,7 +4,7 @@ import type { Place, Story } from '@companion-atlas/story';
 import { useNearbyPlaces } from '../../memory/nearbyPlaces.js';
 import { displayPlaceName } from '../../model/browse.js';
 import { deriveModel, type AtlasMemory } from '../../model/atlasModel.js';
-import { fileNames } from '../../interop/fileNames.js';
+import type { FileNames } from '../../interop/fileNames.js';
 import { useScrapbook } from '../../scrapbook/useScrapbook.js';
 import { samplePlaceContext } from '../../story/samplePlaces.js';
 import { initialTilePolicy } from './ImageryGlobe.js';
@@ -28,7 +28,7 @@ export interface StoryGlobeProps {
 }
 
 /** Nothing here comes from a file that somebody opened beside the story. */
-const NO_FILES = fileNames([]);
+const NO_FILES: FileNames = { of: new Map(), ids: new Map(), then: new Map(), stories: [] };
 
 export function useStoryGlobe({
   story, memories, focusedId, openingMs = null, localHandoff = false, fromMemory = false,
