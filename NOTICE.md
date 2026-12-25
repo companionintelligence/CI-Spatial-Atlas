@@ -37,7 +37,7 @@ license:
   notices file, lists the third-party code and data inside it, including zip.js, Knockout,
   DOMPurify, Draco, basis_universal, LERC, protobuf.js, Natural Earth, the NASA sky box,
   Freepik icons (CC BY 3.0), Maki, and James Hastings-Trew's moon texture.
-- **Manrope** font (`@fontsource/manrope` 5.3.0), SIL Open Font License 1.1, Copyright 2019 The Manrope Project Authors.
+- **Manrope** font (`@fontsource/manrope` 5.3.2), SIL Open Font License 1.1, Copyright 2019 The Manrope Project Authors.
 - **Font Awesome Free** icons (`@fortawesome/fontawesome-common-types` 6.6.0, `@fortawesome/fontawesome-svg-core` 6.6.0, `@fortawesome/free-solid-svg-icons` 6.6.0, `@fortawesome/react-fontawesome` 0.2.2), by Fonticons, Inc.: icons CC BY 4.0, code MIT (https://fontawesome.com/license/free).
 - **Unicode data and code** under the Unicode License v3 in the desktop app: `icu_collections`, `icu_locale_core`, `icu_normalizer`, `icu_normalizer_data`, `icu_properties`, `icu_properties_data`, `icu_provider`, `litemap`, `potential_utf`, `tinystr`, `unicode-ident`, `writeable`, `yoke`, `zerofrom`, `zerotrie`, `zerovec`.
 - **Microsoft WebView2 loader** in the Windows desktop app: `webview2-com-sys` 0.39.1 links `WebView2LoaderStatic.lib` from Microsoft's WebView2 SDK (the Microsoft.Web.WebView2 package) into the executable. Copyright (C) Microsoft Corporation. All rights reserved. Licensed under the WebView2 SDK license (BSD-3-Clause style), whose text the notices file reproduces.

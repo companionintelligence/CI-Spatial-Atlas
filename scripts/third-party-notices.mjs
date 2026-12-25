@@ -106,10 +106,10 @@ const RECIPROCAL = new Set(['MPL-2.0']);
  */
 const CLARIFICATIONS = {
   'npm:webgl-constants@1.1.1': { license: 'MIT', why: 'no "license" field; LICENSE is the MIT licence' },
-  'npm:@pmndrs/handle@6.6.30': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
-  'npm:@pmndrs/pointer-events@6.6.30': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
-  'npm:@pmndrs/xr@6.6.30': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
-  'npm:@react-three/xr@6.6.30': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
+  'npm:@pmndrs/handle@6.6.32': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
+  'npm:@pmndrs/pointer-events@6.6.32': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
+  'npm:@pmndrs/xr@6.6.32': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
+  'npm:@react-three/xr@6.6.32': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
 };
 
 /**

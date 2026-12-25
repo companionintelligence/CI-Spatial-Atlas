@@ -24,26 +24,26 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1175.0",
+    "@aws-sdk/client-s3": "^3.1195.0",
     "@companion-atlas/story": "file:../packages/story-schema",
-    "@fastify/cors": "^11.3.0",
-    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@fastify/cors": "^11.4.3",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@noble/post-quantum": "0.8.0",
     "exiftool-vendored": "^39.6.0",
-    "fastify": "^5.12.6",
+    "fastify": "^5.12.10",
     "hono": "^4.13.16",
     "jose": "^5.9.6",
-    "openid-client": "^6.1.0",
+    "openid-client": "^6.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260927.1",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^22.10.0",
     "cross-env": "^10.1.0",
-    "tsx": "^4.19.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.0",
     "vitest": "^5.1.2",
-    "wrangler": "^4.142.0"
+    "wrangler": "^4.176.2"
   },
   "comments": {
     "note": "Heavy native reconstruction tools (COLMAP, OpenDroneMap/NodeODM, Nerfstudio, ffmpeg) are NOT npm dependencies. They run in the GPU worker container (docker/Dockerfile.worker) and are invoked by src/pipeline.ts over a job queue. This package only orchestrates them."
