@@ -57,6 +57,9 @@ export const newItemId = (type: Item['type'], existing: Iterable<string>, prefix
  *  and everybody's first note is `draw-note-1`. */
 export const isUniqueId = (id: string): boolean => /^draw-[a-z]+-[0-9a-f]{8,}$/.test(id);
 
+/** Whether it is the id of a drawing, of any version. The places of a file `draw-route.kml` have others. */
+export const isDrawingId = (id: string): boolean => /^draw-[a-z]+-[0-9a-f]+$/.test(id);
+
 /** Every id a story already uses, across both entity forms. */
 export function storyIds(story: Story | null | undefined, extra: Item[] = []): string[] {
   const ids: string[] = [];

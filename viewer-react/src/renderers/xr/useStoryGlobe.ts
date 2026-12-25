@@ -4,6 +4,7 @@ import type { Place, Story } from '@companion-atlas/story';
 import { useNearbyPlaces } from '../../memory/nearbyPlaces.js';
 import { displayPlaceName } from '../../model/browse.js';
 import { deriveModel, type AtlasMemory } from '../../model/atlasModel.js';
+import { fileNames } from '../../interop/fileNames.js';
 import { useScrapbook } from '../../scrapbook/useScrapbook.js';
 import { samplePlaceContext } from '../../story/samplePlaces.js';
 import { initialTilePolicy } from './ImageryGlobe.js';
@@ -26,6 +27,9 @@ export interface StoryGlobeProps {
   dataLabel?: string;
 }
 
+/** Nothing here comes from a file that somebody opened beside the story. */
+const NO_FILES = fileNames([]);
+
 export function useStoryGlobe({
   story, memories, focusedId, openingMs = null, localHandoff = false, fromMemory = false,
   dataLabel, places, sample = false, draftScope = null,
@@ -36,7 +40,7 @@ export function useStoryGlobe({
   const [tiles, setTiles] = useState(initialTilePolicy);
   const [instant, setInstant] = useState(openingMs);
   const [playing, setPlaying] = useState(false);
-  const scrapbook = useScrapbook(draftScope);
+  const scrapbook = useScrapbook(draftScope, useMemo(() => ({ memories: model, covered: derived.covered, names: NO_FILES, drafts: [] }), [model, derived]));
   const offline = isSavedSource(tiles.source);
   const stops = useMemo(() => locatedStops(model), [model]);
   const journey = useMemo(() => playbackFor(story, model, fromMemory), [story, model, fromMemory]);
@@ -47,7 +51,7 @@ export function useStoryGlobe({
   const note = useMemo(() => visitNote(context, description, nearby), [context, description, nearby]);
   // The map and the preview share the same base-story draft. Handed-off
   // scrapbooks already carry the reviewed caption in their scene narrative.
-  const caption = draftScope && current ? scrapbook.draft.captions?.find(c => c.id === current.id)?.text : undefined;
+  const caption = draftScope && current ? scrapbook.draft.captions.find(c => c.id === current.id)?.text : undefined;
   const saved = caption ?? (localHandoff ? current?.narrative : undefined);
 
   useEffect(() => {

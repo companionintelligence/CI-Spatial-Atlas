@@ -20,7 +20,7 @@ export function localStoryBase(sample: Story, now: Date = new Date()): Story {
 /** The imported items that no memory stands for: neither one of their own nor that of a scene which `covered`
  * them. A photo with a pin of its own is still listed, for the Images checkbox. */
 export function importedOverlayIds(
-  items: readonly Item[], model: { covered: ReadonlySet<string>; memories: readonly { id: string }[] } | null,
+  items: readonly Item[], model: { covered: { has(id: string): boolean }; memories: readonly { id: string }[] } | null,
 ): string[] {
   const pinned = new Set(model?.memories.map((memory) => memory.id));
   return items

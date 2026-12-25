@@ -111,9 +111,11 @@ describe('the scrapbook', () => {
     await vi.waitFor(() => expect(book.current().count).toBe(0));
     expect(book.current().undo!.all).toBe(true);
     book.current().undo!.run();
-    await vi.waitFor(() => expect(book.current().draft).toBe(before));
+    await vi.waitFor(() => expect(book.current().draft).toEqual(before));
     expect(book.current().undo).toBeUndefined();
-    expect(JSON.parse(stored.get('atlas.scrapbook.v1:trip')!)).toMatchObject({ title: 'Summer', memoryIds: ['harbor', 'market'] });
+    expect(JSON.parse(stored.get('atlas.scrapbook.v2:trip')!)).toMatchObject({
+      title: 'Summer', entries: [{ id: 'harbor' }, { id: 'market', caption: 'We ate far too much.' }],
+    });
     book.unmount();
   });
 
@@ -132,7 +134,7 @@ describe('the scrapbook', () => {
     book.unmount();
   });
 
-  it('offers it in the drawer, also when that is empty', () => {
+  it('offers it in the drawer, also when that is empty, and shows what is not on the map', () => {
     const run = vi.fn();
     const drawer = (more: Partial<ComponentProps<typeof ScrapbookDrawer>>) => mount(createElement(ScrapbookDrawer, {
       open: true, entries: [], title: '', canSave: false, canClear: false, saveState: { s: 'idle' }, onClose: none, onTitle: none,
@@ -145,5 +147,13 @@ describe('the scrapbook', () => {
     expect(run).toHaveBeenCalledOnce();
     const entry = { id: 'a', title: 'Pier', timeMs: 0, whenDate: '', whenTime: '', tod: 'day', gradient: '' } as AtlasMemory;
     expect(words(drawer({ entries: [entry], undo: { all: false, run } }))).toContain('The memory was removed.');
+    const notHere = (more: Partial<ComponentProps<typeof ScrapbookDrawer>>) => all(drawer(more), 'details')
+      .filter(({ props }) => String(props.className).includes('sb-away')).map((part) => words(part).replace(/\s+/g, ' ').trim());
+    const away = [{ id: 'b', title: 'Lisbon', words: 'So much light.' }, { id: 'c', words: 'Rain.' }, { id: 'd' }];
+    expect(notHere({ entries: [entry] })).toEqual([]);
+    expect(notHere({ entries: [entry], away: away.slice(0, 1) }))
+      .toEqual(['1 more memory is not on the map Its file is not open, or has changed. Lisbon So much light.']);
+    expect(notHere({ away })).toEqual(['3 memories are not on the map Their files are not open, or have changed. Lisbon So much light. No title Rain.']);
+    expect(notHere({ away, loading: true })).toEqual([]);
   });
 });

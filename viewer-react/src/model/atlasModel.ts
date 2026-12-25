@@ -84,8 +84,8 @@ export interface AtlasModel {
   stats: { memories: number; places: number; years: number };
   memories: AtlasMemory[];
   focused: AtlasMemory | null;
-  /** The items that a scene stands for: they have its pin, and no line of their own in the lists. */
-  covered: ReadonlySet<string>;
+  /** The items that a scene stands for, with its id: they have its pin, and no line of their own in the lists. */
+  covered: ReadonlyMap<string, string>;
   /** `timeZone` is set when everything on the map shares one: a walk or a weekend has one local time.
    *  `undated` is set when nothing has a date: then the clock shows the moment the map was made.
    *  `recorded` is set when a track has hours, whether or not the places have any. */
@@ -238,7 +238,7 @@ export function deriveModel(story: Story): AtlasModel {
     }
   }
 
-  const covered = new Set<string>();
+  const covered = new Map<string, string>();
 
   // Scenes are the narrative "memories" (sorted chronologically = journey order).
   const scenes = story.scenes.map((sc) => {
@@ -251,8 +251,8 @@ export function deriveModel(story: Story): AtlasModel {
     const pin = camera && !camera.location && held.find(({ at }) => looksAt(camera, at))?.at || view;
     // A scene without a date does not stand for something that has one.
     const [only] = held;
-    if (only && ids.length === 1 && pin && (Number.isFinite(ms) || !Number.isFinite(only.ms))
-      && haversineMetres(pin.lat, pin.lon, only.at.lat, only.at.lon) < SAME_PLACE_METRES) covered.add(only.id);
+    if (only && ids.length === 1 && !covered.has(only.id) && pin && (Number.isFinite(ms) || !Number.isFinite(only.ms))
+      && haversineMetres(pin.lat, pin.lon, only.at.lat, only.at.lon) < SAME_PLACE_METRES) covered.set(only.id, sc.id);
     return { sc, ms, view, pin };
   }).sort((a, b) => a.ms - b.ms);
   let memories: AtlasMemory[] = scenes.map(({ sc, ms, view, pin: loc }, i) => {

@@ -56,6 +56,8 @@ let locate!: (at: { lat: number; lon: number }) => void;
 let tapAlert!: (id: string) => void;
 /** Opens a journey that is saved in a Memory. */
 let openSaved!: (story: object) => void;
+/** The file that they saved last. */
+let saved!: Blob;
 /** Somebody looks up a place, and picks it. */
 let lookUp!: (place: object) => void;
 /** The area of the map that is kept for use without the internet. */
@@ -104,6 +106,7 @@ vi.mock('../src/ui/CommandPalette.js', () => ({
 }));
 vi.mock('../src/ui/Backdrop.js', () => ({ Starfield: () => null }));
 vi.mock('../src/ui/TimeMachine.js', () => ({ TimeMachine: (props: typeof bar) => { bar = props; return null; } }));
+vi.mock('../src/interop/exportFile.js', async (actual) => ({ ...await actual<object>(), downloadBlob: (file: Blob) => { saved = file; } }));
 vi.mock('../src/story/localHandoff.js', async (actual) => ({
   ...await actual<object>(), readLocalHandoff: () => new Promise((resolve) => { handBack = resolve; }),
 }));
@@ -260,6 +263,77 @@ it('has the scrapbooks that version 0.3.4 kept for the files, with the ids that 
   await until(() => expect(words(button('Scrapbook')!)).toBe('Scrapbook 2'));
   await press('Scrapbook');
   expect(says()).toMatch(/Alfama[^]*Baker Beach/);
+  unmount();
+}, 120_000);
+
+it('keeps what somebody collected when a newer version of the file takes the place of the one it is from', async () => {
+  const { says, button, press, pick, unmount } = await ownMap();
+  bringBack([{ fileName: 'walk.gpx', text: WALK.replace('</gpx>', `${LAKE.slice(LAKE.indexOf('<wpt'), LAKE.indexOf('</gpx>'))}</gpx>`) }]);
+  await until(() => expect(says()).not.toContain(LOADING));
+  for (const place of ['Baker Beach', 'Lake Tahoe']) {
+    await press('Memories');
+    await pick(place);
+    await press('Save');
+  }
+  expect(words(button('Scrapbook')!)).toBe('Scrapbook 2');
+  drop('walk.gpx', WALK);
+  await settle();
+  // Baker Beach is the same in both, and on the map once.
+  await until(async () => {
+    if (!says().includes(PANEL)) await press('Import & export');
+    expect(says().match(/walk\.gpx/g)).toHaveLength(2);
+  });
+  expect(bar.model.memories).toHaveLength(2);
+  await press('Remove walk.gpx'); // The first of the two, which is the older one.
+  await until(() => expect(bar.model.memories).toHaveLength(1));
+  await press('Scrapbook');
+  expect(button('Remove Baker Beach')).toBeDefined();
+  expect(says()).toMatch(/1\s+more\s+memory is\s+not on the map[^]*Lake Tahoe/);
+  // First what is on the map goes, then the rest.
+  await press('Clear');
+  expect(button('Remove Baker Beach')).toBeUndefined();
+  expect(says()).toMatch(/1\s+memory is\s+not on the map[^]*Lake Tahoe/);
+  await press('Clear');
+  expect(says()).not.toContain('not on the map');
+  expect(button('Undo')).toBeDefined();
+  unmount();
+}, 120_000);
+
+it('has the scrapbook of a story from a link, and of a place that a scene stands for', async () => {
+  const draft = (scope: string, id: string, text: string) =>
+    kept.set(`atlas.scrapbook.v1:${scope}`, JSON.stringify({ memoryIds: [id], captions: [{ id, text }] }));
+  draft('porto', 'ribeira', 'So much rain.');
+  draft('local-imports', 'river', 'So wide.');
+  at('/?story=/stories/porto.json');
+  let app = await start();
+  await until(() => expect(words(app.button('Scrapbook')!)).toBe('Scrapbook 1'));
+  await app.press('Scrapbook');
+  expect(app.button('Remove Ribeira')).toBeDefined();
+  app.unmount();
+
+  at('/');
+  const time = '2026-05-01T10:00:00Z';
+  app = await ownMap();
+  bringBack([{ fileName: 'douro.json', text: JSON.stringify({
+    schema: 'companion.atlas/story@1', id: 'douro', title: 'Douro',
+    items: [{ id: 'river', type: 'marker', title: 'The river', time, position: { lat: 41, lon: -8 } }],
+    scenes: [{ id: 'walk', title: 'By the river', time, itemIds: ['river'], camera: { location: { lat: 41, lon: -8 } } }],
+  }) }]);
+  await until(() => expect(words(app.button('Scrapbook')!)).toBe('Scrapbook 1'));
+  await app.press('Scrapbook');
+  expect(app.button('Remove By the river')).toBeDefined();
+  app.unmount();
+}, 120_000);
+
+it('shows in their scenes what is in the file by now, and takes that along in a story file', async () => {
+  // From version 0.3.4, which gave the place this id.
+  kept.set('atlas.scenes.v1', JSON.stringify({ v: 1, adoptedFrom: null, scenes: [{ id: 'atlas-scene-1', title: 'The fog', itemIds: ['walk_wpt_0'] }] }));
+  const { says, press, unmount } = await start([{ fileName: 'walk.gpx', text: WALK }]);
+  await until(() => expect(says()).not.toContain(LOADING));
+  await press('Scrapbook');
+  await press('Download story file');
+  const { items, scenes } = JSON.parse(await saved.text());
+  expect(scenes).toMatchObject([{ title: 'The fog', itemIds: [items[0].id] }]);
   unmount();
 }, 120_000);
 

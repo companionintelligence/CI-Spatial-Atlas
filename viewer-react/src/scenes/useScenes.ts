@@ -15,9 +15,10 @@ import {
   type ScenePatch,
   type SceneSourceMemory,
 } from './model.js';
-import { showing } from '../interop/ownIds.js';
+import type { Entry, OnMap } from '../scrapbook/book.js';
 import { useOtherWindows } from '../story/otherWindows.js';
 import { keyFor, readScenes, writeScenes, type SceneStorage } from './persist.js';
+import { deckOf, inUse, onMap } from './pictures.js';
 import { adoptStoryScenes, withAuthoredScenes } from './story.js';
 
 /**
@@ -114,11 +115,9 @@ export interface UseScenesOptions {
   /** Injected in tests. `undefined` means localStorage; an explicit `null`
    *  means do not persist at all. */
   storage?: SceneStorage | null;
-  /** The ids that places had in an earlier version, with those of today. What is kept stays as it is. */
-  earlierIds?: ReadonlyMap<string, string>;
+  /** What the map has to show (`pictures.ts`). The same object as long as nothing in it changes. */
+  map?: OnMap;
 }
-
-const NONE: ReadonlyMap<string, string> = new Map();
 
 /**
  * @param scope Account id (the connected memory's URL, as `useLayers` and the
@@ -128,8 +127,9 @@ const NONE: ReadonlyMap<string, string> = new Map();
  */
 export function useScenes(scope: string | null, opts: UseScenesOptions = {}): SceneControl {
   const [kept, setScenesState] = useState<Scene[]>([]);
-  const { earlierIds = NONE } = opts;
-  const scenes = useMemo(() => showing(kept, earlierIds), [kept, earlierIds]);
+  const [shows, setShows] = useState<readonly Entry[]>([]);
+  const { map } = opts;
+  const scenes = useMemo(() => onMap({ scenes: kept, shows }, map), [kept, shows, map]);
   const [adoptedFrom, setAdoptedFrom] = useState<string | null>(null);
   const [notKept, setNotKept] = useState(false);
   const [removed, setRemoved] = useState<{ scene: Scene; at: number } | null>(null);
@@ -139,6 +139,10 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
    *  from, so two mutations in one tick chain instead of racing. */
   const scenesRef = useRef(kept);
   scenesRef.current = kept;
+  const showsRef = useRef(shows);
+  showsRef.current = shows;
+  const mapRef = useRef(map);
+  mapRef.current = map;
   const adoptedRef = useRef(adoptedFrom);
   adoptedRef.current = adoptedFrom;
   // Storage is read once per scope and written on every change; keeping the
@@ -152,15 +156,18 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   /** Commit a new deck: state, ref and storage, in that order, under the scope
    *  in force right now. Every mutation below goes through here so there is one
    *  place that can get the write wrong. */
-  const commit = useCallback((next: Scene[], nextAdopted?: string | null) => {
-    scenesRef.current = next;
-    setScenesState(next);
+  const commit = useCallback((changed: Scene[], nextAdopted?: string | null) => {
+    const deck = deckOf(changed, showsRef.current, mapRef.current);
+    scenesRef.current = deck.scenes;
+    setScenesState(deck.scenes);
+    showsRef.current = deck.shows;
+    setShows(deck.shows);
     const adopted = nextAdopted === undefined ? adoptedRef.current : nextAdopted;
     if (nextAdopted !== undefined) {
       adoptedRef.current = nextAdopted;
       setAdoptedFrom(nextAdopted);
     }
-    setNotKept(!writeScenes(scopeRef.current, { scenes: next, adoptedFrom: adopted }, storageRef.current));
+    setNotKept(!writeScenes(scopeRef.current, { scenes: deck.scenes, adoptedFrom: adopted, shows: inUse(deck) }, storageRef.current));
   }, []);
 
   /**
@@ -175,16 +182,18 @@ export function useScenes(scope: string | null, opts: UseScenesOptions = {}): Sc
   const hydrate = useCallback(() => {
     // `undefined` means "use localStorage"; an explicit `null` means "do not
     // persist at all", which is how a test opts out.
-    const bucket = readScenes(scope, storageRef.current);
-    scenesRef.current = bucket.scenes;
-    adoptedRef.current = bucket.adoptedFrom;
-    setScenesState(bucket.scenes);
-    setAdoptedFrom(bucket.adoptedFrom);
+    const { scenes, adoptedFrom, shows = [] } = readScenes(scope, storageRef.current);
+    scenesRef.current = scenes;
+    showsRef.current = shows;
+    adoptedRef.current = adoptedFrom;
+    setScenesState(scenes);
+    setShows(shows);
+    setAdoptedFrom(adoptedFrom);
   }, [scope]);
   useEffect(hydrate, [hydrate]);
   // What was removed from one deck is not put into another.
   useEffect(() => setRemoved(null), [scope]);
-  useOtherWindows(keyFor(scope), hydrate);
+  useOtherWindows([keyFor(scope)], hydrate);
 
   const create = useCallback((init: SceneInit = {}) => {
     const scene = createScene(init, scenesRef.current.map((s) => s.id));

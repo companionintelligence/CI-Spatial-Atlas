@@ -92,7 +92,7 @@ import { readItems } from './authoring/persist.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
 import { adjacentMemory, awayFrom, canLocate, fingerprint, latestLocated, linkedMoment, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
 import { cameraFromPose, placeInView, poseFromCamera } from './authoring/camera.js';
-import { useScenes, withAuthoredScenes } from './scenes/index.js';
+import { showable, useScenes, withAuthoredScenes, withPictures } from './scenes/index.js';
 import { SceneList } from './scenes/SceneList.js';
 import { SceneEditor, CAPTURE_UNSETTLED } from './scenes/SceneEditor.js';
 import { AuthoringToolbar, mergeAuthoredItems } from './authoring/index.js';
@@ -235,7 +235,7 @@ export function AtlasApp() {
     const found = memImport?.story ?? (source === 'memory' ? loadedStory : null);
     return found && withoutDrawn(found, readItems(memory?.url ?? null));
   }, [memImport, source, loadedStory, memory?.url]);
-  const { baseStory, importedItems, earlier, stories, hasLocalFiles, unsavedFiles, usingLocalStory } = useMemo(
+  const { baseStory, importedItems, names, stories, hasLocalFiles, unsavedFiles, usingLocalStory } = useMemo(
     () => resolveImportedStory(memoryStory ?? loadedStory, isSample && !memImport, imported.files, onMyMap),
     [memoryStory, loadedStory, isSample, memImport, imported, onMyMap],
   );
@@ -510,12 +510,16 @@ export function AtlasApp() {
   // Scope the draft to the story it collects from — memory ids only mean
   // something within one story, so a global draft counted memories the current
   // story can't resolve. Their own map has one draft, whatever files are on it.
+  // A map that somebody saved as a story file has the id of every own map, and
+  // the draft under that id is of the one on this device.
   const linkedId = sharedStory && baseStory?.id !== OWN_MAP ? baseStory?.id : undefined;
+  const onMap = useMemo(() => baseModel ? {
+    memories: baseModel.memories, covered: baseModel.covered, names,
+    drafts: usingLocalStory ? names.stories : linkedId ? [linkedId] : [],
+  } : undefined, [baseModel, names, usingLocalStory, linkedId]);
   const sb = useScrapbook(
     baseStory && source === 'memory' ? localHandoffScope(baseStory, source, memory)
-      : usingLocalStory ? OWN_MAP : sharedStory ? ownWork : baseStory?.id ?? null,
-    useMemo(() => usingLocalStory ? earlier
-      : { ...earlier, drafts: linkedId ? [{ scope: linkedId, ids: earlier.ids }] : [] }, [earlier, usingLocalStory, linkedId]));
+      : usingLocalStory ? OWN_MAP : sharedStory ? ownWork : baseStory?.id ?? null, onMap);
 
   // Detail opens only for a memory the reader chooses. An implicit featured
   // memory left a stale inspector over the map after Explore or a time scrub.
@@ -571,7 +575,7 @@ export function AtlasApp() {
 
   // The scrapbook always collects against the *base* story, so a draft survives
   // playing a journey built from it.
-  const captions = useMemo(() => new Map(sb.draft.captions?.map(c => [c.id, c.text])), [sb.draft.captions]);
+  const captions = useMemo(() => new Map(sb.draft.captions.map(c => [c.id, c.text])), [sb.draft.captions]);
   const sbEntries = useMemo(() => {
     if (!baseModel) return [];
     const originals = new Map(baseModel.memories.map(m => [m.id, m]));
@@ -588,12 +592,11 @@ export function AtlasApp() {
 
   /**
    * Which authored scenes are included as journey stops, alongside collected
-   * memories. A working choice like `selectedSceneId`, not a durable draft
-   * like the scrapbook's `memoryIds` — it does not survive a reload. Deliberate:
+   * memories. A working choice like `selectedSceneId`, which does not survive a
+   * reload, as what somebody collected does (`scrapbook/book.ts`). Deliberate:
    * unlike collecting a memory (one click, from anywhere, meant to stick), this
-   * is made from inside the drawer you are about to act from, and re-checking a
-   * few boxes costs less than the schema migration extending the persisted
-   * `ScrapbookDraft` shape would have needed.
+   * is made from inside the drawer you are about to act from, and checking a
+   * few boxes again is little work.
    */
   const [journeySceneIds, setJourneySceneIds] = useState<ReadonlySet<string>>(() => new Set());
   /** The scenes that were chosen when the scrapbook was cleared. */
@@ -1529,7 +1532,8 @@ export function AtlasApp() {
 
   // Authored scenes. Same account bucket as the layer stack and the drawing
   // tools, so two accounts on one browser never inherit each other's narration.
-  const sceneControl = useScenes(ownWork, { earlierIds: earlier.ids });
+  const pictures = useMemo(() => baseStory ? showable(baseStory, names) : undefined, [baseStory, names]);
+  const sceneControl = useScenes(ownWork, { map: pictures });
 
   /**
    * The selected scenes, converted to the same `AtlasMemory` shape a collected
@@ -1740,9 +1744,9 @@ export function AtlasApp() {
     playStory(journeyBase(sb.draft.curated), journeySources);
   }, [journeyBase, journeySources, sb.draft.curated, playStory]);
 
-  /** The journey with the pictures that are stored inside an opened file. */
+  /** The journey with the pictures that are stored inside an opened file, and with those of the scenes that are no stops in it. */
   const withPhotos = useCallback((s: Story) =>
-    withLocalScrapbookPhotos(s, new Map(journeySources.map(m => ['sb-' + m.id, m.media]))), [journeySources]);
+    withLocalScrapbookPhotos(withPictures(s, baseStory), new Map(journeySources.map(m => ['sb-' + m.id, m.media]))), [journeySources, baseStory]);
 
   const saveScrapbook = useCallback(async () => {
     // Honour the curation: saving after "Curate with Companion" used to rebuild
@@ -2601,6 +2605,8 @@ export function AtlasApp() {
         open={sbOpen}
         loading={!complete}
         entries={sbEntries}
+        away={sb.away}
+        notKept={sb.notKept}
         travel={draftLegs}
         onTravelMode={sb.setTravel}
         title={sb.draft.title}

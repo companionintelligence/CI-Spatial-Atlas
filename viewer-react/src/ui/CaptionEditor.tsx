@@ -121,7 +121,8 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
       </button>
     </> : <>
       <label>Scrapbook caption
-        <textarea ref={input} autoFocus={!kept.current} value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
+        {/* What two files say about one place can be longer together, and stays whole. */}
+        <textarea ref={input} autoFocus={!kept.current} value={draft} readOnly={busy} rows={5} maxLength={Math.max(maxCaptionLength, saved?.length ?? 0)}
           onChange={event => { setDraft(event.target.value); setMessage(''); }} />
       </label>
       {brief && brief !== draft && !before && <button type="button" className="info-text-action" ref={next} disabled={busy} onClick={() => {

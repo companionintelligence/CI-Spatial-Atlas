@@ -423,7 +423,7 @@ export function useAuthoring(
   }, [scope]);
   // A layout effect, so that an effect that frames the new map already has its drawings.
   useLayoutEffect(hydrate, [hydrate]);
-  useOtherWindows(keyFor(scope), hydrate);
+  useOtherWindows([keyFor(scope)], hydrate);
 
   const setMode = useCallback((next: AuthoringMode) => {
     controllerRef.current?.setMode(next);

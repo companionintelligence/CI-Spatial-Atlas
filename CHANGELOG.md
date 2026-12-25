@@ -15,7 +15,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 ### Added
 - **A realistic sky.** Blue air and haze from orbit down to the street, clouds with depth, sunlight on open water, and city lights on the night side. Clouds, fog, rain, snow and lightning follow the weather report for a visit. In VR the globe has city lights, light on the water and the shadows of clouds. **Realistic sky and clouds** in Map > Display switches it off, and the device remembers that. A device that cannot draw it keeps the older sky, and reduced motion leaves out lightning.
 - **Your own map.** "Start my own map" opens an empty map. Its notes, drawings, scenes and files stay on the device and are there at the next start. The phone apps keep a second copy, except of files over 5 MB, because a phone can clear a web page's storage.
-- **Several files on one map.** A story file keeps its title, its scenes and the scrapbook you made from it when you add other files beside it. Your map has one scrapbook: what you collected from single story files with an earlier version is in it once the file is open.
+- **Several files on one map.** A story file keeps its title, its scenes and the scrapbook you made from it when you add map files beside it. The scenes of several story files come together on one map, called "My map". Your map has one scrapbook. What you collected, and what your scenes show, stays with its place when you open a newer version of its file or a copy that you exported. While its file is not open, the scrapbook lists it with your words. What you collected with an earlier version is in it once its file is open.
 - **KMZ files.** Atlas opens what Google Earth and My Maps export, without unzipping it first.
 - **Places without a date**, as most map files have them, show their names on the map. A press on a pin, line, area or track opens what the file says about it, and Memories and the search list them.
 - **Saved journeys open again.** After an import from Companion Memory, Import & export offers every journey that you saved there.
@@ -58,6 +58,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The guided journey plays a map that holds only scenes of your own. The time bar reaches the dates of a file that you open over a Memory.
 - The scrapbook that you make from a linked story stays with that link.
 - A scene made from a memory has its pin at that place. It could be thousands of kilometers away.
+- A journey that you save or download has the pictures of all your scenes. Those of scenes that are no stops in it were missing.
 - A very long scene text no longer stops the guided journey.
 - A guided journey that you start from the last memory begins at the first one. It showed the last scene and stayed there.
 - A story opened from a link begins with its title, its first stop and all its places in view. It opened on the card of the last stop, and its title was nowhere to be seen.
@@ -149,7 +150,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 
 #### Companion Memory
 - Photos and videos from a private Memory stopped opening after five minutes. Atlas now asks the Memory for a new link, in VR too. Photos imported from a Memory open again too.
-- **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again. Places from a KML, GPX or GeoJSON file that you exported with an earlier version are added there once more.
+- **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again, and what you changed there stays as you changed it. A journey with places from a map file is added once more if you saved it with an earlier version, or if the file has changed since.
 - A journey keeps the photos stored inside an opened story file when you save it to Companion Memory. When they are too large to send, Atlas saves the journey or map without them and says so. An export that is too large altogether says that too. It blamed the connection.
 - Pins and notes without a date have none in Companion Memory either. "Export to Memory" gave them the day of your oldest memory, or January 1, 1970, and after an import they were missing from the map.
 - A note reaches Companion Memory with its words. Journeys made only of scenes no longer replace each other there, and a saved journey no longer lies on the map as a pin without a name.
@@ -157,7 +158,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - "Import from Memory" goes by the days on the cards. From and To counted days in UTC, so the last dinner of a trip to California was missing.
 - A place with only a day goes to Companion Memory as that day, and one on the date line stays there. It was saved near Greenwich.
 - When one thing that Atlas saved in Companion Memory can't be read, an import brings all the others and names that one.
-- Open a file whose places are already in your Companion Memory, and each place is on the map once. They were all there twice.
+- Open a file whose places are already in your Companion Memory, and each place is on the map once. They were all there twice. So is each place that is the same in two versions of a file.
 - A time without a time zone reaches Companion Memory as the hour at its place. Each Memory read it in a time zone of its own.
 
 #### Phones and tablets

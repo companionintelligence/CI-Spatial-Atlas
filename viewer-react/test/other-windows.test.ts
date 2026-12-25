@@ -53,15 +53,15 @@ it('scenes, and nobody else’s', async () => {
 });
 
 it('scrapbook drafts, without writing back what was only read', async () => {
-  const key = 'atlas.scrapbook.v1:trip';
+  const key = 'atlas.scrapbook.v2:trip';
   const book = use(() => useScrapbook('trip'));
-  stored.set(key, JSON.stringify({ memoryIds: ['harbor'] }));
+  stored.set(key, JSON.stringify({ entries: [{ id: 'harbor' }] }));
   wrote(key);
   await vi.waitFor(() => expect(book.current().has('harbor')).toBe(true));
   expect(writes).toEqual([]);
   book.current().add('market');
   await vi.waitFor(() => expect(writes).toEqual([key]));
-  expect(JSON.parse(stored.get(key)!).memoryIds).toEqual(['harbor', 'market']);
+  expect(JSON.parse(stored.get(key)!).entries).toEqual([{ id: 'harbor' }, { id: 'market' }]);
   book.unmount();
 });
 

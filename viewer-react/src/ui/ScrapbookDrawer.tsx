@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type { Scene } from '@companion-atlas/story';
 import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
+import type { Away } from '../scrapbook/book.js';
 import { memoryLine } from '../story/filePlaces.js';
 import type { TravelLeg } from '../story/travel.js';
 import { canTrace, chosenMode, legMetrics, travelLabel, type TravelChoice } from '../story/travelDisplay.js';
@@ -82,8 +83,24 @@ const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: Travel
  */
 const NO_SELECTION: ReadonlySet<string> = new Set();
 
+/** With the words, so that nobody thinks they are gone. */
+function NotOnTheMap({ away, more }: { away: readonly Away[]; more: boolean }) {
+  const one = away.length === 1;
+  return (
+    <details className="sb-travel sb-away">
+      <summary>{away.length}{more ? ' more' : ''} {one ? 'memory is' : 'memories are'} not on the map</summary>
+      <p>{one ? 'Its file is not open, or has changed.' : 'Their files are not open, or have changed.'}</p>
+      <ul>
+        {away.filter(({ title, words }) => title || words).map(({ id, title, words }) => (
+          <li key={id}><div><strong>{title ?? 'No title'}</strong>{words && <span>{words}</span>}</div></li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function ScrapbookDrawer({
-  open, loading = false, entries, title, canSave, canConnect = true, canClear, saveState, undo,
+  open, loading = false, entries, away = [], notKept = false, title, canSave, canConnect = true, canClear, saveState, undo,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
   onClose, onTitle, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
@@ -92,6 +109,10 @@ export function ScrapbookDrawer({
   /** The files of a map that is kept on this device are on their way, and stops in them are not known yet. */
   loading?: boolean;
   entries: AtlasMemory[];
+  /** What was collected as well, and is not on the map now. */
+  away?: readonly Away[];
+  /** A full or refused storage did not take the last change. */
+  notKept?: boolean;
   title: string;
   canSave: boolean;
   /** This build can connect a Companion Memory. */
@@ -148,6 +169,9 @@ export function ScrapbookDrawer({
         aria-label="Journey title"
         onChange={(e) => onTitle(e.target.value)}
       />}
+      {notKept && <p className="sb-status err" role="alert">
+        Not everything could be kept on this device. Download the story before you close Atlas.
+      </p>}
 
       {loading ? <p className="sb-empty" role="status">Loading your files…</p> : empty ? (
         <p className="sb-empty">
@@ -171,6 +195,7 @@ export function ScrapbookDrawer({
           })}
         </ul>
       )}
+      {!loading && away.length > 0 && <NotOnTheMap away={away} more={!empty} />}
 
       {scenes.length > 0 && (
         <div className="sb-scenes">

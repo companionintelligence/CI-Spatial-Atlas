@@ -36,7 +36,7 @@ const ANSWER_MS = 10_000;
 const LONGEST_FILE = 5_000_000;
 
 /** What people make, among the keys of localStorage. The others are settings and connections. */
-const MADE = /^atlas\.((scrapbook|drawn|scenes)\.v1(:|$)|my-map$)/;
+const MADE = /^atlas\.((scrapbook\.v[12]|drawn\.v1|scenes\.v1)(:|$)|my-map$)/;
 /** The ones filed under the address of a Memory. A shared story has a fingerprint for its address already. */
 const ADDRESSED = /^atlas\.(drawn|scenes)\.v1:(?!sample$|story:)/;
 
@@ -96,8 +96,11 @@ async function restoreText(app: Copies, names: string[] | undefined): Promise<vo
 function together(before: unknown, since: unknown): unknown {
   if (Array.isArray(before) && Array.isArray(since)) {
     const idOf = (one: { id?: unknown } | null) => one?.id ?? JSON.stringify(one);
+    const were = new Map(before.map((one) => [idOf(one), one]));
     const ids = new Set(since.map(idOf));
-    return [...before.filter((one) => !ids.has(idOf(one))), ...since];
+    // Somebody may have collected a place again without the words that they had written about it.
+    return [...before.filter((one) => !ids.has(idOf(one))),
+      ...since.map((one) => (one?.id ? { ...were.get(one.id), ...one } : one))];
   }
   if (before && since && typeof before === 'object' && typeof since === 'object') {
     const old = before as Record<string, unknown>;

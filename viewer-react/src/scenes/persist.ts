@@ -28,6 +28,7 @@
  * `authoring/persist.ts` refuses the same inheritance for the same reason.
  */
 import { Scene as SceneSchema, type Scene } from '@companion-atlas/story';
+import { readEntries, type Entry } from '../scrapbook/book.js';
 import { dedupeScenes } from './model.js';
 
 const PREFIX = 'atlas.scenes.v1';
@@ -64,6 +65,8 @@ function defaultStorage(): SceneStorage | null {
 export interface SceneBucket {
   scenes: Scene[];
   adoptedFrom: string | null;
+  /** What the scenes show from opened files (`pictures.ts`). */
+  shows?: readonly Entry[];
 }
 
 export const EMPTY_BUCKET: SceneBucket = { scenes: [], adoptedFrom: null };
@@ -129,7 +132,8 @@ export function readScenes(
     // it would make the export merge treat every scene of a re-opened document
     // as deleted — the document would come back empty.
     const adoptedFrom = scenes.length ? entriesOf(parsed).adoptedFrom : null;
-    return { scenes, adoptedFrom };
+    const shows = readEntries((parsed as { shows?: unknown } | null)?.shows);
+    return shows.length ? { scenes, adoptedFrom, shows } : { scenes, adoptedFrom };
   } catch {
     // Truncated by a quota error mid-write, or hand-edited into invalid JSON.
     return { ...EMPTY_BUCKET };
@@ -148,14 +152,14 @@ export function readScenes(
  */
 export function writeScenes(
   scope: string | null,
-  bucket: { scenes: readonly Scene[]; adoptedFrom?: string | null },
+  bucket: { scenes: readonly Scene[]; adoptedFrom?: string | null; shows?: readonly Entry[] },
   storage: SceneStorage | null = defaultStorage(),
 ): boolean {
   if (!storage) return false;
   try {
     storage.setItem(
       keyFor(scope),
-      JSON.stringify({ v: 1, scenes: bucket.scenes, adoptedFrom: bucket.adoptedFrom ?? null }),
+      JSON.stringify({ v: 1, scenes: bucket.scenes, adoptedFrom: bucket.adoptedFrom ?? null, shows: bucket.shows?.length ? bucket.shows : undefined }),
     );
     return true;
   } catch {

@@ -5,11 +5,11 @@
  * `journeySceneMemories` in AtlasApp.tsx) carries that scene's OWN id — which
  * the base story need not contain at all; the scene can live purely in the
  * editable deck (`sceneControl.scenes`), never saved anywhere. Collecting one
- * with the ordinary "Collect" button used to write that id straight into
- * `sb.draft.memoryIds`, the persisted scrapbook draft — and since `sbEntries`
- * resolves ids only against `baseModel.memories`, an id that never appears
- * there stays in local storage forever with nothing on screen to explain it:
- * not a crash, just a silent, growing pile of dead entries.
+ * with the ordinary "Collect" button used to write that id straight into the
+ * scrapbook that this device keeps — and since that is found only among
+ * `baseModel.memories`, an id that never appears there stays in local storage
+ * forever with nothing on screen to explain it: not a crash, just a silent,
+ * growing pile of dead entries.
  *
  * `AtlasApp`'s guard, verbatim (same pattern as `empty-import-guard.test.ts`):
  * an id can only ever be newly collected if it resolves to something real.

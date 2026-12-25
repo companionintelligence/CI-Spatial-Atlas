@@ -13,12 +13,13 @@ import {
   STORY_SCHEMA_ID, sceneHighlightIds, sceneNarrative, storyEntities, timelineBounds, type Item, type Layer, type Story,
 } from '@companion-atlas/story';
 import { placeInView } from '../authoring/camera.js';
-import { withoutEventsOf } from '../memory/export.js';
-import type { Earlier } from '../scrapbook/useScrapbook.js';
+import { itemAnchor } from '../authoring/draft.js';
+import { overMemory } from '../memory/export.js';
 import { localStoryBase, OWN_MAP } from '../story/localStory.js';
 import { dropFile, keepFile, keptFiles } from '../story/myMap.js';
-import { earlierIds, fileKey, importText, safeIdPrefix, type ImportedFile } from './importFile.js';
-import { changedIds, idsOf, withOwnIds } from './ownIds.js';
+import { fileNames, nameOfFile, type NamedPart } from './fileNames.js';
+import { fileKey, importText, safeIdPrefix, type ImportedFile } from './importFile.js';
+import { content, idsOf, isSame, withOwnIds } from './ownIds.js';
 
 export interface ImportedState {
   /** Every item currently merged into the view, in import order. */
@@ -109,11 +110,35 @@ export function useImported(kept = false): ImportedState {
 }
 
 /** What one file brings to a map. The items of a story include its media. */
-interface Part {
+interface Part extends NamedPart {
   items: Item[];
-  story?: Story;
-  /** The story as it is in the file, with its own ids. */
-  read?: Story;
+}
+
+/** The places that an older version of their file has as well, unchanged, by their ids, with the ids that they have there. */
+function unchanged(maps: readonly NamedPart[]): Map<string, string> {
+  const versions = new Map<string, NamedPart[]>();
+  for (const map of maps) versions.set(nameOfFile(map.fileName), [...versions.get(nameOfFile(map.fileName)) ?? [], map]);
+  const same = new Map<string, string>();
+  for (const [older, ...newer] of versions.values()) {
+    if (!newer.length) continue;
+    const before = new Map<string, string[]>();
+    const told = (item: Item) => content({ ...item, id: undefined });
+    for (const item of older!.items) before.set(told(item), [...before.get(told(item)) ?? [], item.id]);
+    for (const { items } of newer) {
+      const left = new Map([...before].map(([text, ids]) => [text, [...ids]]));
+      for (const item of items) {
+        const id = left.get(told(item))?.shift();
+        if (id !== undefined) same.set(item.id, id);
+        else before.set(told(item), [...before.get(told(item)) ?? [], item.id]);
+      }
+    }
+  }
+  return same;
+}
+
+function samePlace(a: Item, b: Item): boolean {
+  const [here, there] = [itemAnchor(a), itemAnchor(b)];
+  return a.title === b.title && !!here && !!there && Math.abs(here.lat - there.lat) < 1e-6 && Math.abs(here.lon - there.lon) < 1e-6;
 }
 
 /** The stops of a journey, as pins. One that shows something with a place needs none: that is on the map already. */
@@ -144,25 +169,42 @@ export function resolveImportedStory(
   const hasLocalFiles = local.length > 0;
   const usingLocalStory = sample && (hasLocalFiles || mine);
 
-  const taken = base && !usingLocalStory ? idsOf([...base.items ?? [], ...base.media ?? []], base.scenes) : idsOf();
-  const parts = read.map(({ story, items, key = '' }): Part => {
-    if (!story) return { items };
-    const own = withOwnIds(story, taken, key);
-    const things = own === story ? items : storyEntities(own);
-    return { read: story, story: own, items: usingLocalStory ? things : [...things, ...stopsOf(own, things)] };
+  /** What the files lie over, unless they are the map themselves. */
+  const under = base && !usingLocalStory ? base : null;
+  const taken = under ? idsOf([...under.items ?? [], ...under.media ?? []], under.scenes) : idsOf();
+  let own = new Set([...taken.items.keys(), ...taken.scenes.keys()]);
+
+  const maps = read.flatMap(({ story, fileName, items, key = '' }) => story ? [] : { fileName, key, items });
+  const same = unchanged(maps);
+  const places = new Map(maps.flatMap((file) => file.items.map((item) => [item.id, item])));
+  const { then } = fileNames(maps, own, same);
+  /** The places of map files that a story has as well: until version 0.3.4, it was the only way to keep them. */
+  const alsoIn = (story: Story) => new Map((story.items ?? []).flatMap((item) => {
+    const place = places.get(then.get(item.id) ?? '');
+    return place && samePlace(item, place) ? [[item.id, place.id] as const] : [];
+  }));
+  const parts = read.map(({ story, fileName, items, key = '' }): Part => {
+    if (!story) return { fileName, key, items };
+    const renamed = withOwnIds(story, taken, key, alsoIn(story));
+    const things = renamed === story ? items : storyEntities(renamed);
+    return { fileName, key, read: story, story: renamed, items: usingLocalStory ? things : [...things, ...stopsOf(renamed, things)] };
   });
-  const items = parts.flatMap((part) => part.items);
-  const earlier: Earlier = {
-    ids: earlierIds(read, taken),
-    // A copy of somebody's own map has the id of every such map.
-    drafts: parts.flatMap(({ read: was, story }) => was && story && was.id !== OWN_MAP ? [{ scope: was.id, ids: changedIds(was, story) }] : []),
-  };
+  let names = fileNames(parts, own, same);
+  const items = parts.flatMap((part) => part.items).filter(({ id }) => !same.has(id));
+  const over = under && overMemory(under, items, names);
+  if (over?.events.size) {
+    // "Import from Memory" brings places with the ids that they have in their files.
+    own = new Set([...own].filter((id) => !over.events.has(id)));
+    names = fileNames(parts, own, same);
+    // Somebody can have collected the event of a place.
+    names = { ...names, ids: new Map([...names.ids, ...over.events]) };
+  }
   return {
-    baseStory: base && (usingLocalStory ? ownMap(base, parts) : withImported(withoutEventsOf(items, base, earlier.ids), items)),
+    baseStory: base && (over ? withImported(over.memory, over.things) : ownMap(base, parts, same)),
     /** What the files brought, with the ids that `baseStory` has. */
-    importedItems: items,
-    /** What an earlier version kept for these files in another way. */
-    earlier,
+    importedItems: over?.things ?? items,
+    /** What the things in the files go by, whatever else is open. */
+    names,
     /** How many of the files are stories. */
     stories: parts.filter((part) => part.story).length,
     hasLocalFiles,
@@ -172,20 +214,23 @@ export function resolveImportedStory(
 }
 
 /** One story file is the map. With other files it still gives its name and its scenes, and several give their scenes. */
-function ownMap(base: Story, parts: Part[]): Story {
+function ownMap(base: Story, parts: Part[], same: ReadonlyMap<string, string>): Story {
   const stories = parts.flatMap(({ story }) => story ?? []);
   const [first] = stories;
   if (first && parts.length === 1) return first;
   // The clock has to reach the other files too.
   const map = first && stories.length === 1 ? { ...first, id: OWN_MAP, timeline: undefined } : localStoryBase(base);
   const once = <T extends { id: string }>(things: T[]) => [...new Map(things.map((thing) => [thing.id, thing])).values()];
+  const media = once(stories.flatMap(({ media }) => media ?? []));
+  const photos = new Map(media.map((photo) => [photo.id, photo]));
+  const isPhoto = (item: Item) => photos.has(item.id) && isSame(photos.get(item.id)!, item);
   return withImported({
     ...map,
     items: [],
-    media: once(stories.flatMap(({ media }) => media ?? [])),
+    media,
     scenes: once(stories.flatMap(({ scenes }) => scenes)),
     // Its media are in the story, and would be drawn twice if they were items as well.
-  }, parts.flatMap(({ story, items }) => story ? story.items ?? [] : items))!;
+  }, parts.flatMap(({ story, items }) => story ? (story.items ?? []).filter((item) => !isPhoto(item)) : items.filter(({ id }) => !same.has(id))))!;
 }
 
 /**

@@ -32,7 +32,7 @@
 .sb-travel summary span { margin-inline-start: auto; white-space: nowrap; }
 .sb-travel summary span, .sb-travel .edited { color: var(--atlas-amber); }
 .sb-travel p { margin: 0 0 8px; }
-.sb-travel ol {
+.sb-travel :is(ol, ul) {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -48,6 +48,8 @@
   border-top: 1px solid var(--atlas-line);
 }
 .sb-travel li div { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.sb-away li { grid-template-columns: minmax(0, 1fr); }
+.sb-away li span { white-space: pre-line; }
 .sb-travel strong { color: var(--atlas-fg-hi); }
 .sb-travel select {
   min-height: 44px;

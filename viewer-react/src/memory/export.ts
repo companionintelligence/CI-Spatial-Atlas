@@ -12,7 +12,8 @@
  *
  * CI-Server has one event for each (sourceSystem, sourceId), so exporting twice
  * updates it and does not duplicate it, and one that was deleted there comes
- * back (`writeEvent`, client.ts). Four event shapes leave here:
+ * back (`writeEvent`, client.ts). So does a newer version of an opened file
+ * (`overMemory`). Four event shapes leave here:
  *
  *   `atlas-story`  one per story. `metadata.story` is the whole canonical
  *                  document, which is what makes the round-trip lossless for
@@ -68,6 +69,8 @@ import {
   type Story,
 } from '@companion-atlas/story';
 import { isUniqueId } from '../authoring/store.js';
+import type { FileNames } from '../interop/fileNames.js';
+import { fingerprint } from '../story/resume.js';
 import { memoryGraphQL, TooLargeForMemory, writeEvent, type MemorySource } from './client.js';
 import { isSchemaGap } from './import.js';
 
@@ -161,7 +164,8 @@ function isFromMemory(item: Item, media?: MediaItem): boolean {
 
 /** What tells its event from the others. A drawing has one, however many stories show it. */
 function sourceIdOf(item: Item, story: Story): string {
-  return item.source?.kind === 'manual' && isUniqueId(item.id) ? `drawing:${item.id}` : `${story.id}:${item.id}`;
+  if (item.source?.kind === 'manual' && isUniqueId(item.id)) return `drawing:${item.id}`;
+  return item.source?.sourceId ?? `${story.id}:${item.id}`;
 }
 
 function positionOf(item: Item): { lat: number; lon: number } | undefined {
@@ -186,26 +190,110 @@ function momentOf(time: string | undefined, lon: number): string | undefined {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 }
 
+const momentAt = (item: Item): string | undefined => momentOf(timeOf(item), positionOf(item)?.lon ?? 0);
+const nameIn = (item: Item): string => wordsOf(item).title ?? item.placeName ?? '';
+
+function sameSpot(a: Item, b: Item): boolean {
+  const [here, there] = [positionOf(a), positionOf(b)];
+  return !!here && !!there && Math.abs(here.lat - there.lat) <= 1e-6 && Math.abs(here.lon - there.lon) <= 1e-6;
+}
+
+/** What an event looks like, as Memory gives it back. */
+function lookOf(item: Item): string {
+  const { lat, lon } = positionOf(item)!;
+  return JSON.stringify([nameIn(item), lat.toFixed(6), lon.toFixed(6)]);
+}
+
 /**
- * A Memory's story without the events that it has for these items, which are on the map themselves. An
- * event that has another place or date by now stays beside its item.
- *
- * @param earlier The ids that items had in an earlier version, which may have sent them.
+ * Whether version 0.3.4 or earlier sent `time` for a place, and Memory made `event` of it. It sent the text as it
+ * was, which Memory reads as UTC: a time without a zone is off by that of the place. For a place without a date it
+ * sent the day on which the map began.
  */
-export function withoutEventsOf(items: readonly Item[], story: Story, earlier: ReadonlyMap<string, string> = new Map()): Story {
-  if (!items.length || !story.items?.length) return story;
-  const sent = new Map(items.map((item) => [sourceIdOf(item, story), item]));
-  for (const [before, now] of earlier) {
-    const item = sent.get(`${story.id}:${now}`);
-    if (item) sent.set(`${story.id}:${before}`, item);
-  }
-  const others = story.items.filter((event) => {
-    const item = sent.get(event.source?.sourceId ?? '');
-    const [here, there] = [item && positionOf(item), positionOf(event)];
-    return !item || !here || !there || Math.abs(here.lat - there.lat) > 1e-6 || Math.abs(here.lon - there.lon) > 1e-6
-      || momentOf(timeOf(item), here.lon) !== momentOf(timeOf(event), there.lon);
+function sentEarlier(time: string | undefined, event: string | undefined): boolean {
+  const sent = Date.parse(time ?? '');
+  return !Number.isFinite(sent) || Math.abs(sent - Date.parse(event ?? '')) <= 14 * 3_600_000;
+}
+
+/** At most one change apart: the same thing in another version of its story, and not one that has the same id in another story. */
+function isVersion(a: Item, b: Item): boolean {
+  const same = [nameIn(a) === nameIn(b), sameSpot(a, b), momentAt(a) === momentAt(b)].filter(Boolean).length;
+  return same > 1 && (nameIn(a) !== '' || momentAt(a) !== undefined);
+}
+
+/**
+ * A Memory and what opened files brought, for one map. The Memory comes back without the events that Atlas made of
+ * these things before. They look the same: an event that somebody moved or gave another date stays, beside its thing.
+ *
+ * Each thing comes back with the id of its event in the Memory, so that saving it again changes that one. The place
+ * of a map file goes by what it is. Its id here changes with every change of the file, and its number there can mean
+ * the place beside it by then.
+ *
+ * `events` has the ids of the things by those of the events that are left out for them.
+ */
+export function overMemory(
+  memory: Story, things: readonly Item[], names: FileNames,
+): { memory: Story; things: readonly Item[]; events: ReadonlyMap<string, string> } {
+  const events = new Map<string, string>();
+  // Another story has no events.
+  if (memory.id !== 'companion-memory' || !things.length) return { memory, things, events };
+  const placed = things.flatMap((item) => (positionOf(item) ? { item, look: lookOf(item), moment: momentAt(item) } : []));
+  // "Import from Memory" brings things as they were sent, and not as events.
+  const sent = (memory.items ?? []).filter((event) => positionOf(event) && (event.source?.kind !== 'ci-memory' || event.source.sourceId));
+
+  type Thing = typeof placed[number];
+  const idsOf = ({ item, look, moment }: Thing): { now: string; before?: string } => {
+    const { loose, inStory } = names.of.get(item.id) ?? {};
+    if (isUniqueId(item.id)) return { now: sourceIdOf(item, memory) };
+    if (loose && inStory !== undefined) return { now: loose, before: `${memory.id}:${inStory}` };
+    return { now: `place:${fingerprint(JSON.stringify([look, moment, 'media' in item && item.media.url]))}` };
+  };
+  const byId = new Map(placed.flatMap((thing) => Object.values(idsOf(thing)).map((id) => [id, thing] as const)).reverse());
+  const byLook = new Map<string, Thing[]>();
+  for (const thing of placed) byLook.set(thing.look, [...byLook.get(thing.look) ?? [], thing]);
+
+  /** The ids of their events. */
+  const saved = new Map<Thing, string>();
+  const isIn = (event: Item, thing?: Thing): boolean => {
+    if (!thing) return false;
+    events.set(event.id, thing.item.id);
+    if (!saved.has(thing)) saved.set(thing, sourceIdOf(event, memory));
+    return true;
+  };
+  const others = sent.filter((event) => {
+    const moment = momentAt(event);
+    const named = byId.get(sourceIdOf(event, memory));
+    if (named && named.moment === moment && sameSpot(named.item, event)) return !isIn(event, named);
+    const alike = (byLook.get(lookOf(event)) ?? []).filter((thing) => thing.moment === moment);
+    return !isIn(event, alike.find((thing) => !saved.has(thing)) ?? alike[0]);
   });
-  return others.length < story.items.length ? { ...story, items: others } : story;
+  const changed = new Map<string, Item>();
+  for (const event of others) {
+    const id = sourceIdOf(event, memory);
+    const left = id.startsWith(`${memory.id}:`)
+      ? (byLook.get(lookOf(event)) ?? []).filter((thing) => !saved.has(thing) && sentEarlier(timeOf(thing.item), timeOf(event))) : [];
+    // More than one can be it: then it stays.
+    if (left.length !== 1 || !isIn(event, left[0])) changed.set(id, event);
+  }
+
+  const used = new Set(saved.values());
+  const idFor = (thing: Thing): string => {
+    const { now, before } = idsOf(thing);
+    // Every other id is of one thing only.
+    const isIt = (id: string) => changed.has(id) && !used.has(id) && (!before || isVersion(changed.get(id)!, thing.item));
+    let id = now;
+    for (let n = 2; used.has(id) || (changed.has(id) && !isIt(id)); n++) id = `${now}-${n}`;
+    return before && !isIt(id) && isIt(before) ? before : id;
+  };
+  const sourceIds = new Map(placed.map((thing) => {
+    const id = saved.get(thing) ?? idFor(thing);
+    used.add(id);
+    return [thing.item, id];
+  }));
+  return {
+    memory: events.size ? { ...memory, items: memory.items!.filter(({ id }) => !events.has(id)) } : memory,
+    things: things.map((item) => (sourceIds.has(item) ? { ...item, source: { ...item.source, sourceId: sourceIds.get(item) } } : item)),
+    events,
+  };
 }
 
 /** A picture that is stored in the story itself, as a journey has them from opened files. */
