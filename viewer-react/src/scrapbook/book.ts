@@ -433,15 +433,23 @@ export function waiting({ joined }: Book, scope: string | null, map?: OnMap): Aw
   return [...all.values()];
 }
 
-/**
- * Without what is on the map. What is in files that are not open stays, and the scrapbook goes on saying how much
- * that is. Once there is nothing else, it goes too, and nothing of the drafts from then comes back.
- */
+/** Without what is not on the map. Nothing of the drafts from then comes back. */
+export function withoutAway(book: Book, scope: string | null, map?: OnMap): Book {
+  const gone = new Set(away(book, placed(book, map)).map(({ id }) => id));
+  return {
+    ...book,
+    entries: book.entries.filter(({ id }) => !gone.has(id)),
+    travel: book.travel.filter(({ fromId, toId }) => !gone.has(fromId) && !gone.has(toId)),
+    joined: Object.assign({}, book.joined, ...(scope && map ? oldDrafts(scope, map).map(marksOf) : [])),
+  };
+}
+
+/** Without what is on the map. What is in files that are not open stays, and the scrapbook goes on listing it. Once there is nothing else, it goes too. */
 export function cleared(book: Book, scope: string | null, map?: OnMap): Book {
   const on = placed(book, map);
   const entries = book.entries.filter(({ id, from }) => from && !on.has(id));
   const left = new Set(entries.map(({ id }) => id));
   const travel = book.travel.filter(({ fromId, toId }) => left.has(fromId) && left.has(toId));
   if (book.title || entries.length < book.entries.length || travel.length < book.travel.length) return { ...EMPTY, entries, travel, joined: book.joined };
-  return { ...EMPTY, joined: Object.assign({}, book.joined, ...(scope && map ? oldDrafts(scope, map).map(marksOf) : [])) };
+  return withoutAway(book, scope, map);
 }

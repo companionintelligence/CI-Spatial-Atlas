@@ -109,7 +109,7 @@ describe('the scrapbook', () => {
     expect(book.current().undo).toBeUndefined();
     book.current().clear();
     await vi.waitFor(() => expect(book.current().count).toBe(0));
-    expect(book.current().undo!.all).toBe(true);
+    expect(book.current().undo!.what).toBe('all');
     book.current().undo!.run();
     await vi.waitFor(() => expect(book.current().draft).toEqual(before));
     expect(book.current().undo).toBeUndefined();
@@ -123,7 +123,7 @@ describe('the scrapbook', () => {
     const book = await filled();
     book.current().remove('market');
     await vi.waitFor(() => expect(book.current().draft.captions).toEqual([]));
-    expect(book.current().undo!.all).toBe(false);
+    expect(book.current().undo!.what).toBe('one');
     book.current().undo!.run();
     await vi.waitFor(() => expect(book.current().draft.captions).toEqual([{ id: 'market', text: 'We ate far too much.' }]));
     book.current().remove('market');
@@ -141,19 +141,20 @@ describe('the scrapbook', () => {
       onRemove: none, onClear: none, onCurate: none, onPlay: none, onSave: none, onDownload: none, ...more,
     })).page;
     expect(undo(drawer({}))).toBeUndefined();
-    const page = drawer({ undo: { all: true, run } });
+    const page = drawer({ undo: { what: 'all', run } });
     expect(words(page)).toContain('The scrapbook was cleared.');
     undo(page)!.props.onClick();
     expect(run).toHaveBeenCalledOnce();
     const entry = { id: 'a', title: 'Pier', timeMs: 0, whenDate: '', whenTime: '', tod: 'day', gradient: '' } as AtlasMemory;
-    expect(words(drawer({ entries: [entry], undo: { all: false, run } }))).toContain('The memory was removed.');
+    expect(words(drawer({ entries: [entry], undo: { what: 'one', run } }))).toContain('The memory was removed.');
+    expect(words(drawer({ undo: { what: 'several', run } }))).toContain('The memories were removed.');
     const notHere = (more: Partial<ComponentProps<typeof ScrapbookDrawer>>) => all(drawer(more), 'details')
       .filter(({ props }) => String(props.className).includes('sb-away')).map((part) => words(part).replace(/\s+/g, ' ').trim());
     const away = [{ id: 'b', title: 'Lisbon', words: 'So much light.' }, { id: 'c', words: 'Rain.' }, { id: 'd' }];
     expect(notHere({ entries: [entry] })).toEqual([]);
     expect(notHere({ entries: [entry], away: away.slice(0, 1) }))
-      .toEqual(['1 more memory is not on the map Its file is not open, or has changed. Lisbon So much light.']);
-    expect(notHere({ away })).toEqual(['3 memories are not on the map Their files are not open, or have changed. Lisbon So much light. No title Rain.']);
+      .toEqual(['1 more memory is not on the map Its file is not open, or has changed. Lisbon So much light. Remove it from the scrapbook']);
+    expect(notHere({ away })).toEqual(['3 memories are not on the map Their files are not open, or have changed. Lisbon So much light. No title Rain. Remove them from the scrapbook']);
     expect(notHere({ away, loading: true })).toEqual([]);
   });
 });

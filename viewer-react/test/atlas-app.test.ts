@@ -289,6 +289,10 @@ it('keeps what somebody collected when a newer version of the file takes the pla
   await press('Scrapbook');
   expect(button('Remove Baker Beach')).toBeDefined();
   expect(says()).toMatch(/1\s+more\s+memory is\s+not on the map[^]*Lake Tahoe/);
+  await press('Remove it from the scrapbook');
+  expect(says()).not.toContain('not on the map');
+  expect(button('Remove Baker Beach')).toBeDefined();
+  await press('Undo');
   // First what is on the map goes, then the rest.
   await press('Clear');
   expect(button('Remove Baker Beach')).toBeUndefined();

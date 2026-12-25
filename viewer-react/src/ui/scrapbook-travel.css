@@ -50,6 +50,7 @@
 .sb-travel li div { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .sb-away li { grid-template-columns: minmax(0, 1fr); }
 .sb-away li span { white-space: pre-line; }
+.sb-away .sb-browse { margin-block: 4px 12px; }
 .sb-travel strong { color: var(--atlas-fg-hi); }
 .sb-travel select {
   min-height: 44px;

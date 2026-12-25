@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOtherWindows } from '../story/otherWindows.js';
 import type { TravelChoice } from '../story/travelDisplay.js';
 import {
-  away, cleared, entriesOf, entryFor, keyFor, oldKeyFor, placed, readBook, shown, upToDate, waiting, withCaption, withOlder,
+  away, cleared, entriesOf, entryFor, keyFor, oldKeyFor, placed, readBook, shown, upToDate, waiting, withCaption, withOlder, withoutAway,
   type Book, type OnMap, type ScrapbookDraft,
 } from './book.js';
 
@@ -42,7 +42,7 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
     });
   }, [scope, map]);
   /** The draft before something was taken out of it, and what it was then. */
-  const [taken, setTaken] = useState<{ all: boolean; from: Book; left: Book } | null>(null);
+  const [taken, setTaken] = useState<{ what: 'all' | 'one' | 'several'; from: Book; left: Book } | null>(null);
   const readAgain = () => {
     stored.current = readBook(scope);
     setKept(stored.current);
@@ -70,8 +70,8 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
   // Changing the set invalidates any curation written for the previous set.
   const add = useCallback((id: string) => change((b) =>
     entriesOf(b, placed(b, map), id).length ? b : { ...b, entries: [...b.entries, entryFor(id, map)], curated: false }), [change, map]);
-  const takeOut = useCallback((left: Book, all = false) => {
-    setTaken({ all, from: book, left });
+  const takeOut = useCallback((left: Book, what: 'all' | 'one' | 'several' = 'one') => {
+    setTaken({ what, from: book, left });
     setKept(left);
   }, [book]);
   const remove = useCallback((id: string) => {
@@ -96,20 +96,23 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
       ],
     };
   }), [change, map]);
-  const clear = useCallback(() => takeOut(cleared(book, scope, map), true), [book, scope, map, takeOut]);
+  const clear = useCallback(() => takeOut(cleared(book, scope, map), 'all'), [book, scope, map, takeOut]);
   const setTitle = useCallback((title: string) => change((b) => ({ ...b, title })), [change]);
   const setCurated = useCallback((curated: boolean) => change((b) => ({ ...b, curated })), [change]);
   const has = useCallback((id: string) => draft.memoryIds.includes(id), [draft.memoryIds]);
   const waits = useMemo(() => waiting(book, scope, map), [book, scope, map]);
+  const notHere = useMemo(() => [...away(book, on), ...waits], [book, on, waits]);
+  const removeAway = useCallback(() =>
+    takeOut(withoutAway(book, scope, map), notHere.length > 1 ? 'several' : 'one'), [book, scope, map, notHere, takeOut]);
 
   return {
-    draft, add, remove, clear, setTravel, setCaption, setTitle, setCurated, has,
-    /** Puts back what `remove`, or `clear` for all, took out last. Only until the next change, which it would undo as well. */
-    undo: taken?.left === kept ? { all: taken.all, run: () => setKept(taken.from) } : undefined,
+    draft, add, remove, removeAway, clear, setTravel, setCaption, setTitle, setCurated, has,
+    /** Puts back what was taken out last. Only until the next change, which it would undo as well. */
+    undo: taken?.left === kept ? { what: taken.what, run: () => setKept(taken.from) } : undefined,
     /** Everything in it, also what is not on the map now. */
     count: book.entries.length + waits.length,
     /** What is not on the map, because its file is not open or has changed. */
-    away: useMemo(() => [...away(book, on), ...waits], [book, on, waits]),
+    away: notHere,
     /** The storage did not take the last change. */
     notKept,
   };

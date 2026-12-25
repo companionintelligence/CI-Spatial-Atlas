@@ -475,6 +475,42 @@ it('until they clear it: first what is on the map, then the rest', async () => {
   atlas.unmount();
 });
 
+it('until they take out what is not on the map, which leaves the rest as it is', async () => {
+  const hike = file('hike.kml', place('Ericeira', -9.41, 5));
+  stored.set('atlas.scrapbook.v1:local-imports', JSON.stringify({ memoryIds: ['cave_0'], captions: [{ id: 'cave_0', text: 'So dark.' }] }));
+  await collect([trip, hike], ['Lisbon', 'So much light.'], ['Sintra', 'So green.'], ['Ericeira', 'Cold water.']);
+  let atlas = open([trip, hike]);
+  const [lisbon, sintra, ericeira] = ['Lisbon', 'Sintra', 'Ericeira'].map(atlas.idOf);
+  atlas.current().setTravel(lisbon!, sintra!, 'train');
+  atlas.current().setTravel(sintra!, ericeira!, 'bus');
+  atlas.current().setTitle('Spring');
+  await vi.waitFor(() => expect(saved()).toMatchObject({ title: 'Spring', travel: [{}, {}] }));
+  atlas.unmount();
+
+  atlas = open([trip]);
+  const rest = [{ title: 'Ericeira', words: 'Cold water.' }, { words: 'So dark.' }];
+  expect(atlas.current()).toMatchObject({ count: 4, away: rest });
+  atlas.current().removeAway();
+  await vi.waitFor(() => expect(atlas.current()).toMatchObject({ count: 2, away: [], undo: { what: 'several' } }));
+  atlas.current().undo!.run();
+  await vi.waitFor(() => expect(atlas.current()).toMatchObject({ count: 4, away: rest }));
+  atlas.current().removeAway();
+  await vi.waitFor(() => expect(saved().entries).toHaveLength(2));
+  atlas.unmount();
+
+  atlas = open([trip, hike, file('cave.kml', place('The cave', -9.5))]);
+  expect(atlas.lists()).toEqual(['Lisbon: So much light.', 'Sintra: So green.']);
+  expect(atlas.current().draft).toMatchObject({ title: 'Spring', travel: [{ fromId: lisbon, toId: sintra, mode: 'train' }] });
+  expect(atlas.current().away).toEqual([]);
+  atlas.current().add(ericeira!);
+  await vi.waitFor(() => expect(saved().entries).toHaveLength(3));
+  atlas.unmount();
+  atlas = open([trip]);
+  atlas.current().removeAway();
+  await vi.waitFor(() => expect(atlas.current().undo).toMatchObject({ what: 'one' }));
+  atlas.unmount();
+});
+
 it('for a drawing, which has one id on this device and in every export', async () => {
   const drawing: Item = { id: 'draw-marker-3f9a2c01', type: 'marker', title: 'Our tree', position: { lat: 38, lon: -9 } };
   const atlas = open([told('local-imports', 41, [drawing]), trip]);

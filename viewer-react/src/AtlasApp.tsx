@@ -2619,7 +2619,7 @@ export function AtlasApp() {
         undo={sb.undo && {
           ...sb.undo,
           run: () => {
-            if (sb.undo?.all) setJourneySceneIds((now) => new Set([...cleared.current, ...now]));
+            if (sb.undo?.what === 'all') setJourneySceneIds((now) => new Set([...cleared.current, ...now]));
             sb.undo?.run();
           },
         }}
@@ -2627,6 +2627,7 @@ export function AtlasApp() {
         onClose={closeScrapbook}
         onTitle={sb.setTitle}
         onRemove={sb.remove}
+        onRemoveAway={sb.removeAway}
         // Clearing the scrapbook draft while leaving scenes checked into a
         // journey that no longer has a scrapbook draft to go with it would
         // leave the drawer half-reset. Clear resets both.

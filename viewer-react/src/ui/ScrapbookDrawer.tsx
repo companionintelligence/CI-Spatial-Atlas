@@ -83,8 +83,15 @@ const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: Travel
  */
 const NO_SELECTION: ReadonlySet<string> = new Set();
 
+/** What was taken out last, and what its button undoes. */
+const TAKEN_OUT = {
+  all: ['The scrapbook was cleared.', 'Undo clearing the scrapbook'],
+  one: ['The memory was removed.', 'Undo removing the memory'],
+  several: ['The memories were removed.', 'Undo removing the memories'],
+} as const;
+
 /** With the words, so that nobody thinks they are gone. */
-function NotOnTheMap({ away, more }: { away: readonly Away[]; more: boolean }) {
+function NotOnTheMap({ away, more, onRemove }: { away: readonly Away[]; more: boolean; onRemove?: () => void }) {
   const one = away.length === 1;
   return (
     <details className="sb-travel sb-away">
@@ -95,6 +102,7 @@ function NotOnTheMap({ away, more }: { away: readonly Away[]; more: boolean }) {
           <li key={id}><div><strong>{title ?? 'No title'}</strong>{words && <span>{words}</span>}</div></li>
         ))}
       </ul>
+      <button type="button" className="sb-browse" onClick={onRemove}>{`Remove ${one ? 'it' : 'them'} from the scrapbook`}</button>
     </details>
   );
 }
@@ -103,7 +111,7 @@ export function ScrapbookDrawer({
   open, loading = false, entries, away = [], notKept = false, title, canSave, canConnect = true, canClear, saveState, undo,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
-  onClose, onTitle, onRemove, onClear, onCurate, onPlay, onSave, onDownload,
+  onClose, onTitle, onRemove, onRemoveAway, onClear, onCurate, onPlay, onSave, onDownload,
 }: Partial<TravelEditorProps> & {
   open: boolean;
   /** The files of a map that is kept on this device are on their way, and stops in them are not known yet. */
@@ -126,12 +134,13 @@ export function ScrapbookDrawer({
   onToggleScene?: (id: string) => void;
   /** True when the raw draft holds anything — even ids this story can't resolve. */
   canClear: boolean;
-  /** Brings back what was removed last: one memory, or everything. */
-  undo?: { all: boolean; run: () => void };
+  /** Brings back what was removed last. */
+  undo?: { what: keyof typeof TAKEN_OUT; run: () => void };
   saveState: SaveState;
   onClose: () => void;
   onTitle: (t: string) => void;
   onRemove: (id: string) => void;
+  onRemoveAway?: () => void;
   onClear: () => void;
   onCurate: () => void;
   onPlay: () => void;
@@ -195,7 +204,7 @@ export function ScrapbookDrawer({
           })}
         </ul>
       )}
-      {!loading && away.length > 0 && <NotOnTheMap away={away} more={!empty} />}
+      {!loading && away.length > 0 && <NotOnTheMap away={away} more={!empty} onRemove={onRemoveAway} />}
 
       {scenes.length > 0 && (
         <div className="sb-scenes">
@@ -235,9 +244,7 @@ export function ScrapbookDrawer({
         <TravelEditor travel={travel} onTravelMode={onTravelMode} />
       )}
 
-      {undo && <UndoLine key={entries.length} onUndo={undo.run}
-        text={undo.all ? 'The scrapbook was cleared.' : 'The memory was removed.'}
-        label={undo.all ? 'Undo clearing the scrapbook' : 'Undo removing the memory'} />}
+      {undo && <UndoLine key={`${entries.length} ${away.length}`} onUndo={undo.run} text={TAKEN_OUT[undo.what][0]} label={TAKEN_OUT[undo.what][1]} />}
 
       {!loading && (!nothingToSave || canClear) && <div className="sb-actions">
         {!nothingToSave && <>
