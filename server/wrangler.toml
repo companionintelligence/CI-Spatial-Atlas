@@ -29,6 +29,8 @@ compatibility_date = "2026-09-28"
 # node:crypto (object-store.ts's key derivation) needs this; nothing here
 # uses Node APIs beyond that.
 compatibility_flags = ["nodejs_compat"]
+# The errors that the Worker logs name lines of our source, not of the bundle.
+upload_source_maps = true
 
 # atlas.ci.computer, attached as a Workers custom domain on deploy.
 routes = [{ pattern = "atlas.ci.computer", custom_domain = true }]

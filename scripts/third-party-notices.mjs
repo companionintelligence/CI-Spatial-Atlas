@@ -1233,7 +1233,7 @@ function main() {
     let report = null;
     if (options.gradleDeps) report = readFileSync(options.gradleDeps, 'utf8');
     else if (options.gradle) report = gradleReport(path.resolve(options.gradle));
-    if (report) counts.push(`android: ${collectMaven(notices, 'android', parseGradleReport(report)).count} Android libraries`);
+    if (report !== null) counts.push(`android: ${collectMaven(notices, 'android', parseGradleReport(report)).count} Android libraries`);
     else notices.problem('android: the Android libraries were not listed (pass --gradle or --gradle-deps)');
   }
   if (options.scope.includes('quest')) counts.push(`quest: ${collectQuest(notices).count} Android libraries`);

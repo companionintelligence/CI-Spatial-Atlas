@@ -221,9 +221,8 @@ export function useSkyGrab(world: WorldHandle, opts: SkyGrabOptions): void {
  * Only the light. The visible body belongs to `Celestials`, which puts the sun
  * and the moon on the same shell as the stars — one sun in the sky, drawn once,
  * with this key light agreeing with it because both read the same
- * `sunDirectionEarth`. What this adds is the shading the disc cannot: the
- * photorealistic tiles arrive with PBR materials, and a fixed key light leaves
- * a street at midnight lit from the same corner as one at noon.
+ * `sunDirectionEarth`. It falls on the controllers and the hands. All tiles are
+ * unlit, also Google's photorealistic ones.
  */
 export function SkyLight({ world, timeMs, intensityMultiplier = 1 }: { world: WorldHandle; timeMs: () => number; intensityMultiplier?: number }) {
   const light = useRef<DirectionalLight>(null);

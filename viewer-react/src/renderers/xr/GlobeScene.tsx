@@ -757,9 +757,7 @@ export function GlobeScene({
           session={activeStreet.session} leave={closeStreet} rays={rays} buttons={kind === 'controllers'}
           browser={onOpenStreet ? () => onOpenStreet(activeStreet.memory) : undefined} />
       )}
-      {/* Photorealistic tiles arrive with PBR materials and need lighting; the
-          raster globe is unlit and ignores these. Once the sky has been grabbed
-          the fixed key light gives way to the real sun for that instant. */}
+      {/* For the controllers and the hands. All tiles are unlit, also Google's photorealistic ones. */}
       <ambientLight intensity={1.25 * (weatherPreset?.sunlightMultiplier ?? 1)} />
       <SkyLight world={world} timeMs={getLiveMs} intensityMultiplier={weatherPreset?.sunlightMultiplier ?? 1} />
       {/* The sky is scenery in VR and an occluder in AR — see sessionMode.ts. */}

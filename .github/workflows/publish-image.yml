@@ -472,7 +472,7 @@ jobs:
         run: |
           set -euo pipefail
           names=("$TAG")
-          # As in an ordinary run: a Hub installs :latest, so only the newest release moves it.
+          # As in an ordinary run: people pull :latest, so only the newest release moves it.
           newest="$(git ls-remote --refs --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*' | sed 's|.*refs/tags/||' \
             | sort -V | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ { last = $0 } END { print last }')"
           if [ "$TAG" = "$newest" ]; then names+=(latest); fi

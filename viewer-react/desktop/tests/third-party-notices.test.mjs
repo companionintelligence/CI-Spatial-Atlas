@@ -159,6 +159,12 @@ test('NOTICE.md and THIRD_PARTY.md are not rewritten from only some of the apps'
       assert.match(run.stderr, missing);
       assert.ok(!existsSync(path.join(dir, 'NOTICE.md')) && !existsSync(path.join(dir, 'THIRD_PARTY.md')));
     }
+    // What `gradlew … > report.txt` leaves when Gradle cannot start.
+    const report = path.join(dir, 'report.txt');
+    writeFileSync(report, '');
+    const run = spawnSync(process.execPath, [script, '--scope', 'android', '--gradle-deps', report], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /lists no libraries/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -175,7 +181,7 @@ test('NOTICE.md names the versions the lockfiles pin', () => {
   // `name` 1.2.3 in the text, `name` | 1.2.3 in the table. The Android libraries have no lockfile.
   const named = [...read('NOTICE.md').matchAll(/`([^`\s]+)`(?: \| | )(\d[\w.+-]*)/g)].filter(([, name]) => pinned.has(name));
   for (const [, name, version] of named) {
-    assert.ok(pinned.get(name).includes(version), `NOTICE.md has ${name} ${version}, the lockfile ${pinned.get(name)}: run scripts/third-party-notices.mjs --docs`);
+    assert.ok(pinned.get(name).includes(version), `NOTICE.md has ${name} ${version}, the lockfile ${pinned.get(name)}. The last lines of NOTICE.md say how to write it again.`);
   }
   for (const name of ['cesium', 'dompurify', 'webview2-com-sys', 'capacitor-swift-pm']) {
     assert.ok(named.some((match) => match[1] === name), `NOTICE.md names ${name}`);

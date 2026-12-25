@@ -79,10 +79,8 @@ jobs:
       - name: Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          # v3 defaults `packages` to `tools platform-tools`, and Google has removed the
-          # obsolete `tools` package, so the default makes sdkmanager exit 1. Empty means
-          # "set up cmdline-tools and the env, install nothing" — the next step installs
-          # exactly what this build needs.
+          # Empty means "set up cmdline-tools and the env, install nothing": the next step
+          # installs exactly what this build needs.
           packages: ''
       # compileSdk/targetSdk 36 live in viewer-react/mobile/android/variables.gradle.
       # `assembleDebug` resolves no build-tools on AGP 8.13 (checked with --info);

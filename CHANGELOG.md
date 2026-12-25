@@ -34,7 +34,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 ### Changed
 - **The maps come from EOX.** Satellite, streets and terrain need no key now. Esri asks for an account, which an app from a store cannot carry; set `VITE_ARCGIS_API_KEY` to use Esri's pictures. OpenStreetMap's own tile server and CARTO's dark layer are gone. The satellite map ends at ten meters a pixel, so journeys and searches stop a little higher, where it is sharp.
 - For nearby places, Wikipedia learns the place of the memory to about a kilometer instead of 100 meters. Each article comes with a short description.
-- **Places are looked up only when you ask.** Typing in the search box looks through the memories on the device. "Look up … on the map" and "Find the address" say where they send it.
+- **Places are looked up only when you ask.** Typing in the search box looks through the memories on the device. "Look up … on the map" and "Find the address" say where they send it. With **Places** chosen, words are looked up as you type.
 - **"Connect with Companion" loads up to 2,000 memories** instead of 200, the newest first. When a Memory has more, Atlas says how many.
 - The choice between Private, Household and Public is gone from the scrapbook. Companion Memory shows what Atlas saves only to you, whatever you chose.
 - **Signing in from a phone lasts.** The Companion approval opens over the app and stays for as long as you open Atlas at least once a week. It needs Companion Memory v2026.12.15 or later. After a password sign-in, a Memory from v2026.12.1 on gives the phone a key of its own. "Disconnect" ends it on the server too, and so does a new sign-in. Atlas says so when it could not.
@@ -125,14 +125,14 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A file whose places all share one id opens quickly. It could take minutes.
 - Words with `<` or `&` in them show correctly in Google Earth after an export, and a photo's caption keeps its line breaks.
 - An exported journey of May 1–3 is no longer called "may-13", and the name of a file keeps the letters of every script.
-- A GeoJSON file in meters, or with latitude first, no longer scatters its places over the globe. When none of them is on the globe, Atlas says how to export the file again.
+- A GeoJSON file in meters no longer scatters its places over the globe. When none of the places in a file is on the globe, Atlas says how to export the file again.
 - KML files with spaces beside the commas of their coordinates, or with one place on each line, show in the right spot. Their places were on the equator. GPX points with a longitude above 180 degrees are on the map.
 - Map files from older programs keep their letters, such as München and São João. KML files in UTF-16 came in empty.
 - A GPX recording whose times have no time zone plays as a recording. KML recordings without times, and closed rings, show as lines.
 - KML files keep more of their look: the colors of projects from Google Earth on the web, a shared style beside a small one of the place, areas without a fill, and lines beside a hidden outline.
 - Saved places from Google Takeout have their names, and those without a location are no longer pins in the sea off Africa.
 - Areas in GeoJSON files with elevations lie on the ground, and a height that means "no data", such as -32768, counts as none.
-- `1200` beside a date in a GeoJSON file is an hour. It was the year 1200.
+- `1200` beside a date in a GeoJSON file no longer makes it the year 1200. The place has its day, without the hour.
 - A story with an area from a GeoJSON file that gives its opacity in percent opens again after an export.
 - An exported KML file keeps a day a day, without an hour that nobody wrote. A time span without an end stays open, and an area without colors of its own keeps its white outline.
 
@@ -230,7 +230,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 ### Security
 - A token or API key leaves the address bar once Atlas has read it, and share links and embed code never carry one.
 - A photo loses its place and camera details before it is uploaded.
-- A phone's sign-in stays on that phone and is gone when the app is deleted. On Android it is never saved without encryption.
+- A phone's sign-in stays on that phone, and an app that was deleted and installed again does not have it. On Android it is never saved without encryption.
 - A page that another site frames is treated as an embed: it opens the shared story and nothing else.
 - Credits that come with a story, a layer or a 3D model are shown as plain text, links and small pictures.
 - A shared story cannot name a map layer that has Atlas prepare millions of squares and stops it.
