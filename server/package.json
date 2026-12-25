@@ -42,7 +42,7 @@
     "cross-env": "^10.1.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "wrangler": "^4.142.0"
   },
   "comments": {
