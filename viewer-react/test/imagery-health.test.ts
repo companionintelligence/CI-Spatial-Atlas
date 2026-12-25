@@ -72,6 +72,19 @@ describe('imagery arrival', () => {
     expect(provider.errorEvent.numberOfListeners).toBe(0);
   });
 
+  it('does not count the time in which the page was too busy to take a picture', async () => {
+    const provider = new Cesium.UrlTemplateImageryProvider({ url: 'https://example.test/{z}/{x}/{y}' });
+    const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+    provider.requestImage = async () => { await wait(20); await wait(20); return {} as HTMLImageElement; };
+    const unavailable = vi.fn();
+    watchImageryHealth(provider, unavailable, 200);
+    const picture = provider.requestImage(0, 0, 0);
+    for (const start = performance.now(); performance.now() - start < 300;) { /* The first drawing. */ }
+    await picture;
+    await wait(250);
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
   it('ignores a late denial after a user switches basemaps', async () => {
     const provider = new Cesium.UrlTemplateImageryProvider({ url: 'https://example.test/{z}/{x}/{y}' });
     const unavailable = vi.fn();
