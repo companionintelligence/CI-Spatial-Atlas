@@ -194,6 +194,67 @@ it('after somebody corrected one thing about a place in its file, and not at ano
   [file('walk.kml', undated('Hotel', -9)), 'Hotel'],
 ));
 
+it('after such a correction in a file where the places have other numbers since', async () => {
+  const porto = place('Porto', -8.6);
+  await finds(
+    file('trip.kml', place('Hotel', -9), place('Sintra', -9.4, 4)),
+    [file('trip.kml', porto, place('Hotel Ibis', -9)), 'Hotel Ibis'],
+    [file('trip.kml', porto, place('Hotel', -8)), 'Hotel'],
+    [file('trip.kml', porto, place('Hotel', -8), place('Hotel', -7)), undefined],
+    [file('trip.kml', porto, place('Hotel Ibis', -9, 5)), undefined],
+    [file('walk.kml', porto, place('Hotel Ibis', -9)), undefined],
+  );
+  // The file has fewer than before.
+  await finds(file('trip.kml', place('Sintra', -9.4, 4), place('Hotel', -9)), [file('trip.kml', place('Hotel Ibis', -9)), 'Hotel Ibis']);
+  // Without a date, only its place says that.
+  await finds(
+    file('trip.kml', undated('Cafe', -9)),
+    [file('trip.kml', undated('Porto', -8.6), undated('Cafe Luso', -9)), 'Cafe Luso'],
+    [file('trip.kml', undated('Porto', -8.6), undated('Cafe', -9.003)), undefined],
+  );
+  // Two were at one spot on that day, or had one name. Nobody knows whether this one is left, or the other.
+  for (const other of [place('Dinner', -9), place('Hotel', -8)]) {
+    await finds(file('trip.kml', place('Hotel', -9), other), [file('trip.kml', porto, other), undefined]);
+  }
+  await finds(file('trip.kml', undated('Cafe', -9), undated('Bar', -9)), [file('trip.kml', undated('Porto', -8.6), undated('Bar', -9)), undefined]);
+});
+
+it('and not where something else is that they wrote about', async () => {
+  const hotel = place('Hotel', -9);
+  const waits = async (files: File[], ...lists: string[]) => {
+    const atlas = open(files);
+    expect(atlas.lists()).toEqual(lists);
+    expect(atlas.current().away).toMatchObject([{ title: 'Hotel', words: 'So quiet.' }]);
+    atlas.unmount();
+  };
+  // At another place, whose title was corrected.
+  await collect([file('trip.kml', hotel, place('Dinner', -9.003))], ['Hotel', 'So quiet.'], ['Dinner', 'So good.']);
+  await waits([file('trip.kml', place('Supper', -9.003))], 'Supper: So good.');
+  // At the same one, in another file.
+  const dinner = file('walk.kml', place('Dinner', -9));
+  stored.clear();
+  await collect([file('trip.kml', hotel), dinner], ['Hotel', 'So quiet.'], ['Dinner', 'So good.']);
+  await waits([file('trip.kml', place('Porto', -8.6), place('Dinner', -9))], 'Dinner: So good.');
+});
+
+it('after such a correction, whatever another file has at that spot, or under that title', async () => {
+  const hotel = file('trip.kml', place('Hotel', -9));
+  const porto = place('Porto', -8.6);
+  for (const other of [place('Dinner', -9), place('Hotel', -8)]) {
+    const walk = file('walk.kml', other);
+    stored.clear();
+    let atlas = open([hotel, walk]);
+    atlas.current().setCaption(hotel.items[0]!.id, 'Words.');
+    await vi.waitFor(() => expect(saved().entries).toHaveLength(1));
+    atlas.unmount();
+    for (const [newer, ...at] of [[file('trip.kml', porto, place('Hotel Ibis', -9)), 1], [file('trip.kml', porto, place('Hotel', -9.003)), 1], [file('trip.kml', porto)]] as [File, number?][]) {
+      atlas = open([newer, walk]);
+      expect(atlas.current().draft.memoryIds).toEqual(at.map((i) => newer.items[i!]!.id));
+      atlas.unmount();
+    }
+  }
+});
+
 it('and not at the place that has its number once it is deleted, when that has words of its own', async () => {
   await collect([file('trip.kml', place('Hotel', -9), place('Beach', -9.003))], ['Hotel', 'So quiet.'], ['Beach', 'So wide.']);
   const atlas = open([file('trip.kml', place('Beach', -9.003))]);

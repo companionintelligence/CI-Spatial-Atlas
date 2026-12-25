@@ -80,7 +80,7 @@ describe('a scrapbook from then', () => {
     return use(() => useScrapbook('local-imports', onMap));
   };
 
-  it('has its places, words and ways again, and stays as it was', async () => {
+  it('has its places, words and ways again, keeps them with what they mean, and stays as it was', async () => {
     keep('local-imports', ['trip_0', 'hike_0', 'cascais'], {
       title: 'Spring', captions: [{ id: 'trip_0', text: 'So much light.' }], travel: [{ fromId: 'trip_0', toId: 'cascais', mode: 'bike' }],
     });
@@ -91,7 +91,16 @@ describe('a scrapbook from then', () => {
       captions: [{ id: lisbon, text: 'So much light.' }], travel: [{ fromId: lisbon, toId: cascais, mode: 'bike' }],
     };
     expect(book.current().draft).toMatchObject(spring);
-    expect(kept()).toBeNull();
+    await vi.waitFor(() => expect(kept()).toMatchObject({ title: 'Spring', entries: [{ id: lisbon }, { id: cascais }] }));
+    book.unmount();
+    // Their old numbers mean other places since.
+    for (const name of ['Lisbon', 'Lisboa']) {
+      const newer = importText('trip.kml', kml(place('Evora', -7.9), place(name, -9)));
+      book = open(newer);
+      expect(book.current().draft).toMatchObject({ memoryIds: [newer.items[1]!.id], captions: [{ text: 'So much light.' }] });
+      book.unmount();
+    }
+    book = open(trip);
     book.current().remove(cascais!);
     await vi.waitFor(() => expect(kept()).toMatchObject({ entries: [{ id: lisbon }], travel: [] }));
     book.current().undo!.run();

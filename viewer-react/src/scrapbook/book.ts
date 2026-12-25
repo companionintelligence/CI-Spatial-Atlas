@@ -22,11 +22,11 @@ export interface Entry {
   id: string;
   caption?: string;
   /**
-   * For something from an opened file: its loose name, and what it was when somebody last changed the scrapbook.
-   * `guessed` is set when it comes from the draft that version 0.3.4 and earlier had for all map files. The name is
-   * the id from then, which several files can have.
+   * For something from an opened file: its loose name, and what it was when it was last on the map.
+   * `twin` is set when something else in the file could be taken for it (`marksIn`). `guessed` is the id that it had
+   * in the draft that version 0.3.4 and earlier kept for all map files. Several files can have it.
    */
-  from?: Look & { name: string; guessed?: boolean };
+  from?: Look & { name: string; twin?: boolean; guessed?: string };
 }
 
 /** What somebody collected, as this device keeps it. Travel is between the ids of entries. */
@@ -96,7 +96,7 @@ function readEntry(value: unknown): Entry[] {
     caption: text(caption).trim() || undefined,
     from: typeof from?.name === 'string' ? {
       name: from.name, title: text(from.title) || undefined, lat: number(from.lat), lon: number(from.lon), ms: number(from.ms),
-      guessed: from.guessed === true || undefined,
+      twin: from.twin === true || undefined, guessed: text(from.guessed) || undefined,
     } : undefined,
   }];
 }
@@ -159,6 +159,15 @@ function changed(was: Look, is: Look, counted: boolean, alone: boolean): boolean
   return metres! <= (date ? CORRECTED_METRES : 1) || (!!title && alone && (date || near !== false));
 }
 
+/**
+ * What tells a thing from all others in its file, also when somebody changed one thing about it: where it is, or its
+ * title, at its moment. Without a date a title says too little: a city has many cafes.
+ */
+const marksIn = (file: string, { title, lat, lon, ms }: Look): string[] => [
+  ...(lat == null || lon == null ? [] : [`${file}/\n${ms}\n${lat.toFixed(5)} ${lon.toFixed(5)}`]),
+  ...(title && ms !== undefined ? [`${file}/\n${ms}\n${title}`] : []),
+];
+
 /** What `make` made of the same thing before. */
 function remembered<K extends object, V>(make: (key: K) => V): (key: K) => V {
   const made = new WeakMap<K, V>();
@@ -175,12 +184,15 @@ const locate = remembered(({ memories, covered }: OnMap): ((id?: string) => OnMa
 });
 
 /** What the memories on a map look like, in lists: a large map takes long to go through for each entry. */
-const looksOn = remembered(({ memories }: OnMap) => {
+const looksOn = remembered(({ memories, names }: OnMap) => {
   const lists = new Map<string, { id: string; look: Look }[]>();
+  const files = new Set<string>();
   for (const memory of memories) {
     const look = lookOf(memory);
     const { title = '', ms = 'no date' } = look;
-    for (const key of [`${title}`, `${title}\n${ms}`]) {
+    const file = names.of.get(memory.id)?.file;
+    if (file !== undefined) files.add(file);
+    for (const key of [`${title}`, `${title}\n${ms}`, ...(file === undefined ? [] : marksIn(file, look))]) {
       const list = lists.get(key);
       if (list) list.push({ id: memory.id, look });
       else lists.set(key, [{ id: memory.id, look }]);
@@ -191,6 +203,10 @@ const looksOn = remembered(({ memories }: OnMap) => {
     called: (title = '') => of(title),
     /** All that can be alike. */
     near: ({ title = '', ms }: Look) => (ms !== undefined ? [...of(`${title}\n${ms}`), ...of(`${title}\nno date`)] : title ? of(title) : []),
+    /** What has each of its marks in that file. */
+    marked: (file: string, look: Look) => marksIn(file, look).map(of),
+    /** The file that it is from, if that is open. */
+    fileOf: ({ name }: NonNullable<Entry['from']>) => [...files].find((file) => name.startsWith(`${file}/`)),
   };
 });
 
@@ -209,24 +225,42 @@ export function placed({ entries }: Pick<Book, 'entries'>, map?: OnMap): Readonl
   if (!entries.length) return on;
 
   const at = locate(map);
+  const looks = looksOn(map);
   const { ids, of } = map.names;
-  const unsure: { id: string; from: NonNullable<Entry['from']>; there: OnMap['memories'][number] }[] = [];
+  const unsure: { id: string; from: NonNullable<Entry['from']>; there?: OnMap['memories'][number] }[] = [];
   for (const { id, from } of entries) {
     const here = at(ids.get(id) ?? id);
     if (here) on.set(id, here.id);
     if (here || !from) continue;
     const there = at(ids.get(from.name));
-    const same = there && alike(from, lookOf(there)) ? there : looksOn(map).near(from).find(({ look }) => alike(from, look));
+    const same = there && alike(from, lookOf(there)) ? there : looks.near(from).find(({ look }) => alike(from, look));
     if (same) on.set(id, same.id);
-    else if (there) unsure.push({ id, from, there });
+    else unsure.push({ id, from, there });
   }
-  const taken = new Set(on.values());
-  for (const { id, from, there } of unsure) {
-    const name = of.get(ids.get(from.name)!);
-    const alone = looksOn(map).called(from.title).length === 1;
-    if (!taken.has(there.id) && (from.guessed || changed(from, lookOf(there), !name || isCounted(name), alone))) on.set(id, there.id);
+  let taken = new Set(on.values());
+  const left = unsure.filter(({ id, from }) => {
+    const file = looks.fileOf(from);
+    const [one, ...others] = new Set(file === undefined || from.twin ? [] : looks.marked(file, from).flat().map((memory) => memory.id));
+    if (one === undefined || others.length || taken.has(one)) return true;
+    on.set(id, one);
+    return false;
+  });
+  taken = new Set(on.values());
+  for (const { id, from, there } of left) {
+    const name = of.get(ids.get(from.name) ?? '');
+    const alone = looks.called(from.title).length === 1;
+    const now = there && changed(from, lookOf(there), !name || isCounted(name), alone) ? there
+      // Another file can have what it is about under the same id.
+      : from.guessed && looks.fileOf(from) === undefined ? at(ids.get(from.guessed)) : undefined;
+    if (now && !taken.has(now.id)) on.set(id, now.id);
   }
   return on;
+}
+
+/** What to keep of something from an opened file, to find it again. */
+function lookIn(map: OnMap, { file, loose }: FileName, memory: OnMap['memories'][number]): NonNullable<Entry['from']> {
+  const look = lookOf(memory);
+  return { name: loose, ...look, twin: looksOn(map).marked(file, look).some((list) => list.some(({ id }) => id !== memory.id)) || undefined };
 }
 
 /** What to keep of a memory that has this id on the map. */
@@ -234,7 +268,7 @@ export function entryFor(id: string, map?: OnMap): Entry {
   const name = map?.names.of.get(id);
   if (!name) return { id };
   const memory = locate(map!)(id);
-  return { id: name.exact, from: { name: name.loose, ...(memory && lookOf(memory)) } };
+  return { id: name.exact, from: memory ? lookIn(map!, name, memory) : { name: name.loose } };
 }
 
 /** The entries that are this memory on the map. Two can be, such as a place and the scene that stands for it by now. */
@@ -281,7 +315,8 @@ export function withCaption(book: Book, id: string, caption: string | undefined,
 
 /**
  * The book with what its things are now, where a newer version of their file is open: the next one is compared with
- * this one. Only when somebody changes the book. Two windows with different files would otherwise go on writing.
+ * this one. Only when the map changes, or somebody changes the book. Two windows with different files would otherwise go
+ * on writing.
  */
 export function upToDate<Kept extends Pick<Book, 'entries'>>(book: Kept, map?: OnMap): Kept {
   if (!map) return book;
@@ -292,7 +327,7 @@ export function upToDate<Kept extends Pick<Book, 'entries'>>(book: Kept, map?: O
     const name = of.get(memory?.id ?? '');
     // A scene can stand for a place, and has a name of its own. So has the same place in another file.
     if (!name || !entry.from?.name.startsWith(`${name.file}/`) || map.covered.has(ids.get(entry.id) ?? '')) return entry;
-    const from = { name: name.loose, ...lookOf(memory!) };
+    const from = { ...lookIn(map, name, memory!), guessed: entry.from.guessed };
     return JSON.stringify(from) === JSON.stringify(entry.from) ? entry : { ...entry, from };
   });
   return entries.some((entry, i) => entry !== book.entries[i]) ? { ...book, entries } : book;
@@ -335,7 +370,7 @@ function oldDrafts(scope: string, map: OnMap): Older[] {
       idNow,
       entry: (id) => {
         const now = entryFor(idNow(id)!, map);
-        return now.from && inStory(id) === undefined ? { ...now, from: { ...now.from, name: id, guessed: true } } : now;
+        return now.from && inStory(id) === undefined ? { ...now, from: { ...now.from, guessed: id } } : now;
       },
       nameOf: (id) => `${from}/${id}`,
     };
