@@ -359,7 +359,7 @@ function oldDrafts(scope: string, map: OnMap): Older[] {
     // What the story or the Memory below the files has itself comes first: the draft is about that one.
     // A newer version of a story can be without it. Another story has something else under that id.
     const idNow = (id: string) => (under.has(id) ? named.get(id) ?? id
-      : inStory(id) ?? (from !== scope && stories.includes(from) && !isMade(id) ? undefined : then.get(id) ?? named.get(id) ?? id));
+      : inStory(id) ?? (from !== scope && stories.includes(from) && !isMade(id) ? undefined : then.get(id) ?? id));
     return {
       ids, title: text(kept.title), curated: kept.curated === true,
       words: new Map(readCaptions(kept.captions, ids).map((caption) => [caption.id, caption.text])),

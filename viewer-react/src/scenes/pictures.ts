@@ -54,7 +54,7 @@ export function deckOf(scenes: Scene[], before: Deck, map?: OnMap): Deck {
       } else if (!noted.has(id) && !map.names.under.has(id)) {
         // It keeps its id, which can be of something in a story that is not open.
         const entry = entryFor(map.names.ids.get(id) ?? '', map);
-        if (entry.from) entries.set(entry.id, { ...entry, from: { ...entry.from, guessed: entry.id === id ? undefined : id } });
+        if (entry.from) entries.set(entry.id, { ...entry, from: { ...entry.from, guessed: id } });
       }
     }
     return showing([scene], exact)[0]!;

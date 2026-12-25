@@ -107,15 +107,31 @@ it('of version 0.3.4 keeps the ids that it has, whatever is open when somebody c
     atlas.unmount();
   }
 
-  // So does one that somebody deletes and puts back.
-  const atlas = open(first);
+  // So does one that somebody deletes and puts back, beside a story that calls something else the same.
+  const exported = importText('exported.json', JSON.stringify({ ...sample, id: 'exported', items: [{ ...porto.items[0]!, id: 'photos_0' }] }));
+  let atlas = open(first, exported);
   await vi.waitFor(() => expect(atlas.current().count).toBe(3));
   atlas.current().remove('tram');
   await vi.waitFor(() => expect(atlas.current().count).toBe(2));
   atlas.current().putBack();
   await vi.waitFor(() => expect(atlas.shows(1)).toEqual(['Tram, 38']));
   expect(kept().scenes[1]).toEqual(JSON.parse(deck).scenes[1]);
+  atlas.unmount();
+  atlas = open(newer);
+  await vi.waitFor(() => expect(atlas.shows(1)).toEqual(['Tram, 38']));
+  atlas.unmount();
+  // And one whose picture is in a new scene as well.
+  atlas = open(first);
+  await vi.waitFor(() => expect(atlas.current().count).toBe(3));
+  atlas.current().create({ title: 'Again', itemIds: [atlas.idOf('Tram')] });
+  await vi.waitFor(() => expect(atlas.shows(3)).toEqual(['Tram, 38']));
+  atlas.unmount();
+  atlas = open(newer);
+  await vi.waitFor(() => expect([atlas.shows(1), atlas.shows(3)]).toEqual([['Tram, 38'], ['Tram, 38']]));
+  atlas.unmount();
   // What somebody chooses now is kept with its exact name.
+  atlas = open(first);
+  await vi.waitFor(() => expect(atlas.shows(1)).toEqual(['Tram, 38']));
   atlas.current().update('tram', { itemIds: [...atlas.current().scenes[1]!.itemIds!, atlas.idOf('Castle')] });
   await vi.waitFor(() => expect(atlas.shows(1)).toEqual(['Tram, 38', 'Castle, 38']));
   expect(kept().scenes[1].itemIds).toEqual(first.items.map(({ id }) => id));

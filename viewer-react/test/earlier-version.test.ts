@@ -157,9 +157,13 @@ describe('a scrapbook from then', () => {
     book.current().add(second!.items[1]!.id);
     await vi.waitFor(() => expect(kept().entries).toHaveLength(2));
     book.unmount();
-    book = open(first!);
-    expect(book.current().draft).toMatchObject(at(first!.items[0]!));
-    book.unmount();
+    // A story that they exported from a map with such a file has its places with the ids from then.
+    const exported = { ...first!.items[0]!, title: 'The old bench', id: '_walk_0' };
+    for (const [file, item] of [[told('exported', [exported], []), exported], [first!, first!.items[0]!]] as const) {
+      book = open(file);
+      expect(book.current().draft).toMatchObject(at(item));
+      book.unmount();
+    }
     // What they write there is about what they see there.
     book = open(second!);
     book.current().setCaption(second!.items[0]!.id, 'Fresh bread.');

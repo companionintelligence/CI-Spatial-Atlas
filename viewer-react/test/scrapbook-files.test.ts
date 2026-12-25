@@ -308,12 +308,11 @@ it('among places that all have one name, or none', async () => {
 it('also when a place changes a little in each version of its file', async () => {
   const first = file('trip.kml', undated('Lisbon', -9));
   await collect([first], ['Lisbon', 'So much light.']);
-  for (const [i, one] of [undated('Lisboa', -9), undated('Lisboa', -9.003), undated('Alfama', -9.003), undated('Alfama', -9.006)].entries()) {
-    const atlas = open([file('trip.kml', one)]);
+  for (const [title, lon] of [['Lisboa', -9], ['Lisboa', -9.003], ['Alfama', -9.003], ['Alfama', -9.006]] as const) {
+    const atlas = open([file('trip.kml', undated(title, lon))]);
     expect(atlas.current().draft.captions).toHaveLength(1);
-    // The next one is compared with what the place was when somebody last changed something here.
-    atlas.current().setTitle(`Version ${i}`);
-    await vi.waitFor(() => expect(saved().title).toBe(`Version ${i}`));
+    // The next one is compared with this one, although nobody changes anything here.
+    await vi.waitFor(() => expect(saved().entries).toMatchObject([{ from: { title, lon } }]));
     atlas.unmount();
   }
   // It has still the exact name that it had in the first one.
@@ -421,16 +420,31 @@ it('at a memory of their Companion Memory, for which the place in its file stand
   // "Import from Memory" brings places with the ids that they had when they were sent, also with version 0.3.4.
   const imported = { ...sample, id: 'companion-memory', items: trip.items.map((item, i) => ({ ...item, id: `trip_${i}` })) };
   const other = file('trip.kml', place('Porto', -8.6), place('Braga', -8.4, 4));
-  for (const before of [false, true]) {
+  const all = [[], [trip], [other], [trip, other]];
+  for (const [first, before] of [[[], false], ...all.map((files) => [files, true] as const)] as const) {
     stored.clear();
     if (before) stored.set('atlas.scrapbook.v1:memory', JSON.stringify({ memoryIds: ['trip_0'], captions: [{ id: 'trip_0', text: 'So much light.' }] }));
-    for (const files of [[], [trip], [other], [trip, other], []]) {
+    for (const files of [[...first], ...all, []]) {
       atlas = open(files, imported, 'memory');
       if (!before && !saved('memory')) atlas.current().setCaption(atlas.idOf('Lisbon'), 'So much light.');
       await vi.waitFor(() => expect(saved('memory').entries).toEqual([{ id: 'trip_0', caption: 'So much light.' }]));
       expect(atlas.lists()).toEqual(['Lisbon: So much light.']);
       atlas.unmount();
     }
+  }
+  // So is what somebody writes there while Atlas is back at that version.
+  stored.set('atlas.scrapbook.v1:memory', JSON.stringify({ memoryIds: ['trip_0'], captions: [{ id: 'trip_0', text: 'And wind.' }] }));
+  atlas = open([other], imported, 'memory');
+  await vi.waitFor(() => expect(saved('memory').entries).toEqual([{ id: 'trip_0', caption: 'And wind.' }]));
+  atlas.unmount();
+  stored.clear();
+  const tree: Item = { id: 'draw-marker-3f9a2c01', type: 'marker', title: 'Our tree', time: '2026-04-05T10:00:00Z', position: { lat: 38, lon: -9 } };
+  for (const [files, base] of [[[], { ...imported, items: [tree] }], [[told('copy', 41, [tree])], memory]] as [File[], Story][]) {
+    atlas = open(files, base, 'memory');
+    if (!files.length) atlas.current().setCaption(tree.id, 'We kissed here.');
+    await vi.waitFor(() => expect(saved('memory')?.entries).toHaveLength(1));
+    expect(atlas.lists()).toEqual(['Our tree: We kissed here.']);
+    atlas.unmount();
   }
   stored.clear();
 
@@ -477,9 +491,13 @@ it('on a story from a link, whatever is opened over it', async () => {
     await vi.waitFor(() => expect(saved('places').title).toBe(`${i}`));
     atlas.unmount();
   }
-  const later = open([trip], places({ ...harbor, id: 'beach', title: 'Beach' }), 'places');
-  expect(later.lists()).toEqual([]);
-  later.unmount();
+  // Then it is not about what another file calls the same.
+  const another = linked('another', { items: [{ ...harbor, title: 'Bakery', position: { lat: 40, lon: -9 } }] });
+  for (const files of [[trip], [another]]) {
+    const later = open(files, places({ ...harbor, id: 'beach', title: 'Beach' }), 'places');
+    expect(later.lists()).toEqual([]);
+    later.unmount();
+  }
   // It has changed since: no file that somebody could open has what is gone.
   stored.set('atlas.scrapbook.v1:short', JSON.stringify({ memoryIds: ['start', 'end'], captions: [{ id: 'start', text: 'Off we go.' }] }));
   const short = linked('short', { scenes: [{ id: 'end', title: 'The end' }] }).story!;
@@ -644,9 +662,11 @@ it('for a drawing or an uploaded photo, which have one id everywhere', async () 
   atlas.current().clear();
   await vi.waitFor(() => expect(atlas.current()).toMatchObject({ count: 2, away: rest }));
   atlas.unmount();
-  for (const files of [[copy, upload], [upload, told('Another copy', 38, [drawing]), trip]]) {
+  // They gave it another title and place before they exported it again.
+  const later: Item = { ...drawing, title: 'The old tree', position: { lat: 38.2, lon: -9 } };
+  for (const [tree, ...files] of [['Our tree', copy, upload], ['Our tree', upload, told('Another copy', 38, [drawing]), trip], ['The old tree', told('A later copy', 38, [later]), upload]] as [string, ...File[]][]) {
     const both = open(files);
-    expect(both.lists().sort()).toEqual(['IMG_1.jpg: Grandma.', 'Our tree: We kissed here.']);
+    expect(both.lists().sort()).toEqual(['IMG_1.jpg: Grandma.', `${tree}: We kissed here.`]);
     both.unmount();
   }
 });
