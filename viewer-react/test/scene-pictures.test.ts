@@ -1,9 +1,9 @@
 /** A scene that somebody made with something from an opened file (src/scenes/pictures.ts), when that file changes or another one is open too. */
-import type { Item, Story } from '@companion-atlas/story';
+import { withPictures, type Item, type Story } from '@companion-atlas/story';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { importText } from '../src/interop/importFile.js';
 import { resolveImportedStory } from '../src/interop/useImported.js';
-import { showable, useScenes, withPictures } from '../src/scenes/index.js';
+import { showable, useScenes } from '../src/scenes/index.js';
 import { use } from './mount.js';
 
 type File = ReturnType<typeof importText>;

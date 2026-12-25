@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Story } from '@companion-atlas/story';
-import { fetchMemoryStory, memoryOrigin, saveStoryToMemory, TooLargeForMemory } from '../src/memory/client.js';
+import { TooLargeForMemory, type Story } from '@companion-atlas/story';
+import { fetchMemoryStory, memoryOrigin, saveStoryToMemory } from '../src/memory/client.js';
 
 const PORT = 4611;
 const N = 250; // deliberately more than one server page

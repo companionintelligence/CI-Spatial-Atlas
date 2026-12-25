@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY, gatewayMediaPath, mediaItemsFromMemory, memoryToStory, readGeoJsonPoint,
-  createEventInputFromStory, loadStory, storyEntities, timelineBounds, writeMemoryEvent,
+  createEventInputFromStory, loadStory, storyEntities, timelineBounds, TooLargeForMemory, writeMemoryEvent,
 } from '../src/index.js';
 import atlas from './fixtures/atlas-story.json';
 
@@ -170,6 +170,16 @@ describe('createEventInputFromStory (write-back)', () => {
     expect(input.locationCoordinates).toEqual({ type: 'Point', coordinates: [-21.9426, 64.1466] });
     expect(input.metadata!.shareUrl).toBe('https://atlas/?story=x');
   });
+
+  it('is where the story begins, and not at a picture that a later scene shows', () => {
+    const scene = (id: string, lat: number) => ({ id, title: id, camera: { location: { lat, lon: 2 } } });
+    const placeOf = (...scenes: object[]) => createEventInputFromStory(loadStory({
+      schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes,
+      media: [{ id: 'pier', kind: 'image', uri: 'https://a.example/pier.jpg', location: { lat: 9, lon: 9 } }],
+    })).locationCoordinates!.coordinates;
+    expect(placeOf({ id: 'title', title: 'Our trip' }, scene('one', 1), scene('two', 3))).toEqual([2, 1]);
+    expect(placeOf()).toEqual([9, 9]);
+  });
 });
 
 describe('writeMemoryEvent', () => {
@@ -254,6 +264,71 @@ describe('writeMemoryEvent', () => {
       return query.includes('createEvent(') ? { createEvent: { id: 'ev1', metadata } } : { updateEvent: { id: 'ev1' } };
     }, input);
     expect(sent[1]!.metadata).toEqual({ ...sent[0]!.metadata as object, promote });
+  });
+
+  describe('keeps a picture that only Memory has', () => {
+    const url = 'data:image/jpeg;base64,/9j/AAAA';
+    const fog = { id: 'fog', type: 'photo', title: 'Fog', position: { lat: 1, lon: 2 }, media: { url } };
+    const pier = { id: 'pier', kind: 'image', uri: url, location: { lat: 1, lon: 2 } };
+    const journey = (things: object, shows: object = { itemIds: ['fog'], mediaIds: ['pier'] }) => loadStory({
+      schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [{ id: 'one', title: 'One', ...shows }], ...things,
+    });
+    const whole = journey({ items: [fog], media: [pier] });
+
+    /** What Atlas writes over an event that has `noted`. A request can have as many letters as Memory takes. */
+    async function written(noted: object, metadata: object, takes = Infinity) {
+      let last: Record<string, unknown> = {};
+      const answer = await writeMemoryEvent(async (query, variables) => {
+        if (JSON.stringify(variables).length > takes) throw new TooLargeForMemory('Too much');
+        if (query.includes('createEvent(')) return { createEvent: { id: 'ev1', metadata: noted } };
+        last = variables.input as Record<string, unknown>;
+        return { updateEvent: { id: 'ev1' } };
+      }, { ...input, metadata: metadata as Record<string, unknown> });
+      return { answer, ...last.metadata as { story?: unknown; item?: unknown; mediaItem?: unknown } };
+    }
+
+    it('and that a scene of the story still shows', async () => {
+      const { story, answer } = await written({ story: whole }, { story: journey({}) });
+      expect(story).toEqual(whole);
+      expect(answer).toEqual({ id: 'ev1', title: undefined });
+      // Nothing shows them any more.
+      expect((await written({ story: whole }, { story: journey({}, {}) })).story).toEqual(journey({}, {}));
+      // The story has a newer one.
+      const newer = journey({ items: [{ ...fog, title: 'The fog' }], media: [pier] });
+      expect((await written({ story: whole }, { story: newer })).story).toEqual(newer);
+    });
+
+    it('unless the story is too large with it, and says so then', async () => {
+      const bare = journey({});
+      const large = journey({ items: [{ ...fog, media: { url: url + 'A'.repeat(9000) } }] });
+      const { story, answer } = await written({ story: large }, { story: bare }, 9000);
+      expect(story).toEqual(bare);
+      expect(answer).toEqual({ id: 'ev1', title: undefined, withoutPhotos: true });
+      // The story itself is too large.
+      await expect(written({}, { story: large }, 9000)).rejects.toBeInstanceOf(TooLargeForMemory);
+      // Memory refuses it for another reason, and would refuse the rest too.
+      let sent = 0;
+      await expect(writeMemoryEvent(async (query) => {
+        if (query.includes('createEvent(')) return { createEvent: { id: 'ev1', metadata: { story: whole } } };
+        sent += 1;
+        throw new Error('Sign in first');
+      }, { ...input, metadata: { story: bare } })).rejects.toThrow('Sign in first');
+      expect(sent).toBe(1);
+    });
+
+    it('of a place that another file has without it', async () => {
+      const pin = { id: 'fog-1', type: 'marker', title: 'Fog', position: { lat: 1, lon: 2 } };
+      expect(await written({ item: fog, mediaItem: pier }, { item: pin })).toMatchObject({ item: fog, mediaItem: pier });
+      expect(await written({ item: pin }, { item: fog })).toMatchObject({ item: fog });
+      const other = { ...fog, media: { url: 'https://a.example/other.jpg' } };
+      expect(await written({ item: fog }, { item: other })).toMatchObject({ item: other });
+    });
+
+    it('and saves a story over one that cannot be read', async () => {
+      const story = journey({});
+      for (const damaged of ['earlier', 7, {}, { ...whole, items: null }, { ...whole, media: [null] }, { ...whole, scenes: 'none' }])
+        expect((await written({ story: damaged }, { story })).story).toEqual(story);
+    });
   });
 
   it('brings a deleted event back before it writes to it', async () => {

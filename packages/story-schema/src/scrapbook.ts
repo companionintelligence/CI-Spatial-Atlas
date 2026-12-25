@@ -33,6 +33,8 @@ export interface ScrapbookEntry {
 
 export interface ScrapbookOptions {
   id?: string;
+  /** Tells an entry from those of every other journey, where its id does not. */
+  nameOf?: (id: string) => string;
   title?: string;
   visibility?: Visibility;
   /** Set when a curator (not the user by hand) assembled the story. */
@@ -122,7 +124,7 @@ export function scrapbookId(sorted: readonly { id: string }[]): string {
 export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOptions = {}): Story {
   const sorted = [...entries].sort(inOrder);
   const visibility = opts.visibility ?? 'private';
-  const id = opts.id ?? scrapbookId(sorted);
+  const id = opts.id ?? scrapbookId(opts.nameOf ? sorted.map((entry) => ({ id: opts.nameOf!(entry.id) })) : sorted);
 
   const media: MediaItem[] = [];
   const mediaIds = new Map<ScrapbookEntry, string[]>();

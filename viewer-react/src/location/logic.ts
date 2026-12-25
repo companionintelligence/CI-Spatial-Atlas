@@ -71,6 +71,9 @@ export type NotifyStatus = 'off' | 'on' | 'approximate' | 'blocked' | 'unsupport
 
 const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
 
+/** How far somebody may have moved a pin to where it belongs. */
+export const CORRECTED_METRES = 1000;
+
 /** Great-circle distance between two points, in metres (haversine). */
 export function haversineMetres(a: LatLon, b: LatLon): number {
   const dLat = toRadians(b.lat - a.lat);

@@ -8,10 +8,10 @@
  * that stop a superseded run from writing over a newer one.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { storyEntities, type Story } from '@companion-atlas/story';
+import { storyEntities, type Item, type Story } from '@companion-atlas/story';
 import type { MemorySource } from '../memory/client.js';
 import type { MemoryImport, MemoryImportProgress } from '../memory/import.js';
-import type { MemoryExportProgress, MemoryExportResult } from '../memory/export.js';
+import { positionOf, type MemoryExportProgress, type MemoryExportResult } from '../memory/export.js';
 import type { ImportedFile } from './importFile.js';
 import {
   EMPTY_MEMORY_FILTER,
@@ -19,6 +19,7 @@ import {
   importFilteredMemory,
   type MemoryFilterDraft,
 } from './memoryTransfer.js';
+import { content } from './ownIds.js';
 
 export interface MemoryTransferState {
   /** True when there is a server to talk to at all. */
@@ -50,8 +51,11 @@ export interface UseMemoryTransferOptions {
   onImported?: (result: MemoryImport) => void;
   /** The opened files, which are part of the story that is exported. */
   files?: readonly ImportedFile[];
-  /** Called with the files that were open when an export began and that Memory now has as a whole. */
-  onFilesSaved?: (files: readonly ImportedFile[]) => void;
+  /**
+   * Called when an export has changed the Memory, with the files that were open when it began and that the Memory now
+   * has as a whole. The next export waits until it is done, to know what is there by then.
+   */
+  onExported?: (files: readonly ImportedFile[]) => void | Promise<void>;
   /** Link to store on the exported story event. */
   shareUrl?: () => string | undefined;
 }
@@ -79,8 +83,8 @@ export function useMemoryTransfer(
   onImported.current = opts.onImported;
   const files = useRef(opts.files);
   files.current = opts.files;
-  const onFilesSaved = useRef(opts.onFilesSaved);
-  onFilesSaved.current = opts.onFilesSaved;
+  const onExported = useRef(opts.onExported);
+  onExported.current = opts.onExported;
   const shareUrl = useRef(opts.shareUrl);
   shareUrl.current = opts.shareUrl;
 
@@ -149,8 +153,10 @@ export function useMemoryTransfer(
     const ctl = new AbortController();
     exportCtl.current = ctl;
     // A journey that plays has only its own stops. Of a story file only the places go along, not what its scenes tell.
-    const sent = new Set(storyEntities(story).map((item) => item.id));
-    const whole = (files.current ?? []).filter((file) => !file.story && file.items.every((item) => sent.has(item.id)));
+    // Lines and areas are in the map as a whole, which the next export replaces. A place that is in two files is in it once.
+    const told = (item: Item) => content({ ...item, id: undefined });
+    const sent = new Set(storyEntities(story).filter(positionOf).map(told));
+    const whole = (files.current ?? []).filter((file) => !file.story && file.items.every((item) => sent.has(told(item))));
     setExporting(true);
     setExportProgress(null);
     setLastExport(null);
@@ -162,10 +168,11 @@ export function useMemoryTransfer(
       places: lastImport?.places,
       shareUrl: shareUrl.current?.(),
       onProgress: (p) => { if (!ctl.signal.aborted) setExportProgress(p); },
-    }).then((result) => {
+    }).then(async (result) => {
       if (ctl.signal.aborted) return;
       setLastExport(result);
-      if (result.ok && !result.failed.length && !result.warnings.length) onFilesSaved.current?.(whole);
+      const complete = result.ok && !result.failed.length && !result.warnings.length;
+      if (result.ok || result.mediaEventIds.length) await onExported.current?.(complete ? whole : []);
     }).finally(() => {
       if (exportCtl.current === ctl) {
         exportCtl.current = null;

@@ -4,7 +4,7 @@ import { storedMemoryApiKey, storedMemoryToken } from '../src/memory/auth.js';
 import {
   credentialsForMemory, explicitStoryWins, isBundledSampleStory, takeUrlCredentials, useStory,
 } from '../src/story/useStory.js';
-import { mount } from './mount.js';
+import { mount, settle } from './mount.js';
 
 let href: string;
 
@@ -118,6 +118,31 @@ describe('a story without a single date', () => {
       expect([lon, now.story!.createdAt?.slice(0, 4)]).toEqual([lon, String(new Date().getUTCFullYear())]);
     }
   });
+});
+
+it('loads the story again when it is asked to, and keeps what is on the map when that fails', async () => {
+  const answers = [
+    async () => Response.json({ schema: 'companion.atlas/story@1', id: 'trip', title: 'Before', scenes: [] }),
+    async () => { throw new TypeError('Failed to fetch'); },
+    async () => Response.json({ schema: 'companion.atlas/story@1', id: 'trip', title: 'After', scenes: [] }),
+  ];
+  vi.stubGlobal('fetch', () => answers.shift()!());
+  open('https://atlas.example/?story=/trip.json');
+  let now!: ReturnType<typeof useStory>;
+  const seen = new Set<string>();
+  const { unmount } = mount(createElement(() => {
+    now = useStory();
+    seen.add(`${now.story?.title ?? 'nothing'}${now.loading ? ' (loading)' : ''}${now.error ? ` (${now.error})` : ''}`);
+    return null;
+  }));
+  await vi.waitFor(() => expect(now.loading).toBe(false));
+  await now.reload();
+  await settle();
+  expect(now.story!.title).toBe('Before');
+  await now.reload();
+  await settle();
+  unmount();
+  expect([...seen]).toEqual(['nothing (loading)', 'Before', 'After']);
 });
 
 describe('a Memory with more than Atlas loads at once', () => {

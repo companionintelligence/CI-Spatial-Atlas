@@ -49,8 +49,8 @@ export interface InteropPanelProps {
   onImported: (files: ImportedFile[]) => void;
   onRemoveFile: (file: ImportedFile) => void;
   onClearImported: () => void;
-  /** An export to their Memory took these files along. */
-  onFilesSaved?: (files: readonly ImportedFile[]) => void;
+  /** An export has changed their Memory, which now has these files as a whole. */
+  onExported?: (files: readonly ImportedFile[]) => void | Promise<void>;
   /** Fly the globe to everything that just arrived. */
   onFrameImported?: () => void;
   /** The connected CI-Server, or null. Null disables the two Memory sections
@@ -91,7 +91,7 @@ export interface InteropPanelProps {
 }
 
 export function InteropPanel({
-  open, onClose, story, files, kept = false, inJourney = false, onImported, onRemoveFile, onClearImported, onFilesSaved, onFrameImported,
+  open, onClose, story, files, kept = false, inJourney = false, onImported, onRemoveFile, onClearImported, onExported, onFrameImported,
   memory, onMemoryImported, onConnectMemory, onOpenStory, shareUrl, uploadPosition, onShare,
 }: InteropPanelProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -129,7 +129,7 @@ export function InteropPanel({
   // Above the `!open` early return: a closed panel must still be allowed to
   // hold a running import, or closing the drawer would cancel one mid-page.
   const transfer = useMemoryTransfer(memory?.historyScope ? null : memory,
-    { onImported: onMemoryImported, files, onFilesSaved, shareUrl });
+    { onImported: onMemoryImported, files, onExported, shareUrl });
 
   const take = useCallback(
     async (list: FileList | File[] | null) => {

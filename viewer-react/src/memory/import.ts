@@ -46,7 +46,8 @@ import {
   type Story,
 } from '@companion-atlas/story';
 import { exactTimes } from '../story/exactTimes.js';
-import { MAX_PAGE_SIZE, fetchPlaces, memoryGraphQL, memoryOrigin, type MemorySource } from './client.js';
+import { MAX_PAGE_SIZE, fetchPlaces, isSchemaGap, memoryGraphQL, memoryOrigin, type MemorySource } from './client.js';
+import { asCorrected, sourceIdOf } from './export.js';
 
 // ---------------------------------------------------------------------------
 // The query
@@ -78,6 +79,7 @@ const EVENT_FIELDS = `
             category
             durationMinutes
             sourceSystem
+            sourceId
             timeSource
             location { id name placeKind }`;
 
@@ -129,19 +131,6 @@ function searchQuery(withMetadata: boolean): string {
     }
   }
 `;
-}
-
-/** A GraphQL *validation* failure — the server does not have that field/arg —
- *  as opposed to a runtime error, which retrying with fewer fields won't fix. */
-const UNKNOWN_FIELD = /cannot query field|unknown field|unknown type|unknown argument|has no field|is not defined by type|did you mean/i;
-
-/**
- * True when an error says "this server's schema doesn't have that" — the one
- * class of failure worth answering by asking for less. Shared with the export
- * path, which probes for an optional Place mutation the same way.
- */
-export function isSchemaGap(e: unknown): boolean {
-  return UNKNOWN_FIELD.test(e instanceof Error ? e.message : String(e));
 }
 
 /**
@@ -295,6 +284,7 @@ interface EventNode {
   category?: string | null;
   durationMinutes?: number | null;
   sourceSystem?: string | null;
+  sourceId?: string | null;
   timeSource?: string | null;
   location?: MemoryPlaceRef | null;
   metadata?: unknown;
@@ -383,8 +373,7 @@ async function searchPhase(
       return { ...out, hasMetadata: true };
     } catch (e) {
       if (ctl.signal?.aborted) throw e;
-      const msg = e instanceof Error ? e.message : String(e);
-      if (!UNKNOWN_FIELD.test(msg)) throw e; // a real failure — don't mask it as a capability gap
+      if (!isSchemaGap(e)) throw e; // a real failure — don't mask it as a capability gap
       metadataCapability.set(key, false);
       warnings.push(
         'This Companion Memory does not give Atlas the metadata of its events, ' +
@@ -516,10 +505,13 @@ function enrichMedia(media: MediaItem[], byMemoryId: Map<string, EventNode>): Me
   });
 }
 
-/** The canonical `Item` that an `atlas-media` export parked in metadata. Throws where it is damaged. */
+/**
+ * The canonical `Item` that an `atlas-media` export parked in metadata, as somebody corrected it in their Memory
+ * since. Throws where it is damaged.
+ */
 function itemFromAtlasMedia(node: EventNode): Item | undefined {
-  const raw = readMetadata(node.metadata)?.item;
-  return raw ? Item.parse(raw) : undefined;
+  const { item, mediaItem } = readMetadata(node.metadata) ?? {};
+  return item ? asCorrected(Item.parse(item), node, mediaItem as MediaItem | undefined) : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -643,7 +635,7 @@ export async function importFromMemory(
   // ignores the filter, and `includeSavedStories: false` skips it entirely for
   // callers that only want the archive.
   const stories: Story[] = [];
-  const authored: Item[] = [];
+  const authored: { event: EventNode; item: Item }[] = [];
   /** What Atlas saved and this version of it cannot read. */
   const unread: string[] = [];
   if (opts.includeSavedStories !== false && result.hasMetadata) {
@@ -679,7 +671,7 @@ export async function importFromMemory(
         } else {
           try {
             const item = itemFromAtlasMedia(node);
-            if (item) authored.push(item);
+            if (item) authored.push({ event: node, item });
           } catch {
             // One bad thing must not keep all the others from arriving.
             unread.push(`“${node.title || node.id}”`);
@@ -721,7 +713,14 @@ export async function importFromMemory(
 
   const items = [...(base.items ?? [])];
   const seen = new Set(items.map((i) => i.id));
-  for (const item of authored) if (!seen.has(item.id)) { items.push(item); seen.add(item.id); }
+  for (const { event, item } of authored) {
+    // Two stories can have a `cafe-1`.
+    const thing = seen.has(item.id) ? { ...item, id: `mem:${event.id}` } : item;
+    seen.add(thing.id);
+    // Saving it again has to change this event, and not make another one.
+    const { sourceId } = event;
+    items.push(!sourceId || sourceIdOf(thing, base) === sourceId ? thing : { ...thing, source: { ...thing.source, sourceId } });
+  }
 
   const media = enrichMedia(base.media ?? [], byMemoryId);
   // Re-validate rather than trusting our own edits: this is the document every

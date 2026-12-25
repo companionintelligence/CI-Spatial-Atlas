@@ -12,6 +12,7 @@ import {
   type GeoPoint, type Item, type Story, type TimeSpec, type TravelFromPrevious,
 } from '@companion-atlas/story';
 import { looksAt, placeInView } from '../authoring/camera.js';
+import { isDrawingId } from '../authoring/store.js';
 import { OWN_MAP } from '../story/localStory.js';
 import { isInlinePhoto } from '../ui/safeUrl.js';
 
@@ -144,13 +145,17 @@ const locKey = (lat: number, lon: number) => `${lat.toFixed(3)},${lon.toFixed(3)
 /** One place, as far as a pin is concerned. */
 const SAME_PLACE_METRES = 100;
 
+/** Saved from a file, a story or an upload. Only what Atlas saved has a `sourceId` here. */
+const isSavedPlace = ({ source }: Item): boolean => source?.kind === 'ci-memory' && !!source.sourceId
+  && !isDrawingId(source.sourceId.split(/[:/]/).pop()!);
+
 /**
  * What belongs in the list although nobody knows when it was: a photo, and a place with a name or a text. The bare
- * points of a survey do not. What somebody drew here and what a Memory knows of have lists of their own.
+ * points of a survey do not. What somebody drew has a list of its own, also when it comes back from a Memory.
  */
 const listedWithoutDate = (item: Item): boolean => item.type === 'photo' || item.type === 'video' || (
   item.type === 'marker' && !!(item.title?.trim() || item.description?.trim())
-  && ['import', 'upload', undefined].includes(item.source?.kind));
+  && (['import', 'upload', undefined].includes(item.source?.kind) || isSavedPlace(item)));
 const isMedia = (u?: string) => !!u && (/^https?:\/\//i.test(u) || /^\/stories\/[a-z0-9_-]+\.jpg$/i.test(u));
 
 const isPhoto = (url?: string) => isMedia(url) || isInlinePhoto(url);

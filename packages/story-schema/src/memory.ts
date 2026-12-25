@@ -18,7 +18,7 @@
  */
 import { STORY_SCHEMA_ID, type GeoPoint, type Item, type MediaItem, type Story } from './schema.js';
 import { pointAt } from './mapFile.js';
-import { instantMs, loadStory, storyEntities, timelineBounds } from './normalize.js';
+import { instantMs, loadStory, storyEntities, timelineBounds, withPictures } from './normalize.js';
 
 /** Located media memories, paginated newest-first for CI-Server's stable
  *  keyset cursor. `$query` searches for words, and without them the server
@@ -441,8 +441,9 @@ export interface CreateEventInput {
 /** Build the idempotent `createEvent` input that saves a story as a memory. */
 export function createEventInputFromStory(story: Story, opts: { shareUrl?: string } = {}): CreateEventInput {
   const bounds = timelineBounds(story);
-  let anchor: GeoPoint | undefined;
-  for (const e of storyEntities(story)) {
+  // Where it begins, and not at a picture that one of its scenes shows.
+  let anchor: GeoPoint | undefined = story.scenes.find((scene) => scene.camera?.location)?.camera?.location;
+  for (const e of anchor ? [] : storyEntities(story)) {
     if ('position' in e && e.position) {
       anchor = e.position;
       break;
@@ -482,6 +483,27 @@ export function createEventInputFromStory(story: Story, opts: { shareUrl?: strin
 
 const NOT_CONFIRMED = 'Companion Memory did not confirm the save.';
 
+/** Companion Memory did not take a request because of its size. */
+export class TooLargeForMemory extends Error {}
+
+/**
+ * What Memory has of this and Atlas does not have at hand: the pictures that the scenes of a story show, while the
+ * file with them is not open, and the photo or the recording at a place that another file has as a plain pin.
+ */
+function onlyThere(noted: Record<string, unknown>, metadata: Record<string, unknown>): Record<string, unknown> | undefined {
+  const [was, is] = [noted.item, metadata.item] as ({ type?: string } | null | undefined)[];
+  if (is?.type === 'marker' && was?.type && was.type !== 'marker') return { item: was, mediaItem: noted.mediaItem };
+  if (!noted.story || !metadata.story) return undefined;
+  const story = metadata.story as Story;
+  try {
+    const whole = withPictures(story, loadStory(noted.story));
+    return whole === story ? undefined : { story: whole };
+  } catch {
+    // Something else has changed what is there, and nothing of it can be read.
+    return undefined;
+  }
+}
+
 /** The description that Atlas gave the event the last time. Up to 0.3.4 it did not note it. */
 function lastWords(noted: Record<string, unknown>): string {
   const { words, story, item, mediaItem } = noted as Record<string, { description?: string } | undefined> & { words?: string };
@@ -494,14 +516,16 @@ function lastWords(noted: Record<string, unknown>): string {
  * because an earlier version that stayed in place looks just like a save.
  *
  * A description that is no longer the one Atlas wrote is the person's own. It stays, as Memory itself
- * keeps a title, time and place that they corrected.
+ * keeps a title, time and place that they corrected. So do pictures that only Memory has, unless they
+ * make a story too large: then the answer says that it was saved `withoutPhotos`.
  *
- * @param send Sends one GraphQL operation and resolves with its `data`.
+ * @param send Sends one GraphQL operation and resolves with its `data`. Rejects with `TooLargeForMemory`
+ *   when Memory does not take that much at once.
  */
 export async function writeMemoryEvent(
   send: (query: string, variables: Record<string, unknown>) => Promise<unknown>,
   input: CreateEventInput,
-): Promise<{ id: string; title?: string }> {
+): Promise<{ id: string; title?: string; withoutPhotos?: boolean }> {
   const words = input.description ?? '';
   const metadata = { ...input.metadata, words };
   const answer = await send(CREATE_EVENT_MUTATION, { input: { ...input, metadata } }) as {
@@ -524,13 +548,20 @@ export async function writeMemoryEvent(
     ...(eventType && eventType !== input.eventType ? { eventType: input.eventType } : {}),
     metadata: { ...noted, ...metadata },
   };
-  const update = async () => {
-    const written = await send(UPDATE_EVENT_MUTATION, { input: event }) as { updateEvent?: { id?: string } | null } | null;
+  const kept = onlyThere(noted ?? {}, metadata);
+  let withoutPhotos = false;
+  const update = async (): Promise<boolean> => {
+    const whole = kept && !withoutPhotos ? { ...event, metadata: { ...event.metadata, ...kept } } : event;
+    const written = await send(UPDATE_EVENT_MUTATION, { input: whole }).catch((error: unknown) => {
+      if (whole === event || !(error instanceof TooLargeForMemory)) throw error;
+      withoutPhotos = true;
+      return send(UPDATE_EVENT_MUTATION, { input: event });
+    }) as { updateEvent?: { id?: string } | null } | null;
     return !!written?.updateEvent?.id;
   };
   if (!await update()) {
     await send(RESTORE_EVENT_MUTATION, { input: { id } });
     if (!await update()) throw new Error(NOT_CONFIRMED);
   }
-  return { id, title };
+  return withoutPhotos ? { id, title, withoutPhotos } : { id, title };
 }

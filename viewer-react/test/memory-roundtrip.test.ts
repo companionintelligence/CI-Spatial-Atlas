@@ -117,6 +117,10 @@ describe('export: the plan (pure, no network)', () => {
     expect(text).toMatch(/saved as links to where they are now, not copied, except pictures stored inside a story file/i);
     expect(text).toMatch(/at one place/i);
     expect(text).toMatch(/not complete on its own/i);
+    const pins = 'photos and recordings are pins on the map';
+    expect(text).toContain(pins);
+    // A note comes back with its words, as a pin or as what it is on this device.
+    expect(planExport({ ...sampleStory(), media: [] }).lossy.join(' ')).not.toContain(pins);
   });
 
   it('gives a note its words, and a title from its first line', () => {
@@ -326,8 +330,11 @@ describe('story → memory → story', () => {
     expect(shown.map(({ title, time, source }) => [title, time, source?.sourceId]).sort()).toEqual([
       ['Blue door', undefined, 'pacific-journey:draw-marker-1'], ['Meet here', undefined, 'drawing:draw-note-3f9a2c01'],
     ]);
-    // Imported, each is again what it was.
-    expect((await importFromMemory({ url: mem.url })).story.items).toEqual([note, old]);
+    // Imported, each is again what it was, whatever day Memory has for it.
+    second!.startTime = '2026-05-09T10:00:00.000Z';
+    expect((await importFromMemory({ url: mem.url })).story.items).toEqual([
+      note, { ...old, source: { kind: 'manual', sourceId: 'pacific-journey:draw-marker-1' } },
+    ]);
 
     // Up to 0.3.3 it was a memory of the day on which the story begins.
     first!.eventType = 'atlas-media';
@@ -347,6 +354,100 @@ describe('story → memory → story', () => {
       'companion-memory:blue-door', 'companion-memory:draw-note-1', 'drawing:draw-note-3f9a2c01',
       'scrapbook-2-abc:blue-door', 'scrapbook-2-abc:draw-note-1',
     ]);
+  });
+
+  it('imports two things that have one id, and changes the event of each when they are exported again', async () => {
+    mem = await startFakeMemory();
+    const cafe = (title: string, lat: number): Item => ({ id: 'cafe-1', type: 'marker', title, position: { lat, lon: 2 }, time: '2026-05-01T10:00:00Z' });
+    for (const [id, item] of [['porto', cafe('Majestic', 41)], ['faro', cafe('Ria', 37)]] as const)
+      await exportStoryToMemory({ url: mem.url }, { ...sampleStory(), id, media: [], scenes: [], items: [item] });
+    const { story } = await importFromMemory({ url: mem.url });
+    expect(story.items!.map(({ title }) => title)).toEqual(['Majestic', 'Ria']);
+    expect(new Set(story.items!.map(({ id }) => id)).size).toBe(2);
+    await exportStoryToMemory({ url: mem.url }, { ...story, items: story.items!.map((item) => ({ ...item, description: `At ${item.title}.` })) });
+    expect(mem.events.filter((row) => row.eventType === 'atlas-media').map(({ sourceId, description }) => [sourceId, description]))
+      .toEqual([['porto:cafe-1', 'At Majestic.'], ['faro:cafe-1', 'At Ria.']]);
+  });
+
+  it('imports what Atlas saved as somebody corrected it in Memory since', async () => {
+    mem = await startFakeMemory();
+    const pier: Item = {
+      id: 'pier', type: 'photo', title: 'Pier', description: 'Fog.', time: { at: '2026-05-01T10:00:00Z' },
+      position: { lat: 37.8, lon: -122.4, height: 30 }, media: { url: 'https://a.example/pier.jpg' },
+    };
+    const stay: Item = { id: 'stay', type: 'marker', title: 'Hotel', position: { lat: 37, lon: -122 }, time: { start: '2026-05-01T10:00:00Z', end: '2026-05-03T10:00:00Z' } };
+    const day: Item = { id: 'day', type: 'marker', title: 'Market', position: { lat: 36, lon: -122 }, time: '2026-05-04' };
+    const walk: Item = { id: 'walk', type: 'track', title: 'Walk', path: [
+      { lat: 37.8, lon: -122.4, time: '2026-05-01T12:00:00Z' }, { lat: 37.9, lon: -122.4, time: '2026-05-01T13:00:00Z' }] };
+    const note: Item = { id: 'draw-note-3f9a2c01', type: 'note', text: 'Meet here', position: { lat: 1, lon: 2 }, source: { kind: 'manual' } };
+    await exportStoryToMemory({ url: mem.url }, { ...sampleStory(), items: [pier, stay, day, walk, note] });
+    const imported = async () => Object.fromEntries((await importFromMemory({ url: mem.url })).story.items!.map((item) => {
+      const { source, ...rest } = item;
+      expect(source?.sourceId ?? `drawing:${item.id}`).toBe(mem.events.find((row) => row.sourceId!.endsWith(item.id))!.sourceId);
+      return [item.id, rest];
+    }));
+    const { source: _, ...bare } = note;
+    const sent = { pier, stay, day, walk, [note.id]: bare };
+    expect(await imported()).toMatchObject(sent);
+
+    const moved = { startTime: '2026-05-01T12:30:00.000Z', locationCoordinates: { type: 'Point' as const, coordinates: [-122.39, 37.81] as [number, number] } };
+    const [position, at] = [{ lat: 37.81, lon: -122.39 }, moved.startTime];
+    const change = (id: string, to: object) => Object.assign(mem.events.find((row) => row.sourceId!.endsWith(id))!, to);
+    change('photo-1', { title: 'The old pier', description: 'No fog.' });
+    change(':pier', { title: 'The old pier', description: 'No fog.', ...moved });
+    change('stay', { ...moved, endTime: '2026-05-06T10:00:00.000Z' });
+    change('day', moved);
+    change('walk', { title: 'The long walk', ...moved });
+    change(note.id, { description: 'Meet there', ...moved });
+    const now = await imported();
+    expect(now).toMatchObject({
+      'photo-1': { title: 'The old pier', description: 'No fog.', media: { url: 'https://cdn.example/1.jpg' } },
+      pier: { ...pier, title: 'The old pier', description: 'No fog.', position, time: { at } },
+      stay: { ...stay, position, time: { start: at, end: '2026-05-06T10:00:00.000Z' } },
+      day: { ...day, position, time: { at } },
+      // Its path has the places and the times. And Memory needs a day for everything, so a note without one has none here.
+      walk: { ...walk, title: 'The long walk' },
+      [note.id]: { ...bare, title: 'Meet here', text: 'Meet there', position },
+    });
+    // That spot can be at another height.
+    expect((now.pier as { position: object }).position).not.toHaveProperty('height');
+    expect(now[note.id]).not.toHaveProperty('time');
+  });
+
+  it('imports the words that something got in Memory, also where it had none, or only one line', async () => {
+    mem = await startFakeMemory();
+    const [position, time] = [{ lat: 1, lon: 2 }, '2026-05-01T10:00:00Z'];
+    const [line, lines] = ['Meet here', 'Dinner\nWe waited an hour.'].map((text, i): Item => ({ id: `n${i}`, type: 'note', text, position, time }));
+    const pin: Item = { id: 'pin', type: 'marker', position, time };
+    const imported = async (item: Item, to: object) => {
+      mem.events = [];
+      await exportStoryToMemory({ url: mem.url }, { ...sampleStory(), media: [], items: [item] });
+      Object.assign(mem.events[0]!, to);
+      const { id: _id, type: _type, position: _at, time: _time, source: _from, ...words } = (await importFromMemory({ url: mem.url })).story.items![0]!;
+      return words;
+    };
+    expect(await imported(pin, { title: 'Blue door' })).toEqual({ title: 'Blue door' });
+    expect(await imported(pin, { description: 'With Anna.' })).toEqual({ description: 'With Anna.' });
+    expect(await imported(line!, { title: 'Meet there' })).toEqual({ text: 'Meet there' });
+    expect(await imported(line!, { description: 'With Anna.' })).toEqual({ title: 'Meet here', text: 'With Anna.' });
+    expect(await imported(lines!, { description: 'Dinner\nWe waited two hours.' })).toEqual({ text: 'Dinner\nWe waited two hours.' });
+    expect(await imported(lines!, { title: 'Lunch' })).toEqual({ title: 'Lunch', text: 'Dinner\nWe waited an hour.' });
+    // Up to version 0.3.4 a note went there without its words.
+    expect(await imported(line!, { title: undefined })).toEqual({ text: 'Meet here' });
+  });
+
+  it('goes on with the rest of a large map when that is exported again', async () => {
+    mem = await startFakeMemory();
+    const items = Array.from({ length: 8 }, (_, i): Item => ({ id: `p${i}`, type: 'marker', title: `Place ${i}`, position: { lat: i, lon: 2 }, time: '2026-05-01T10:00:00Z' }));
+    const save = async (now: Item[]) => (await exportStoryToMemory({ url: mem.url }, { ...sampleStory(), id: 'large', media: [], scenes: [], items: now }, { maxWrites: 6 })).warnings;
+    const there = () => mem.events.filter((row) => row.eventType === 'atlas-media').map(({ title }) => title);
+    expect(await save(items)).toEqual(['Atlas saves 5 items at a time. Export again for the other 3.']);
+    expect(there()).toHaveLength(5);
+    expect(await save(items)).toEqual([]);
+    expect(there()).toHaveLength(8);
+    // What has changed since comes first.
+    expect(await save(items.map((item, i) => (i === 7 ? { ...item, title: 'The last place' } : item)))).toEqual([]);
+    expect(there()).toContain('The last place');
   });
 
   it('saves a journey with the photos that are stored in it, and beside them when all are too large at once', async () => {

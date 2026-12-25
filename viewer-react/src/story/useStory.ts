@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { historyDraftScope } from '../auth/historyGrant.js';
 import { applyPhotoClocks, changePhotoClocks, readPhotoChoices, savePhotoChoices, type PhotoClock } from '../model/photoClock.js';
 import { loadStory, timelineBounds, type Story } from '@companion-atlas/story';
@@ -146,6 +146,8 @@ export function useStory(): {
   historyGrantActive: boolean;
   /** The Companion Hub's discovery, when the build names a Hub. Null otherwise. */
   companion: CompanionState | null;
+  /** Loads the story again. What is on the map stays until then, and also when that fails. Resolves in either case. */
+  reload: () => Promise<void>;
 } {
   const [story, setStory] = useState<Story | null>(null);
   const [partial, setPartial] = useState<PartialMemory | null>(null);
@@ -157,6 +159,12 @@ export function useStory(): {
   const [resolved, setResolved] = useState<{ source: StorySource; memory: MemorySource } | null>(null);
   const [companion, setCompanion] = useState<CompanionState | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const waiting = useRef<(() => void)[]>([]);
+  const reload = useCallback(() => new Promise<void>((done) => {
+    waiting.current.push(done);
+    setAttempt((n) => n + 1);
+  }), []);
+  const shown = useRef(false);
   useState(takeUrlCredentials); // Before anything below reads the address.
 
   const params = new URLSearchParams(window.location.search);
@@ -224,13 +232,19 @@ export function useStory(): {
         if (cancelled) return;
         setError(null);
         setLoading(true);
-        setAttempt((n) => n + 1);
+        void reload();
       })();
       return () => { cancelled = true; };
     }
     (async () => {
       let cut: PartialMemory | null = null;
       const onPartial = (found: PartialMemory) => { cut = found; };
+      const show = (found: Story) => {
+        if (cancelled) return;
+        shown.current = true;
+        setStory(found);
+        setPartial(cut);
+      };
       try {
         // A Portal sign-in that just came back is finished first, so its token is in
         // place before the Memory request is made.
@@ -245,11 +259,7 @@ export function useStory(): {
           const scoped = { ...approved, ...memoryScopeFromSearch(window.location.search) };
           if (!cancelled) setResolved({ source: 'memory', memory: scoped });
           keepMediaFresh(approved);
-          const history = await fetchMemoryStory(scoped, { onPartial });
-          if (!cancelled) {
-            setStory(history);
-            setPartial(cut);
-          }
+          show(await fetchMemoryStory(scoped, { onPartial }));
           return;
         }
         // Nothing configured: ask the Companion Hub where the Memory server is. Only when
@@ -294,14 +304,14 @@ export function useStory(): {
           // off as the user's own memories.
           if (!cancelled) setIsSample(isBundledSampleStory(explicit, window.location.origin));
         }
-        if (!cancelled) {
-          setStory(s);
-          setPartial(cut);
-        }
+        show(s);
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled && !shown.current) setError(e instanceof Error ? e.message : String(e));
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          for (const done of waiting.current.splice(0)) done();
+        }
       }
     })();
     return () => { cancelled = true; };
@@ -330,5 +340,6 @@ export function useStory(): {
     partial,
     historyGrantActive: useHistoryGrant,
     companion,
+    reload,
   };
 }

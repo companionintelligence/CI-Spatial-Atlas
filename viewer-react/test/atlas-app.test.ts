@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { loadStory } from '@companion-atlas/story';
 import { createElement, useEffect, useLayoutEffect, useState } from 'react';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { markerEvent, startFakeMemory, type FakeMemoryServer } from './memory-server.js';
 import { all, click, mount, settle, words } from './mount.js';
 import { standInGlobe } from './standInGlobe.js';
 
@@ -142,6 +143,7 @@ const storage = {
 const page = new EventTarget();
 const at = (url: string) => vi.stubGlobal('location', new URL(url, 'https://localhost/'));
 const STORY = readFileSync(new URL('../public/stories/world-postcards.json', import.meta.url), 'utf8');
+const online = globalThis.fetch;
 for (const [name, value] of Object.entries({
   window: globalThis, self: globalThis, location: new URL('https://localhost/'), localStorage: storage, sessionStorage: storage,
   history: { replaceState: (_: unknown, __: string, url: string) => at(url), state: null }, innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1,
@@ -152,7 +154,8 @@ for (const [name, value] of Object.entries({
   document: Object.assign(new EventTarget(), element(), {
     visibilityState: 'visible', body: element(), head: element(), documentElement: element(), createElement: element,
   }),
-  fetch: async (what: unknown) => {
+  fetch: async (what: unknown, init?: RequestInit) => {
+    if (String(what).startsWith('http://127.0.0.1:')) return online(String(what), init);
     if (String(what).includes('world-postcards.json')) return new Response(STORY);
     if (String(what).includes('porto.json')) return new Response(LINKED);
     if (String(what).includes('my-map.json')) return new Response(LINKED.replace('"porto"', '"local-imports"'));
@@ -1295,3 +1298,158 @@ it('goes to the only stop of a journey, and to one that it passes, once the proj
     app.unmount();
   }
 }, 120_000);
+
+/** A story whose scenes are called as in every other one that Atlas composed. */
+const composed = (title: string, lat: number, year: number) => JSON.stringify({
+  schema: 'companion.atlas/story@1', id: title.toLowerCase(), title, scenes: ['morning', 'evening'].map((part, i) => ({
+    id: `scene_auto_${i}`, title: `${title}, ${part}`, narrative: `Our ${part} in ${title}.`, time: `${year}-05-0${i + 1}T10:00:00Z`,
+    camera: { location: { lat, lon: -8 - i }, range: 4000 },
+  })),
+});
+
+/** Atlas over a Memory with one visit, on `days` days: with a new page for each. */
+async function withMemory(...days: ((app: Awaited<ReturnType<typeof start>>, memory: FakeMemoryServer) => Promise<void>)[]) {
+  const memory = await startFakeMemory({ events: [markerEvent(1)] });
+  try {
+    for (const day of days) {
+      at(`/?memory=${encodeURIComponent(memory.url)}`);
+      const app = await start();
+      await day(app, memory);
+      app.unmount();
+    }
+  } finally { await memory.close(); }
+}
+const openPanel = async (app: Awaited<ReturnType<typeof start>>) => {
+  if (!app.says().includes(PANEL)) await app.press('Import & export');
+  await until(() => expect(app.says()).toContain(PANEL));
+};
+/** Until the map has loaded what the Memory has by then. */
+async function exportMap(app: Awaited<ReturnType<typeof start>>) {
+  await openPanel(app);
+  await app.press('Export to Memory');
+  await until(() => expect(app.says()).toMatch(/Export to Memory[^]*Saved to Companion Memory/));
+  await settle();
+}
+const saves = (memory: FakeMemoryServer, story: boolean) => memory.events.filter((row) => row.sourceSystem === 'companion-atlas' && (row.eventType === 'atlas-story') === story);
+const onTheMap = () => bar.model.memories.map(({ title }) => title).sort();
+
+it('exports one story after another that calls its stops the same, and changes nothing of the first', () => withMemory(async (app, memory) => {
+  drop('porto.json', composed('Porto', 41, 2025));
+  await until(() => expect(onTheMap()).toHaveLength(3));
+  await globeComes();
+  await app.press('Memories');
+  await app.pick('Porto, evening');
+  const [moment, went] = [bar.currentMs, globe.went.length];
+  const loads = memory.searches.length;
+  await exportMap(app);
+  expect(memory.searches.length).toBeGreaterThan(loads);
+  // What they look at stays: the card, the clock and the view.
+  expect(app.open()).toContain('inspector');
+  expect(bar.currentMs).toBe(moment);
+  expect(globe.went).toHaveLength(went);
+  expect(onTheMap()).toEqual(['Porto, evening', 'Porto, morning', 'Visit 1']);
+
+  await app.press('Remove porto.json');
+  // They are memories by now.
+  expect(onTheMap()).toEqual(['Porto, evening', 'Porto, morning', 'Visit 1']);
+  drop('faro.json', composed('Faro', 37, 2026));
+  await until(() => expect(onTheMap()).toHaveLength(5));
+  await exportMap(app);
+  expect(saves(memory, false).map(({ title }) => title)).toEqual(['Porto, morning', 'Porto, evening', 'Faro, morning', 'Faro, evening']);
+}), 120_000);
+
+it('keeps the map when the Memory does not answer after an export', () => withMemory(async (app, memory) => {
+  drop('porto.json', composed('Porto', 41, 2025));
+  await until(() => expect(onTheMap()).toHaveLength(3));
+  const { events } = memory;
+  // It is gone once it has the last event, which is the story itself.
+  memory.events = new Proxy(events, { get: (rows, name) => {
+    if (events.some((row) => row.eventType === 'atlas-story' && row.metadata?.words !== undefined)) memory.mode = 'unauth';
+    return Reflect.get(rows, name);
+  } });
+  await openPanel(app);
+  await app.press('Export to Memory');
+  await until(() => expect(memory.mode).toBe('unauth'));
+  await until(() => expect(app.says()).not.toContain('Saving…'));
+  await settle();
+  expect(app.says()).toContain(PANEL);
+  expect(onTheMap()).toHaveLength(3);
+}), 120_000);
+
+/** Collects both stops of a story, saves the journey, and leaves the scrapbook empty. */
+async function saveJourney(app: Awaited<ReturnType<typeof start>>, title: string) {
+  const stops = [`${title}, morning`, `${title}, evening`];
+  for (const stop of stops) {
+    await app.press('Memories');
+    await app.pick(stop);
+    await app.press('Save');
+  }
+  await app.press('Scrapbook');
+  await app.press('Save to Memory');
+  await until(() => expect(app.says()).toContain('Saved to Companion Memory'));
+  for (const stop of stops) await app.press(`Remove ${stop}`);
+}
+
+it('saves a journey from each of two stories that call their stops the same', () => withMemory(async (app, memory) => {
+  for (const [title, lat, year] of [['Porto', 41, 2025], ['Faro', 37, 2026]] as const) {
+    drop(`${title}.json`, composed(title, lat, year));
+    await until(() => expect(onTheMap()).toContain(`${title}, morning`));
+    await saveJourney(app, title);
+    await openPanel(app);
+    await app.press(`Remove ${title}.json`);
+  }
+  const words = saves(memory, true).map((row) => (row.metadata!.story as { scenes: { narrative: string }[] }).scenes.map(({ narrative }) => narrative));
+  expect(words).toEqual([['Our morning in Porto.', 'Our evening in Porto.'], ['Our morning in Faro.', 'Our evening in Faro.']]);
+}), 120_000);
+
+const FOG = (letters: number) => ({ id: 'fog', type: 'photo', title: 'Fog on the bridge', position: { lat: 37.8, lon: -122.5 },
+  time: { at: '2026-05-16T15:00:00Z' }, media: { url: `data:image/jpeg;base64,/9j/${'A'.repeat(letters)}` } });
+const album = (letters = 4000) => JSON.stringify({ schema: 'companion.atlas/story@1', id: 'walk', title: 'Walk', scenes: [], items: [FOG(letters)] });
+/** The journey that is saved there, with the letters of the pictures in it. */
+const journeys = (memory: FakeMemoryServer) => saves(memory, true).map((row) => {
+  const { scenes, items = [] } = row.metadata!.story as { scenes: { title: string }[]; items?: { media?: { url: string } }[] };
+  return [scenes.map(({ title }) => title), items.map(({ media }) => media?.url.length)];
+});
+/** A scene that they made over this Memory, with a photo from a file. */
+const madeScene = (memory: FakeMemoryServer) => kept.set(`atlas.scenes.v1:${memory.url}`,
+  JSON.stringify({ v: 1, adoptedFrom: null, scenes: [{ id: 'atlas-scene-1', title: 'The fog', itemIds: ['fog'] }] }));
+
+it('keeps the photo of a scene in a journey that is saved again: while it plays, and without the file', () => {
+  const save = async (app: Awaited<ReturnType<typeof start>>, memory: FakeMemoryServer) => {
+    await app.press('Scrapbook');
+    await app.press('Save to Memory');
+    await until(() => expect(app.says()).toContain('Saved to Companion Memory'));
+    expect(journeys(memory)).toEqual([[['Visit 1', 'The fog'], [4027]]]);
+  };
+  return withMemory(async (app, memory) => { madeScene(memory); await until(() => expect(onTheMap()).toEqual(['Visit 1'])); }, async (app, memory) => {
+    drop('walk.json', album());
+    await until(() => expect(onTheMap()).toHaveLength(2));
+    await app.press('Memories');
+    await app.pick('Visit 1');
+    await app.press('Save');
+    await save(app, memory);
+    const drawer = all(app.page, 'aside').find((node) => String(node.props.className).includes('sbdrawer'))!;
+    click(all(drawer, 'button').find((button) => button.props['aria-label'] === 'Play journey')!);
+    await settle();
+    await openPanel(app);
+    saves(memory, true)[0]!.metadata = {};
+    await exportMap(app);
+    expect(journeys(memory)).toEqual([[['Visit 1', 'The fog'], [4027]]]);
+  }, async (app, memory) => {
+    // It went there with the journey, and comes back without its picture.
+    await until(() => expect(onTheMap()).toEqual(['Fog on the bridge', 'Visit 1']));
+    await save(app, memory);
+  });
+}, 120_000);
+
+it('saves a journey without its photos when they are too large, and says so', () => withMemory(async (_, memory) => madeScene(memory), async (app, memory) => {
+  drop('walk.json', album(10.5 * 1024 * 1024));
+  await until(() => expect(onTheMap()).toHaveLength(2));
+  await app.press('Memories');
+  await app.pick('Visit 1');
+  await app.press('Save');
+  await app.press('Scrapbook');
+  await app.press('Save to Memory');
+  await until(() => expect(app.says()).toMatch(/without/));
+  expect(journeys(memory)).toEqual([[['Visit 1', 'The fog'], [undefined]]]);
+}), 120_000);

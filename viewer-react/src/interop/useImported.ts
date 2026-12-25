@@ -166,8 +166,11 @@ export function resolveImportedStory(
 
   /** What the files lie over, unless they are the map themselves. */
   const under = base && !usingLocalStory ? base : null;
-  const taken = under ? idsOf([...under.items ?? [], ...under.media ?? []], under.scenes) : idsOf();
-  let own = new Set([...taken.items.keys(), ...taken.scenes.keys()]);
+  const there = [...under?.items ?? [], ...under?.media ?? []];
+  let own = new Set([...there, ...under?.scenes ?? []].map(({ id }) => id));
+  // "Import from Memory" brings the stops of a story as pins, and another story can have a stop with the same id.
+  const stops = there.flatMap((thing) => thing.id.startsWith('stop-') ? { ...thing, id: thing.id.slice(5) } : []);
+  const taken = idsOf(there, [...stops, ...under?.scenes ?? []]);
 
   const maps = read.flatMap(({ story, fileName, items, key = '' }) => story ? [] : { fileName, key, items });
   const same = unchanged(maps);
@@ -197,8 +200,8 @@ export function resolveImportedStory(
   }
   return {
     baseStory: base && (over ? withImported(over.memory, over.things) : ownMap(base, parts, same)),
-    /** What the files brought, with the ids that `baseStory` has. */
-    importedItems: items,
+    /** What the files brought, with the ids that `baseStory` has. Over a Memory, `source` has those of their events there. */
+    importedItems: over?.things ?? items,
     /** What the things in the files go by, whatever else is open. */
     names,
     /** How many of the files are stories. */

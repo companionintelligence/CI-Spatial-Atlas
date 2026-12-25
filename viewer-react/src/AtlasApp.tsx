@@ -10,7 +10,7 @@ import { coversPlace, savedMap, serverMaps, rememberMap, type MapPack } from './
 import { BootScreen } from './ui/BootScreen.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
-import { buildScrapbookStory, curateJourney, instantMs, scrapbookId, storyEntities, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
+import { buildScrapbookStory, curateJourney, instantMs, scrapbookId, storyEntities, withPictures, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
 import { useStory } from './story/useStory.js';
 import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
@@ -92,7 +92,7 @@ import { readItems } from './authoring/persist.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
 import { adjacentMemory, awayFrom, canLocate, fingerprint, latestLocated, linkedMoment, readView, rememberView, resumeKey, setXRVisit, xrVisit } from './story/resume.js';
 import { cameraFromPose, placeInView, poseFromCamera } from './authoring/camera.js';
-import { showable, useScenes, withAuthoredScenes, withPictures } from './scenes/index.js';
+import { showable, useScenes, withAuthoredScenes } from './scenes/index.js';
 import { SceneList } from './scenes/SceneList.js';
 import { SceneEditor, CAPTURE_UNSETTLED } from './scenes/SceneEditor.js';
 import { AuthoringToolbar, mergeAuthoredItems } from './authoring/index.js';
@@ -100,6 +100,7 @@ import { importFiles } from './interop/importFile.js';
 import { ScrapbookDrawer, type SaveState } from './ui/ScrapbookDrawer.js';
 import { PeoplePanel, groupByPerson, type PersonGroup } from './ui/PeoplePanel.js';
 import { saveStoryToMemory } from './memory/client.js';
+import { withoutStoredPictures } from './memory/export.js';
 import { StoryLoadError } from './ui/StoryLoadError.js';
 import { locationAvailable, nearbyAlertsAvailable } from './location/platform.js';
 import { useDeviceLocation } from './location/useDeviceLocation.js';
@@ -172,7 +173,7 @@ function expectXRReturn(): void {
  * back into Companion Memory. See docs/REDESIGN.md.
  */
 export function AtlasApp() {
-  const { story: loadedStory, photoClocks, setPhotoClock, error, loading, source, isSample, memory, partial, historyGrantActive } = useStory();
+  const { story: loadedStory, photoClocks, setPhotoClock, error, loading, source, isSample, memory, partial, historyGrantActive, reload } = useStory();
   // Reading mode. One decision for the whole shell rather than a `&&` per
   // surface — the surface list is an exhaustive union, so adding a panel forces
   // a decision about whether an embed shows it. See embed/embedMode.ts.
@@ -1676,14 +1677,16 @@ export function AtlasApp() {
   const journeyBase = useCallback(
     (curated: boolean): Story => {
       const entries = journeySources.map(toEntry);
-      const opts = { title: sb.draft.title || undefined };
+      // Two opened files can use the same ids, and a newer version of one has others. The ids of their events stay.
+      const events = new Map(importedItems.map((item) => [item.id, item.source?.sourceId]));
+      const opts = { title: sb.draft.title || undefined, nameOf: (id: string) => events.get(id) ?? id };
       const base = curated ? curateJourney(entries, opts) : buildScrapbookStory(entries, opts);
       const withItems = draw.items.length ? mergeAuthoredItems(base, draw.items) : base;
       // Non-null: `withStoryLayers` (what this wraps) returns null only for a
       // null input, and `base`/`withItems` are never null here.
       return layerControl.toStory(withItems)!;
     },
-    [journeySources, sb.draft.title, draw.items, layerControl.toStory],
+    [journeySources, importedItems, sb.draft.title, draw.items, layerControl.toStory],
   );
 
   const draftStory = useCallback(
@@ -1757,7 +1760,8 @@ export function AtlasApp() {
     const saved = edits.current;
     setSaveState({ s: 'saving' });
     try {
-      const { id, withoutPhotos } = await saveStoryToMemory(memory, withPhotos(s), { shareUrl: safeShareUrl(), withoutPhotos: s });
+      const whole = withPhotos(s);
+      const { id, withoutPhotos } = await saveStoryToMemory(memory, whole, { shareUrl: safeShareUrl(), withoutPhotos: withoutStoredPictures(whole) });
       if (edits.current === saved) setSaveState({ s: 'done', id, withoutPhotos });
     } catch (e) {
       setSaveState({ s: 'error', msg: e instanceof Error ? e.message : String(e) });
@@ -2171,9 +2175,10 @@ export function AtlasApp() {
     // In a journey a scene of theirs is a stop with an id of its own.
     const stops = new Set(journey?.scenes.map((scene) => scene.id));
     const shown = journey && drawnStory ? withLocalScrapbookPhotos(drawnStory, journeyMedia.current) : drawnStory;
-    return withAuthoredScenes(shown, sceneControl.scenes.filter((scene) => !stops.has('sb-' + scene.id)),
+    const whole = withAuthoredScenes(shown, sceneControl.scenes.filter((scene) => !stops.has('sb-' + scene.id)),
       { adoptedFrom: sceneControl.adoptedFrom });
-  }, [drawnStory, journey, sceneControl.scenes, sceneControl.adoptedFrom]);
+    return journey && whole ? withPictures(whole, baseStory) : whole;
+  }, [drawnStory, journey, baseStory, sceneControl.scenes, sceneControl.adoptedFrom]);
   /** The addresses that the layer panel answers for. The layers of a file were given to it when the file was opened. */
   const claimedUrls = useMemo(() => imported.layers.length
     ? new Set([...layerControl.claimedUrls, ...imported.layers.flatMap((layer) => layer.uri ?? [])]) : layerControl.claimedUrls,
@@ -2746,7 +2751,7 @@ export function AtlasApp() {
         onImported={addFiles}
         onRemoveFile={files.removeFile}
         onClearImported={() => imported.files.forEach(files.removeFile)}
-        onFilesSaved={files.markSaved}
+        onExported={(saved) => { files.markSaved(saved); return reload(); }}
         onFrameImported={requestFrameImported}
         memory={memory}
         onMemoryImported={onMemoryImported}

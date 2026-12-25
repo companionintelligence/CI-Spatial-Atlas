@@ -60,8 +60,11 @@
 import {
   createEventInputFromStory,
   PLACE_EVENT,
+  pointAt,
+  readGeoJsonPoint,
   resolveInstant,
   storyEntities,
+  TooLargeForMemory,
   type CreateEventInput,
   type Item,
   type MediaItem,
@@ -70,9 +73,11 @@ import {
 } from '@companion-atlas/story';
 import { isUniqueId } from '../authoring/store.js';
 import type { FileNames } from '../interop/fileNames.js';
+import { safeIdPrefix } from '../interop/importFile.js';
+import { content } from '../interop/ownIds.js';
+import { CORRECTED_METRES, haversineMetres, type LatLon } from '../location/logic.js';
 import { fingerprint } from '../story/resume.js';
-import { memoryGraphQL, TooLargeForMemory, writeEvent, type MemorySource } from './client.js';
-import { isSchemaGap } from './import.js';
+import { isSchemaGap, memoryGraphQL, writeEvent, type MemorySource } from './client.js';
 
 // ---------------------------------------------------------------------------
 // Public shapes
@@ -163,17 +168,17 @@ function isFromMemory(item: Item, media?: MediaItem): boolean {
 }
 
 /** What tells its event from the others. A drawing has one, however many stories show it. */
-function sourceIdOf(item: Item, story: Story): string {
+export function sourceIdOf(item: Item, story: Story): string {
   if (item.source?.kind === 'manual' && isUniqueId(item.id)) return `drawing:${item.id}`;
   return item.source?.sourceId ?? `${story.id}:${item.id}`;
 }
 
-function positionOf(item: Item): { lat: number; lon: number } | undefined {
-  if ('position' in item && item.position) return item.position;
+/** Where its event is. 181 degrees east in a file is 179 west in a Memory. A line or an area has none. */
+export function positionOf(item: Item): { lat: number; lon: number } | undefined {
   // A track has no single position; anchor it at its first sample and let the
   // full path ride in metadata (lossy point 3).
-  if (item.type === 'track' && item.path[0]) return { lat: item.path[0].lat, lon: item.path[0].lon };
-  return undefined;
+  const at = 'position' in item ? item.position : item.type === 'track' ? item.path[0] : undefined;
+  return at && pointAt(at.lat, at.lon);
 }
 
 function timeOf(item: Item): string | undefined {
@@ -193,9 +198,10 @@ function momentOf(time: string | undefined, lon: number): string | undefined {
 const momentAt = (item: Item): string | undefined => momentOf(timeOf(item), positionOf(item)?.lon ?? 0);
 const nameIn = (item: Item): string => wordsOf(item).title ?? item.placeName ?? '';
 
+const isNear = (a: LatLon, b: LatLon): boolean => Math.abs(a.lat - b.lat) <= 1e-6 && Math.abs(a.lon - b.lon) <= 1e-6;
 function sameSpot(a: Item, b: Item): boolean {
   const [here, there] = [positionOf(a), positionOf(b)];
-  return !!here && !!there && Math.abs(here.lat - there.lat) <= 1e-6 && Math.abs(here.lon - there.lon) <= 1e-6;
+  return !!here && !!there && isNear(here, there);
 }
 
 /** What an event looks like, as Memory gives it back. */
@@ -203,6 +209,12 @@ function lookOf(item: Item): string {
   const { lat, lon } = positionOf(item)!;
   return JSON.stringify([nameIn(item), lat.toFixed(6), lon.toFixed(6)]);
 }
+
+const pictureIn = (item: Item): string | undefined => ('media' in item ? item.media.url : undefined);
+
+/** What else there is to it. Memory gives an event back without its picture or its recording: only "Import from Memory" brings those. */
+const detailsOf = (item: Item): string =>
+  content([wordsOf(item).description?.trim() || undefined, pictureIn(item), item.type === 'track' && [item.path.length, item.path.at(-1)]]);
 
 /**
  * Whether version 0.3.4 or earlier sent `time` for a place, and Memory made `event` of it. It sent the text as it
@@ -214,10 +226,46 @@ function sentEarlier(time: string | undefined, event: string | undefined): boole
   return !Number.isFinite(sent) || Math.abs(sent - Date.parse(event ?? '')) <= 14 * 3_600_000;
 }
 
+/**
+ * What Atlas saved as `item`, with the title, text, date and place that somebody has given its event in their Memory
+ * since. A place without a date stays without one: Memory has the day on which it was saved.
+ *
+ * @param media The photo of a story that `item` was made of.
+ */
+export function asCorrected(
+  item: Item, event: { title?: string | null; description?: string | null; startTime?: string | null; endTime?: string | null; locationCoordinates?: unknown },
+  media?: MediaItem,
+): Item {
+  const sent = wordsOf(item, media);
+  const [title, text] = [event.title?.trim() || sent.title?.trim(), event.description?.trim() || sent.description?.trim()];
+  const changed = { ...item };
+  if (title !== sent.title?.trim() || text !== sent.description?.trim()) {
+    // The first line of a note is its title, unless it has another one.
+    Object.assign(changed, item.type === 'note'
+      ? { title: text && title !== firstLine(text) ? title : undefined, text: text ?? title } : { title, description: text });
+  }
+  // The path of a recording has its places and dates.
+  if (!('position' in changed) || !changed.position) return changed;
+
+  const [spot, time] = [readGeoJsonPoint(event.locationCoordinates), timeOf(item)];
+  const moment = momentAt(item);
+  if (spot && !isNear(spot, positionOf(item)!)) changed.position = spot;
+  // Up to version 0.3.4, a time without a zone went there as it was.
+  const isExact = /(?:Z|[+-]\d\d:?\d\d)$/i.test(time ?? '');
+  if (moment && event.startTime && Date.parse(event.startTime) !== Date.parse(moment) && (isExact || !sentEarlier(time, event.startTime))) {
+    const end = typeof item.time === 'object' && (item.time.end ?? item.time.stop) && event.endTime;
+    changed.time = end ? { start: event.startTime, end } : { at: event.startTime };
+  }
+  return changed;
+}
+
 /** At most one change apart: the same thing in another version of its story, and not one that has the same id in another story. */
 function isVersion(a: Item, b: Item): boolean {
-  const same = [nameIn(a) === nameIn(b), sameSpot(a, b), momentAt(a) === momentAt(b)].filter(Boolean).length;
-  return same > 1 && (nameIn(a) !== '' || momentAt(a) !== undefined);
+  const [moment, spot] = [momentAt(a), sameSpot(a, b)];
+  const same = [nameIn(a) === nameIn(b), spot, moment === momentAt(b)].filter(Boolean).length;
+  // Without a date there is less to tell them apart by, and many places have a hotel.
+  return same > 1 && (moment !== undefined || nameIn(a) !== ''
+    && (spot || haversineMetres(positionOf(a)!, positionOf(b)!) <= CORRECTED_METRES));
 }
 
 /**
@@ -225,8 +273,9 @@ function isVersion(a: Item, b: Item): boolean {
  * these things before. They look the same: an event that somebody moved or gave another date stays, beside its thing.
  *
  * Each thing comes back with the id of its event in the Memory, so that saving it again changes that one. The place
- * of a map file goes by what it is. Its id here changes with every change of the file, and its number there can mean
- * the place beside it by then.
+ * of a map file goes by what it is, and by the name of the file. Its id here changes with every change of the file,
+ * and its number there can mean the place beside it by then. Another file can have the same place with another text,
+ * picture or recording, or with none. That one gets an event of its own, and never changes what is there.
  *
  * `events` has the ids of the things by those of the events that are left out for them.
  */
@@ -236,18 +285,26 @@ export function overMemory(
   const events = new Map<string, string>();
   // Another story has no events.
   if (memory.id !== 'companion-memory' || !things.length) return { memory, things, events };
-  const placed = things.flatMap((item) => (positionOf(item) ? { item, look: lookOf(item), moment: momentAt(item) } : []));
+  /** Until version 0.3.4, `before` was the id of something in a story. That of a place in a map file began with `numbered`. */
+  const idsOf = (item: Item, look: string, moment?: string): { now: string; before?: string; numbered?: string } => {
+    const { loose, inStory, file = '' } = names.of.get(item.id) ?? {};
+    if (isUniqueId(item.id)) return { now: sourceIdOf(item, memory) };
+    if (loose && inStory !== undefined) return { now: loose, before: `${memory.id}:${inStory}` };
+    return {
+      now: `place:${fingerprint(content([look, moment, pictureIn(item)]))}.${fingerprint(file)}`,
+      numbered: `${memory.id}:${safeIdPrefix(file)}_`,
+    };
+  };
+  const placed = things.flatMap((item) => {
+    if (!positionOf(item)) return [];
+    const [look, moment] = [lookOf(item), momentAt(item)];
+    return { item, look, moment, details: detailsOf(item), ...idsOf(item, look, moment) };
+  });
+  type Thing = typeof placed[number];
   // "Import from Memory" brings things as they were sent, and not as events.
   const sent = (memory.items ?? []).filter((event) => positionOf(event) && (event.source?.kind !== 'ci-memory' || event.source.sourceId));
 
-  type Thing = typeof placed[number];
-  const idsOf = ({ item, look, moment }: Thing): { now: string; before?: string } => {
-    const { loose, inStory } = names.of.get(item.id) ?? {};
-    if (isUniqueId(item.id)) return { now: sourceIdOf(item, memory) };
-    if (loose && inStory !== undefined) return { now: loose, before: `${memory.id}:${inStory}` };
-    return { now: `place:${fingerprint(JSON.stringify([look, moment, 'media' in item && item.media.url]))}` };
-  };
-  const byId = new Map(placed.flatMap((thing) => Object.values(idsOf(thing)).map((id) => [id, thing] as const)).reverse());
+  const byId = new Map(placed.flatMap((thing) => [thing.now, thing.before ?? thing.now].map((id) => [id, thing] as const)).reverse());
   const byLook = new Map<string, Thing[]>();
   for (const thing of placed) byLook.set(thing.look, [...byLook.get(thing.look) ?? [], thing]);
 
@@ -259,25 +316,44 @@ export function overMemory(
     if (!saved.has(thing)) saved.set(thing, sourceIdOf(event, memory));
     return true;
   };
-  const others = sent.filter((event) => {
-    const moment = momentAt(event);
+  const isEarly = (id: string): boolean => id.startsWith(`${memory.id}:`);
+  const isAlike = (event: Item, thing: Thing): boolean => thing.details === detailsOf(event);
+  /** Made of a thing in the same file, or in another version of it. */
+  const isFrom = (event: Item, { item, now, before, numbered }: Thing): boolean => {
+    const id = sourceIdOf(event, memory);
+    if (id === now || id === before || id.replace(/-\d+$/, '') === now) return true;
+    return !!numbered && isEarly(id) && (id.startsWith(numbered) || names.then.get(id.slice(memory.id.length + 1)) === item.id);
+  };
+  /** What the event can be of, going by its name, spot and date. */
+  const sameAs = (event: Item): Thing[] => {
     const named = byId.get(sourceIdOf(event, memory));
-    if (named && named.moment === moment && sameSpot(named.item, event)) return !isIn(event, named);
-    const alike = (byLook.get(lookOf(event)) ?? []).filter((thing) => thing.moment === moment);
-    return !isIn(event, alike.find((thing) => !saved.has(thing)) ?? alike[0]);
+    const moment = momentAt(event);
+    return [...(named && sameSpot(named.item, event) ? [named] : []), ...byLook.get(lookOf(event)) ?? []]
+      .filter((thing) => thing.moment === moment);
+  };
+  // First what is the same in every way: of two places with one name at one spot, each has its own text.
+  const rest = sent.filter((event) => {
+    const same = sameAs(event).filter((thing) => isAlike(event, thing));
+    return !isIn(event, same.find((thing) => !saved.has(thing)) ?? same[0]);
   });
+  const others = rest.filter((event) => !isIn(event, sameAs(event).find((thing) => !saved.has(thing) && isFrom(event, thing))));
   const changed = new Map<string, Item>();
   for (const event of others) {
     const id = sourceIdOf(event, memory);
-    const left = id.startsWith(`${memory.id}:`)
-      ? (byLook.get(lookOf(event)) ?? []).filter((thing) => !saved.has(thing) && sentEarlier(timeOf(thing.item), timeOf(event))) : [];
+    // It sent a note without its words.
+    const bare = byId.get(id);
+    const alike = !nameIn(event) && bare && sameSpot(bare.item, event) ? [bare] : byLook.get(lookOf(event)) ?? [];
+    const left = isEarly(id) ? alike.filter((thing) => {
+      const time = timeOf(thing.item);
+      return !saved.has(thing) && sentEarlier(time, timeOf(event)) && (isFrom(event, thing) || !!time && isAlike(event, thing));
+    }) : [];
     // More than one can be it: then it stays.
     if (left.length !== 1 || !isIn(event, left[0])) changed.set(id, event);
   }
 
   const used = new Set(saved.values());
   const idFor = (thing: Thing): string => {
-    const { now, before } = idsOf(thing);
+    const { now, before } = thing;
     // Every other id is of one thing only.
     const isIt = (id: string) => changed.has(id) && !used.has(id) && (!before || isVersion(changed.get(id)!, thing.item));
     let id = now;
@@ -300,7 +376,7 @@ export function overMemory(
 const isStored = (media?: MediaItem): boolean => !!media?.uri.startsWith('data:');
 
 /** `saved` has the id of the event in Memory that each place got, which has the picture. */
-function withoutStoredPictures(story: Story, saved: ReadonlyMap<string, string>): Story {
+export function withoutStoredPictures(story: Story, saved: ReadonlyMap<string, string> = new Map()): Story {
   const stored = new Set(story.media?.filter(isStored).map((media) => media.id));
   let bare = 0;
   const items = story.items?.map((item): Item => {
@@ -414,6 +490,9 @@ export function planExport(story: Story, opts: MemoryExportOptions = {}): Memory
     'Companion Memory shows the story at one place. The whole trip comes back when you open it in Atlas.',
     'Routes and camera moves are kept for Atlas. Other apps will not show them.',
   ];
+  if (events.some((event) => !['marker', 'note'].includes((event.metadata!.item as Item).type))) {
+    lossy.push('When you open Atlas again, photos and recordings are pins on the map. “Import from Memory” brings them back as they were.');
+  }
   if (events.some((event) => event.eventType === PLACE_EVENT)) {
     lossy.push('Companion Memory needs a date for everything. Notes and places without one are listed there on the day you drew or saved them.');
   }
@@ -481,6 +560,9 @@ function scrub(e: unknown, src: MemorySource): string {
   const msg = e instanceof Error ? e.message : String(e);
   return src.token ? msg.split(src.token).join('<token>') : msg;
 }
+
+/** What this page has saved to each Memory by now. There is not room for everything in one save, and the next one goes on with the rest. */
+const sentTo = new Map<string, Set<string>>();
 
 /** Why an export stopped, after what it had saved by then. */
 function unfinished(why: string, saved: number): string {
@@ -560,9 +642,16 @@ export async function exportStoryToMemory(
   }
 
   // --- Authored media ------------------------------------------------------
-  const mediaToWrite = plan.media.slice(0, Math.max(0, maxWrites - 1)); // -1: the story event
-  if (mediaToWrite.length < plan.media.length) {
-    warnings.push(`Only the first ${mediaToWrite.length} of ${plan.media.length} items fit in one save.`);
+  const room = Math.max(0, maxWrites - 1); // -1: the story event
+  const before = sentTo.get(src.url) ?? new Set<string>();
+  sentTo.set(src.url, before);
+  const told = (event: CreateEventInput) => `${event.sourceId} ${fingerprint(content(event.metadata))}`;
+  const isNew = (event: CreateEventInput) => !before.has(told(event));
+  const left = plan.media.filter(isNew).length - room;
+  const mediaToWrite = plan.media.length > room
+    ? [...plan.media.filter(isNew), ...plan.media.filter((event) => !isNew(event))].slice(0, room) : plan.media;
+  if (left > 0) {
+    warnings.push(`Atlas saves ${room.toLocaleString()} items at a time. Export again for the other ${left.toLocaleString()}.`);
   }
   if (mediaToWrite.length) {
     report('media', 0, mediaToWrite.length, false);
@@ -571,6 +660,7 @@ export async function exportStoryToMemory(
       try {
         const { id } = await writeEvent(src, input, { signal: opts.signal });
         mediaEventIds.push(id);
+        before.add(told(input));
         saved.set((input.metadata!.item as Item).id, id);
       } catch (e) {
         if (opts.signal?.aborted) break;
@@ -597,12 +687,12 @@ export async function exportStoryToMemory(
   report('story', 0, 1, false);
   try {
     const write = (event: CreateEventInput) => writeEvent(src, event, { signal: opts.signal });
-    const { id } = await write(plan.story).catch((e: unknown) => {
+    const { id, withoutPhotos } = await write(plan.story).catch(async (e: unknown) => {
       const lighter = withoutStoredPictures(story, saved);
       if (!(e instanceof TooLargeForMemory) || lighter === story) throw e;
-      lossy.unshift('The photos inside this story are too large to send with it, so it was saved without them.');
-      return write(planExport(lighter, opts).story);
+      return { ...await write(planExport(lighter, opts).story), withoutPhotos: true };
     });
+    if (withoutPhotos) lossy.unshift('The photos inside this story are too large to send with it, so it was saved without them.');
     report('story', 1, 1, true);
     return { ok: true, storyEventId: id, mediaEventIds, placeIds, skipped: plan.skipped, failed, lossy, warnings };
   } catch (e) {

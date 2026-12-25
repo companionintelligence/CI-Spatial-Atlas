@@ -181,7 +181,7 @@ describe('importFilteredMemory', () => {
     const way = [{ lat: 37.77, lon: -122.42 }, { lat: 37.8, lon: -122.4 }];
     const drawing = (i: number, item: Item) => markerEvent(i, {
       sourceSystem: 'companion-atlas', eventType: 'atlas-media', sourceId: `drawing:${item.id}`, startTime: '2026-06-04T10:00:00Z',
-      locationCoordinates: california, metadata: { atlas: 'media', item },
+      title: item.title, locationCoordinates: california, metadata: { atlas: 'media', item },
     });
     mem = await startFakeMemory({
       events: [

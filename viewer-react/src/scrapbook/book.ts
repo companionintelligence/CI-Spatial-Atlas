@@ -1,6 +1,6 @@
 import { isDrawingId } from '../authoring/store.js';
 import type { FileName, FileNames } from '../interop/fileNames.js';
-import { haversineMetres } from '../location/logic.js';
+import { CORRECTED_METRES, haversineMetres } from '../location/logic.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { SCENE_ID_PREFIX } from '../scenes/model.js';
 import { OWN_MAP } from '../story/localStory.js';
@@ -135,9 +135,6 @@ function alike(a: Look, b: Look): boolean {
 
 /** Whether the name is only a number: the place has no id in its file, or somebody counted there. A long number is an id. */
 const isCounted = ({ loose }: FileName): boolean => /[/._-]\d{1,6}$/.test(loose);
-
-/** How far somebody may have moved a pin to where it belongs. */
-const CORRECTED_METRES = 1000;
 
 /**
  * Whether what has that name now can be the same thing, after somebody changed something about it.
