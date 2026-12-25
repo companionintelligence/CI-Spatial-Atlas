@@ -238,7 +238,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - After "Show my location", Atlas does not remember a map view near you.
 - The pages run only the scripts that come with Atlas. The website sends security headers on every page, and asks Cloudflare not to add its measurement script.
 - A KML layer that comes with a story or a file is not told where you look. Only one that you add yourself learns which part of the map you see when it loads.
-- Cesium 1.148.1 (DOMPurify 3.5.1) and Vite 7.3.8.
+- Cesium 1.148.1 (DOMPurify 3.5.1) and Vite 7.3.8. Capacitor 8.7.2 in the phone apps and ExifTool 13.69 in the server image, both with security fixes.
 
 ### Releases
 - Signing, uploading, publishing and deploying run only from `main`, never with a throwaway Android key, and `:latest` moves only for the newest release. An image is published only under the version it contains. Every action is pinned to a commit.

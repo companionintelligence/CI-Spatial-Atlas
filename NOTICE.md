@@ -43,7 +43,7 @@ license:
 - **Microsoft WebView2 loader** in the Windows desktop app: `webview2-com-sys` 0.39.1 links `WebView2LoaderStatic.lib` from Microsoft's WebView2 SDK (the Microsoft.Web.WebView2 package) into the executable. Copyright (C) Microsoft Corporation. All rights reserved. Licensed under the WebView2 SDK license (BSD-3-Clause style), whose text the notices file reproduces.
 - **Google Play services** (`com.google.android.gms:play-services-base` 18.5.0, `com.google.android.gms:play-services-basement` 18.4.0, `com.google.android.gms:play-services-location` 21.3.0, `com.google.android.gms:play-services-tasks` 18.2.0) in the Android app, under the [Android Software Development Kit License](https://developer.android.com/studio/terms).
 - **Meta's Android browser helper** (`com.meta.androidbrowserhelper:androidbrowserhelper` 2.5.0) in the Quest app, under the [Meta Platform Technologies SDK License Agreement](https://developers.meta.com/vr/licenses/oculussdk/). Copyright © Meta Platform Technologies, LLC and its affiliates. All rights reserved. It is Meta's version of Google's android-browser-helper, Copyright 2019 Google LLC, Apache-2.0.
-- **Apache Cordova** (inside `capacitor-swift-pm` 8.6.0 in the iOS app; `org.apache.cordova:framework` 14.0.1 in the Android app): "This product includes software developed at The Apache Software Foundation (http://www.apache.org/)."
+- **Apache Cordova** (inside `capacitor-swift-pm` 8.7.2 in the iOS app; `org.apache.cordova:framework` 14.0.1 in the Android app): "This product includes software developed at The Apache Software Foundation (http://www.apache.org/)."
 
 ## Sample photographs, imagery and data
 

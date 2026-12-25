@@ -473,9 +473,9 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | Package | Version | License |
 | --- | --- | --- |
 | [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
-| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.4) | 8.2.4 | MIT |
-| [`@capacitor/ios`](https://www.npmjs.com/package/@capacitor/ios/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/ios`](https://www.npmjs.com/package/@capacitor/ios/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.1) | 8.3.1 | MIT |
 | [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.2) | 8.0.2 | MIT |
 | [`@capacitor/status-bar`](https://www.npmjs.com/package/@capacitor/status-bar/v/8.0.4) | 8.0.4 | MIT |
@@ -486,7 +486,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 | Package | Version | License |
 | --- | --- | --- |
-| [`capacitor-swift-pm`](https://github.com/ionic-team/capacitor-swift-pm/tree/8.6.0) | 8.6.0 | Apache-2.0 AND MIT |
+| [`capacitor-swift-pm`](https://github.com/ionic-team/capacitor-swift-pm/tree/8.7.2) | 8.7.2 | Apache-2.0 AND MIT |
 | [`ion-ios-geolocation`](https://github.com/ionic-team/ion-ios-geolocation/tree/3.0.0) | 3.0.0 | MIT |
 
 ## Android
@@ -495,9 +495,9 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 | Package | Version | License |
 | --- | --- | --- |
-| [`@capacitor/android`](https://www.npmjs.com/package/@capacitor/android/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/android`](https://www.npmjs.com/package/@capacitor/android/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
-| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.4) | 8.2.4 | MIT |
 | [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.1) | 8.3.1 | MIT |
 | [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.2) | 8.0.2 | MIT |
