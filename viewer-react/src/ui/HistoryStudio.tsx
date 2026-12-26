@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { type AtlasMemory, mediaThumb } from '../model/atlasModel.js';
 import { askHistory, chapters, highlights, historyTitle, placesByVisits, routeSummary } from '../scrapbook/history.js';
 import { browserWriter, captionSeed, polishCaption } from '../scrapbook/captions.js';
+import { photoEngine, photoNotice, type PhotoEngine } from '../scrapbook/photoCaption.js';
+import { photoDrafts, type PhotoEdit } from '../scrapbook/storyPhotos.js';
 import { downloadBlob, fileStem } from '../interop/exportFile.js';
 import { historyFile, HistoryFileError } from '../scrapbook/historyFile.js';
 import { recordingType, makeFilm } from '../scrapbook/film.js';
@@ -43,6 +45,8 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
   const [key,setKey] = useState('');
   const [excluded,setExcluded] = useState(new Set<string>());
   const [notes,setNotes] = useState(new Map<string,string>());
+  const [vision,setVision] = useState<PhotoEngine>();
+  const [suggestions,setSuggestions] = useState(new Map<string,PhotoEdit>());
   const [title,setTitle] = useState('');
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
@@ -59,6 +63,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
   const parts = useMemo(()=>chapters(rows),[rows]);
   const selection = parts[chapter]?.rows ?? rows;
   const cut = useMemo(() => highlights(selection).filter(m=>!excluded.has(m.id)),[selection,excluded]);
+  const photos = cut.filter(m=>m.media?.kind==='image' && !suggestions.has(m.id));
   const route = useMemo(() => routeSummary(selection),[selection]);
   const name = title.trim() || historyTitle(cut);
   const caption = (m: AtlasMemory) => notes.get(m.id) ?? (m.narrative || m.place || '').slice(0,600);
@@ -70,9 +75,12 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
     }
   }
   useEffect(()=>{
+    let alive=true;
+    void photoEngine().then(engine=>{ if (alive) setVision(engine); });
     const voices = ()=>setVoice(spokenVoice());
     window.speechSynthesis?.addEventListener('voiceschanged', voices);
     return () => {
+      alive=false;
       window.speechSynthesis?.removeEventListener('voiceschanged', voices);
       task.current?.abort();
       stopReading();
@@ -86,6 +94,17 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
   }
   function write(id:string, text:string) {
     edit(); setNotes(prev=>new Map(prev).set(id,text));
+    setSuggestions(prev=>{const next=new Map(prev);next.delete(id);return next;});
+  }
+  function undoPhoto(id: string, suggestion: PhotoEdit) {
+    edit();
+    setNotes(prev=>{
+      const next=new Map(prev);
+      if (suggestion.before===undefined) next.delete(id);
+      else next.set(id,suggestion.before);
+      return next;
+    });
+    setSuggestions(prev=>{const next=new Map(prev);next.delete(id);return next;});
   }
   function read() {
     if (speaking) { stopReading(); setSpeaking(false); return; }
@@ -95,13 +114,22 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
     line.onend=line.onerror=()=>{ if(speech.current===line){speech.current=null;setSpeaking(false);} };
     speech.current=line; setSpeaking(true); window.speechSynthesis.speak(line);
   }
-  async function run(action: 'caption'|'film'|'save') {
+  async function run(action: 'caption'|'film'|'save'|'photos') {
     if(task.current)return;
     edit(); setBusy(true);
     const control=new AbortController();
     task.current=control;
     try {
-      if (action==='save') {
+      if (action==='photos') {
+        if (!vision) return;
+        const { edits, failure }=await photoDrafts(photos,notes,vision,control.signal,
+          step=>setMessage('Describing photo '+step+' of '+photos.length+'…'));
+        control.signal.throwIfAborted();
+        setNotes(prev=>new Map([...prev,...Array.from(edits,([id,value])=>[id,value.after] as const)]));
+        setSuggestions(prev=>new Map([...prev,...edits]));
+        setMessage([edits.size ? 'AI suggestions for '+edits.size+' of '+photos.length+' photos. Review before sharing.' :
+          'No captions changed.', failure].filter(Boolean).join(' '));
+      } else if (action==='save') {
         const file = await historyFile(cut.map(m=>({...m,narrative:caption(m)})), name, control.signal, setMessage);
         control.signal.throwIfAborted();
         downloadBlob(file, fileStem(name, 'journey') + '.story.json');
@@ -119,7 +147,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
           const seed=captionSeed(m,undefined,undefined,true);
           let body=seed;
           if (browserWriter()) {
-            try {body=await polishCaption(seed,control.signal);improved++;}
+            try {body=await polishCaption(seed,control.signal);if (body!==seed) improved++;}
             catch {control.signal.throwIfAborted();}
           }
           drafts.set(m.id,body);
@@ -182,10 +210,14 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
         <div className="studio-options">
           <button disabled={!cut.length} onClick={()=>void run('save')}>Save story file</button>
           <button disabled={!cut.length} onClick={()=>void run('caption')}>Draft captions</button>
+          {vision && !!photos.length && <button aria-describedby="studio-photo-notice" onClick={()=>void run('photos')}>
+            {vision==='ios'?'Suggest scene tags':'Describe photos with AI'}
+          </button>}
           {voice && <button disabled={!cut.length} onClick={read}>{speaking?'Stop reading':'Read aloud'}</button>}
           {!sample && recordingType() && <button disabled={!cut.length} onClick={()=>void run('film')}>Make silent film</button>}
           {!!excluded.size && <button onClick={()=>{edit();setExcluded(new Set());}}>Restore stops</button>}
         </div>
+        {vision && !!photos.length && <p id="studio-photo-notice">{photoNotice(vision)} Original memories stay unchanged.</p>}
         {!!movie && <button className="studio-play" onClick={()=>downloadBlob(movie,fileStem(name,'atlas')+(movie.type==='video/mp4'?'.mp4':'.webm'))}>Save film</button>}
       </>}
     </fieldset>
@@ -198,6 +230,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
       </button>
       <button disabled={busy} aria-label={'Remove '+m.title+' from this story'} onClick={()=>{edit();setExcluded(prev=>new Set(prev).add(m.id));}}>×</button>
       <textarea aria-label={'Caption for '+m.title} disabled={busy} value={caption(m)} maxLength={600} placeholder="Add a caption" onChange={e=>write(m.id,e.target.value)}/>
+      {suggestions.has(m.id) && <button className="studio-undo" disabled={busy} onClick={()=>undoPhoto(m.id,suggestions.get(m.id)!)}>Undo AI suggestion</button>}
     </div>)}
   </div>;
 }
