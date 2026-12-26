@@ -56,11 +56,12 @@ async function readStill(response: Response, type: string, signal: AbortSignal) 
  * once. The CPU bitmap lives only until the canvas copies it. */
 export async function paintPhoto(
   src: string, signal: AbortSignal, paint: (image: ImageBitmap) => void,
+  redirect?: 'error',
 ): Promise<void> {
   let image: ImageBitmap | undefined;
   try {
     const get = (url: string) => fetch(url, {
-      signal, credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'cors', cache: 'no-store',
+      signal, ...(redirect && { redirect }), credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'cors', cache: 'no-store',
     });
     // The refusal of an expired link carries no CORS header, so a page only sees a request that failed.
     let response = await get(src).catch(() => null);

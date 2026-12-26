@@ -40,6 +40,11 @@ function signedPath(url: string): string | null {
     ? address.slice(start.length) : null;
 }
 
+/** The private story export may only copy photos from this connection. */
+export function isConnectedMemoryPhoto(url: string): boolean {
+  return !!signedPath(url);
+}
+
 async function sign(paths: string[]): Promise<Map<string, string>> {
   const links = new Map<string, string>();
   for (let at = 0; source && at < paths.length; at += MOST) {
