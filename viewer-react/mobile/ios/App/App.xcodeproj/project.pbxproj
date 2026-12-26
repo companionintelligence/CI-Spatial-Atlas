@@ -10,6 +10,12 @@
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
+		D21A0D01CB81B5BD13ACE002 /* DriveEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21A0D01CB81B5BD13ACE001 /* DriveEngine.swift */; };
+		D21A0D01CB81B5BD13ACE012 /* DriveSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21A0D01CB81B5BD13ACE011 /* DriveSession.swift */; };
+		D21A0D01CB81B5BD13ACE022 /* DriveVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21A0D01CB81B5BD13ACE021 /* DriveVoice.swift */; };
+		D21A0D01CB81B5BD13ACE032 /* OfflineDrivePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21A0D01CB81B5BD13ACE031 /* OfflineDrivePlugin.swift */; };
+		D21A0D01CB81B5BD13ACE042 /* OfflineDriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21A0D01CB81B5BD13ACE041 /* OfflineDriveView.swift */; };
+		D21A0D01CB81B5BD13ACE052 /* ci-drive in Resources */ = {isa = PBXBuildFile; fileRef = D21A0D01CB81B5BD13ACE051 /* ci-drive */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
@@ -26,6 +32,12 @@
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D21A0D01CB81B5BD13ACE001 /* DriveEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfflineDrive/DriveEngine.swift"; sourceTree = "<group>"; };
+		D21A0D01CB81B5BD13ACE011 /* DriveSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfflineDrive/DriveSession.swift"; sourceTree = "<group>"; };
+		D21A0D01CB81B5BD13ACE021 /* DriveVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfflineDrive/DriveVoice.swift"; sourceTree = "<group>"; };
+		D21A0D01CB81B5BD13ACE031 /* OfflineDrivePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfflineDrive/OfflineDrivePlugin.swift"; sourceTree = "<group>"; };
+		D21A0D01CB81B5BD13ACE041 /* OfflineDriveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfflineDrive/OfflineDriveView.swift"; sourceTree = "<group>"; };
+		D21A0D01CB81B5BD13ACE051 /* ci-drive */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "ci-drive"; sourceTree = "<group>"; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		504EC30C1FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		504EC30E1FED79650016851F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -79,6 +91,12 @@
 				5E1A0C7B2D4F9A1B3C5D7E16 /* AtlasKeychainPlugin.swift */,
 				5E1A0C7B2D4F9A1B3C5D7E12 /* AtlasShellPlugin.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
+				D21A0D01CB81B5BD13ACE001 /* DriveEngine.swift */,
+				D21A0D01CB81B5BD13ACE011 /* DriveSession.swift */,
+				D21A0D01CB81B5BD13ACE021 /* DriveVoice.swift */,
+				D21A0D01CB81B5BD13ACE031 /* OfflineDrivePlugin.swift */,
+				D21A0D01CB81B5BD13ACE041 /* OfflineDriveView.swift */,
+				D21A0D01CB81B5BD13ACE051 /* ci-drive */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
@@ -159,6 +177,7 @@
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				5E1A0C7B2D4F9A1B3C5D7E01 /* PrivacyInfo.xcprivacy in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
+				D21A0D01CB81B5BD13ACE052 /* ci-drive in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
@@ -173,6 +192,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D21A0D01CB81B5BD13ACE002 /* DriveEngine.swift in Sources */,
+				D21A0D01CB81B5BD13ACE012 /* DriveSession.swift in Sources */,
+				D21A0D01CB81B5BD13ACE022 /* DriveVoice.swift in Sources */,
+				D21A0D01CB81B5BD13ACE032 /* OfflineDrivePlugin.swift in Sources */,
+				D21A0D01CB81B5BD13ACE042 /* OfflineDriveView.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				5E1A0C7B2D4F9A1B3C5D7E13 /* AtlasViewController.swift in Sources */,

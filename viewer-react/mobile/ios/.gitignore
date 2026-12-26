@@ -11,3 +11,8 @@ capacitor-cordova-ios-plugins
 # Generated Config files
 App/App/capacitor.config.json
 App/App/config.xml
+
+# Offline driving resources are prepared from the selected region catalog.
+/App/App/ci-drive/*
+!/App/App/ci-drive/README.txt
+/App/App/ci-drive-stage-*/

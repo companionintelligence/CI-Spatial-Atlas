@@ -160,14 +160,14 @@ export function openDirections(destination?: Location, title?: string, standalon
   field('From', from).append(locate);
   field('To', to).append(preview);
   form.append(maps.panel);
-  // The optional Android service owns its GPS, voice and route. Never leave
+  // The native driver owns its GPS, voice and route. Never leave
   // a parallel WebView watch or audio player running after a handoff.
   type ShellDrive = {
     available(): Promise<{ enabled: boolean }>;
     open(args: { origin: string; destination: string }): Promise<void>;
   };
   const shell = (window as { Capacitor?: { getPlatform?(): string; Plugins?: { OfflineDrive?: ShellDrive } } }).Capacitor;
-  const driver = !standalone && shell?.getPlatform?.() === 'android' ? shell.Plugins?.OfflineDrive : undefined;
+  const driver = !standalone && ['android', 'ios'].includes(shell?.getPlatform?.() ?? '') ? shell?.Plugins?.OfflineDrive : undefined;
   if (driver) {
     void driver.available().then(({ enabled }) => {
       if (!enabled || !dialog.isConnected) return;
@@ -183,7 +183,7 @@ export function openDirections(destination?: Location, title?: string, standalon
           await driver.open(args);
           dialog.close();
         } catch {
-          notice.textContent = 'Could not open Android driving. Check the installed map.';
+          notice.textContent = 'Could not open offline driving. Check the installed map.';
         }
       };
       form.append(launch);

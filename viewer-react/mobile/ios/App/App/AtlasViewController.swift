@@ -7,6 +7,7 @@ final class AtlasViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(AtlasKeychainPlugin())
         bridge?.registerPluginInstance(AtlasShellPlugin())
+        bridge?.registerPluginInstance(OfflineDrivePlugin())
         NotificationCenter.default.addObserver(self, selector: #selector(matchTextSize),
                                                name: UIContentSizeCategory.didChangeNotification, object: nil)
     }

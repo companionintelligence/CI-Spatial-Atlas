@@ -22,7 +22,7 @@ export async function hash(blob: Blob) {
 const integer = Number.isSafeInteger;
 const list = (v: unknown, max: number) => Array.isArray(v) && v.length <= max;
 const text = (s: string, max: number) => typeof s === 'string' && s.length <= max;
-function validate(pack: Pack) {
+export function validate(pack: Pack) {
   const { bounds, roads, places, tiles } = pack;
   ensure(
     validId(pack.source) &&
