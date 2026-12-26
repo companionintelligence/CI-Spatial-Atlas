@@ -238,3 +238,47 @@ dialog.ci-directions {
     padding: 11px;
   }
 }
+
+.ci-directions .wd-maps {
+  font-size: 14px;
+  border-top: 1px solid var(--wd-line);
+  color: var(--ci-accent);
+  margin: 12px 0;
+}
+.ci-directions .wd-maps summary {
+  padding: 10px 0;
+  cursor: pointer;
+  font-weight: 650;
+}
+.ci-directions .wd-maps div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.ci-directions .wd-maps div:empty {
+  display: none;
+}
+.ci-directions .wd-maps div > span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.ci-directions .wd-maps a {
+  color: var(--ci-accent);
+  padding: 9px 4px;
+  text-underline-offset: 3px;
+}
+.ci-directions .wd-maps input {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 4px 0;
+}
+.ci-directions .wd-maps details {
+  width: 100%;
+}
+.ci-directions .wd-maps small {
+  display: block;
+  margin: 8px 0;
+  color: var(--ci-text-muted);
+}

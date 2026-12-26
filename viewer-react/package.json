@@ -9,7 +9,7 @@
     "predev": "npm run build --prefix ../packages/story-schema",
     "dev": "vite --host 127.0.0.1 --port 4174",
     "prebuild": "npm run build --prefix ../packages/story-schema",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build-device.mjs",
     "preview": "vite preview",
     "pretest": "npm run build --prefix ../packages/story-schema",
     "test": "vitest run"

@@ -1,0 +1,50 @@
+:root {
+  color-scheme: dark;
+  background: var(--ci-bg);
+  color: var(--ci-text);
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+body {
+  margin: 0;
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--ci-accent) 22%, var(--ci-bg)), transparent 70%);
+}
+main {
+  width: min(86%, 32rem);
+  text-align: center;
+}
+main p {
+  color: var(--ci-text-muted);
+  margin: 0 0 22px;
+}
+main h1 {
+  font-size: 1.65rem;
+}
+#launch {
+  display: block;
+  margin: 24px auto;
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 14px 27px;
+  background: var(--ci-accent);
+  color: var(--ci-bg);
+}
+main a {
+  color: var(--ci-accent);
+  text-underline-offset: 4px;
+}
+button {
+  cursor: pointer;
+}
+dialog.ci-directions {
+  box-shadow: 0 24px 90px color-mix(in srgb, var(--ci-bg-deep) 45%, transparent);
+}
+.ci-directions .wd-head h2 {
+  font-size: clamp(16px, 4.2vw, 20px);
+}

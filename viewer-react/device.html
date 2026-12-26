@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head><meta name=ci-local-only content=true>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Companion Atlas · Offline directions</title>
+</head>
+<body>
+<main>
+ <h1>Companion Atlas</h1>
+ <p>Use saved maps to search, drive or walk on this device. Keep this page visible for voice guidance.</p>
+ <button id="launch">Offline directions</button>
+ <a href="/?full=1">Connect to the full app</a>
+</main>
+<script type="module" src="/src/offline/launch.ts"></script>
+</body>
+</html>

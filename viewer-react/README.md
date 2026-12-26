@@ -19,11 +19,15 @@
 > Portal sign-in (`src/auth/portalReturn.ts`, on `src/auth/portal.ts`) is off unless
 > the build sets `VITE_OIDC_*`. See [`../docs/DISCOVERY.md`](../docs/DISCOVERY.md).
 
-## Offline directions on a local Hub
+## Offline directions
 
 In the web app with `CI_LOCAL_ONLY=true`, open **Offline directions** in the toolbar or **Directions here** on a place card. Choose **Drive** or **Walk**, enter two places or coordinate pairs and select **Find route**. Use **Use GPS** for a current origin. Set up audio and review the route while parked. **Voice on** toggles speech. **Repeat** plays the current cue again during navigation.
 
-Keep the page visible and connected to the local Hub. The installation needs both the local maps and navigation services, the v2 OsmAnd router and a regional pack with roads. Live turns require a secure context and permission to use an accurate location. The device supplies the fix independently. Follow current signs and road restrictions.
+Before leaving the Hub, open **Download maps to this device** → **Browse regions**, download a region, then choose **Open saved navigator** and bookmark it. You can also import a `.cimap` file with its trusted SHA-256. Repeat in each app and browser profile. Keep site storage enabled and use HTTPS or loopback. Clearing site data can remove your maps. Use **Remove** to delete a region or **Use Hub** in the full app to return to the local server.
+
+The saved navigator uses the selected region for roads, places, tiles and routing. A browser worker computes routes from OsmAnd data. Paths can differ from the Hub. Keep the page visible and grant location access for guidance and rerouting. Use the full app with a reachable Hub for the server mode, which needs local maps, the v2 OsmAnd router and a region with roads. Follow current signs and road restrictions.
+
+Set `CI_DEVICE_MAPS` to the absolute directory containing `catalog.json` and its matching regional files before running `npm run build`. The build packages the saved navigator separately under `/device-files/`. The [device map tests](test/deviceMaps.test.ts) cover routing constraints and pack validation. The disconnected browser replay in `test-hub/tools/device-drive.cjs` checks an offline restart, real audio output, a detour and arrival after shutting down the Hub and both app servers.
 
 See the [directions tests](test/offlineDirections.test.ts) for profile selection, GPS drift and voice timing. The disconnected Hub replay in `test-hub/tools/driving.cjs` exercises the UI, roundabout, GPS loss, detour and arrival. English metric cues are synthesized at build preparation time using FFmpeg and the CMU Flite SLT voice. Street names appear on screen. The production build includes the checked-in recording and sample index. Run `python3 scripts/build-navigation-voice.py` to regenerate both. Test with `npm test`.
 

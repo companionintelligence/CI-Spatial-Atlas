@@ -1,9 +1,11 @@
 import { coordinates, distance, instruction, itinerary, type Location, type Route, type Profile } from './itinerary';
 import { drawRoute } from './routeMap';
 import { announcement, LocalVoice, narration, type Clip } from './voice';
+import { deviceMaps } from './deviceMaps';
+import { deviceAudio } from './deviceStore';
 import './directions.css';
 
-const call = async (input: object, signal: AbortSignal) => {
+const hubCall = async (input: object, signal: AbortSignal) => {
   const response = await fetch('/offline-maps/navigation', {
     method: 'POST',
     mode: 'same-origin',
@@ -27,13 +29,13 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', name = '
 type Place = { properties: Record<string, string>; geometry: { coordinates: [number, number] } };
 const gps = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
 
-export function openDirections(destination?: Location, title?: string) {
+export function openDirections(destination?: Location, title?: string, standalone = false) {
   if (document.querySelector('dialog.ci-directions')) return;
   const dialog = node('dialog', '', 'ci-directions');
   dialog.setAttribute('aria-label', 'Offline directions');
   const head = node('div', '', 'wd-head');
   const close = node('button', 'Close');
-  head.append(node('h2', 'Offline directions'), close);
+  head.append(node('h2', standalone ? document.title.replace('Companion ', '') : 'Offline directions'), close);
   const form = node('form');
   const modes = node('div', '', 'wd-modes');
   modes.setAttribute('role', 'group');
@@ -42,6 +44,25 @@ export function openDirections(destination?: Location, title?: string) {
     car = node('button', 'Drive');
   pedestrian.type = car.type = 'button';
   modes.append(pedestrian, car);
+  const credit = node('small');
+  const maps = deviceMaps(standalone, () => {
+    reset();
+    origin = undefined;
+    from.value = '';
+    target = undefined;
+    to.value = '';
+    showSource();
+  });
+  const call = (body: object, signal: AbortSignal) =>
+    maps.offline() ? maps.request(body, signal) : hubCall(body, signal);
+  function showSource() {
+    credit.textContent =
+      (maps.offline() ? 'OsmAnd road data' : 'OsmAnd') +
+      ' · © OpenStreetMap contributors · ODbL\nSearch and routes stay on ' +
+      (maps.offline() ? 'this device.' : 'your Hub.') +
+      ' Follow local signs and restrictions.';
+  }
+  showSource();
   form.append(modes);
   const audio = node('div', '', 'wd-audio');
   const mute = node('button', 'Voice on'),
@@ -77,7 +98,7 @@ export function openDirections(destination?: Location, title?: string) {
     audioStatus.textContent = '';
     if (!spoken) player.close();
     else if (tracking) {
-      player.enable();
+      player.enable(maps.offline() ? deviceAudio : undefined);
       if (clips.length) void player.speak(() => clips);
     }
     voiceControls();
@@ -138,19 +159,9 @@ export function openDirections(destination?: Location, title?: string) {
   voiceControls();
   field('From', from).append(locate);
   field('To', to).append(preview);
+  form.append(maps.panel);
   to.value = title || (destination ? destination.lat + ', ' + destination.lon : '');
-  dialog.append(
-    head,
-    form,
-    audio,
-    notice,
-    choices,
-    panel,
-    node(
-      'small',
-      'OsmAnd · © OpenStreetMap contributors · ODbL\nSearch and routes stay on your Hub. Follow local signs and restrictions.',
-    ),
-  );
+  dialog.append(head, form, audio, notice, choices, panel, credit);
   document.body.append(dialog);
   dialog.showModal();
 
@@ -192,6 +203,7 @@ export function openDirections(destination?: Location, title?: string) {
     notice.textContent = '';
   }
   function dispose() {
+    maps.close();
     reset();
     permission?.removeEventListener('change', changed);
     document.removeEventListener('visibilitychange', visibility);
@@ -280,14 +292,17 @@ export function openDirections(destination?: Location, title?: string) {
 
   async function plan(start: Location, end: Location, signal: AbortSignal) {
     busy = true;
-    notice.textContent = tracking ? 'Off route. Recalculating on your Hub…' : 'Calculating on your Hub…';
+    maps.panel.open = false;
+    const source = maps.offline() ? 'this device' : 'your Hub';
+    notice.textContent = (tracking ? 'Off route. Recalculating on ' : 'Calculating on ') + source + '…';
     const response = await call(
       { op: 'route', profile, lat: start.lat, lon: start.lon, endLat: end.lat, endLon: end.lon },
       signal,
     );
     const route: Route = await response.json();
     if (signal.aborted) return;
-    if (route.profile !== profile || route.engine !== 'OsmAnd') throw new Error('Unexpected route');
+    if (route.profile !== profile || route.engine !== (maps.offline() ? 'OsmAnd graph' : 'OsmAnd'))
+      throw new Error('Unexpected route');
     current = route;
     path = itinerary(route);
     narrate = narration();
@@ -341,7 +356,9 @@ export function openDirections(destination?: Location, title?: string) {
         ? profile === 'car'
           ? 'No drive found. Choose two points near roads in the installed region, 10 m to 200 km apart.'
           : 'No walk found. Choose two points near paths in the installed region, 10 m to 30 km apart.'
-        : 'Local service unavailable. Check the regional map and routing service on your Hub.';
+        : maps.offline()
+          ? 'Device map unavailable. Check your download. No online route was requested.'
+          : 'Local service unavailable. Check the regional map and routing service on your Hub.';
   }
   form.onsubmit = async (event) => {
     event.preventDefault();
@@ -426,7 +443,7 @@ export function openDirections(destination?: Location, title?: string) {
     tracking = true;
     form.hidden = true;
     toggle.textContent = profile === 'car' ? 'Stop driving' : 'Stop walking';
-    if (spoken) player.enable();
+    if (spoken) player.enable(maps.offline() ? deviceAudio : undefined);
     voiceControls();
     const { signal } = pending;
     notice.textContent = 'Waiting for a location fix…';

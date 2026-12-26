@@ -1,6 +1,6 @@
 // Companion Atlas's service worker.
 //
-// It does three things and nothing else:
+// Its standard behavior is:
 //
 //   1. It gives the browser the fetch handler some of them still look for before
 //      they offer to install the app (public/manifest.webmanifest has the rest).
@@ -13,7 +13,7 @@
 // What it deliberately does NOT do, because each of these has stranded visitors on
 // a stale build somewhere else, or would hold something it should never hold:
 //
-//   - It never caches the app. HTML, scripts, styles, Cesium (/cesium/*, without which a
+//   - It never caches the full app. HTML, scripts, styles, Cesium (/cesium/*, without which a
 //     cached shell could show no map), globe imagery, 3D models and story files all go to
 //     the network exactly as they would without a worker, so a deploy is live on the next
 //     load and the HTTP cache rules of whatever serves this stay the only cache policy.
@@ -84,15 +84,35 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Only explicit installs can fetch navigator resources. Missing files during
+  // a drive fail locally. This cache never contains API responses or fixes.
+  const saved = (path = '/device-files/device.html') => caches.match(path, { cacheName: 'ci-device-maps-v1' });
+  if (url.pathname.startsWith('/device-files/')) {
+    if (request.headers?.get('X-CI-Install') === '1') return;
+    event.respondWith(saved(url.pathname).then(hit => hit ?? new Response('Save a regional map in Offline directions first.', {status:503})));
+    return;
+  }
+  const home = url.pathname === '/' && !url.search;
+
+
   if (request.mode === 'navigate') {
-    // Network first, and the network's answer is final: a 404 or a 500 from a server
-    // that did answer is shown as it is. Only a failed request gets the offline page.
-    event.respondWith(
-      fetch(request).catch(async () => {
+    // The explicitly installed navigator is a separate build without a story or
+    // account. Serve it for offline home launches, never parameterized links.
+    event.respondWith((async () => {
+      if (home && self.navigator?.onLine === false) {
+        const launch = await saved();
+        if (launch) return launch;
+      }
+      try { return await fetch(request); }
+      catch {
+        if (home) {
+          const launch = await saved();
+          if (launch) return launch;
+        }
         const offline = await caches.match(url.pathname.startsWith('/headset/') ? HEADSET_OFFLINE_URL : OFFLINE_URL);
         return offline ? unredirected(offline) : Response.error();
-      })
-    );
+      }
+    })());
     return;
   }
 

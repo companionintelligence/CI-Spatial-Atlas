@@ -54,7 +54,7 @@ export class LocalVoice {
 
   constructor(private readonly unavailable: () => void) {}
 
-  enable() {
+  enable(localBank?: () => Promise<ArrayBuffer>) {
     if (this.context) return;
     try {
       const context = new AudioContext();
@@ -63,12 +63,14 @@ export class LocalVoice {
       this.controller = abort;
       const timer = window.setTimeout(() => abort.abort(), 8000);
       const url = new URL('./guidance-en.wav', import.meta.url);
-      const audio = fetch(url, { mode: 'same-origin', redirect: 'error', signal: abort.signal })
-        .then((response) => {
-          if (!response.ok) throw new Error('Missing local audio');
-          return response.arrayBuffer();
-        })
-        .then((bytes) => context.decodeAudioData(bytes));
+      const audio = (
+        localBank
+          ? localBank()
+          : fetch(url, { mode: 'same-origin', redirect: 'error', signal: abort.signal }).then((response) => {
+              if (!response.ok) throw new Error('Missing local audio');
+              return response.arrayBuffer();
+            })
+      ).then((bytes) => context.decodeAudioData(bytes));
       this.ready = Promise.all([audio, context.resume()])
         .then(([bank]) => bank)
         .catch(() => {

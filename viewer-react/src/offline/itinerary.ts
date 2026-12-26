@@ -3,7 +3,14 @@ export type Location = { lat: number; lon: number; speed?: number };
 export type Profile = 'pedestrian' | 'car';
 export type XY = [number, number]; // GeoJSON order
 export type Cue = { at: number; action: string; road: string; exit: number };
-export type Route = { engine: 'OsmAnd'; profile: Profile; points: XY[]; steps: Cue[]; meters: number; seconds: number };
+export type Route = {
+  engine: 'OsmAnd' | 'OsmAnd graph';
+  profile: Profile;
+  points: XY[];
+  steps: Cue[];
+  meters: number;
+  seconds: number;
+};
 
 export function coordinates(text: string): Location | undefined {
   const match = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
