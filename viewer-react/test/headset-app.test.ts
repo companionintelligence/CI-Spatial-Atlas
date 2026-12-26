@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActionCardProps } from '../src/renderers/xr/ActionCard.js';
 import { HeadsetApp } from '../src/renderers/xr/HeadsetApp.js';
+import { MEMORY_CONNECTION_REQUIRED } from '../src/memory/scope.js';
 import type { XRStory } from '../src/renderers/xr/useXRStory.js';
 import { all, click, mount, settle, words } from './mount.js';
 
@@ -70,6 +71,13 @@ describe('a card in VR, when there is no globe', () => {
     expect(end).toHaveBeenCalledOnce();
   });
 
+  it('explains how to connect for a date-filtered link without a Memory address', () => {
+    view.story = failed(MEMORY_CONNECTION_REQUIRED);
+    render();
+    expect(view.card?.heading).toBe('See your memories in the browser');
+    expect(view.card?.lines?.join(' ')).toContain('connect there and choose Enter VR');
+  });
+
   it('has none on the page, where there is nothing to leave', () => {
     view.story = { status: 'empty', memory: true };
     render();
@@ -95,14 +103,19 @@ describe('the button', () => {
 
     let answer!: { opens: () => void; refuses: () => void };
     view.enterVR = () => new Promise((opens, refuses) => { answer = { opens, refuses }; });
-    const waits = ['status: Waiting for the headset. Check it for a message.'];
+    const waits = ['status: Waiting for the headset. Put it on and check for a boundary or permission prompt.'];
     click(button!);
     await settle();
     expect(said()).toEqual(waits);
     expect(all(page, 'p')[0]).toBe(status);
+    expect(button!.props).toMatchObject({ 'aria-busy': true, 'aria-disabled': true });
+    expect(words(button!)).toBe('Opening…');
+    click(button!);
+    click(button!);
     answer.refuses();
     await settle();
     expect(said()).toEqual(['status: ', 'alert: VR did not start. Check the headset for a message, then try again.']);
+    expect(button!.props).toMatchObject({ 'aria-busy': false, 'aria-disabled': false });
     click(button!);
     await settle();
     expect(said()).toEqual(waits);

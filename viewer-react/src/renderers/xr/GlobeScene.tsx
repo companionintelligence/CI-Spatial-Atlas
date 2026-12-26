@@ -409,6 +409,9 @@ export function GlobeScene({
   // from the first valid pose of *each* immersive session, including AR → VR,
   // and for the page again when it is over.
   const arrivedInSession = useRef<XRSession | 'moved' | null>(null);
+  // The app's landing page frames the whole globe behind its title. Store
+  // only the zoom of the current stop, never a room pose or a private URL.
+  const lastVisit = useRef<{ id: string; radius: number } | null>(null);
   // The headset's own recentre button moves that origin under the scene. Start
   // over from where the person is then, as for a new session.
   const originSpace = useXR((state) => state.originReferenceSpace);
@@ -592,6 +595,8 @@ export function GlobeScene({
       cancelFlight(world);
       fitOnPlay.current = true;
       viewOrientation.current.identity();
+      lastVisit.current = standalone && focusedStop
+        ? { id: focusedStop.id, radius: renderedRadius(world.transform) } : null;
       bringToPage();
       return;
     }
@@ -606,7 +611,21 @@ export function GlobeScene({
     _arrivalQuaternion.set(q.x, q.y, q.z, q.w);
     viewOrientation.current.copy(_arrivalQuaternion);
     if (arrivedInSession.current !== current) {
+      // A new seat changes where the selected photograph belongs, not how
+      // much of its city we see. Keep the area that was open in the preview
+      // or before a tracking reset. Leave A/X as an explicit way to orbit.
+      const saved = lastVisit.current;
+      lastVisit.current = null;
+      const previous = saved && saved.id === focusedStop?.id ? saved.radius : renderedRadius(world.transform);
+      const radius = Math.min(previous, cityRadius(source));
       recenter(world.head, _arrivalQuaternion, focusedStop);
+      if (focusedStop && radius >= 2) {
+        framingForMemory(world.transform, {
+          lat: focusedStop.lat!, lon: focusedStop.lon!, head: world.head,
+          forward: _arrivalForward.set(0, 0, -1).applyQuaternion(world.seat.quaternion),
+          radius, tilt: CITY_TILT, distance: 1, drop: 0.1,
+        });
+      }
       arrivedInSession.current = current;
     }
     if (!hearsInput(current)) {

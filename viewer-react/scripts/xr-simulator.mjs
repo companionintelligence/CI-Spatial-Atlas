@@ -1,4 +1,4 @@
-/** Run against a local dev server with `node scripts/xr-simulator.mjs 4297 [output] [--record] [--world] [--headless]`.
+/** Run against a local dev server with `node scripts/xr-simulator.mjs 4297 [output] [--record] [--world | --headset] [--headless]`.
  * IWER's Quest 3 controller profile drives the actual WebXR input sources.
  * This never connects to a headset or opens a signed-in browser profile.
  */
@@ -11,7 +11,8 @@ import { Quaternion, Vector3 } from 'three';
 const port = Number(process.argv[2] ?? 5173);
 assert(Number.isInteger(port) && port >= 1 && port <= 65535);
 const output = resolve(process.argv[3] ?? 'test-results/xr-simulator');
-const vacation = process.argv.includes('--world');
+const headset = process.argv.includes('--headset');
+const vacation = headset || process.argv.includes('--world');
 const sample = vacation ? 'world-postcards' : 'sample-pacific-journey';
 const story = JSON.parse(await readFile(new URL('../public/stories/' + sample + '.json', import.meta.url), 'utf8'));
 await mkdir(output, { recursive: true });
@@ -110,6 +111,56 @@ const capture = async name => {
   if (record) await page.waitForTimeout(name === 'reset' || name === 'zoom' ? 500 : 1750);
   return snapshot;
 };
+/** The installed headset app opens the dedicated page. Its first request
+ * can be granted automatically or a browser may require a manual press. */
+async function exerciseHeadset() {
+  await page.goto('http://127.0.0.1:' + port + '/headset/?xremu=quest3&tiles=satellite', { waitUntil: 'domcontentloaded' });
+  await until(() => window.__atlasXR?.three.gl.xr.isPresenting);
+  await page.evaluate(() => { window.__atlasXRDevice.stereoEnabled = true; });
+  await frame(10);
+  await photo();
+  const opened = await capture('headset-opened');
+  assert.equal(opened.epoch, Date.parse(story.scenes[0].time));
+  assert.equal(opened.eyes, 2);
+  await tap('right', 'b-button');
+  await until(() => !window.__atlasXR.world.flight && window.__atlasXR.world.transform.scale * 6378137 > 795);
+  await until(() => window.__atlasTiles?.stats().maxDepth >= 11 && window.__atlasTiles.stats().detail === 'ready');
+  const city = await capture('headset-city');
+  assert.equal(city.epoch, Date.parse(story.scenes[1].time));
+  await page.evaluate(() => window.__atlasXR.three.gl.xr.getSession().end());
+  await until(() => !window.__atlasXR.three.gl.xr.isPresenting);
+  await page.evaluate(() => {
+    const xr = navigator.xr;
+    const request = xr.requestSession.bind(xr);
+    window.pendingCalls = 0;
+    xr.requestSession = () => new Promise((_, reject) => {
+      window.pendingCalls++;
+      window.denyEntry = () => reject(new DOMException('Declined', 'NotAllowedError'));
+    });
+    window.restoreEntry = () => { xr.requestSession = request; };
+  });
+  const enter = page.getByRole('button', { name: 'Enter VR', exact: true });
+  await enter.click();
+  const waiting = page.locator('#enter-vr[aria-busy="true"]');
+  await waiting.waitFor();
+  assert(await waiting.isDisabled());
+  await waiting.evaluate(button => { button.click(); button.click(); });
+  await page.evaluate(() => window.denyEntry());
+  await page.getByRole('alert').waitFor();
+  assert.equal(await page.evaluate(() => window.pendingCalls), 1);
+  await page.evaluate(() => window.restoreEntry());
+  await enter.click();
+  await until(() => window.__atlasXR.three.gl.xr.isPresenting);
+  await frame(10);
+  await until(() => window.__atlasTiles?.stats().maxDepth >= 11 && window.__atlasTiles.stats().detail === 'ready');
+  const resumed = await capture('headset-resumed');
+  assert(resumed.radius > 795, 'The app title page must not discard a close-up');
+  assert.equal(resumed.epoch, city.epoch);
+  assert.equal(resumed.eyes, 2);
+  await page.evaluate(() => window.__atlasXR.three.gl.xr.getSession().end());
+  await until(() => !window.__atlasXR.three.gl.xr.isPresenting);
+}
+
 async function exerciseVacation() {
   if (!record) {
     // Dispatch as soon as Play is enabled. A normal Playwright click waits
@@ -190,8 +241,21 @@ async function exerciseVacation() {
   await tap('left', 'y-button');
   const previous = await capture('previous');
   assert(previous.epoch < next.epoch);
+  await until(() => !window.__atlasXR.world.flight && window.__atlasXR.world.transform.scale * 6378137 > 795);
   await page.evaluate(() => window.__atlasXR.three.gl.xr.getSession().end());
   await until(() => !window.__atlasXR.three.gl.xr.isPresenting);
+  if (!record) {
+    await until(() => window.__atlasTiles.stats().cameras === 1);
+    await enter.click();
+    await until(() => window.__atlasXR.three.gl.xr.isPresenting);
+    await frame(10);
+    const resumed = await capture('city-resumed');
+    assert.equal(resumed.epoch, previous.epoch);
+    assert(resumed.radius > 795, 'Re-entering VR should preserve the selected city');
+    assert.equal(resumed.eyes, 2);
+    await page.evaluate(() => window.__atlasXR.three.gl.xr.getSession().end());
+    await until(() => !window.__atlasXR.three.gl.xr.isPresenting);
+  }
   const sound = await page.evaluate(() => window.finishDemoAudio());
   results.sound = { outputTimes: sound.outputTimes };
   if (record && sound.data) await writeFile(resolve(output, 'effects.webm'), Buffer.from(sound.data, 'base64'));
@@ -323,7 +387,8 @@ async function exerciseThreeCoasts() {
 }
 
 try {
-  if (vacation) await exerciseVacation();
+  if (headset) await exerciseHeadset();
+  else if (vacation) await exerciseVacation();
   else await exerciseThreeCoasts();
   assert.deepEqual(errors, []);
   console.log('Simulator session ended cleanly');

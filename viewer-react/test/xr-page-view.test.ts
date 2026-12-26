@@ -217,6 +217,31 @@ describe('when', () => {
     expect(now()).toEqual(first);
   });
 
+  it('keeps the selected city and instant in view on entry, a room reset and re-entry', () => {
+    const then = time();
+    controls.current!.travel(memories[0]!);
+    copyWorldTransform(world.flight!.legs.at(-1)!.to, world.transform);
+    world.flight = null;
+    const point = geodeticToEarth(LISBON.lat, LISBON.lon, 0, new Vector3());
+    const centred = (degrees: number) => {
+      const pin = earthToPlayer(world.transform, point, new Vector3());
+      const expected = new Vector3(0, -0.1, -1).applyQuaternion(facing(degrees)).add(SEAT);
+      expect(pin.distanceTo(expected)).toBeLessThan(1e-6);
+      expect(renderedRadius(world.transform)).toBeCloseTo(CITY_RADIUS);
+      expect(time()).toBe(then);
+    };
+    putOn(120);
+    centred(120);
+    head!.orientation = facing(-45);
+    view.space.dispatchEvent(new Event('reset'));
+    draw();
+    centred(-45);
+    takeOff();
+    putOn(32);
+    centred(32);
+    takeOff();
+  });
+
   it('after each of several, and after one that ends as the headset moves the room', () => {
     const first = now();
     for (const degrees of [60, 200]) { putOn(degrees); takeOff(); expect(now()).toEqual(first); }
@@ -267,6 +292,8 @@ describe('when', () => {
     left(120, 320, TOKYO, world.transform);
     takeOff();
     expect(renderedRadius(world.transform)).toBeCloseTo(radius);
+    putOn(-90);
+    expect(renderedRadius(world.transform)).toBeCloseTo(320);
   });
 
   it('within the range of the page’s own camera, which a session does not change', () => {
