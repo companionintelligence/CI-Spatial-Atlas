@@ -22,9 +22,13 @@ interface VisionModel {
 function browserVision() {
   return (globalThis as typeof globalThis & { LanguageModel?: VisionModel }).LanguageModel;
 }
+interface Classification { labels: string[]; palette?: string[]; visionUnavailable?: boolean }
 function classifier() {
-  return nativePlugin<{ classifyPhoto?: (data: { jpeg: string }) => Promise<{ labels: string[] }> }>('AtlasShell');
+  return nativePlugin<{ classifyPhoto?: (data: { jpeg: string }) => Promise<Classification> }>('AtlasShell');
 }
+const swatches = new Set(['black', 'charcoal', 'gray', 'silver', 'white', 'beige', 'brown', 'red',
+  'orange', 'yellow', 'green', 'teal', 'navy', 'slate blue', 'blue', 'sky blue', 'purple', 'pink']);
+export interface PhotoSuggestion { text: string; palette?: boolean; visionUnavailable?: boolean }
 export type PhotoEngine = 'browser' | 'ios' | 'ollama';
 
 export function canRunOllama() {
@@ -44,7 +48,7 @@ export async function photoEngine(): Promise<PhotoEngine | undefined> {
 }
 
 export function photoNotice(engine: PhotoEngine) {
-  if (engine === 'ios') return 'Apple Vision suggests scene tags on this device.';
+  if (engine === 'ios') return 'Apple Vision looks for scenes on this device. If it finds no clear match, Atlas samples the photo’s colors.';
   return engine === 'browser' ? 'Your browser describes photos on this device.' :
     'Describe sends scaled photos to Ollama on this computer.';
 }
@@ -58,6 +62,10 @@ export function cleanDescription(output: unknown): string {
 }
 
 export async function describePhoto(memory: AtlasMemory, signal: AbortSignal, engine?: PhotoEngine): Promise<string> {
+  return (await suggestPhoto(memory, signal, engine)).text;
+}
+
+export async function suggestPhoto(memory: AtlasMemory, signal: AbortSignal, engine?: PhotoEngine): Promise<PhotoSuggestion> {
   if (memory.media?.kind !== 'image') throw new Error('No still image');
   signal.throwIfAborted();
   engine ??= await photoEngine();
@@ -82,8 +90,10 @@ export async function describePhoto(memory: AtlasMemory, signal: AbortSignal, en
     const answer = await classifier()?.classifyPhoto?.({ jpeg });
     signal.throwIfAborted();
     const tags = answer?.labels.filter(tag => /^[a-z][a-z -]{1,35}$/i.test(tag)).slice(0, 3);
-    if (!tags?.length) throw new Error('No confident tags');
-    return 'In the photo · ' + tags.join(', ');
+    if (tags?.length) return { text: 'In the photo · ' + tags.join(', ') };
+    const colors = [...new Set(answer?.palette?.filter(name => swatches.has(name)))].slice(0, 3);
+    if (!colors.length) throw new Error(answer?.visionUnavailable ? 'Vision unavailable' : 'No confident tags');
+    return { text: 'Photo colors · ' + colors.join(', '), palette: true, visionUnavailable: answer?.visionUnavailable };
   }
   if (engine === 'browser') {
     const session = await browserVision()?.create({ ...modalities, signal });
@@ -95,7 +105,7 @@ export async function describePhoto(memory: AtlasMemory, signal: AbortSignal, en
         { type: 'text', value: instruction }, { type: 'image', value: image },
       ] }], { signal });
       signal.throwIfAborted();
-      return cleanDescription(answer);
+      return { text: cleanDescription(answer) };
     } finally {
       session.destroy();
     }
@@ -108,5 +118,5 @@ export async function describePhoto(memory: AtlasMemory, signal: AbortSignal, en
   signal.throwIfAborted();
   if (result?.model !== model || result.done !== true || result.done_reason === 'length')
     throw new Error('Incomplete generation');
-  return cleanDescription(result.response);
+  return { text: cleanDescription(result.response) };
 }

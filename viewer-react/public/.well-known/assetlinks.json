@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.companionintelligence.atlas.quest",
+      "sha256_cert_fingerprints": [
+        "88:49:56:43:BF:E6:0D:0B:94:0B:46:D2:36:59:CB:CA:37:D5:A7:48:D5:14:26:7A:D8:C5:5C:1A:99:A4:B1:FE"
+      ]
+    }
+  }
+]

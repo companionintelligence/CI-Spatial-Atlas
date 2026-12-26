@@ -38,12 +38,7 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
     /// classifier from a photo that has no confident scene suggestions.
     @objc func classifyPhoto(_ call: CAPPluginCall) {
         photoQueue.async {
-            do {
-                let labels = try AtlasPhotoHints.classify(call.getString("jpeg") ?? "")
-                call.resolve(["labels": labels])
-            } catch {
-                call.reject("Couldn’t analyze the photo on this device.")
-            }
+            call.resolve(AtlasPhotoHints.classify(call.getString("jpeg") ?? ""))
         }
     }
 
@@ -214,7 +209,7 @@ private enum AtlasPhotoHints {
         "stadium": "stadium", "blue_sky": "blue sky", "night_sky": "night sky"
     ]
 
-    static func classify(_ jpeg: String) throws -> [String] {
+    static func classify(_ jpeg: String) -> [String: Any] {
         // Bound both the bridge payload and the actual pixel dimensions before decoding any pixels.
         let maxBytes = 1_048_576
         guard !jpeg.isEmpty, jpeg.utf8.count <= ((maxBytes + 2) / 3) * 4,
@@ -227,8 +222,9 @@ private enum AtlasPhotoHints {
               let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = info[kCGImagePropertyPixelWidth] as? Int, (1...640).contains(width),
               let height = info[kCGImagePropertyPixelHeight] as? Int, (1...640).contains(height),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              image.width == width, image.height == height else { return [] }
+              let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              image.width == width, image.height == height else { return ["labels": [String]()] }
 
         let orientation = CGImagePropertyOrientation(rawValue: info[kCGImagePropertyOrientation] as? UInt32 ?? 1) ?? .up
         func classifyFrame(cpuOnly: Bool) throws -> [VNClassificationObservation] {
@@ -250,12 +246,14 @@ private enum AtlasPhotoHints {
         }
 
         let observations: [VNClassificationObservation]
+        var retried = false
         do {
             observations = try classifyFrame(cpuOnly: false)
         } catch {
             // Some runtimes expose a compute device but fail to execute on
             // it. Retry once on CPU, without changing the confidence filter.
-            observations = try classifyFrame(cpuOnly: true)
+            retried = true
+            observations = (try? classifyFrame(cpuOnly: true)) ?? []
         }
         var labels: [String] = []
         for result in observations.sorted(by: { $0.confidence > $1.confidence }) {
@@ -264,6 +262,57 @@ private enum AtlasPhotoHints {
             labels.append(scene)
             if labels.count == 2 { break }
         }
-        return labels
+        var reply: [String: Any] = ["labels": labels]
+        if labels.isEmpty {
+            // A failed request followed by an unusable retry is different
+            // from a healthy classifier abstaining on a difficult photo.
+            if retried { reply["visionUnavailable"] = true }
+            let colors = palette(image)
+            if !colors.isEmpty { reply["palette"] = colors }
+        }
+        return reply
+    }
+
+    /// Most frequent swatches in a tiny sRGB rendering. These describe pixels
+    /// only and must never become Vision labels or inferred scene details.
+    private static func palette(_ image: CGImage) -> [String] {
+        let side = 32
+        let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        let rendered = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: space, bitmapInfo: format) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard rendered else { return [] }
+        let swatches: [(String, Int, Int, Int)] = [
+            ("black", 20, 20, 20), ("charcoal", 65, 65, 65), ("gray", 132, 132, 132),
+            ("silver", 193, 193, 193), ("white", 241, 241, 241), ("beige", 216, 193, 154),
+            ("brown", 117, 78, 47), ("red", 191, 48, 48), ("orange", 224, 125, 49),
+            ("yellow", 232, 206, 67), ("green", 76, 132, 60), ("teal", 37, 143, 143),
+            ("navy", 31, 52, 102), ("slate blue", 101, 126, 160), ("blue", 51, 129, 214),
+            ("sky blue", 153, 203, 241), ("purple", 128, 78, 165), ("pink", 225, 144, 179)
+        ]
+        var counts = [Int](repeating: 0, count: swatches.count)
+        for offset in stride(from: 0, to: side * side * 4, by: 4) {
+            var closest = 0, best = Int.max
+            for (index, swatch) in swatches.enumerated() {
+                let r = Int(bytes[offset]) - swatch.1
+                let g = Int(bytes[offset + 1]) - swatch.2
+                let b = Int(bytes[offset + 2]) - swatch.3
+                let distance = r * r + g * g + b * b
+                if distance < best {
+                    closest = index
+                    best = distance
+                }
+            }
+            counts[closest] += 1
+        }
+        return counts.indices.filter { counts[$0] * 20 >= side * side }
+            .sorted { counts[$0] == counts[$1] ? $0 < $1 : counts[$0] > counts[$1] }
+            .prefix(3).map { swatches[$0].0 }
     }
 }

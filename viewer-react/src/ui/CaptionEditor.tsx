@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import type { NearbyPlace } from '../memory/nearbyPlaces.js';
 import type { MemoryWeather } from '../memory/weather.js';
-import { canRunOllama, describePhoto, photoEngine, photoNotice, type PhotoEngine } from '../scrapbook/photoCaption.js';
+import { canRunOllama, suggestPhoto, photoEngine, photoNotice, type PhotoEngine } from '../scrapbook/photoCaption.js';
 import { appendPhotoDescription, browserWriter, captionSeed, maxCaptionLength, polishCaption } from '../scrapbook/captions.js';
 import { photoFailure } from '../scrapbook/storyPhotos.js';
-import { originToAllow } from '../scrapbook/ollamaCaption.js';
+import { localModelHelp } from '../scrapbook/ollamaCaption.js';
 
 interface CaptionProps {
   memory: AtlasMemory;
@@ -43,7 +43,7 @@ function VisitEditor({ memory, weather, nearby, saved, notKept, onSave }: Captio
   const [vision, setVision] = useState<PhotoEngine>();
   const still = memory.media?.kind === 'image';
   const [message, setMessage] = useState('');
-  const [before, setBefore] = useState<{ text: string; ai: boolean }>();
+  const [before, setBefore] = useState<{ text: string; ai: boolean; palette?: boolean }>();
   const pending = useRef<AbortController>();
   const input = useRef<HTMLTextAreaElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -72,13 +72,17 @@ function VisitEditor({ memory, weather, nearby, saved, notKept, onSave }: Captio
     setMessage('');
     const timer = setTimeout(() => request.abort(), photo ? 75_000 : 45_000);
     try {
-      const result = photo
-        ? appendPhotoDescription(draft, await describePhoto(memory, request.signal, vision))
+      const suggestion = photo ? await suggestPhoto(memory, request.signal, vision) : undefined;
+      const result = suggestion
+        ? appendPhotoDescription(draft, suggestion.text)
         : await polishCaption(draft, request.signal, model === 'browser' ? undefined : 'ollama');
       request.signal.throwIfAborted();
       if (draft.trim() === result) setMessage('The model suggested no changes.');
       else {
-        setBefore({ text: draft, ai: true });
+        if (suggestion?.palette) setMessage(suggestion.visionUnavailable
+          ? 'Apple Vision couldn’t analyze this photo. Atlas sampled its colors.'
+          : 'No clear scene match. Atlas sampled the photo’s colors.');
+        setBefore({ text: draft, ai: !suggestion?.palette, palette: suggestion?.palette });
         setDraft(result);
         input.current?.scrollIntoView({ block: 'nearest' });
         if (input.current) input.current.scrollTop = 0;
@@ -90,12 +94,11 @@ function VisitEditor({ memory, weather, nearby, saved, notKept, onSave }: Captio
         return;
       }
       const reason = e instanceof Error ? e.message : '';
-      const origin = originToAllow();
       setMessage(reason === 'No note' ? 'Write a few words to polish.' :
         reason === 'Remove links' ? 'Remove links from your note before using AI.' :
         reason === 'No installed model' ? 'No local writing model is available. Polishing needs Ollama with a model such as gemma3:1b.' :
         reason === 'Unusable caption' || reason === 'Incomplete generation' ? 'Couldn’t use that suggestion. Your draft is unchanged.' :
-        model === 'ollama' ? `AI needs Ollama running on this device${origin ? `, started with OLLAMA_ORIGINS set to ${origin}` : ''}. You can still edit and save the draft.` :
+        model === 'ollama' ? localModelHelp() + ' You can still edit and save the draft.' :
         'Couldn’t edit on this device. Your draft is unchanged.');
     } finally {
       clearTimeout(timer);
@@ -142,7 +145,7 @@ function VisitEditor({ memory, weather, nearby, saved, notKept, onSave }: Captio
         </p>}
         {/* Not disabled while they work: a disabled button loses the keyboard focus. */}
         {still && vision && <button type="button" className="info-text-action" aria-disabled={busy} onClick={() => void improve(true)}>
-          {working === 'photo' ? 'Describing photo…' : vision === 'ios' ? 'Suggest scene tags' : 'Describe photo with local AI'}
+          {working === 'photo' ? 'Describing photo…' : vision === 'ios' ? 'Suggest scenes or colors' : 'Describe photo with local AI'}
         </button>}
         {model && <button type="button" className="info-text-action" disabled={!draft.trim()} aria-disabled={busy} onClick={() => void improve(false)}>
           {working === 'text' ? 'Editing…' : model === 'browser' ? 'Polish with on-device AI' : 'Polish with local AI'}
@@ -150,7 +153,7 @@ function VisitEditor({ memory, weather, nearby, saved, notKept, onSave }: Captio
       </>}
       {before && <button type="button" className="info-text-action" ref={next} disabled={busy} onClick={() => {
         setDraft(before.text); setBefore(undefined); setMessage(''); moveOn();
-      }}>{before.ai ? 'Undo AI edit' : 'Undo summary'}</button>}
+      }}>{before.ai ? 'Undo AI edit' : before.palette ? 'Undo photo colors' : 'Undo summary'}</button>}
       {message && <p role="status">{message}</p>}
       <p className="info-fine">{before?.ai ? 'AI can misread details. Review before saving. ' : ''}
         Saving adds this stop to the scrapbook on this device. Your original memory stays intact.</p>

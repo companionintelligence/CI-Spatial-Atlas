@@ -183,8 +183,9 @@ To build and sign on a Mac instead, see the [mobile README](README.md).
 
 **Meta Quest.** The app is a small Android package that opens `https://atlas.ci.computer/headset/` in VR, so the website
 is the app. Deploy it first; after that only a new name, icon, version or packaging needs an upload. Its settings are in
-[`../quest/twa-manifest.json`](../quest/twa-manifest.json): put the app id from the Horizon dashboard in `applicationId`,
-and raise `appVersionCode` for every upload. Keep the signing key outside the repository. The packaging step was written
+[`../quest/twa-manifest.json`](../quest/twa-manifest.json). Atlas has no in-app purchases. Leave Horizon Billing off
+and omit its optional `applicationId` field. Use the registered Horizon app ID for the dashboard upload.
+Raise `appVersionCode` for every upload. Keep the signing key outside the repository. The packaging step was written
 against version 1.24.1 of Meta's tool (`npm i -g @meta-quest/bubblewrap-cli`). After a new version of the tool, compare its
 libraries with `QUEST_PACKAGE` in `scripts/third-party-notices.mjs`.
 
