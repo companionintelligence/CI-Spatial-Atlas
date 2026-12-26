@@ -25,7 +25,7 @@ const loadApproved = () => window.location.assign(historyConnectHref(window.loca
  * opening it again carries on with it. Cancel drops it: no timer, opener or navigation may keep
  * using it after that.
  */
-export function HistoryGrantConnect({ renewal = false, onClose }: { renewal?: boolean; onClose?: () => void }) {
+export function HistoryGrantConnect({ renewal = false, onClose, focused = false }: { renewal?: boolean; onClose?: () => void; focused?: boolean }) {
   const [code, setCode] = useState<HistoryDeviceCode | null>(pendingHistoryApproval);
   const [step, setStep] = useState<Step>(code ? 'approval' : 'ready');
   const [networkRetry, setNetworkRetry] = useState(false);
@@ -195,7 +195,8 @@ export function HistoryGrantConnect({ renewal = false, onClose }: { renewal?: bo
   const first = step === 'ready' && !renewal && !approved;
   return (
     <section className="mc-flow" aria-label="Companion history approval">
-      {first && <p>
+      {first && focused && <p>Choose your Memory in Companion to see photos and places for this selection.</p>}
+      {first && !focused && <p>
         Companion Memory keeps your photos, messages, calendars and places in one private timeline, on a computer
         you own. Connect it to see them on the globe. Atlas works without it.
       </p>}
@@ -211,7 +212,7 @@ export function HistoryGrantConnect({ renewal = false, onClose }: { renewal?: bo
       </button>
       {first && <p className="mc-notice">You approve this in your Companion account{isNativeShell() ? '' : ', in a new tab'}.</p>}
       {approved && <DisconnectMemory/>}
-      {first && <div className="mc-row">
+      {first && !focused && <div className="mc-row">
         {onClose && <button type="button" onClick={onClose}>Not now</button>}
         <a href="https://ci.computer/memory" target="_blank" rel="noopener noreferrer">
           Get Companion Memory <span aria-hidden="true">↗</span>

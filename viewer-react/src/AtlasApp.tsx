@@ -58,6 +58,7 @@ import { PlayIcon, ImagesIcon, PencilIcon, UploadIcon } from './ui/icons.js';
 import { PlaceCard } from './ui/PlaceCard.js';
 import { TimeMachine } from './ui/TimeMachine.js';
 import { CommandPalette } from './ui/CommandPalette.js';
+import { NoLocatedMemories } from './ui/MemorySelection.js';
 import { MemoryConnection } from './ui/MemoryConnection.js';
 import { isNativeShell } from './native/bridge.js';
 import { escapePageLayer, onBack, onFileOpened, watchBack } from './native/atlasShell.js';
@@ -2419,7 +2420,7 @@ export function AtlasApp() {
           <section ref={setRouteIntro} className={`route-intro${displaySample ? " sample" : ""}`} aria-label="Current journey">
             <span>{displaySample ? 'Sample journey' : onMyMap ? 'On this device' : sharedStory ? 'Shared story' : 'My history'}</span>
             {source === 'memory' && !memImport && model.memories.length === 0 && <>
-              <p>No memories with a location yet.</p>
+              <NoLocatedMemories change={() => setMemoryOpen(true)}/>
               {chrome.interop && <button className="start-journey" onClick={() => toggleDrawer('interop')}>Import memories</button>}
             </>}
             <h1>{story.title}</h1>

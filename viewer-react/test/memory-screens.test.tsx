@@ -10,6 +10,9 @@ import { forgetMemoryConnection, restoreNativeMemoryConnection } from '../src/me
 import { SAVED_SIGN_IN_LATE } from '../src/story/useStory.js';
 import { ClearDeviceData } from '../src/ui/ClearDeviceData.js';
 import { ConnectMemorySheet } from '../src/ui/ConnectMemorySheet.js';
+import { MEMORY_CONNECTION_REQUIRED } from '../src/memory/scope.js';
+import { allDatesHref, memoryDayHref, NoLocatedMemories } from '../src/ui/MemorySelection.js';
+import { all, mount, settle } from './mount.js';
 import { MemoryConnection } from '../src/ui/MemoryConnection.js';
 import { StoryLoadError } from '../src/ui/StoryLoadError.js';
 
@@ -59,6 +62,71 @@ afterEach(async () => {
   cancelHistoryApproval();
   await forgetMemoryConnection();
   vi.unstubAllGlobals();
+});
+
+describe('a requested slice of personal history', () => {
+  const dated = 'https://atlas.ci.computer/?memoryStart=2019-06-18&memoryEnd=2019-06-18&memoryLimit=80';
+  const selection = <StoryLoadError error={MEMORY_CONNECTION_REQUIRED}/>;
+
+  it('starts with the exact day and limit on a cold tab and lets the person leave for the sample', () => {
+    openAt(dated);
+    const html = renderToStaticMarkup(selection);
+    expect(html).toContain('June 18, 2019');
+    expect(html).toContain('UTC · Up to 80 memories');
+    expect(choices(selection)).toEqual([
+      'Change day or time zone', 'Connect with Companion', 'Use a Memory address instead', 'Explore the sample trip',
+    ]);
+    expect(html).toContain('story=%2Fstories%2Fworld-postcards.json');
+    expect(choices(<NoLocatedMemories change={() => {}}/>)).toContain('June 18, 2019 · Choose a day');
+  });
+
+  it('keeps the date visible when an approval expires and offers a way to renew, leave or try another date', () => {
+    openAt(dated + '&memoryZone=America/Los_Angeles');
+    const expired = <StoryLoadError error="Companion history approval expired. Connect again." historyScope/>;
+    expect(renderToStaticMarkup(expired)).toContain('America/Los Angeles · Up to 80 memories');
+    expect(choices(expired)).toEqual(expect.arrayContaining(['Change day or time zone', 'Renew approval', 'Disconnect', 'Explore the sample trip']));
+  });
+
+  it('preserves the chosen Memory, area, renderer and limit when changing days, never a prior bearer', () => {
+    const url = new URL(memoryDayHref(
+      dated + '&memory=' + MEMORY + '&memoryBbox=-123,32,-116,38&token=secret&code=secret&renderer=xr&t=10#private',
+      '2024-05-08', 'America/Denver'));
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      memoryStart: '2024-05-08', memoryEnd: '2024-05-08', memoryZone: 'America/Denver',
+      memoryLimit: '80', memory: MEMORY, memoryBbox: '-123,32,-116,38', renderer: 'xr',
+    });
+    expect(url.hash).toBe('');
+    expect(Object.fromEntries(new URL(allDatesHref(url.href)).searchParams)).toEqual({
+      memoryLimit: '80', memory: MEMORY, memoryBbox: '-123,32,-116,38', renderer: 'xr',
+    });
+    expect(() => memoryDayHref(dated + '&memoryBbox=bad', '2024-05-08', 'UTC')).toThrow();
+  });
+
+  it('lets a person in a fresh tab switch from UTC to the zone of the visit before signing in', async () => {
+    openAt(dated);
+    const assign = vi.fn();
+    Object.assign(window.location, { assign });
+    const { page, unmount } = mount(selection);
+    all(page, 'details')[0]!.props.onToggle({ currentTarget: { open: true } });
+    await settle();
+    expect(all(page, 'input')[0]!.props.value).toBe('2019-06-18');
+    const zones = all(page, 'select')[0]!;
+    expect(zones.props.value).toBe('UTC');
+    zones.props.onChange({ target: { value: 'America/Los_Angeles' } });
+    await settle();
+    all(page, 'form')[0]!.props.onSubmit({ preventDefault() {} });
+    expect(assign).toHaveBeenCalledWith(dated + '&memoryZone=America%2FLos_Angeles');
+    unmount();
+  });
+
+  it('never sends a person to an unavailable Companion approval', () => {
+    openAt(dated.replace('atlas.ci.computer', 'a-hub.example'));
+    expect(choices(selection)).toContain('Connect directly');
+    expect(choices(selection)).not.toContain('Connect with Companion');
+    vi.stubGlobal('isTauri', true);
+    expect(choices(selection)).toContain('Explore the sample trip');
+    expect(choices(selection)).not.toContain('Connect directly');
+  });
 });
 
 describe('a Memory that does not open', () => {
@@ -156,7 +224,7 @@ describe('the connect sheet', () => {
 describe('an open connection', () => {
   it('can be ended, and its account deleted, wherever it was made', async () => {
     expect(choices(<MemoryConnection url={MEMORY} historyScope onClose={() => {}}/>)).toEqual([
-      'Refresh memories', 'Disconnect', 'Manage or delete an account', 'Your Companion account', 'Your account on this Memory',
+      'Choose a day', 'Refresh memories', 'Disconnect', 'Manage or delete an account', 'Your Companion account', 'Your account on this Memory',
     ]);
     openAt(`https://atlas.ci.computer/?memory=${encodeURIComponent(MEMORY)}`);
     const direct = choices(<ConnectMemorySheet connectedUrl={MEMORY} onClose={() => {}}/>);
@@ -164,7 +232,7 @@ describe('an open connection', () => {
     expect(direct).toContain('Delete my account');
     await phone(signedIn);
     expect(choices(<MemoryConnection url={MEMORY} onClose={() => {}}/>)).toEqual([
-      'Refresh memories', 'Disconnect', 'Delete my account',
+      'Choose a day', 'Refresh memories', 'Disconnect', 'Delete my account',
     ]);
   });
 });

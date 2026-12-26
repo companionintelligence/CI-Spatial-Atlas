@@ -4,7 +4,7 @@ import { applyPhotoClocks, changePhotoClocks, readPhotoChoices, savePhotoChoices
 import { loadStory, timelineBounds, type Story } from '@companion-atlas/story';
 import { fetchMemoryStory, type MemorySource, type PartialMemory } from '../memory/client.js';
 import { keepMediaFresh } from '../memory/freshMedia.js';
-import { memoryScopeFromSearch } from '../memory/scope.js';
+import { hasMemorySelection, MEMORY_CONNECTION_REQUIRED, memoryScopeFromSearch } from '../memory/scope.js';
 import {
   nativeConnectionUnanswered, nativeMemoryUrl, restoreNativeMemoryConnection, storedMemoryApiKey, storedMemoryToken,
   storeMemoryCredentials,
@@ -291,6 +291,13 @@ export function useStory(): {
           );
           if (!cancelled && browserChoice.source === 'address-bar') confirmMemoryUrl(target);
         } else {
+          // A filtered deep link is a request for their own history. A cold
+          // tab must ask for access before rendering any unrelated sample.
+          // An explicit story (including a deliberate sample choice) still wins.
+          if (!explicit && urlCredentials && hasMemorySelection(window.location.search)) {
+            memoryScopeFromSearch(window.location.search);
+            throw new Error(MEMORY_CONNECTION_REQUIRED);
+          }
           const url = explicit ?? SAMPLE_STORY_URL;
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);

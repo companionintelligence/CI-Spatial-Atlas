@@ -90,8 +90,11 @@ Atlas asks only for memories with a place and reads the newest 2,000 of them. Wh
 |---|---|
 | `memoryStart=2025-05-01` | The start of that day in UTC, or a full UTC time |
 | `memoryEnd=2025-05-07` | The end of that day in UTC, or a full UTC time |
+| `memoryZone=America/Los_Angeles` | Interpret calendar dates in this time zone instead of UTC. An exact timestamp ending in Z stays in UTC. |
 | `memoryBbox=-123,32,-116,38` | West, south, east and north in degrees |
 | `memoryLimit=120` | At most this many, from 1 to 2,000 |
+
+With a filtered link and no connection, Atlas shows the requested dates and asks for access before loading a map. Choosing the sample is optional. In the connection panel, **Choose a day** lets you pick a calendar day and its time zone. The beginning and end of that day follow local clock changes. A change of day keeps the area and limit in the link.
 
 A value that makes no sense stops the load with an error. It never loads everything instead.
 

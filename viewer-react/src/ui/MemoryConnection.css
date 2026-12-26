@@ -100,7 +100,7 @@ dialog.mc-dialog {
   text-decoration: underline;
   text-underline-offset: .2em;
 }
-.mc-body :is(button, a, summary, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mc-body :is(button, a, summary, input, select):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .mc-body :is(button, a).mc-primary {
   color: var(--primary-foreground);
   background: var(--primary);
@@ -138,8 +138,28 @@ dialog.mc-dialog {
 .mc-body details > :not(summary) { width: 100%; margin-top: .5rem; }
 .mc-body label { display: grid; gap: .375rem; font-weight: 600; }
 .mc-body label + input { margin-top: -.5rem; }
-.mc-body input {
+.mc-body .mc-selection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  padding: .25rem .875rem;
+}
+.mc-selection > div { padding-top: .5rem; }
+.mc-selection strong { color: var(--foreground); font-size: 1.0625rem; }
+.mc-body .mc-selection details { text-align: start; }
+.mc-body .mc-selection summary {
+  display: flex;
+  justify-content: flex-start;
+  padding-inline: 0;
+  font-size: .875rem;
+}
+.mc-selection summary svg { width: 1rem; height: 1rem; }
+.mc-selection form { padding-bottom: .625rem; }
+.mc-selection label { min-width: 0; }
+.mc-body input, .mc-selection select {
   width: 100%;
+  min-width: 0;
   min-height: 2.875rem;
   box-sizing: border-box;
   border-radius: var(--radius-md);

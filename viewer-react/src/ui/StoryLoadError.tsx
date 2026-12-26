@@ -1,5 +1,7 @@
 import { useState } from 'react';
 
+import { MEMORY_CONNECTION_REQUIRED } from '../memory/scope.js';
+import { MemorySelection } from './MemorySelection.js';
 import { isMemoryAuthError } from '../memory/auth.js';
 import { memoryConnectAvailable } from '../memory/available.js';
 import { portalSignInAvailable, startPortalSignIn } from '../auth/portalReturn.js';
@@ -57,6 +59,18 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
   const changeConnection = <button className="mc-secondary" type="button" onClick={() => setChange(true)}>Change connection</button>;
   const changeSheet = change && <ConnectMemorySheet changing onClose={() => setChange(false)}/>;
 
+  if (error === MEMORY_CONNECTION_REQUIRED) {
+    if (canConnect) return <ConnectMemorySheet landing={trySample} onClose={() => window.location.assign(sample.href)}/>;
+    return <main className="mc-recovery">
+      <section className="mc-body">
+        <h1>Open this link in the web app</h1>
+        <MemorySelection/>
+        <p>This version of Atlas can’t connect to Memory.</p>
+        {trySample}
+      </section>
+    </main>;
+  }
+
   if (historyScope) {
     const unchosen = /^No single approved/.test(error ?? '');
     const renew = unchosen || /expired|connect again|could not resolve your approved Memory \(HTTP 401\)/i.test(error ?? '');
@@ -66,6 +80,7 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
       <main className="mc-recovery">
         <section className="mc-body">
           <h1>{renew ? 'Reconnect your Memory' : refused ? 'Your Memory did not let Atlas in' : 'Memory is unavailable'}</h1>
+          <MemorySelection/>
           <p role="alert">{unchosen ? error
             : renew ? 'Your approval needs to be renewed. Choose your Memory in Companion and return here.'
             : refused ? 'It may be older than Companion Memory v2026.12.15, or you have no account on it yet. Update it, or sign in to it once in a browser. You can also connect with its address and a password.'
@@ -90,6 +105,7 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
       <section className="mc-body">
         <h1>{late ? 'Looking for your memories' : authError ? 'Sign in to Memory'
           : memoryUrl ? 'Couldn’t reach Memory' : 'Couldn’t load this story'}</h1>
+        {(memoryUrl || late) && <MemorySelection/>}
         {memoryUrl && <p>Server <b>{memoryHost(memoryUrl)}</b></p>}
         {view === 'problem' && (
           <div className="mc-flow">

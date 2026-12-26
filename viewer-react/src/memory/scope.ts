@@ -13,10 +13,53 @@ export interface MemoryScope {
 
 const MAX_ITEMS = 2000;
 
-function dateAt(value: string, end: boolean): string | null {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+export const MEMORY_CONNECTION_REQUIRED = 'Connect to open this Memory selection.';
+
+export function hasMemorySelection(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return ['memoryStart', 'memoryEnd', 'memoryLimit', 'memoryBbox', 'memoryZone'].some(key => params.has(key));
+}
+
+const calendarDate = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Search for the first instant of a civil date, not midnight plus a fixed offset.
+ * Midnight itself may be missing. When a whole day was skipped the two bounds
+ * coincide and the link must not silently select the following date. */
+function localBound(ms: number, zone: string, end: boolean): string | null {
+  let calendar: Intl.DateTimeFormat;
+  try {
+    calendar = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', era: 'short',
+    });
+  } catch {
+    throw new Error('Choose a valid time zone for this Memory selection.');
+  }
+  const wallDay = (instant: number) => {
+    const parts: Record<string, string> = {};
+    for (const item of calendar.formatToParts(instant)) parts[item.type] = item.value;
+    const date = new Date(0);
+    date.setUTCFullYear(parts.era === 'BC' ? 1 - Number(parts.year) : Number(parts.year), Number(parts.month) - 1, Number(parts.day));
+    return date.getTime();
+  };
+  const day = 86_400_000;
+  let low = ms - day, high = ms + 2 * day;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    const date = wallDay(mid);
+    if (date < ms || (end && date === ms)) low = mid + 1;
+    else high = mid;
+  }
+  const bound = end ? low - 1 : low;
+  if (wallDay(bound) !== ms) throw new Error('This calendar day did not occur in the selected time zone.');
+  const iso = new Date(bound).toISOString();
+  return iso.length === 24 ? iso : null;
+}
+
+function dateAt(value: string, end: boolean, zone: string): string | null {
+  if (calendarDate.test(value)) {
     const ms = Date.parse(`${value}T00:00:00.000Z`);
     if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== value) return null;
+    if (zone !== 'UTC') return localBound(ms, zone, end);
     return `${value}T${end ? '23:59:59.999' : '00:00:00.000'}Z`;
   }
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return null;
@@ -34,13 +77,19 @@ export function memoryScopeFromSearch(search: string): MemoryScope {
   const end = params.get('memoryEnd');
   const bbox = params.get('memoryBbox');
   const limit = params.get('memoryLimit');
+  // Date-only links from earlier versions denote UTC days. An explicit IANA
+  // zone makes a day portable between devices. A timestamp is already exact.
+  const zone = params.get('memoryZone') ?? 'UTC';
+  if (params.has('memoryZone') && !(calendarDate.test(start ?? '') || calendarDate.test(end ?? ''))) {
+    throw new Error('A Memory time zone needs a calendar date.');
+  }
 
   if (start !== null) {
-    scope.startTime = dateAt(start, false) ?? undefined;
+    scope.startTime = dateAt(start, false, zone) ?? undefined;
     if (!scope.startTime) throw new Error('memoryStart must be a valid UTC date or timestamp.');
   }
   if (end !== null) {
-    scope.endTime = dateAt(end, true) ?? undefined;
+    scope.endTime = dateAt(end, true, zone) ?? undefined;
     if (!scope.endTime) throw new Error('memoryEnd must be a valid UTC date or timestamp.');
   }
   if (scope.startTime && scope.endTime && scope.startTime > scope.endTime) {

@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MEMORY_CONNECTION_REQUIRED } from '../src/memory/scope.js';
 import { storedMemoryApiKey, storedMemoryToken } from '../src/memory/auth.js';
 import {
   credentialsForMemory, explicitStoryWins, isBundledSampleStory, takeUrlCredentials, useStory,
@@ -100,6 +101,38 @@ describe('credentials in the address', () => {
     open(`https://atlas.example/?embed=1&memory=${MEMORY}&token=url-token`);
     takeUrlCredentials();
     expect(storedMemoryToken(MEMORY)).toBeUndefined();
+  });
+});
+
+describe('a deep link into personal history', () => {
+  const page = 'https://atlas.ci.computer/?memoryStart=2019-06-18&memoryEnd=2019-06-18&memoryLimit=80';
+  const load = async () => {
+    let now!: ReturnType<typeof useStory>;
+    const { unmount } = mount(createElement(() => { now = useStory(); return null; }));
+    await vi.waitFor(() => expect(now.loading).toBe(false));
+    unmount();
+    return now;
+  };
+
+  it('never fetches a sample instead of the requested personal date unless explicitly chosen', async () => {
+    const request = vi.fn(async () => Response.json({ schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [] }));
+    vi.stubGlobal('fetch', request);
+    open(page);
+    expect(await load()).toMatchObject({ story: null, error: MEMORY_CONNECTION_REQUIRED, isSample: false });
+    expect(request).not.toHaveBeenCalled();
+    open(page + '&story=/stories/world-postcards.json');
+    expect(await load()).toMatchObject({ isSample: true, error: null });
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it('sends only the selected civil day to a connected Memory and keeps the connection when empty', async () => {
+    open(page + '&memory=https://memory.example/api&memoryZone=America/Los_Angeles');
+    const request = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: { search: { totalCount: 0, edges: [] } } }));
+    vi.stubGlobal('fetch', request);
+    expect(await load()).toMatchObject({ isSample: false, error: null, source: 'memory', story: { items: [] } });
+    expect(JSON.parse(String(request.mock.calls[0]![1]!.body)).variables).toMatchObject({
+      first: 80, startTime: '2019-06-18T07:00:00.000Z', endTime: '2019-06-19T06:59:59.999Z',
+    });
   });
 });
 
