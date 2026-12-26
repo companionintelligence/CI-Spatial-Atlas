@@ -62,6 +62,18 @@ const swiftOffers = (plugin, method) => assert.ok(plugin.includes(`CAPPluginMeth
 const javaOffers = (plugin, method) =>
   assert.match(plugin, new RegExp(`@PluginMethod\\s+public void ${method}\\(PluginCall`), `Android: ${method}`);
 
+test('iOS scene hints use a bounded thumbnail and retry failed Vision requests locally', async () => {
+  const swift = await read('ios/App/App/AtlasShellPlugin.swift');
+  swiftOffers(swift, 'classifyPhoto');
+  const hints = swift.slice(swift.indexOf('private enum AtlasPhotoHints'));
+  assert.match(hints, /data\.count <= maxBytes/);
+  assert.match(hints, /image\.width == width, image\.height == height/);
+  assert.match(hints, /classifyFrame\(cpuOnly: false\)[\s\S]*catch[\s\S]*classifyFrame\(cpuOnly: true\)/);
+  assert.match(hints, /setComputeDevice\(device, for: \.main\)/);
+  assert.match(hints, /result\.confidence >= 0\.70, let scene = scenes\[result\.identifier\]/);
+  assert.doesNotMatch(hints, /URLSession|https?:|FileManager/);
+});
+
 // The viewer calls the app through names only: a method or event that one platform lacks fails
 // on a phone and nowhere else.
 test('Both apps offer every AtlasShell method and event the viewer uses', async () => {

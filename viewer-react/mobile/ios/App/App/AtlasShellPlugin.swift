@@ -1,4 +1,5 @@
 import Capacitor
+import CoreML
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
@@ -33,11 +34,16 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
                                                name: .capacitorOpenURL, object: nil)
     }
 
-    /// One thumbnail at a time, entirely in memory. The caption can omit scene hints on any failure.
+    /// One thumbnail at a time, entirely in memory. Distinguish a failed
+    /// classifier from a photo that has no confident scene suggestions.
     @objc func classifyPhoto(_ call: CAPPluginCall) {
         photoQueue.async {
-            let labels = AtlasPhotoHints.classify(call.getString("jpeg") ?? "")
-            call.resolve(["labels": labels])
+            do {
+                let labels = try AtlasPhotoHints.classify(call.getString("jpeg") ?? "")
+                call.resolve(["labels": labels])
+            } catch {
+                call.reject("Couldn’t analyze the photo on this device.")
+            }
         }
     }
 
@@ -208,7 +214,7 @@ private enum AtlasPhotoHints {
         "stadium": "stadium", "blue_sky": "blue sky", "night_sky": "night sky"
     ]
 
-    static func classify(_ jpeg: String) -> [String] {
+    static func classify(_ jpeg: String) throws -> [String] {
         // Bound both the bridge payload and the actual pixel dimensions before decoding any pixels.
         let maxBytes = 1_048_576
         guard !jpeg.isEmpty, jpeg.utf8.count <= ((maxBytes + 2) / 3) * 4,
@@ -225,14 +231,34 @@ private enum AtlasPhotoHints {
               image.width == width, image.height == height else { return [] }
 
         let orientation = CGImagePropertyOrientation(rawValue: info[kCGImagePropertyOrientation] as? UInt32 ?? 1) ?? .up
-        let request = VNClassifyImageRequest()
-        do {
+        func classifyFrame(cpuOnly: Bool) throws -> [VNClassificationObservation] {
+            let request = VNClassifyImageRequest()
+            if cpuOnly {
+                if #available(iOS 17.0, *) {
+                    let devices = try request.supportedComputeStageDevices[.main] ?? []
+                    for device in devices {
+                        guard case .cpu = device else { continue }
+                        request.setComputeDevice(device, for: .main)
+                        break
+                    }
+                } else {
+                    request.usesCPUOnly = true
+                }
+            }
             try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
+            return request.results ?? []
+        }
+
+        let observations: [VNClassificationObservation]
+        do {
+            observations = try classifyFrame(cpuOnly: false)
         } catch {
-            return []
+            // Some runtimes expose a compute device but fail to execute on
+            // it. Retry once on CPU, without changing the confidence filter.
+            observations = try classifyFrame(cpuOnly: true)
         }
         var labels: [String] = []
-        for result in (request.results ?? []).sorted(by: { $0.confidence > $1.confidence }) {
+        for result in observations.sorted(by: { $0.confidence > $1.confidence }) {
             guard result.confidence >= 0.70, let scene = scenes[result.identifier],
                   !labels.contains(scene) else { continue }
             labels.append(scene)
