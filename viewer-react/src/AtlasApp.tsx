@@ -2600,6 +2600,8 @@ export function AtlasApp() {
         )
       )}
       <TimeMachine
+        onPlayDay={journey ? undefined : (memories, title) =>
+          playStory(buildScrapbookStory(memories.map(toEntry), { title, visibility: 'private' }), memories)}
         beats={beats}
         model={model}
         activeMemory={viewContext === 'memory' ? currentPlace : null}

@@ -331,3 +331,41 @@
 @media (max-width: 390px) {
   .time-deck .time-jump input { font-size: 12px; padding-inline: 2px; }
 }
+
+/* The scale shares the ruler's row at every width. The 44px target surrounds
+   a smaller pill, leaving the map and the height of the time deck intact. */
+.time-strip { grid-area: ruler; display: flex; min-width: 0; align-items: center; }
+.time-strip .time-ruler { flex: 1; min-width: 0; }
+.time-scale {
+  position: relative; isolation: isolate; display: flex;
+  align-items: center; justify-content: center;
+  min-width: 50px; min-height: 44px; padding-inline: 6px; gap: 2px;
+  font-size: 12px; font-weight: 650; color: var(--deck-accent); white-space: nowrap;
+}
+.time-scale::before {
+  content: ''; position: absolute; inset: 6px 0;
+  border: 1px solid var(--deck-hairline); border-radius: 10px;
+  background: var(--tint); z-index: -1;
+}
+.time-scale:hover::before { border-color: var(--deck-accent); }
+.time-scale:has(:focus-visible)::before { outline: 2px solid var(--deck-accent); outline-offset: 2px; }
+.time-scale svg { width: 14px; }
+.time-scale select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+.time-strip .time-tick { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.time-deck .jump-replay {
+  display: flex; width: 100%; margin: 4px 0 8px; align-items: center;
+  flex-direction: row; justify-content: center; gap: 8px;
+  background: var(--tint); color: var(--primary); border: 1px solid var(--atlas-line-2);
+}
+.time-deck .jump-replay svg { width: 15px; }
+.time-deck .jump-replay:enabled:hover { background: var(--primary); color: var(--background); }
+.jump-anniversary { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; }
+.jump-anniversary > span { flex: none; max-width: 55%; color: var(--deck-muted); }
+.jump-anniversary > div { display: flex; overflow-x: auto; gap: 4px; }
+.jump-anniversary button { flex: none; min-width: 48px; color: var(--primary); }
+.jump-anniversary button[aria-pressed=true] { background: var(--tint); color: var(--deck-type); }
+.jump-anniversary button:focus-visible { outline-offset: -3px; }
+@media (max-width: 410px) {
+  .time-scale { min-width: 44px; padding-inline: 3px; font-size: 11px; gap: 0; }
+  .time-scale svg { width: 11px; }
+}
