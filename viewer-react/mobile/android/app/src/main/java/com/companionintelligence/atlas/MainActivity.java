@@ -30,6 +30,7 @@ public class MainActivity extends BridgeActivity {
         if (savedInstanceState != null) setIntent(waiting == null ? new Intent(Intent.ACTION_MAIN) : waiting);
         waiting = null;
 
+        registerPlugin(DrivePlugin.class);
         registerPlugin(AtlasKeychainPlugin.class);
         registerPlugin(AtlasShellPlugin.class);
         bridgeBuilder.addWebViewListener(

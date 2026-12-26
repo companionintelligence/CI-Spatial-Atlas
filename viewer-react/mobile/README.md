@@ -1,8 +1,6 @@
 # Companion Atlas: iOS and Android shell (Capacitor)
 
-A thin native shell around the `viewer-react` production build. There is no
-separate mobile UI: the app ships `viewer-react/dist` inside a WKWebView
-(iOS) / Android WebView and runs the same Resium/Cesium viewer.
+The default build uses Capacitor and the web viewer. The optional [Android driving module](android/offline/README.md) adds a native screen for locked-screen voice guidance and rerouting. Its location service, permissions and separate offline APK are covered by the [Android drive tests](android/offline/test/RouteTest.java) and the device replay in the delivery package. The shell configuration below describes the default build.
 
 | | |
 |---|---|

@@ -1,0 +1,23 @@
+// The mobile shell includes this library only when a device catalog is supplied.
+apply plugin: 'com.android.library'
+
+def regions = file(System.getenv('CI_DEVICE_MAPS'))
+def assets = layout.buildDirectory.dir('generated/maps')
+def compileMaps = tasks.register('compileDriveMaps', Exec) {
+    inputs.dir(regions)
+    inputs.files('pack.py', '../../../src/offline/voiceIndex.ts', '../../../src/offline/guidance-en.wav')
+    outputs.dir(assets)
+    doFirst { delete(assets.get().asFile) }
+    commandLine 'python3', '-B', 'pack.py', regions, assets.get().asFile
+}
+android {
+    namespace 'com.companionintelligence.navigation'
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig { minSdk rootProject.ext.minSdkVersion }
+    sourceSets.main.assets.srcDir(assets)
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+preBuild.dependsOn(compileMaps)

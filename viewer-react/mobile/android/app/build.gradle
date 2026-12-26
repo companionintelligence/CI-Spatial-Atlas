@@ -15,6 +15,7 @@ def atlasUploadStore = atlasSigning('ATLAS_UPLOAD_STORE_FILE')
 def atlasUploadSigned = atlasUploadStore != null && atlasUploadStore.toString().trim() != ''
 
 android {
+    if (findProject(':offline') != null) androidResources { noCompress += 'pngs' }
     namespace = "com.companionintelligence.atlas"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
@@ -66,6 +67,7 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    if (findProject(':offline') != null) implementation project(':offline')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

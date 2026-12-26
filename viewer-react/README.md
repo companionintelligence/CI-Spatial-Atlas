@@ -21,6 +21,8 @@
 
 ## Offline directions
 
+For Android screen-lock guidance, see the [native driving build](mobile/android/offline/README.md) and [route tests](mobile/android/offline/test/RouteTest.java). Choose **Drive with screen locked** in a configured full app or open the private Android navigation edition. The following instructions cover the web navigator.
+
 In the web app with `CI_LOCAL_ONLY=true`, open **Offline directions** in the toolbar or **Directions here** on a place card. Choose **Drive** or **Walk**, enter two places or coordinate pairs and select **Find route**. Use **Use GPS** for a current origin. Set up audio and review the route while parked. **Voice on** toggles speech. **Repeat** plays the current cue again during navigation.
 
 Before leaving the Hub, open **Download maps to this device** → **Browse regions**, download a region, then choose **Open saved navigator** and bookmark it. You can also import a `.cimap` file with its trusted SHA-256. Repeat in each app and browser profile. Keep site storage enabled and use HTTPS or loopback. Clearing site data can remove your maps. Use **Remove** to delete a region or **Use Hub** in the full app to return to the local server.
