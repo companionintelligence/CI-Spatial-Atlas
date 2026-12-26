@@ -183,7 +183,7 @@ export function TopBar({
       <nav className="atlas-tools" aria-label="Primary">
         <button className="atlas-nav-action" title={`Search memories and places (${commandKeys('K')})`} aria-label="Search memories and places"
           aria-keyshortcuts="Meta+K Control+K" onClick={onSearch}><SearchIcon/><span>Search</span></button>
-        {localOnly() && <button className="atlas-nav-action" title="Walking directions" aria-label="Walking directions"
+        {localOnly() && <button className="atlas-nav-action" title="Offline directions" aria-label="Offline directions"
           onClick={() => void import('../offline/directions.js').then(m => m.openDirections())}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="19" height="19" aria-hidden="true">
             <path d="M6 16h11a4 4 0 0 0 0-8H6m3-3L6 8l3 3"/><circle cx="5" cy="16" r="2"/>

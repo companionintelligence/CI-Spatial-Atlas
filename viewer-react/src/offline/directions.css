@@ -191,3 +191,50 @@ dialog.ci-directions {
     font-size: 17px;
   }
 }
+
+.ci-directions .wd-modes,
+.ci-directions .wd-audio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.ci-directions .wd-modes button {
+  flex: 1;
+  border: 1px solid var(--wd-line);
+}
+.ci-directions .wd-modes button[aria-pressed='true'] {
+  background: var(--ci-accent);
+  color: var(--ci-bg);
+}
+.ci-directions .wd-audio button {
+  min-height: 40px;
+  flex-shrink: 0;
+  border: 1px solid var(--wd-line);
+  background: var(--ci-card);
+}
+.ci-directions .wd-audio button[aria-pressed='true']::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ci-accent);
+  margin-right: 8px;
+}
+.ci-directions .wd-status {
+  overflow-wrap: anywhere;
+}
+.ci-directions .wd-cue {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+@media (max-height: 800px) {
+  .ci-directions ol {
+    max-height: 17dvh;
+  }
+  .ci-directions .wd-cue:not(:empty) {
+    font-size: 17px;
+    padding: 11px;
+  }
+}

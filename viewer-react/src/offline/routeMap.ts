@@ -1,8 +1,8 @@
-import type { Location, Walk, XY } from './itinerary';
+import type { Location, Route, XY } from './itinerary';
 export type RequestMap = (input: object, signal: AbortSignal) => Promise<Response>;
 
 // Draw only installed raster tiles. Keep the geometry visible if a tile is absent.
-export function drawWalk(canvas: HTMLCanvasElement, walk: Walk, request: RequestMap, signal: AbortSignal) {
+export function drawRoute(canvas: HTMLCanvasElement, route: Route, request: RequestMap, signal: AbortSignal) {
   const width = 520,
     height = 214,
     pad = 30;
@@ -10,7 +10,7 @@ export function drawWalk(canvas: HTMLCanvasElement, walk: Walk, request: Request
     (lon + 180) / 360,
     (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2,
   ];
-  const points = walk.points.map(([x, y]) => world(x, y));
+  const points = route.points.map(([x, y]) => world(x, y));
   const xs = points.map((p) => p[0]),
     ys = points.map((p) => p[1]);
   const left = Math.min(...xs),

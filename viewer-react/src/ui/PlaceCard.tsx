@@ -60,7 +60,7 @@ export function PlaceCard({ place, onFly, onClose }: {
               if (place.latitude == null || place.longitude == null) return;
               const point = { lat: place.latitude, lon: place.longitude };
               void import('../offline/directions.js').then(m => m.openDirections(point, place.name ?? undefined));
-            }}>Walk here</button>
+            }}>Directions here</button>
           )}
           <button className="atlas-btn primary" onClick={() => onFly(place)} disabled={place.latitude == null}>
             <PlaneIcon />Fly here
