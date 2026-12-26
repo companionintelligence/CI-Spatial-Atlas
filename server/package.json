@@ -24,7 +24,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1195.0",
+    "@aws-sdk/client-s3": "^3.1196.0",
     "@companion-atlas/story": "file:../packages/story-schema",
     "@fastify/cors": "^11.4.3",
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -43,7 +43,7 @@
     "tsx": "^4.23.16",
     "typescript": "^5.7.0",
     "vitest": "^5.1.2",
-    "wrangler": "^4.176.2"
+    "wrangler": "^4.177.0"
   },
   "comments": {
     "note": "Heavy native reconstruction tools (COLMAP, OpenDroneMap/NodeODM, Nerfstudio, ffmpeg) are NOT npm dependencies. They run in the GPU worker container (docker/Dockerfile.worker) and are invoked by src/pipeline.ts over a job queue. This package only orchestrates them."
