@@ -2660,6 +2660,10 @@ export function AtlasApp() {
       {journalOpen && !presenting && chrome.topBar &&
         <AtlasJournal story={story} memories={memoriesNamed} selected={focusedId} onClose={() => setJournalOpen(false)}
           places={otherPlaces} onPlace={goToPlace}
+          onMakeStory={journey ? undefined : (rows, title) => {
+            setJournalOpen(false);
+            playStory(buildScrapbookStory(rows.map(toEntry), { title, visibility: 'private' }), rows);
+          }}
           loading={!complete} sample={displaySample} onSelect={inspectFromList} onPlay={() => startPresent(true)}
           onMedia={(m, group) => { setGallery(group); setLightbox(m); }} />}
       {connectOpen && <ConnectMemorySheet connectedUrl={memory?.url} onClose={() => setConnectOpen(false)} />}
