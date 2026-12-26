@@ -1,13 +1,12 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { installHelp, watchInstall } from '../pwa/install.js';
+import { atlasInstall, installHelp } from '../pwa/install.js';
 import { DownloadIcon } from './icons.js';
 
-// The shell imports this eagerly, even when XR or the More menu mounts later.
-const install = typeof window === 'undefined' ? null : watchInstall(window);
 const hidden = () => false;
 const subscribe = () => () => {};
 
 export function InstallAtlas() {
+  const install = atlasInstall;
   const visible = useSyncExternalStore(install?.subscribe ?? subscribe, install?.visible ?? hidden, hidden);
   const [showHelp, setShowHelp] = useState(false);
   const id = useId();
