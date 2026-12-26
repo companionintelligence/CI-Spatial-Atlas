@@ -1,3 +1,4 @@
+import { localMaxZoom, localOnly } from '../localOnly.js';
 import * as Cesium from 'cesium';
 import { dayAt, sunTime } from '../layers/model.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
@@ -354,6 +355,11 @@ function streets(env: ViteEnv, esriKey?: string): Drawn {
  * through as an argument rather than read where it is used.
  */
 export function buildBasemaps(env: ViteEnv = readEnv()): Basemap[] {
+  if (localOnly()) return [
+    { id: 'natural', label: 'Offline globe', hint: 'Built-in globe', attribution: 'Reto Stöckli / NASA Earth Observatory' },
+    { id: 'imagery', label: 'Hub map', hint: 'Downloaded region', licence: 'ODbL-1.0', attribution: OSM_CREDIT,
+      create: tiles('/offline-maps/tiles/{z}/{x}/{y}', OSM_CREDIT, localMaxZoom) },
+  ];
   const mapboxToken = setting(env, 'VITE_MAPBOX_TOKEN');
   const esriKey = setting(env, 'VITE_ARCGIS_API_KEY');
   const satellite = satelliteTiles(env);

@@ -1,3 +1,4 @@
+import { localOnly } from '../localOnly.js';
 import { coordinatePlace, matchesMemory, matchesPlace, terms } from '../model/browse.js';
 import { memoryLine, placeLine, type FilePlace } from '../story/filePlaces.js';
 import { mediaThumb } from '../model/atlasModel.js';
@@ -450,7 +451,7 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
       // `navigator.onLine` is only trustworthy in one direction — false really
       // does mean nothing left the machine — which is exactly the direction
       // that lets the status line stop blaming the query for a dead network.
-      const next = applyPlaceResults(found, answeredRef.current, globalThis.navigator?.onLine !== false);
+      const next = applyPlaceResults(found, answeredRef.current, localOnly() || globalThis.navigator?.onLine !== false);
       if (!next) return; // superseded; whatever is on screen stays there
       answeredRef.current = next.everAnswered;
       setPlaces(next.places);

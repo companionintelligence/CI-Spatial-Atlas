@@ -237,3 +237,26 @@ test('sparse imagery publishes the highest complete zoom, including after restar
   const restarted = await serve(t, dir)
   assert.deepEqual((await restarted.send(200)).packs, [pack])
 })
+
+test('local-only uses the app key only against the local Hub and disables public imagery downloads', async t => {
+  const calls = []
+  const env = { CI_LOCAL_ONLY: 'on', HUB_URL: 'http://ci-hub:5002', HUB_APP_KEY: key, CI_APP_URN: 'ci-atlas:ci-marketplace' }
+  const api = await serve(t, await directory(t), { env, request: async (url, options) => {
+    assert.equal(url, 'http://ci-hub:5002/api/geocode/apps/ci-atlas%3Aci-marketplace/local')
+    assert.equal(options.headers.Authorization, 'Bearer ' + key)
+    assert.equal(options.redirect, 'error')
+    const body = JSON.parse(options.body)
+    calls.push(body)
+    if (body.op === 'coverage') return Response.json({ maxZoom: 12 })
+    return body.op === 'tile' ? webp() : Response.json({ type: 'FeatureCollection', features: [] })
+  } })
+  assert.equal((await api.send(200)).enabled, false)
+  const post = body => ({ method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  await api.send(403, '', post(area))
+  assert.deepEqual(await api.send(200, 'coverage'), { maxZoom: 12 })
+  await api.send(200, 'places', post({ op: 'api', q: 'Synthetic address' }))
+  assert.equal((await api.read('tiles/2/1/3')).headers.get('content-type'), 'image/webp')
+  env.HUB_URL = 'https://photon.komoot.io'
+  await api.send(503, 'places', post({ op: 'reverse', lat: 1, lon: 2 }))
+  assert.deepEqual(calls, [{ op: 'coverage' }, { op: 'api', q: 'Synthetic address' }, { op: 'tile', z: 2, x: 1, y: 3 }])
+})

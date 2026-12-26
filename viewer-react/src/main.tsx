@@ -2,6 +2,7 @@ import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './theme/theme.css';
 import './theme/atlas.css';
+import { loadMapCoverage } from './localOnly.js';
 import { StartupError } from './StartupError.js';
 import { restoreHistoryGrant } from './auth/historyGrant.js';
 import { loadCesium } from './cesiumRuntime.js';
@@ -35,7 +36,7 @@ const reactRoot = createRoot(root);
  */
 async function openView(): Promise<ReactNode> {
   // Before rendererForDevice(), which asks navigator.xr whether an immersive session is possible.
-  await maybeInstallXREmulator();
+  await Promise.all([maybeInstallXREmulator(), loadMapCoverage()]);
   const choice = await rendererForDevice();
   if (choice === 'cesium') {
     if (endedOpeningFiles()) return <AppStopped />;

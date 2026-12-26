@@ -55,7 +55,7 @@ function region(input, maxLevel = 13) {
   return { lat, lon, radiusKm, levels, tiles }
 }
 
-async function requestRegion(req) {
+async function requestRegion(req, parse = region) {
   const invalid = () => new MapError(400, 'Expected a JSON map area.')
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw invalid()
   let size = 0
@@ -67,7 +67,7 @@ async function requestRegion(req) {
   }
   let body
   try { body = JSON.parse(Buffer.concat(parts).toString()) } catch { throw invalid() }
-  return region(body)
+  return parse(body)
 }
 
 // The public imagery endpoint serves simple 512px lossy or lossless WebP.
@@ -233,8 +233,21 @@ export async function createMapServer({
   dir = process.env.ATLAS_MAPS_DIR || '/data/maps',
   key = process.env.ATLAS_MAP_ADMIN || '',
   request = fetch,
+  env = process.env,
 } = {}) {
-  const enabled = /^[A-Za-z0-9_-]{16,128}$/.test(key)
+  const local = /^(true|yes|1|on|enabled)$/i.test(env.CI_LOCAL_ONLY?.trim() ?? '')
+  async function fromHub(input) {
+    if (!local || !/^http:\/\/ci-(?:os-)?hub:(5002|3000)$/.test(env.HUB_URL) ||
+        !env.HUB_APP_KEY?.trim() || env.CI_APP_URN !== 'ci-atlas:ci-marketplace') throw new MapError(503, 'Local maps unavailable.')
+    const answer = await request(env.HUB_URL + '/api/geocode/apps/' + encodeURIComponent(env.CI_APP_URN) + '/local', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(9000),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.HUB_APP_KEY },
+      body: JSON.stringify(input),
+    })
+    if (!answer.ok) throw new MapError(answer.status === 404 ? 404 : 503, 'Local map unavailable.')
+    return answer
+  }
+  const enabled = !local && /^[A-Za-z0-9_-]{16,128}$/.test(key)
   const expected = hash('Bearer ' + key)
   const packs = await loadPacks(dir, enabled)
   let busy = false
@@ -249,7 +262,28 @@ export async function createMapServer({
     try {
       if (!req.url.startsWith(PREFIX)) throw missing()
       const path = req.url.slice(PREFIX.length)
+      if (local && path === 'places' && req.method === 'POST') {
+        if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') throw missing()
+        const input = await requestRegion(req, value => value)
+        if (!['api', 'reverse'].includes(input?.op)) throw missing()
+        const reply = await fromHub(input)
+        return json(200, await reply.json())
+      }
       if (req.method === 'GET') {
+        if (local && path === 'coverage') {
+          const reply = await fromHub({ op: 'coverage' })
+          return json(200, { maxZoom: (await reply.json()).maxZoom })
+        }
+        const localTile = local && /^tiles\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})$/.exec(path)
+        if (localTile) {
+          const [, z, x, y] = localTile
+          const reply = await fromHub({ op: 'tile', z: +z, x: +x, y: +y })
+          const type = reply.headers.get('content-type')?.split(';')[0]
+          if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw missing()
+          const image = Buffer.from(await reply.arrayBuffer())
+          res.writeHead(200, { 'Content-Type': type })
+          return res.end(image)
+        }
         if (!path) return json(200, { enabled, busy, packs: [...packs.values()].sort((a, b) =>
           b.createdAt.localeCompare(a.createdAt)) })
         const match = /^([^/]+)\/(\d{1,2})\/(\d{1,4})\/(\d{1,4})\.webp$/.exec(path)

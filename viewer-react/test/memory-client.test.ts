@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Story } from '@companion-atlas/story';
 import { fetchMemoryStory, memoryOrigin, saveStoryToMemory, TooLargeForMemory } from '../src/memory/client.js';
 
-const PORT = 4611;
+const src = { url: '' };
 const N = 250; // deliberately more than one server page
 let mode: 'ok' | 'gqlerror' | 'unauth' | 'save' = 'ok';
 let lastHeaders: http.IncomingHttpHeaders = {};
@@ -62,10 +62,15 @@ const server = http.createServer(async (req, res) => {
   } } }));
 });
 
-beforeAll(() => new Promise<void>((r) => server.listen(PORT, r)));
+beforeAll(() => new Promise<void>((ready) => server.listen(0, '127.0.0.1', () => {
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a local HTTP listener');
+  src.url = 'http://127.0.0.1:' + address.port;
+  ready();
+})));
 afterAll(() => new Promise<void>((r) => { server.close(() => r()); }));
 
-const src = { url: `http://localhost:${PORT}` };
+
 
 describe('Companion Memory client', () => {
   it('pages through every located memory (server clamps first to 100)', async () => {

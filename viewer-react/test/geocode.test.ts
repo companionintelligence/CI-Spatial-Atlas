@@ -590,3 +590,23 @@ describe('createPlaceSearch — one request per typing pause', () => {
     expect(await pending).toEqual([]);
   });
 });
+
+it.each(['build', 'runtime'])('local-only at %s ignores user endpoints and sends no journal bias', async (mode) => {
+  if (mode === 'build') vi.stubEnv('VITE_CI_LOCAL_ONLY', 'true');
+  else vi.stubGlobal('document', { querySelector: (selector: string) => selector === 'meta[name="ci-local-only"]' });
+  try {
+    const request = vi.fn(async () => Response.json({ type: 'FeatureCollection', features: [] }));
+    vi.stubGlobal('fetch', request);
+    const { findPlaces, reverseGeocode } = await load();
+    const override = { provider: 'nominatim' as const, endpoint: 'https://example.com/unsafe' };
+    await findPlaces('Sample Park', { ...override, near: { lat: 23, lon: 14 } });
+    await reverseGeocode(23, 14, override);
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const [url, init] of request.mock.calls as unknown as [string, RequestInit][]) {
+      expect(url).toBe('/offline-maps/places');
+      expect(init).toMatchObject({ method: 'POST', credentials: 'same-origin', redirect: 'error' });
+      const body = JSON.parse(String(init.body));
+      if (body.op === 'api') expect(body).not.toHaveProperty('lat');
+    }
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
+});

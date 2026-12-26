@@ -1,3 +1,12 @@
+import { localOnly } from '../localOnly.js';
+
+function askHub(body: Record<string, unknown>, signal?: AbortSignal) {
+  return fetch('/offline-maps/places', {
+    method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  });
+}
+
 /**
  * Place search — "jump to a place" — against an open geocoder.
  *
@@ -234,6 +243,7 @@ export interface GeocoderConfig {
  * the default the endpoint list is built around.
  */
 export function geocoderConfig(env: ViteEnv = readEnv()): GeocoderConfig {
+  if (localOnly()) return { provider: 'photon', endpoint: '/offline-maps/places' };
   const raw = setting(env, 'VITE_GEOCODER_URL');
   const named = setting(env, 'VITE_GEOCODER_PROVIDER')?.toLowerCase();
   const provider: GeocoderProvider =
@@ -636,7 +646,7 @@ export async function findPlaces(query: string, opts: GeocodeOptions = {}): Prom
   if (q.length < MIN_QUERY_LENGTH) return [];
 
   const base = geocoderConfig();
-  const provider = opts.provider ?? base.provider;
+  const provider = localOnly() ? 'photon' : opts.provider ?? base.provider;
   const cfg: GeocoderConfig = {
     provider,
     // An explicit endpoint wins; otherwise the configured one, but only when it
@@ -644,7 +654,7 @@ export async function findPlaces(query: string, opts: GeocodeOptions = {}): Prom
     // endpoint means "the public instance of *that* one", not "my Photon server
     // spoken to in Nominatim".
     endpoint:
-      opts.endpoint ??
+      localOnly() ? base.endpoint : opts.endpoint ??
       (provider === base.provider ? base.endpoint : DEFAULT_ENDPOINTS[provider]),
     // The email is Nominatim's identification channel and nobody else's; a
     // provider override that lands on Photon must not carry it along.
@@ -659,7 +669,9 @@ export async function findPlaces(query: string, opts: GeocodeOptions = {}): Prom
   // would otherwise come back reordered — or emptied — for the next caller.
   if (hit) return hit.slice();
 
-  const res = await fetch(buildUrl(q, cfg, opts, limit, lang), {
+  const res = localOnly() ? await askHub({
+    op: 'api', q, limit, ...(photonSpeaks(lang) ? { lang } : {}),
+  }, opts.signal) : await fetch(buildUrl(q, cfg, opts, limit, lang), {
     signal: opts.signal,
     // `accept` is CORS-safelisted, so it adds no preflight. Any other header
     // would, and the public instances answer preflights from unknown origins
@@ -696,9 +708,9 @@ export async function reverseGeocode(
   if (!validLatLon(lat, lon)) return null;
 
   const base = geocoderConfig();
-  const provider = opts.provider ?? base.provider;
+  const provider = localOnly() ? 'photon' : opts.provider ?? base.provider;
   const searchEndpoint =
-    opts.endpoint ??
+    localOnly() ? base.endpoint : opts.endpoint ??
     (provider === base.provider ? base.endpoint : DEFAULT_ENDPOINTS[provider]);
   const endpoint = reverseEndpointFor(searchEndpoint, provider);
   const lang = opts.lang ?? browserLang();
@@ -724,7 +736,10 @@ export async function reverseGeocode(
     }
   }
 
-  const res = await fetch(url.toString(), {
+  const res = localOnly() ? await askHub({
+    op: 'reverse', lat: lat.toFixed(4), lon: lon.toFixed(4), limit: 1, radius: 0.1,
+    ...(photonSpeaks(lang) ? { lang } : {}),
+  }, opts.signal) : await fetch(url.toString(), {
     signal: opts.signal,
     headers: { accept: 'application/json' },
     credentials: 'omit',

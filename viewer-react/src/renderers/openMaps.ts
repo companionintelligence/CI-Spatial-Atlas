@@ -1,3 +1,4 @@
+import { localMaxZoom, localOnly } from '../localOnly.js';
 /**
  * The maps Atlas may draw without an account, shared by the flat globe
  * (basemaps.ts), the layer catalogue and the headset globe (xr/ImageryGlobe.tsx).
@@ -134,7 +135,7 @@ export interface SatelliteTiles {
   licence: string;
   maximumLevel: number;
   /** Whose pictures these are, in a word, for the layer list. */
-  provider: 'esri' | 'eox';
+  provider: 'esri' | 'eox' | 'local';
 }
 
 /** Who draws the satellite map on screen: this build's own choice, or Cesium ion in its place. */
@@ -147,12 +148,17 @@ const setting = (env: Env, key: string): string | undefined => env[key]?.trim() 
 
 /** Web Mercator tile template of one EOX layer, from EOX or a deployment's own copy. */
 export function eoxTileUrl(layer: string, env: Env = buildEnv()): string {
+  if (localOnly()) return '/offline-maps/tiles/{z}/{x}/{y}';
   const root = setting(env, 'VITE_EOX_TILE_URL')?.replace(/\/+$/, '') ?? EOX_WMTS;
   return `${root}/${layer}/default/g/{z}/{y}/{x}.jpg`;
 }
 
 /** The satellite map for this build: Esri with a key, otherwise EOX. */
 export function satelliteTiles(env: Env = buildEnv()): SatelliteTiles {
+  if (localOnly()) return {
+    url: '/offline-maps/tiles/{z}/{x}/{y}', credit: '© OpenStreetMap contributors (ODbL)',
+    creditText: '© OpenStreetMap contributors (ODbL)', licence: 'ODbL-1.0', maximumLevel: localMaxZoom, provider: 'local',
+  };
   const key = setting(env, 'VITE_ARCGIS_API_KEY');
   if (key) {
     return {
