@@ -60,7 +60,7 @@ import { TimeMachine } from './ui/TimeMachine.js';
 import { CommandPalette } from './ui/CommandPalette.js';
 import { NoLocatedMemories } from './ui/MemorySelection.js';
 import { MemoryConnection } from './ui/MemoryConnection.js';
-import { isNativeShell } from './native/bridge.js';
+import { isNativeShell, nativePlatform } from './native/bridge.js';
 import { escapePageLayer, onBack, onFileOpened, watchBack } from './native/atlasShell.js';
 import { onDesktopFileOpened } from './native/desktopShell.js';
 import { memoryConnectAvailable } from './memory/available.js';
@@ -2301,6 +2301,7 @@ export function AtlasApp() {
   const placeCount = model.stats.places + otherPlaces.length;
   return (
     <div onPointerDownCapture={chrome.embedded ? undefined : unlockSound} onKeyDownCapture={chrome.embedded ? undefined : unlockSound}
+      data-android-webview={nativePlatform() === 'android' || undefined}
       data-atmosphere={gpu ? 'webgpu' : 'webgl'} data-sky={physicalSky ? 'physical' : 'stock'} className={`atlas-app${chrome.embedded ? ' is-embed' : ''}${cleanView ? ' is-quiet' : ''}`}>
       <Starfield />
       {chrome.topBar && (
