@@ -66,9 +66,12 @@ always describe the station series, even when the memory has its own reading.
 Opening or playing a personal memory never starts an external weather request.
 Choose **Look up weather** to check a nearby station. Atlas selects a candidate
 within 50 km using a local station index and the year of the visit. If that
-station has no report for the hour, Atlas tries the next closest station
-within the same radius, up to two station IDs in total. A connection error
-stops the lookup. Each Meteostat request contains the station ID and UTC
+station has no report for the hour or the browser cannot read the response,
+Atlas tries the next closest station within the same radius, up to two
+station IDs in total. A missing year can look like a network failure when
+the archive omits cross-origin headers. If neither station supplies a
+reading and a response was unreadable, Atlas offers a retry. A timeout or
+an explicitly offline browser stops the lookup. Each Meteostat request contains the station ID and UTC
 year, with cookies and the referrer omitted. As with any direct request,
 the provider can see the requesting IP address. The selected station and
 year can reveal an approximate region and time. The weather service receives

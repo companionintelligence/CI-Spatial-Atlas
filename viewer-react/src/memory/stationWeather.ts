@@ -268,6 +268,11 @@ export function weatherAt(point: Point, instant = point.timeMs): MemoryWeather |
   return best ?? local;
 }
 
+// Missing years sometimes arrive as a 404 without CORS headers. Fetch
+// reports that as a TypeError indistinguishable from a network failure.
+// Only mark failures before a response. A decode or parser error is different.
+class UnreadableStation extends Error {}
+
 // Keep the timeout on older mobile WebViews without AbortSignal.timeout().
 async function timedFetch<T>(url: string, credentials: RequestCredentials, read: (response: Response) => Promise<T>) {
   const controller = new AbortController();
@@ -276,6 +281,12 @@ async function timedFetch<T>(url: string, credentials: RequestCredentials, read:
     const response = await fetch(url, {
       signal: controller.signal, credentials, referrerPolicy: 'no-referrer',
       mode: credentials === 'same-origin' ? 'same-origin' : 'cors',
+    }).catch((error: unknown) => {
+      if (credentials === 'omit' && error instanceof TypeError && !controller.signal.aborted &&
+          globalThis.navigator?.onLine !== false) {
+        throw new UnreadableStation('Station archive unreachable');
+      }
+      throw error;
     });
     return await read(response);
   } finally {
@@ -434,6 +445,7 @@ export async function lookUpWeather(point: Point): Promise<boolean> {
   if (!located(point) || point.timeEstimated || !Number.isFinite(point.timeMs) || point.timeMs > Date.now()) return false;
   const year = new Date(point.timeMs).getUTCFullYear();
   const nearby = await nearbyStations(point.lat, point.lon, year);
+  let unreadable: UnreadableStation | undefined;
   for (const { station, km } of nearby) {
     const key = station[0] + '-' + year;
     let data = archive.get(key);
@@ -445,6 +457,10 @@ export async function lookUpWeather(point: Point): Promise<boolean> {
         if (!result?.hours.length) continue;
         data = result;
         remember(key, data);
+      } catch (error) {
+        if (!(error instanceof UnreadableStation)) throw error;
+        unreadable = error;
+        continue;
       } finally { pending.delete(key); }
     }
     const day = reading(data, point.timeMs, km, undefined, point.timeZone)?.day;
@@ -452,5 +468,7 @@ export async function lookUpWeather(point: Point): Promise<boolean> {
     saveRequestedDay(data, day);
     return true;
   }
+  // Keep Retry available when we couldn't read one of the candidates.
+  if (unreadable) throw unreadable;
   return false;
 }

@@ -115,7 +115,7 @@ function RequestWeather({ memory }: { memory: AtlasMemory }) {
     } catch { setState('error'); }
   };
   return <div className="weather-request" aria-busy={state === 'pending'}>
-    <p>Meteostat receives a nearby station ID and year. If the hour is missing, Atlas checks one more station. Your exact location and date stay here.</p>
+    <p>Meteostat receives a nearby station ID and year. If the report is missing or can’t be read, Atlas checks one more station. Your exact location and date stay here.</p>
     <div role="status">{state === 'missing' ? 'No nearby station reported this hour.' :
       state === 'error' ? 'Couldn’t reach the station archive. Check your connection.' : null}</div>
     <FetchButton busy={state === 'pending'} onPress={() => void load()}>
