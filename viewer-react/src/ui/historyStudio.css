@@ -22,6 +22,7 @@
 .studio-stop span{min-width:0;display:grid}
 .studio-stop b{font-weight:600}
 .studio-stop textarea{grid-column:1/-1;min-height:65px;resize:vertical}
+.studio-stop .studio-undo{grid-column:1/-1;justify-self:start;color:var(--atlas-accent,#bce9df);padding:6px 0}
 .studio-compare div{position:relative;aspect-ratio:3/2;overflow:hidden;border-radius:9px}
 .studio-compare img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .studio-compare i{position:absolute;top:0;bottom:0;border-left:2px solid white}

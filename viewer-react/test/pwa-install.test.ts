@@ -1,17 +1,43 @@
 import { describe, expect, it, vi } from 'vitest';
 import { installHelp, watchInstall } from '../src/pwa/install.js';
 
-function browser(overrides: Record<string, unknown> = {}) {
+function windowStub(overrides: Record<string, unknown> = {}) {
   const target = new EventTarget();
   const display = Object.assign(new EventTarget(), { matches: false });
   const win = Object.assign(target, {
     isSecureContext: true, self: target, top: target, navigator: {}, matchMedia: () => display,
     ...overrides,
   }) as unknown as Window;
+  return { win, display };
+}
+
+function browser(overrides: Record<string, unknown> = {}) {
+  const { win, display } = windowStub(overrides);
   return { win, display, install: watchInstall(win) };
 }
 
 describe('Install Atlas', () => {
+  it('keeps a cold-start browser prompt for the renderer loaded later', async () => {
+    const { win } = windowStub();
+    const prompt = vi.fn().mockResolvedValue({ outcome: 'accepted' });
+    vi.resetModules();
+    vi.stubGlobal('window', win);
+    try {
+      // Import on startup, let the browser fire, then get the menu's reference.
+      await import('../src/pwa/install.js');
+      const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt });
+      win.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      const { atlasInstall } = await import('../src/pwa/install.js');
+      expect(await atlasInstall?.prompt()).toBe(true);
+      expect(await atlasInstall?.prompt()).toBe(false);
+      expect(prompt).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it('captures a prompt before the menu opens, consumes it once and hides on installation', async () => {
     const { win, install } = browser();
     const prompt = vi.fn().mockResolvedValue({ outcome: 'dismissed' });

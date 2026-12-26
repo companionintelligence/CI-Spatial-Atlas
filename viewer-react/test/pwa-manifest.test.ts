@@ -295,6 +295,10 @@ describe.skipIf(RETIRED)('public/sw.js and the offline pages', () => {
 });
 
 describe('where the viewer is served from', () => {
+  it('listens for the install prompt in the entry bundle before loading either renderer', () => {
+    expect(read(here('../src/main.tsx'))).toContain("import './pwa/install.js'");
+  });
+
   it('registers the worker from the bundle, not from an inline script in the page', () => {
     // Retiring the worker deletes the registration from main.tsx on purpose (README: retire it), so
     // with the kill switch as public/sw.js the call may be there or not.

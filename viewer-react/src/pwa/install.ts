@@ -47,6 +47,10 @@ export function watchInstall(win: Window & {
   };
 }
 
+// main.tsx loads this module before it chooses a renderer. Both lazy menus
+// must consume the same one-shot event, even if they mount after page load.
+export const atlasInstall = typeof window === 'undefined' || !window.matchMedia ? null : watchInstall(window);
+
 /** Give one relevant path when the browser doesn't supply an install prompt. */
 export function installHelp({ userAgent, maxTouchPoints }: Pick<Navigator, 'userAgent' | 'maxTouchPoints'>): string {
   if (/OculusBrowser|Quest/i.test(userAgent)) {

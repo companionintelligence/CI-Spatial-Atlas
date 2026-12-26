@@ -1,5 +1,8 @@
 import Capacitor
+import ImageIO
 import UIKit
+import UniformTypeIdentifiers
+import Vision
 import WebKit
 
 /// What the iPhone and iPad app adds to the bundled viewer: the share sheet for its files and
@@ -10,6 +13,7 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "AtlasShellPlugin"
     let jsName = "AtlasShell"
     let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "classifyPhoto", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "keep", returnType: CAPPluginReturnPromise),
@@ -21,11 +25,20 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
     /// Where files wait on their way in or out. Emptied at every start, because the page can take
     /// its time to read one, and iOS may end the app before a share sheet closes.
     private let passing = FileManager.default.temporaryDirectory.appendingPathComponent("AtlasShell", isDirectory: true)
+    private let photoQueue = DispatchQueue(label: "AtlasShell.photos", qos: .utility, autoreleaseFrequency: .workItem)
 
     override func load() {
         try? FileManager.default.removeItem(at: passing)
         NotificationCenter.default.addObserver(self, selector: #selector(openFile(_:)),
                                                name: .capacitorOpenURL, object: nil)
+    }
+
+    /// One thumbnail at a time, entirely in memory. The caption can omit scene hints on any failure.
+    @objc func classifyPhoto(_ call: CAPPluginCall) {
+        photoQueue.async {
+            let labels = AtlasPhotoHints.classify(call.getString("jpeg") ?? "")
+            call.resolve(["labels": labels])
+        }
     }
 
     /// Offers a file the viewer made. The share sheet holds Save to Files, AirDrop and the apps
@@ -176,5 +189,55 @@ final class AtlasShellPlugin: CAPPlugin, CAPBridgedPlugin {
             alert.addAction(UIAlertAction(title: "OK", style: .default))
             self?.bridge?.viewController?.present(alert, animated: true)
         }
+    }
+}
+
+private enum AtlasPhotoHints {
+    // Only general scenery may cross the bridge. Ignore all other categories, including people,
+    // places of worship, identifiable objects, and any new categories future Vision models add.
+    private static let scenes = [
+        "beach": "beach", "bridge": "bridge", "building": "buildings", "skyscraper": "buildings",
+        "cityscape": "cityscape", "street": "street", "road": "street", "tower": "tower",
+        "boat": "boat", "sailboat": "boat", "train": "train", "airplane": "airplane",
+        "forest": "forest", "tree": "trees", "garden": "garden", "flower": "flowers",
+        "park": "park", "trail": "trail", "path": "path", "mountain": "mountains",
+        "desert": "desert", "island": "island", "cliff": "cliffs", "snow": "snow",
+        "waterfall": "waterfall", "river": "river", "lake": "lake", "ocean": "ocean",
+        "interior_room": "interior", "restaurant": "restaurant", "food": "food",
+        "fountain": "fountain", "statue": "statue", "museum": "museum", "concert": "concert",
+        "stadium": "stadium", "blue_sky": "blue sky", "night_sky": "night sky"
+    ]
+
+    static func classify(_ jpeg: String) -> [String] {
+        // Bound both the bridge payload and the actual pixel dimensions before decoding any pixels.
+        let maxBytes = 1_048_576
+        guard !jpeg.isEmpty, jpeg.utf8.count <= ((maxBytes + 2) / 3) * 4,
+              let data = Data(base64Encoded: jpeg), data.count <= maxBytes,
+              // ImageIO can accept a truncated scan and fill the missing rows in gray.
+              data.starts(with: [0xff, 0xd8]), data.suffix(2).elementsEqual([0xff, 0xd9]),
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetType(source) as String? == UTType.jpeg.identifier,
+              CGImageSourceGetCount(source) == 1, CGImageSourceGetStatus(source) == .statusComplete,
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int, (1...640).contains(width),
+              let height = info[kCGImagePropertyPixelHeight] as? Int, (1...640).contains(height),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.width == width, image.height == height else { return [] }
+
+        let orientation = CGImagePropertyOrientation(rawValue: info[kCGImagePropertyOrientation] as? UInt32 ?? 1) ?? .up
+        let request = VNClassifyImageRequest()
+        do {
+            try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
+        } catch {
+            return []
+        }
+        var labels: [String] = []
+        for result in (request.results ?? []).sorted(by: { $0.confidence > $1.confidence }) {
+            guard result.confidence >= 0.70, let scene = scenes[result.identifier],
+                  !labels.contains(scene) else { continue }
+            labels.append(scene)
+            if labels.count == 2 { break }
+        }
+        return labels
     }
 }

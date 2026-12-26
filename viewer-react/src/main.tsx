@@ -8,6 +8,8 @@ import { loadCesium } from './cesiumRuntime.js';
 import { restoreNativeMemoryConnection } from './memory/auth.js';
 import { keepData, restoreKeptData } from './native/keptData.js';
 import { hideSplash } from './native/splash.js';
+// Chrome can offer installation while the chosen renderer is still downloading.
+import './pwa/install.js';
 import { registerServiceWorker } from './pwa/registerServiceWorker.js';
 import { rendererForDevice } from './renderers/rendererForDevice.js';
 import { maybeInstallXREmulator } from './renderers/xr/devEmulator.js';
