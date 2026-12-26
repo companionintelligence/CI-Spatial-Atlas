@@ -74,6 +74,27 @@ it('keeps handwritten drafts intact and skips uncertain scenes in iOS without ex
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it('distinguishes scene tags, pixel colors and an unavailable Vision runtime without inventing a label', async () => {
+  const fetch = mockImage();
+  ios(vi.fn()
+    .mockResolvedValueOnce({ labels: ['bridge'], palette: ['green'] })
+    .mockResolvedValueOnce({ labels: [], palette: ['sky blue', 'gray', 'gray', 'bridge', '<link>'] })
+    .mockResolvedValueOnce({ labels: [], palette: ['navy'], visionUnavailable: true })
+    .mockResolvedValueOnce({ labels: [], visionUnavailable: true }));
+  const notes = new Map([['a', 'a'], ['b', 'b  '], ['c', 'c']]);
+  const { edits, palettes, visionUnavailable, failure } = await photoDrafts(
+    ['a', 'b', 'c', 'd'].map(id => ({ ...photo, id })), notes, 'ios', signal(), vi.fn(),
+  );
+  expect(edits.get('a')?.after).toBe('a\nIn the photo · bridge');
+  expect(edits.get('b')).toEqual({ before: 'b  ', after: 'b  \nPhoto colors · sky blue, gray' });
+  expect(edits.get('c')?.after).toBe('c\nPhoto colors · navy');
+  expect(edits.has('d')).toBe(false);
+  expect(palettes).toBe(2);
+  expect(visionUnavailable).toBe(true);
+  expect(failure).toContain('Apple Vision');
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
 it('drops late replies on cancel, stopping before the next image', async () => {
   const fetch = mockImage();
   const control = new AbortController();
@@ -89,5 +110,6 @@ it('stops after the first failed local connection and never sends the photo', as
   const { edits, failure } = await photoDrafts([photo, photo], new Map(), 'ollama', signal(), vi.fn());
   expect(edits.size).toBe(0);
   expect(failure).toContain('https://atlas.ci.computer');
+  expect(failure).toContain('local network access');
   expect(fetch).toHaveBeenCalledTimes(1);
 });

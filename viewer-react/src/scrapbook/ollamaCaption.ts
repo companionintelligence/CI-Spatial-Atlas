@@ -16,6 +16,13 @@ export function originToAllow({ protocol, hostname, origin }: Pick<Location, 'pr
   return /^https?:$/.test(protocol) && !['localhost', '127.0.0.1', '0.0.0.0'].includes(hostname) ? origin : null;
 }
 
+export function localModelHelp() {
+  const origin = originToAllow();
+  if (!origin) return 'Check that Ollama is running on this computer.';
+  return 'Allow local network access for ' + origin +
+    ' in your browser. Check that Ollama is running with ' + origin + ' in OLLAMA_ORIGINS.';
+}
+
 export async function localRequest(path: 'tags' | 'generate', signal: AbortSignal, payload?: object) {
   signal.throwIfAborted();
   const response = await fetch(endpoint + path, {

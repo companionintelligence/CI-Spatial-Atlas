@@ -1,6 +1,5 @@
 {
   "packageId": "com.companionintelligence.atlas.quest",
-  "applicationId": "0",
   "host": "atlas.ci.computer",
   "name": "Companion Atlas",
   "launcherName": "Atlas",
@@ -27,7 +26,7 @@
     "alias": "atlas-quest"
   },
   "appVersion": "1.0.0",
-  "appVersionCode": 10,
+  "appVersionCode": 11,
   "fallbackType": "customtabs",
   "features": {},
   "additionalTrustedOrigins": [],

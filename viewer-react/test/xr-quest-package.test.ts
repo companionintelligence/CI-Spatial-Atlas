@@ -95,6 +95,18 @@ describe('quest/twa-manifest.json', () => {
     expect(twa.enableMicrophone).toBe(false);
     expect(twa.enableXRScene).toBe(false);
     expect(twa.enableNotifications).toBe(false);
+    expect(twa.applicationId).toBeUndefined();
+  });
+
+  it('registers the release certificate for the headset package on the hosted origin', () => {
+    const links = json('../public/.well-known/assetlinks.json');
+    expect(links).toContainEqual(expect.objectContaining({
+      relation: expect.arrayContaining(['delegate_permission/common.handle_all_urls']),
+      target: expect.objectContaining({
+        package_name: twa.packageId, namespace: 'android_app',
+        sha256_cert_fingerprints: expect.arrayContaining([expect.stringMatching(/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/)]),
+      }),
+    }));
   });
 
   it('agrees with the page and the manifest it wraps', () => {

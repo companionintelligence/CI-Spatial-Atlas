@@ -122,13 +122,16 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
     try {
       if (action==='photos') {
         if (!vision) return;
-        const { edits, failure }=await photoDrafts(photos,notes,vision,control.signal,
+        const { edits, failure, palettes, visionUnavailable }=await photoDrafts(photos,notes,vision,control.signal,
           step=>setMessage('Describing photo '+step+' of '+photos.length+'…'));
         control.signal.throwIfAborted();
         setNotes(prev=>new Map([...prev,...Array.from(edits,([id,value])=>[id,value.after] as const)]));
         setSuggestions(prev=>new Map([...prev,...edits]));
-        setMessage([edits.size ? 'AI suggestions for '+edits.size+' of '+photos.length+' photos. Review before sharing.' :
-          'No captions changed.', failure].filter(Boolean).join(' '));
+        const descriptions = edits.size - palettes;
+        setMessage([visionUnavailable && 'Apple Vision couldn’t analyze every photo.',
+          descriptions && (vision === 'ios' ? 'Scene tags' : 'AI suggestions') + ' for '+descriptions+' of '+photos.length+' photos.',
+          palettes && 'Sampled colors from '+palettes+(palettes === 1 ? ' photo.' : ' photos.'),
+          edits.size ? 'Review before sharing.' : 'No captions changed.', failure].filter(Boolean).join(' '));
       } else if (action==='save') {
         const file = await historyFile(cut.map(m=>({...m,narrative:caption(m)})), name, control.signal, setMessage);
         control.signal.throwIfAborted();
@@ -211,7 +214,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
           <button disabled={!cut.length} onClick={()=>void run('save')}>Save story file</button>
           <button disabled={!cut.length} onClick={()=>void run('caption')}>Draft captions</button>
           {vision && !!photos.length && <button aria-describedby="studio-photo-notice" onClick={()=>void run('photos')}>
-            {vision==='ios'?'Suggest scene tags':'Describe photos with AI'}
+            {vision==='ios'?'Suggest scenes or colors':'Describe photos with AI'}
           </button>}
           {voice && <button disabled={!cut.length} onClick={read}>{speaking?'Stop reading':'Read aloud'}</button>}
           {!sample && recordingType() && <button disabled={!cut.length} onClick={()=>void run('film')}>Make silent film</button>}
@@ -230,7 +233,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
       </button>
       <button disabled={busy} aria-label={'Remove '+m.title+' from this story'} onClick={()=>{edit();setExcluded(prev=>new Set(prev).add(m.id));}}>×</button>
       <textarea aria-label={'Caption for '+m.title} disabled={busy} value={caption(m)} maxLength={600} placeholder="Add a caption" onChange={e=>write(m.id,e.target.value)}/>
-      {suggestions.has(m.id) && <button className="studio-undo" disabled={busy} onClick={()=>undoPhoto(m.id,suggestions.get(m.id)!)}>Undo AI suggestion</button>}
+      {suggestions.has(m.id) && <button className="studio-undo" disabled={busy} onClick={()=>undoPhoto(m.id,suggestions.get(m.id)!)}>{vision==='ios'?'Undo photo suggestion':'Undo AI suggestion'}</button>}
     </div>)}
   </div>;
 }

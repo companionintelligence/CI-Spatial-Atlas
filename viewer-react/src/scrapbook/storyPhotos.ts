@@ -1,7 +1,7 @@
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { appendPhotoDescription, captionSeed, maxCaptionLength } from './captions.js';
-import { describePhoto, type PhotoEngine } from './photoCaption.js';
-import { originToAllow } from './ollamaCaption.js';
+import { suggestPhoto, type PhotoEngine } from './photoCaption.js';
+import { localModelHelp } from './ollamaCaption.js';
 
 export interface PhotoEdit { before?: string; after: string }
 
@@ -10,12 +10,11 @@ export function photoFailure(reason: unknown, engine: PhotoEngine): string {
   if (code === 'No readable image') return 'Couldn’t read the photo.';
   if (code === 'Not enough room') return 'Shorten the caption to make room.';
   if (code === 'No confident tags') return 'No clear scene tags for this photo.';
+  if (code === 'Vision unavailable') return 'Apple Vision couldn’t analyze this photo.';
   if (code === 'Unusable caption' || code === 'Incomplete generation') return 'The suggestion was incomplete or unusable.';
   if (engine !== 'ollama') return 'Couldn’t describe the photo on this device.';
   if (code === 'No installed model') return 'Ollama needs a local vision model such as gemma4:e4b.';
-  const origin = originToAllow();
-  return 'Check that Ollama is running on this computer' +
-    (origin ? ' with OLLAMA_ORIGINS set to ' + origin : '') + '.';
+  return localModelHelp();
 }
 
 // Decode and release a single frame at a time, even when the story has 12
@@ -25,6 +24,7 @@ export async function photoDrafts(
   signal: AbortSignal, progress: (step: number) => void,
 ) {
   const edits = new Map<string, PhotoEdit>();
+  let palettes = 0, visionUnavailable = false;
   let failure = '';
   for (const [index, memory] of photos.entries()) {
     signal.throwIfAborted();
@@ -34,7 +34,7 @@ export async function photoDrafts(
     signal.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, 75_000);
     try {
-      const description = await describePhoto(memory, request.signal, engine);
+      const { text: description, palette, visionUnavailable: unavailable } = await suggestPhoto(memory, request.signal, engine);
       request.signal.throwIfAborted();
       const before = notes.get(memory.id);
       // Do not reorder, normalize or trim a handwritten draft.
@@ -42,6 +42,8 @@ export async function photoDrafts(
         : before + (before ? '\n' : '') + description;
       if (after.length > maxCaptionLength) throw new Error('Not enough room');
       edits.set(memory.id, { before, after });
+      if (palette) palettes++;
+      if (unavailable) visionUnavailable = true;
     } catch (error) {
       signal.throwIfAborted();
       failure = request.signal.aborted ? 'The model took too long.' : photoFailure(error, engine);
@@ -54,5 +56,5 @@ export async function photoDrafts(
     }
   }
   signal.throwIfAborted();
-  return { edits, failure };
+  return { edits, failure, palettes, visionUnavailable };
 }
