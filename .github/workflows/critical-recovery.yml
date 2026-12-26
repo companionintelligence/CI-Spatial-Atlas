@@ -2,6 +2,9 @@ name: Critical story and authorization
 
 on:
   pull_request:
+  # Pull requests that pass one by one can still break Atlas together.
+  push:
+    branches: [main]
   schedule:
     - cron: '11 5 * * *'
   workflow_dispatch:
@@ -11,7 +14,8 @@ permissions:
   packages: read
 
 concurrency:
-  group: critical-recovery-${{ github.event.pull_request.number || github.ref }}
+  # By event too: a push to main must not take the place of the nightly run that waits.
+  group: critical-recovery-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -47,3 +51,65 @@ jobs:
             printf 'Story persistence, migration recovery, Memory removal and API authorization: %s\n' "${TESTS:-skipped}"
             printf 'Physical devices and live production: skipped (isolated CI)\n'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  apps:
+    name: Atlas builds, starts and passes its tests
+    # A new version of one package can stop the app while the tests above still pass. The lockfiles pin
+    # every package, so a night without a change brings nothing new.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Install the packages of the lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build the web app
+        env:
+          ATLAS_NOTICES_STRICT: '1'
+        run: |
+          npm run build
+          # Cesium loads these only for terrain, 3D models or a KMZ file, so the next step would not miss them.
+          test -s viewer-react/dist/cesium/Assets/approximateTerrainHeights.json
+          test -s viewer-react/dist/cesium/ThirdParty/draco_decoder.wasm
+          test -n "$(ls -A viewer-react/dist/cesium/ThirdParty/Workers)"
+      - name: Open the map and the VR page in Chrome
+        run: node viewer-react/scripts/check-start.mjs
+      # From here on every step runs, so that one failure does not hide the others.
+      - name: Test the web app
+        if: ${{ !cancelled() }}
+        run: npm test -w viewer-react
+      - name: Check and test the server
+        if: ${{ !cancelled() }}
+        run: npm run typecheck && npm run worker:typecheck -w server && npm test -w server
+      - name: Test the story format, the release scripts and the design rules
+        if: ${{ !cancelled() }}
+        run: npm test -w packages/story-schema && npm run test:ci && npm run lint:canon
+      # The phone and desktop apps have lockfiles of their own. They are built by hand, with mobile-build.yml and
+      # desktop-build.yml. An update of Capacitor must bring what `cap sync` changes in both projects.
+      - name: Check the phone apps
+        if: ${{ !cancelled() }}
+        working-directory: viewer-react/mobile
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:native
+          npx cap sync
+          git diff --exit-code
+          # Both apps have the website in them, without the pages that only a browser can use.
+          for copy in ios/App/App/public android/app/src/main/assets/public; do
+            test -f "$copy/index.html"
+            test ! -e "$copy/headset"
+          done
+      - name: Check the desktop app
+        if: ${{ !cancelled() }}
+        working-directory: viewer-react/desktop
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:native

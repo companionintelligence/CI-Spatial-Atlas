@@ -120,6 +120,12 @@ describe('write-back carries the journey', () => {
     // sourceId is the server-side dedup key: a collision silently overwrites.
     const ab = createEventInputFromStory(buildScrapbookStory([A, B])).sourceId;
     const ac = createEventInputFromStory(buildScrapbookStory([A, C])).sourceId;
+    // Two stories can call their stops the same.
+    const nameOf = (id: string) => `porto/${id}`;
+    const porto = createEventInputFromStory(buildScrapbookStory([A, B], { nameOf }));
+    expect(porto.sourceId).not.toBe(ab);
+    expect(createEventInputFromStory(curateJourney([B, A], { nameOf })).sourceId).toBe(porto.sourceId);
+    expect(buildScrapbookStory([A, B], { nameOf }).scenes.map(({ id }) => id)).toEqual(buildScrapbookStory([A, B]).scenes.map(({ id }) => id));
     expect(ab).not.toBe(ac);
     // …and the same set is stable (re-saving updates rather than duplicating)
     expect(createEventInputFromStory(buildScrapbookStory([B, A])).sourceId).toBe(ab);

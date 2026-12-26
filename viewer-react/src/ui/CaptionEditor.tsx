@@ -12,6 +12,8 @@ interface CaptionProps {
   weather?: MemoryWeather | null;
   nearby?: NearbyPlace[] | null;
   saved?: string;
+  /** A full or refused storage did not take the last change of the scrapbook. */
+  notKept?: boolean;
   onSave: (text: string) => void;
 }
 
@@ -23,7 +25,7 @@ export function CaptionEditor(props: CaptionProps) {
   return <VisitEditor key={props.memory.id} {...props}/>;
 }
 
-function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
+function VisitEditor({ memory, weather, nearby, saved, notKept, onSave }: CaptionProps) {
   // Two maps can give the same id to different memories.
   const key = `${memory.id} ${memory.title}`;
   const [draft, setDraft] = useState<string | null>(() => unsaved.get(key) ?? null);
@@ -114,6 +116,9 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
   };
   const brief = editing && captionSeed(memory, weather, nearby, true);
   return <section className="visit-caption" aria-label="Scrapbook caption">
+    {notKept && <p className="sb-status err" role="alert">
+      Not everything could be kept on this device. Open the scrapbook and download the story before you close Atlas.
+    </p>}
     {draft === null ? <>
       {saved && <><h3>Scrapbook caption</h3><p>{saved}</p></>}
       <button type="button" className="info-text-action" ref={next} onClick={() => setDraft(first.current = saved ?? captionSeed(memory, weather, nearby))}>
@@ -121,7 +126,8 @@ function VisitEditor({ memory, weather, nearby, saved, onSave }: CaptionProps) {
       </button>
     </> : <>
       <label>Scrapbook caption
-        <textarea ref={input} autoFocus={!kept.current} value={draft} readOnly={busy} rows={5} maxLength={maxCaptionLength}
+        {/* What two files say about one place can be longer together, and stays whole. */}
+        <textarea ref={input} autoFocus={!kept.current} value={draft} readOnly={busy} rows={5} maxLength={Math.max(maxCaptionLength, saved?.length ?? 0)}
           onChange={event => { setDraft(event.target.value); setMessage(''); }} />
       </label>
       {brief && brief !== draft && !before && <button type="button" className="info-text-action" ref={next} disabled={busy} onClick={() => {

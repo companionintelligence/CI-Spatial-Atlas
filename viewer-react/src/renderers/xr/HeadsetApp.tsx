@@ -6,6 +6,7 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useXRSessionModeSupported } from '@react-three/xr';
 import { isMemoryAuthError } from '../../memory/auth.js';
+import { MEMORY_CONNECTION_REQUIRED } from '../../memory/scope.js';
 import { cue, unlockSound } from '../../story/sound.js';
 import { SAMPLE_STORY_URL } from '../../story/useStory.js';
 import { GlobeScene } from './GlobeScene.js';
@@ -61,16 +62,18 @@ function HeadsetStory({ again, onAttributions }: { again: () => void } & Credite
   if (!navigator.onLine) {
     return <StatusCard heading="You’re offline" lines={['Connect the headset to Wi-Fi, then try again.']} actions={[tryAgain]} />;
   }
+  // A browser keeps a sign-in in its own tab. A dated link can require
+  // approval even before there is a Memory address to connect to.
+  if (view.error === MEMORY_CONNECTION_REQUIRED || (view.memoryUrl && isMemoryAuthError(view.error))) {
+    return <StatusCard heading="See your memories in the browser"
+      lines={['Open the browser on this headset, go to', `${window.location.host}, connect there and choose Enter VR.`]}
+      actions={[sampleTrip, tryAgain]} />;
+  }
   if (!view.memoryUrl) {
     return <StatusCard heading="Couldn’t load this story" lines={['Check the connection, then try again.']} actions={[tryAgain]} />;
   }
-  return isMemoryAuthError(view.error)
-    // A browser keeps a sign-in in its own tab, so this page cannot have one.
-    ? <StatusCard heading="See your memories in the browser"
-        lines={['Open the browser on this headset, go to', `${window.location.host}, connect there and choose Enter VR.`]}
-        actions={[sampleTrip, tryAgain]} />
-    : <StatusCard heading="Couldn’t reach Memory" lines={['Check that it is running and connected.']}
-        actions={[tryAgain, sampleTrip]} />;
+  return <StatusCard heading="Couldn’t reach Memory" lines={['Check that it is running and connected.']}
+    actions={[tryAgain, sampleTrip]} />;
 }
 
 /** `AppErrorBoundary` shows a page, and nobody sees that one from inside VR. */
@@ -102,15 +105,23 @@ export function HeadsetApp() {
   const [attempt, setAttempt] = useState(0);
   const again = useCallback(() => setAttempt((n) => n + 1), []);
   const [connected, setConnected] = useState(false);
-  const [refused, setRefused] = useState(false);
+  /** What there is to say about the last press on the button. */
+  const [answer, setAnswer] = useState<'waiting' | 'refused'>();
   const [credits, setCredits] = useState<string[]>([]);
   const supported = useXRSessionModeSupported('immersive-vr');
   const asking = useRef(false);
   const pressed = useRef(false);
+  const pendingPress = useRef(false);
 
   const enter = useCallback(async (press: boolean) => {
-    if (xrStore.getState().session) return;
-    pressed.current ||= press;
+    if (xrStore.getState().session || pendingPress.current) return;
+    // Allow one tap while the automatic launch is still being answered.
+    // Extra taps during the manual attempt must not queue a second request
+    // that would reopen a permission prompt immediately after a refusal.
+    if (press) {
+      pendingPress.current = pressed.current = true;
+      setAnswer('waiting');
+    }
     if (asking.current) return;
     asking.current = true;
     unlockSound();
@@ -122,9 +133,9 @@ export function HeadsetApp() {
       opened = await xrStore.enterVR().then(() => true, () => false);
       if (opened) cue('open');
       // Without a press it is up to the browser, and the button is there.
-      setRefused(!opened && wanted);
+      if (opened || !pressed.current) setAnswer(!opened && wanted ? 'refused' : undefined);
     }
-    asking.current = false;
+    asking.current = pressed.current = pendingPress.current = false;
   }, []);
 
   const connect = useCallback(() => {
@@ -156,11 +167,15 @@ export function HeadsetApp() {
             <a className="atlas-btn" href="/">Open the map</a>
           </>
         ) : (
-          <button id="enter-vr" className="atlas-btn" type="button" disabled={!connected} onClick={() => void enter(true)}>
-            Enter VR
+          <button id="enter-vr" className="atlas-btn" type="button" disabled={!connected} onClick={() => void enter(true)}
+            aria-disabled={answer === 'waiting'} aria-busy={answer === 'waiting'}>
+            {answer === 'waiting' ? 'Opening…' : 'Enter VR'}
           </button>
         )}
-        {refused && <p role="alert">VR did not start. Check the headset for a message, then try again.</p>}
+        {/* A headset that sleeps, or has a question of its own on the screen, does not answer. There from
+            the start, because a screen reader reads out only what changes in a status that it knows. */}
+        <p role="status">{answer === 'waiting' && 'Waiting for the headset. Put it on and check for a boundary or permission prompt.'}</p>
+        {answer === 'refused' && <p role="alert">VR did not start. Check the headset for a message, then try again.</p>}
         <nav aria-label="Credits">
           <a href="/stories/credits.html" target="_blank" rel="noopener noreferrer">Photo credits</a>
           <a href="/map-credits.html" target="_blank" rel="noopener noreferrer">Map credits</a>

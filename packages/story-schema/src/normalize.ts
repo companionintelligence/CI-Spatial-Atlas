@@ -247,6 +247,20 @@ export function sceneHighlightIds(scene: Scene): string[] {
   return scene.itemIds ?? scene.items ?? scene.mediaIds ?? [];
 }
 
+/** The ids of all that the scenes show, in every spelling. */
+export const shownIn = (scenes: readonly Scene[]): Set<string> =>
+  new Set(scenes.flatMap(({ itemIds = [], items = [], mediaIds = [] }) => [...itemIds, ...items, ...mediaIds]));
+
+/** The story with what its scenes show and only `from` has. On its own, its scenes would have no pictures without it. */
+export function withPictures(story: Story, from: Story | null): Story {
+  const ids = shownIn(story.scenes);
+  const has = new Set([...story.items ?? [], ...story.media ?? []].map(({ id }) => id));
+  const missing = <Thing extends { id: string }>(things: Thing[] = []) => things.filter(({ id }) => ids.has(id) && !has.has(id));
+  const [items, media] = [missing(from?.items), missing(from?.media)];
+  if (!items.length && !media.length) return story;
+  return { ...story, items: [...story.items ?? [], ...items], media: [...story.media ?? [], ...media] };
+}
+
 // ---- layers ---------------------------------------------------------------
 
 /**

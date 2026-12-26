@@ -12,6 +12,7 @@
 }
 .headset-door h1 { margin: 0; font-size: 24px; }
 .headset-door p { margin: 0; max-width: 36em; font-size: 16px; line-height: 1.5; }
+.headset-door p:empty { position: absolute; } /* Out of the column, which has a gap between its parts. */
 .headset-door nav { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 24px; }
 .headset-door nav a {
   display: inline-flex;
@@ -46,3 +47,4 @@
 .atlas-btn:hover { background: var(--foreground); }
 .atlas-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .atlas-btn:disabled { opacity: .5; cursor: default; }
+.atlas-btn[aria-busy="true"] { background: var(--primary); opacity: .8; cursor: progress; }

@@ -12,6 +12,7 @@ import {
   type GeoPoint, type Item, type Story, type TimeSpec, type TravelFromPrevious,
 } from '@companion-atlas/story';
 import { looksAt, placeInView } from '../authoring/camera.js';
+import { isDrawingId } from '../authoring/store.js';
 import { OWN_MAP } from '../story/localStory.js';
 import { isInlinePhoto } from '../ui/safeUrl.js';
 
@@ -84,8 +85,8 @@ export interface AtlasModel {
   stats: { memories: number; places: number; years: number };
   memories: AtlasMemory[];
   focused: AtlasMemory | null;
-  /** The items that a scene stands for: they have its pin, and no line of their own in the lists. */
-  covered: ReadonlySet<string>;
+  /** The items that a scene stands for, with its id: they have its pin, and no line of their own in the lists. */
+  covered: ReadonlyMap<string, string>;
   /** `timeZone` is set when everything on the map shares one: a walk or a weekend has one local time.
    *  `undated` is set when nothing has a date: then the clock shows the moment the map was made.
    *  `recorded` is set when a track has hours, whether or not the places have any. */
@@ -144,13 +145,17 @@ const locKey = (lat: number, lon: number) => `${lat.toFixed(3)},${lon.toFixed(3)
 /** One place, as far as a pin is concerned. */
 const SAME_PLACE_METRES = 100;
 
+/** Saved from a file, a story or an upload. Only what Atlas saved has a `sourceId` here. */
+const isSavedPlace = ({ source }: Item): boolean => source?.kind === 'ci-memory' && !!source.sourceId
+  && !isDrawingId(source.sourceId.split(/[:/]/).pop()!);
+
 /**
  * What belongs in the list although nobody knows when it was: a photo, and a place with a name or a text. The bare
- * points of a survey do not. What somebody drew here and what a Memory knows of have lists of their own.
+ * points of a survey do not. What somebody drew has a list of its own, also when it comes back from a Memory.
  */
 const listedWithoutDate = (item: Item): boolean => item.type === 'photo' || item.type === 'video' || (
   item.type === 'marker' && !!(item.title?.trim() || item.description?.trim())
-  && ['import', 'upload', undefined].includes(item.source?.kind));
+  && (['import', 'upload', undefined].includes(item.source?.kind) || isSavedPlace(item)));
 const isMedia = (u?: string) => !!u && (/^https?:\/\//i.test(u) || /^\/stories\/[a-z0-9_-]+\.jpg$/i.test(u));
 
 const isPhoto = (url?: string) => isMedia(url) || isInlinePhoto(url);
@@ -238,7 +243,7 @@ export function deriveModel(story: Story): AtlasModel {
     }
   }
 
-  const covered = new Set<string>();
+  const covered = new Map<string, string>();
 
   // Scenes are the narrative "memories" (sorted chronologically = journey order).
   const scenes = story.scenes.map((sc) => {
@@ -251,8 +256,8 @@ export function deriveModel(story: Story): AtlasModel {
     const pin = camera && !camera.location && held.find(({ at }) => looksAt(camera, at))?.at || view;
     // A scene without a date does not stand for something that has one.
     const [only] = held;
-    if (only && ids.length === 1 && pin && (Number.isFinite(ms) || !Number.isFinite(only.ms))
-      && haversineMetres(pin.lat, pin.lon, only.at.lat, only.at.lon) < SAME_PLACE_METRES) covered.add(only.id);
+    if (only && ids.length === 1 && !covered.has(only.id) && pin && (Number.isFinite(ms) || !Number.isFinite(only.ms))
+      && haversineMetres(pin.lat, pin.lon, only.at.lat, only.at.lon) < SAME_PLACE_METRES) covered.set(only.id, sc.id);
     return { sc, ms, view, pin };
   }).sort((a, b) => a.ms - b.ms);
   let memories: AtlasMemory[] = scenes.map(({ sc, ms, view, pin: loc }, i) => {
@@ -307,12 +312,13 @@ export function deriveModel(story: Story): AtlasModel {
   // So does an exported file whose scenes are all such views.
   if (story.id === OWN_MAP || scenes.every(({ sc }) => sc.id.startsWith('atlas-scene-'))) {
     const located: { id: string; title?: string; description?: string; place?: string; lat: number; lon: number; ms: number; day?: string; timeEstimated?: boolean; media?: AtlasMedia; tags?: string[]; placeId?: string; category?: string; durationMinutes?: number; sourceKind?: string; itemType?: string; weather?: unknown }[] = [];
+    const listed = new Set(memories.map(({ id }) => id));
     for (const e of entities) {
       const pos = 'position' in e ? e.position : undefined;
       const ms = itemInstant(e);
       const dated = Number.isFinite(ms);
       const media = source.get(e.id);
-      if (pos && (dated || listedWithoutDate(e)) && !covered.has(e.id)) {
+      if (pos && (dated || listedWithoutDate(e)) && !covered.has(e.id) && !listed.has(e.id)) {
         const day = dayOnly(e.time)?.text;
         const extra = byId.get(e.id);
         const ex = e as { placeId?: string; placeName?: string; category?: string; durationMinutes?: number };

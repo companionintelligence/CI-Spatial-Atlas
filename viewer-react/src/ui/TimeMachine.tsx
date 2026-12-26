@@ -8,6 +8,7 @@ import { canLocate } from '../story/resume.js';
 import { byMouse } from './keyboardPlace.js';
 import { usePressOutside } from './pressOutside.js';
 import { groupStops, nearestStop, rulerLabels, seekAt, stepTime, timeStops } from './timeScale.js';
+import { anniversaries, availableScales, timeWindow } from './timeWindow.js';
 import './TimeMachine.css';
 
 interface Props {
@@ -25,24 +26,32 @@ interface Props {
   onScrub: (ms: number) => void;
   onScrubEnd: (ms: number) => void;
   onStep: (dir: -1 | 1) => void;
+  onPlayDay?: (memories: AtlasMemory[], title: string) => void;
   onInspect?: (memory: AtlasMemory) => void;
 }
 
+const knownDay = (m: AtlasMemory) => !m.timeEstimated || /^\d{4}-\d\d-\d\d$/.test(m.day ?? '');
+
 const position = (fraction: number) => `${100 * fraction}%`;
 
-function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose }: {
+function DateJump({ id, start, stop, ms, lon, timeZone, zoneAtMoment, stops, onChoose, onClose, onPlayDay }: {
   id: string;
   start: number;
   stop: number;
   ms: number;
   lon?: number;
   timeZone?: string;
+  zoneAtMoment?: string;
   stops: AtlasMemory[];
   onChoose: (ms: number, memory?: AtlasMemory) => void;
   onClose: () => void;
+  onPlayDay?: Props['onPlayDay'];
 }) {
   // A map of days has them all right in UTC, whichever place is open.
   const [offset] = useState(() => (stops.length > 0 && stops.every((m) => m.timeEstimated && m.day) ? 0 : timeZone ?? solarShift(lon)));
+  // A multi-zone overview opens on UTC. It can still replay a local day
+  // around its current stop without first making the reader find that pin.
+  const [local] = useState(() => offset || (stops.some(m => !m.timeEstimated) && zoneAtMoment) || 0);
   const [shift, setShift] = useState(offset);
   const [typed, setTyped] = useState(() => clockStamp(ms, offset));
   // The place that was chosen by its day. Its moment can be on another day on this clock, where another place stands.
@@ -52,7 +61,15 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
   const date = value.split('T')[0] ?? '';
   const time = value.split('T')[1] ?? '';
   const days = useMemo(() => daysWithMemories(stops, shift), [stops, shift]);
-  const dates = Array.from(days.keys());
+  const dates = useMemo(() => Array.from(days.keys()), [days]);
+  // Use the same clock as the date field. Only a known calendar day makes
+  // an anniversary. The placeholder for a whole month or year does not.
+  const exactDays = useMemo(() => dates.filter(day => days.get(day)?.some(knownDay)), [dates, days]);
+  const today = clockStamp(Date.now(), shift).slice(0, 10);
+  const sameDate = anniversaries(exactDays, date);
+  const anniversary = sameDate.length > 1 ? date : today;
+  const years = anniversary === date ? sameDate : anniversaries(exactDays, today);
+  const dayLabel = (day: string) => clockFace(Date.parse(day + 'T12:00:00Z'), 0).whenDate;
   const previous = dates.filter(day => day < date).at(-1);
   const next = dates.find(day => day > date);
   const group = days.get(date) ?? [];
@@ -104,17 +121,32 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
         <button type="submit" disabled={destination === null}>Go</button>
       </form>
       {destination === null && <p role="status">{typeof shift === 'string' ? 'Choose a time within this journey. For a skipped or repeated hour, switch to UTC.' : 'Choose a time within this journey.'}</p>}
-      {offset !== 0 && <button className="jump-zone" onClick={() => {
-        const newShift = shift ? 0 : offset;
+      {local !== 0 && <button className="jump-zone" onClick={() => {
+        const newShift = shift ? 0 : local;
         setShift(newShift);
         if (!chosen) setValue(clockStamp(destination ?? ms, newShift));
-      }}>{shift ? (timeZone ?? 'Approx. solar time here') + ' · Switch to UTC' : 'Switch to ' + (timeZone ?? 'solar time here')}</button>}
+      }}>{shift ? (typeof local === 'string' ? local : 'Approx. solar time here') + ' · Switch to UTC' : 'Switch to ' + (typeof local === 'string' ? local : 'solar time here')}</button>}
+      {years.some(day => day !== date) && (
+        <div className="jump-anniversary">
+          <span>On this day · {dayLabel(anniversary).split(',')[0]}</span>
+          <div role="group" aria-label="On this day in other years">
+            {years.map(day => <button key={day} type="button" aria-pressed={day === date}
+              aria-label={dayLabel(day)} onClick={() => chooseDay(day)}>{day.slice(0, 4)}</button>)}
+          </div>
+        </div>
+      )}
       {stops.length > 0 && <div className="time-jump-stops">
         <div className="jump-days">
           <button type="button" aria-label="Previous day with memories" disabled={!previous} onClick={() => chooseDay(previous)}><PrevIcon/></button>
           <strong aria-live="polite">{group.length} {group.length === 1 ? 'moment' : 'moments'} this day</strong>
           <button type="button" aria-label="Next day with memories" disabled={!next} onClick={() => chooseDay(next)}><NextIcon/></button>
         </div>
+        {onPlayDay && group.length > 1 && group.every(knownDay) && (
+          <button type="button" className="jump-replay" onClick={() => {
+            onClose();
+            onPlayDay(group, dayLabel(date));
+          }}><PlayIcon aria-hidden="true" />Relive this day</button>
+        )}
         <div className="jump-list" ref={list}>
           {group.map((memory, i) => (
             <button key={memory.id} type="button" aria-current={i === closest}
@@ -133,7 +165,7 @@ function DateJump({ id, start, stop, ms, lon, timeZone, stops, onChoose, onClose
 
 export function TimeMachine({
   model, beats, activeMemory, searchedPlace, currentMs, playing, sunLighting,
-  playbackRate = 1, onPlaybackRate, onTogglePlay, onToggleSun, onScrub, onScrubEnd, onStep, onInspect,
+  playbackRate = 1, onPlaybackRate, onTogglePlay, onToggleSun, onScrub, onScrubEnd, onStep, onInspect, onPlayDay,
 }: Props) {
   const { startMs: start, stopMs: stop } = model.timeline;
   const span = stop - start;
@@ -142,8 +174,6 @@ export function TimeMachine({
   const at = Number.isFinite(currentMs) ? currentMs : start;
   /** Its mark on the bar. */
   const ms = Math.max(start, Math.min(stop, at));
-  const fractionAt = (value: number) => beats ? storyFraction(beats, value) : canPlay ? (value - start) / span : 0;
-  const progress = fractionAt(ms);
   const deck = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -160,9 +190,31 @@ export function TimeMachine({
   const dated = useMemo(() => stops.filter((m) => !m.undated), [stops]);
   const timeZone = searchedPlace ? photoZone(searchedPlace.lat, searchedPlace.lon) : activeMemory?.timeZone ?? model.timeline.timeZone;
   const { recorded } = model.timeline;
-  const marks = useMemo(() => rulerLabels(dated, start, stop, room, beats, timeZone, recorded),
-    [dated, start, stop, room, beats, timeZone, recorded]);
-  const dots = useMemo(() => groupStops(dated, start, stop, width, beats), [dated, start, stop, width, beats]);
+  const [zoom, setZoom] = useState({ span: 0, anchor: 0 });
+  const choices = useMemo(() => availableScales(span, !recorded && dated.length > 0 && dated.every(m => m.timeEstimated)), [span, dated, recorded]);
+  const level = choices.find(c => c.ms === zoom.span) ?? choices[0]!;
+  const changeScale = (duration: number) => {
+    setHover(null);
+    setZoom({ span: duration, anchor: ms });
+  };
+  // Playback keeps its original rhythm. Zoomed markings show elapsed minutes,
+  // even across a long gap between two equally spaced scrapbook beats.
+  const rhythm = level.ms ? undefined : beats;
+  const bounds = timeWindow(start, stop, zoom.anchor, level.ms);
+  const outside = ms < bounds.start || ms > bounds.stop;
+  const { start: left, stop: right } = outside ? timeWindow(start, stop, ms, level.ms) : bounds;
+  useLayoutEffect(() => {
+    if (outside && level.ms) {
+      setHover(null);
+      setZoom({ span: level.ms, anchor: ms });
+    }
+  }, [outside, level.ms, ms]);
+  const fractionAt = (value: number) => rhythm ? storyFraction(rhythm, value) : canPlay ? (value - left) / (right - left) : 0;
+  const progress = fractionAt(ms);
+  const visible = useMemo(() => !level.ms ? dated : dated.filter(m => m.timeMs >= left && m.timeMs <= right), [dated, left, right, level.ms]);
+  const marks = useMemo(() => rulerLabels(visible, left, right, room, rhythm, timeZone, recorded),
+    [visible, left, right, room, rhythm, timeZone, recorded]);
+  const dots = useMemo(() => groupStops(visible, left, right, width, rhythm), [visible, left, right, width, rhythm]);
 
   // Before the first picture, because the labels for a wider bar would stand on each other.
   useLayoutEffect(() => {
@@ -203,6 +255,7 @@ export function TimeMachine({
 
   useEffect(() => {
     setHover(null);
+    setZoom({ span: 0, anchor: 0 });
     setJumpOpen(false);
     drag.current = null;
   }, [model]);
@@ -255,7 +308,7 @@ export function TimeMachine({
   function point(e: React.PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     const radius = e.shiftKey ? 0 : e.pointerType === 'mouse' ? 8 : 14;
-    return seekAt(dated, start, stop, e.clientX - box.left, box.width, radius, beats);
+    return seekAt(visible, left, right, e.clientX - box.left, box.width, radius, rhythm);
   }
 
   function begin(e: React.PointerEvent<HTMLDivElement>) {
@@ -292,22 +345,36 @@ export function TimeMachine({
     const target = e.type === 'pointerup' ? point(e).ms : gesture.last;
     if (gesture.last !== target) onScrub(target);
     onScrubEnd(target);
+    if (level.ms && (target === left || target === right)) changeWindow(target);
+  }
+
+  function changeWindow(anchor: number) {
+    setZoom({ span: level.ms, anchor });
   }
 
   const keySeek = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === ' ') { e.preventDefault(); onTogglePlay(); return; }
-    const next = beats ? stepTime(e.key, progress * 100, 0, 100) : stepTime(e.key, ms, start, stop);
-    const target = beats && next !== null ? Math.round(storyTimeAt(beats, next / 100)) : next;
+    if (['+', '=', '-', '0'].includes(e.key) && choices.length > 1) {
+      e.preventDefault();
+      e.stopPropagation();
+      const index = e.key === '0' ? 0 : choices.indexOf(level) + (e.key === '-' ? -1 : 1);
+      const option = choices[index];
+      if (option) changeScale(option.ms);
+      return;
+    }
+    const next = rhythm ? stepTime(e.key, progress * 100, 0, 100) : stepTime(e.key, ms, left, right);
+    const target = rhythm && next !== null ? Math.round(storyTimeAt(rhythm, next / 100)) : next;
     if (target == null) return;
     e.preventDefault();
     setHover(null);
     if (playing) onTogglePlay();
     onScrub(target);
     onScrubEnd(target);
+    if (level.ms && (target === left || target === right)) changeWindow(target);
   };
 
-  const marker = hover && dated[hover.index];
+  const marker = hover && visible[hover.index];
   const preview = hover && (marker?.timeEstimated ? { ...marker, zoneLabel: '' }
     : timeZone ? civilTime(hover.ms, timeZone) : { ...solarLocal(hover.ms), zoneLabel: 'UTC' });
 
@@ -339,7 +406,9 @@ export function TimeMachine({
           fill="none" strokeWidth="1.5" strokeLinecap="round"><path d="m4 10 4-4 4 4" /></svg>}
       </button>
       {jumpOpen && (
-        <DateJump id={pickerId} timeZone={timeZone} lon={lon} ms={at} start={start} stop={stop} stops={dated} onChoose={jump} onClose={closePicker} />
+        <DateJump id={pickerId} timeZone={timeZone} zoneAtMoment={searchedPlace ? undefined : here?.timeZone}
+          lon={lon} ms={at} start={start} stop={stop} stops={dated}
+          onPlayDay={onPlayDay} onChoose={jump} onClose={closePicker} />
       )}
       <div className="time-transport">
         <button type="button" title="Previous memory" aria-label="Previous memory" disabled={!prev} onClick={() => onStep(-1)}>
@@ -357,36 +426,47 @@ export function TimeMachine({
         </button>
       </div>
       {canPlay ? (
-        <div className="time-ruler" ref={ruler} role="slider" tabIndex={0}
-          aria-label="Scrub time" aria-valuemin={start} aria-valuemax={stop}
-          aria-valuenow={ms} aria-valuetext={valueText}
-          onPointerDown={begin} onPointerMove={move} onPointerUp={end}
-          onPointerCancel={end} onLostPointerCapture={end}
-          onPointerLeave={e => {
-            if (!e.currentTarget.hasPointerCapture(e.pointerId)) { end(e); setHover(null); }
-          }}
-          onKeyDown={keySeek}>
-          <div className="time-line" aria-hidden="true">
-            <div className="time-fill" style={{ width: position(progress) }} />
-            {dots.map(dot => (
-              <span key={dot.fraction} className="time-stop" style={{
-                left: position(dot.fraction),
-                height: Math.min(16, 6 + 2 * Math.log2(dot.count)),
-              }}/>
-            ))}
-            <span className="time-cursor" style={{ left: position(progress) }} />
-          </div>
-          {marks.map(mark => (
-            <span key={mark.fraction} aria-hidden="true" className="time-tick" style={{ left: position(mark.fraction),
-              transform: mark.fraction === 0 ? 'none' : mark.fraction === 1 ? 'translateX(-100%)' : 'translateX(-50%)',
-            }}>{mark.label}</span>
-          ))}
-          {hover && preview && (
-            <div className="time-preview" aria-hidden="true" style={{ left: position(fractionAt(hover.ms)) }}>
-              {marker && <strong>{marker.place || marker.title}</strong>}
-              <span>{[preview.whenDate, [preview.whenTime, preview.zoneLabel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
-            </div>
+        <div className="time-strip">
+          {choices.length > 1 && (
+            <label className="time-scale" title="Timeline zoom">
+              <span aria-hidden="true">{level.short}</span>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              <select aria-label="Timeline zoom" value={level.ms} onChange={e => changeScale(Number(e.target.value))}>
+                {choices.map(c => <option key={c.ms} value={c.ms}>{c.label}</option>)}
+              </select>
+            </label>
           )}
+          <div className="time-ruler" ref={ruler} role="slider" tabIndex={0}
+            aria-label="Scrub time" aria-valuemin={left} aria-valuemax={right}
+            aria-valuenow={ms} aria-valuetext={valueText}
+            onPointerDown={begin} onPointerMove={move} onPointerUp={end}
+            onPointerCancel={end} onLostPointerCapture={end}
+            onPointerLeave={e => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) { end(e); setHover(null); }
+            }}
+            onKeyDown={keySeek}>
+            <div className="time-line" aria-hidden="true">
+              <div className="time-fill" style={{ width: position(progress) }} />
+              {dots.map(dot => (
+                <span key={dot.fraction} className="time-stop" style={{
+                  left: position(dot.fraction),
+                  height: Math.min(16, 6 + 2 * Math.log2(dot.count)),
+                }}/>
+              ))}
+              <span className="time-cursor" style={{ left: position(progress) }} />
+            </div>
+            {marks.map(mark => (
+              <span key={mark.fraction} aria-hidden="true" className="time-tick" style={{ left: position(mark.fraction),
+                transform: mark.fraction === 0 ? 'none' : mark.fraction === 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+              }}>{room < 124 && marks.length === 1 ? mark.label.split(' · ').at(-1) : mark.label}</span>
+            ))}
+            {hover && preview && (
+              <div className="time-preview" aria-hidden="true" style={{ left: position(fractionAt(hover.ms)) }}>
+                {marker && <strong>{marker.place || marker.title}</strong>}
+                <span>{[preview.whenDate, [preview.whenTime, preview.zoneLabel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
+              </div>
+            )}
+          </div>
         </div>
       ) : <div className="time-still">{!noDates ? 'Single moment' : stops.length > 1 ? 'Previous and Next go from place to place' : ''}</div>}
       {onPlaybackRate && (

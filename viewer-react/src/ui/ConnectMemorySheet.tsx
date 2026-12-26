@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { historyConnectHref, memoryAddressFromInput, memoryConnectHref, memoryHost } from './memoryConnectHref.js';
 import { ConnectToMemory } from './ConnectToMemory.js';
 import { DeleteMemoryAccount } from './DeleteMemoryAccount.js';
 import { DisconnectMemory } from './DisconnectMemory.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
+import { MemorySelection } from './MemorySelection.js';
 import { MemoryDialog } from './MemoryDialog.js';
 import { clearMemoryTokenForUrl, nativeMemoryUrl } from '../memory/auth.js';
 import { companionApprovalAvailable } from '../memory/available.js';
@@ -14,11 +15,13 @@ import { isNativeShell } from '../native/bridge.js';
 
 type View = 'signed in' | 'approval' | 'direct' | 'deleting';
 
-export function ConnectMemorySheet({ onClose, connectedUrl, changing = false }: {
+export function ConnectMemorySheet({ onClose, connectedUrl, changing = false, landing }: {
   onClose: () => void;
   connectedUrl?: string;
   /** Opened to replace the connection, so a saved sign-in is not offered again. */
   changing?: boolean;
+  /** A first visit to a dated link has no underlying map to dismiss to. */
+  landing?: ReactNode;
 }) {
   const saved = rememberedMemoryUrl();
   const current = memoryAddress(new URL(window.location.href).searchParams.get('memory'));
@@ -59,8 +62,9 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false }: 
     window.location.replace(next.href);
   };
 
-  return (
-    <MemoryDialog title={signedInTo || connectedUrl ? 'Companion Memory' : 'Connect your memories'} onClose={onClose}>
+  const body = (
+    <>
+      {view !== 'deleting' && <MemorySelection/>}
       {view === 'signed in' && signedInTo && <div className="mc-flow">
         <p>This device is signed in to <b>{memoryHost(signedInTo)}</b>.</p>
         <a className="mc-primary" href={historyConnectHref(window.location.href)}>Open my memories</a>
@@ -71,7 +75,7 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false }: 
       </div>}
       {view === 'deleting' && connectedUrl &&
         <DeleteMemoryAccount memoryUrl={connectedUrl} onClose={() => setView('direct')}/>}
-      {view === 'approval' && <HistoryGrantConnect onClose={onClose}/>}
+      {view === 'approval' && <HistoryGrantConnect onClose={landing ? undefined : onClose} focused={!!landing}/>}
       {view === 'direct' && (isNativeShell() ? <ConnectToMemory/> : (
         <form className="mc-flow" onSubmit={submit}>
           {connectedUrl ? <p>Connected to <b>{memoryHost(connectedUrl)}</b>.</p> : !configured && directOnly && <p>
@@ -98,6 +102,18 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false }: 
           {view === 'direct' ? 'Use Companion approval instead' : 'Use a Memory address instead'}
         </button>
       )}
-    </MemoryDialog>
+    </>
   );
+  if (landing) return (
+    <main className="mc-recovery">
+      <section className="mc-body">
+        <h1>Connect your memories</h1>
+        {body}
+        {landing}
+      </section>
+    </main>
+  );
+  return <MemoryDialog title={signedInTo || connectedUrl ? 'Companion Memory' : 'Connect your memories'} onClose={onClose}>
+    {body}
+  </MemoryDialog>;
 }

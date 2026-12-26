@@ -17,13 +17,16 @@ export function readCaptions(value: unknown, ids: string[]): Caption[] {
   });
 }
 
+/** The sentences and lines of a note. */
+const sentencesOf = (note: string) => note.replace(/([.!?。！？])\s+/gu, '$1\n').split(/\n+/u).filter(Boolean);
+
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /** Extract one specific sentence from the original note. Never attribute a
  * nearby article's description to the traveler. No network or model needed. */
 function highlight(subject: string, note: string) {
   const terms = new Set(words(subject));
-  const sentences = note.split(/(?<=[.!?。！？])\s+|\n+/u).filter(Boolean);
+  const sentences = sentencesOf(note);
   const score = (s: string) => {
     const all = new Set(words(s));
     const overlap = [...all].filter(w => terms.has(w)).length;
@@ -126,7 +129,7 @@ function groundedChoices(body: string) {
   const [heading, ...lines] = body.split('\n');
   if (!heading.includes(' · ') || !lines.length) return;
   const subject = heading.replace(/ · /g, ', ');
-  const sentences = lines.join(' ').split(/(?<=[.!?。！？])\s+/u).filter(Boolean);
+  const sentences = sentencesOf(lines.join(' '));
   const choices = sentences.slice(0, 4).map(line => subject + '. ' + line);
   if (sentences.length > 1) choices.push(subject + '. ' + sentences.join(' '));
   else choices.push(lines.join(' '));

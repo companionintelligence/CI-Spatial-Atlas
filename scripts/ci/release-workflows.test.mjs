@@ -370,27 +370,48 @@ test('every action is pinned to a commit, with its version beside it', () => {
 
 // --- the live site ------------------------------------------------------------------------------
 
-test('a deploy reports a measurement script that the live headset page gets on its way to a browser', () => {
+test('a deploy looks at the live headset page of its own build, and not of the version before', () => {
   const check = script(step(workflow('deploy-cloudflare.yml'), 'Check the headset page'));
-  // Like the live site: only a request that asks for HTML gets the page with the script in it.
-  const site = (page) => `case "$*" in
-  *'%{content_type}'*/headset/) printf 'text/html; charset=utf-8' ;;
-  *'%{content_type}'*/headset/manifest.webmanifest) printf application/manifest+json ;;
-  *'%{content_type}'*/.well-known/assetlinks.json) printf application/json ;;
-  *'Accept: text/html'*Mozilla/*/headset/) echo '${page}' ;;
-  *) echo '<title>Companion Atlas</title>' ;;
-esac`;
-  const result = (page) => {
+  const page = '<script type="module" src="/assets/headset-NEW1.js"></script>';
+  const measured = '<script defer src="https://static.cloudflareinsights.com/beacon.min.js"></script>';
+  // Like the live site: only a request that asks for HTML gets the page with a measurement script in it. The
+  // version before gives the first `late` answers.
+  const result = ({ live = page, before = '<script src="/assets/headset-OLD1.js"></script>', late = 0, manifest = 'application/manifest+json' } = {}) => {
     const dir = scratch();
-    const stub = tools(dir, { fake: { curl: site(page) } });
+    mkdirSync(path.join(dir, 'viewer-react/dist/headset'), { recursive: true });
+    writeFileSync(path.join(dir, 'viewer-react/dist/headset/index.html'), page);
+    const stub = tools(dir, { fake: { sleep: ':', curl: (log) => `asked=$(wc -l <"${log}/curl.args")
+case "$*" in
+  *'%{content_type}'*/headset/) printf 'text/html; charset=utf-8' ;;
+  *'%{content_type}'*/headset/manifest.webmanifest) printf '${manifest}' ;;
+  *'%{content_type}'*/.well-known/assetlinks.json) printf application/json ;;
+  *'Accept: text/html'*Mozilla/*/headset/) if [ "$asked" -gt ${late} ]; then echo '${live}'; else echo '${before}'; fi ;;
+  *) exit 22 ;;
+esac` } });
     return run(check, dir, stepEnv(dir, stub));
   };
-  const clean = result('<title>Companion Atlas</title>');
-  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  for (const right of [{}, { late: 3 }, { late: 3, before: measured }]) {
+    const { status, stdout, stderr } = result(right);
+    assert.equal(status, 0, JSON.stringify(right) + stdout + stderr);
+  }
+  for (const [wrong, says] of [
+    [{ late: 99 }, /^::error::\/headset\/ .*headset-NEW1\.js/m],
+    [{ live: '<title>Companion Atlas</title>' }, /^::error::\/headset\/ .*headset-NEW1\.js/m],
+    [{ manifest: 'text/html' }, /^::error::\/headset\/manifest\.webmanifest answers as text\/html/m],
+    [{ live: page + measured }, /^::error::.*Web Analytics.*atlas\.ci\.computer/m],
+  ]) {
+    const { status, stdout } = result(wrong);
+    assert.equal(status, 1, JSON.stringify(wrong));
+    assert.match(stdout, says);
+  }
+});
 
-  const measured = result('<script defer src="https://static.cloudflareinsights.com/beacon.min.js"></script>');
-  assert.equal(measured.status, 1);
-  assert.match(measured.stdout, /^::error::.*Web Analytics.*atlas\.ci\.computer/m);
+test('a deploy has started the site in a browser before it changes anything', () => {
+  const text = workflow('deploy-cloudflare.yml');
+  const at = ['Build viewer-react', 'Open the map and the VR page in Chrome', 'Apply D1 migrations', 'Deploy to Cloudflare']
+    .map((name) => text.indexOf(`      - name: ${name}\n`));
+  assert.ok(at[0] !== -1 && at.every((place, i) => !i || place > at[i - 1]), 'the steps run in that order');
+  assert.doesNotMatch(step(text, 'Open the map and the VR page in Chrome'), /\n {8}(if|continue-on-error):/);
 });
 
 // --- the phone builds ---------------------------------------------------------------------------

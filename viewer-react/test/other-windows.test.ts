@@ -6,7 +6,7 @@ import { useAuthoring, type AuthoringControl } from '../src/authoring/useAuthori
 import { useLayers } from '../src/layers/index.js';
 import { useScenes, writeScenes, type SceneControl } from '../src/scenes/index.js';
 import { useScrapbook } from '../src/scrapbook/useScrapbook.js';
-import { use } from './mount.js';
+import { settle, use } from './mount.js';
 
 // Atlas open twice on the same map: what one window keeps, the other one shows and keeps too.
 
@@ -53,15 +53,32 @@ it('scenes, and nobody else’s', async () => {
 });
 
 it('scrapbook drafts, without writing back what was only read', async () => {
-  const key = 'atlas.scrapbook.v1:trip';
+  const key = 'atlas.scrapbook.v2:trip';
   const book = use(() => useScrapbook('trip'));
-  stored.set(key, JSON.stringify({ memoryIds: ['harbor'] }));
+  stored.set(key, JSON.stringify({ entries: [{ id: 'harbor' }] }));
   wrote(key);
   await vi.waitFor(() => expect(book.current().has('harbor')).toBe(true));
   expect(writes).toEqual([]);
   book.current().add('market');
   await vi.waitFor(() => expect(writes).toEqual([key]));
-  expect(JSON.parse(stored.get(key)!).memoryIds).toEqual(['harbor', 'market']);
+  expect(JSON.parse(stored.get(key)!).entries).toEqual([{ id: 'harbor' }, { id: 'market' }]);
+  book.unmount();
+});
+
+it('scrapbook drafts that another window deletes, also when one of an earlier version is still there', async () => {
+  stored.set('atlas.scrapbook.v1:trip', JSON.stringify({ memoryIds: ['harbor'] }));
+  const map = { memories: [{ id: 'harbor', timeMs: 0 }], covered: new Map(), names: { of: new Map(), ids: new Map(), then: new Map(), stories: [], under: new Set(['harbor']) }, drafts: [] };
+  const book = use(() => useScrapbook('trip', map));
+  await vi.waitFor(() => expect(writes).toEqual(['atlas.scrapbook.v2:trip']));
+  // It deletes one after the other.
+  writes = [];
+  for (const key of ['atlas.scrapbook.v2:trip', 'atlas.scrapbook.v1:trip']) {
+    stored.delete(key);
+    wrote(key);
+    await settle();
+  }
+  expect(book.current().count).toBe(0);
+  expect(writes).toEqual([]);
   book.unmount();
 });
 
@@ -115,20 +132,4 @@ it('layers, each person’s in their own place', async () => {
   // Not even for a moment, while Ben's list was being read.
   expect(writes).toEqual([]);
   stack.unmount();
-});
-
-it('the draft of their own map, which an earlier version kept under the id of the file on it', async () => {
-  const key = 'atlas.scrapbook.v1:local-imports';
-  const before = JSON.stringify({ memoryIds: ['harbor'] });
-  stored.set('atlas.scrapbook.v1:trip', before);
-  const book = use(() => useScrapbook('local-imports', 'trip'));
-  expect(book.current().has('harbor')).toBe(true);
-  book.current().clear();
-  await vi.waitFor(() => expect(writes).toEqual([key]));
-  book.unmount();
-  // An emptied draft stays empty, and the old one is still there for the story that it belongs to.
-  expect(stored.get('atlas.scrapbook.v1:trip')).toBe(before);
-  const again = use(() => useScrapbook('local-imports', 'trip'));
-  expect(again.current().count).toBe(0);
-  again.unmount();
 });

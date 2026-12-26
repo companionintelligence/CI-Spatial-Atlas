@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { STORY_SCHEMA_ID, type Story } from '@companion-atlas/story';
-import { idsOf, withOwnIds } from '../src/interop/ownIds.js';
+import { idsOf, withOwnIds, withoutCopies } from '../src/interop/ownIds.js';
 
 const note = (id: string, text: string, lat = 1) =>
   ({ id, type: 'note', text, position: { lat, lon: 2 } }) as unknown as NonNullable<Story['items']>[number];
 const story = (over: Partial<Story>): Story =>
   ({ schema: STORY_SCHEMA_ID, id: 'local-imports', title: 'My map', items: [], scenes: [], ...over });
+
+it('a story without the older copies of a note shows the note itself in its scenes', () => {
+  const [camp, before] = [note('n', 'Our camp.'), note('n-b', 'Camp?')];
+  const both = story({ items: [camp, before], scenes: [{ id: 's', title: 'Camp', itemIds: ['n-b'] }] });
+  expect(withoutCopies(both, new Map([['n-b', 'n']]))).toEqual(story({ items: [camp], scenes: [{ id: 's', title: 'Camp', itemIds: ['n'] }] }));
+  expect(withoutCopies(both, new Map())).toBe(both);
+});
 
 describe('two stories on one map', () => {
   it('both keep their first note, and the scenes of the second still show the right one', () => {

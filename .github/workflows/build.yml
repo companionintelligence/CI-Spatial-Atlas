@@ -87,12 +87,10 @@ jobs:
           test -f viewer-react/dist/index.html
           # vite-plugin-cesium stages the runtime assets into dist/cesium/ as
           # part of the one `vite build` above — no separate copy step needed.
-          # Cesium's Workers/* are content-hashed chunks, so assert on the
-          # stable asset paths instead. Without these the default renderer
-          # cannot resolve CESIUM_BASE_URL at runtime.
-          test -f viewer-react/dist/cesium/Assets/approximateTerrainHeights.json
-          test -d viewer-react/dist/cesium/Widgets/CesiumWidget
-          test -n "$(ls -A viewer-react/dist/cesium/Workers)"
+          # Cesium loads these only for terrain, 3D models or a KMZ file.
+          test -s viewer-react/dist/cesium/Assets/approximateTerrainHeights.json
+          test -s viewer-react/dist/cesium/ThirdParty/draco_decoder.wasm
+          test -n "$(ls -A viewer-react/dist/cesium/ThirdParty/Workers)"
           # Every copy of the viewer carries its licence and those of the software in it.
           test -s viewer-react/dist/licenses/LICENSE.md
           grep -q '^Web viewer (npm packages):' viewer-react/dist/licenses/THIRD-PARTY-NOTICES.txt

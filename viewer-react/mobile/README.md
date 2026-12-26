@@ -8,7 +8,7 @@ separate mobile UI: the app ships `viewer-react/dist` inside a WKWebView
 |---|---|
 | App ID | `com.companionintelligence.atlas` (both platforms) |
 | Name | Companion Atlas |
-| Capacitor | 8.6 (see [Capacitor 8](#capacitor-8): 7.x loses extended support on 2026-12-08) |
+| Capacitor | 8.7 (see [Capacitor 8](#capacitor-8): 7.x loses extended support on 2026-12-08) |
 | iOS | deployment target 16.4, Swift Package Manager (no CocoaPods), Xcode 26 or newer |
 | Android | minSdk 24 with Android System WebView 111 or newer, compileSdk/targetSdk 36, AGP 8.13.0, Gradle 8.14.3, JDK 21 |
 | Plugins | `@capacitor/browser`, `geolocation`, `local-notifications`, `splash-screen` and `status-bar`, and [two of the app's own](#what-the-app-adds-to-the-page) |
@@ -19,7 +19,8 @@ The shell moved from Capacitor 7.6.10 to 8.6.0 before it had any users. Capacito
 Node 26, Xcode 26+ and Android Studio Otter 2025.2.1+. Capacitor's
 [support policy](https://capacitorjs.com/docs/main/reference/support-policy) puts 7.x in
 extended support, which ends on **2026-12-08** and is no longer offered to new customers, so
-a store build on 7 would have been out of support within weeks. What the move changed:
+a store build on 7 would have been out of support within weeks. 1.0.0 is on 8.7.2, for Capacitor's
+security repairs of November and December 2026. What the move changed:
 
 - **iOS builds with Swift Package Manager.** `ios/App/CapApp-SPM` replaces the Podfile, and
   you open `ios/App/App.xcodeproj` (there is no workspace). `cap sync` rewrites
@@ -39,6 +40,10 @@ a store build on 7 would have been out of support within weeks. What the move ch
 - **`zoomEnabled: true` on both platforms.** Capacitor defaults it to false, which switches
   pinch-zoom off (WCAG 1.4.4).
 - AGP 8.13.0 and Gradle 8.14.3 are Capacitor 8's own versions.
+
+An update takes `@capacitor/android`, `cli`, `core` and `ios` together. After `npm install`, build the web
+app and run `npx cap sync`, then `xcodebuild -resolvePackageDependencies` in `ios/App`, and write the
+notices again (the last lines of [NOTICE.md](../../NOTICE.md) say how). A test compares the versions.
 
 ## Layout, and why it is standalone
 
@@ -237,7 +242,7 @@ Companion-Memory's built-in CORS allow-list (`nativeAppOrigins` in
 
 Little, now that Capacitor 8's own template uses API 36, AGP 8.13.0 and UIScene:
 
-- **`UIRequiredDeviceCapabilities` is `arm64`**; the 8.6.0 template still says `armv7`.
+- **`UIRequiredDeviceCapabilities` is `arm64`**; the 8.7.2 template still says `armv7`.
 - **iOS 16.4 and WebView 111 are floors, not preferences.** The interface colours are made with
   `color-mix()`, which an older engine drops, leaving panels with no background over the globe.
   On an older WebView `MainActivity` shows `android/app/src/main/assets/update-webview.html`

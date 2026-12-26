@@ -98,8 +98,10 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
     let boxes: Box[] = [];
     let floor: number | undefined;
     const measure = () => {
+      // On a phone the button of the title stands beside it.
+      const start = title?.querySelector('.start-journey');
       // Cards keep a distance from each other, but may touch these: small phones have no room to spare.
-      boxes = parts.map((part) => {
+      boxes = [...parts, ...(start ? [start] : [])].map((part) => {
         const { left, right, top, bottom } = boxOf(part, scene.canvas);
         return { left: left + GAP, right: right - GAP, top: top + GAP, bottom: bottom - GAP };
       });

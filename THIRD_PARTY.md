@@ -25,13 +25,13 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 | License | Web viewer | Desktop | iOS | Android | Quest |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| MIT | 122 | 61 | 8 | 8 |  |
+| MIT | 123 | 61 | 8 | 8 |  |
 | Apache-2.0 OR MIT |  | 138 |  |  |  |
 | Apache-2.0 | 18 | 1 |  | 58 | 12 |
 | Unicode-3.0 |  | 15 |  |  |  |
 | ISC | 11 |  | 1 | 1 |  |
 | Apache-2.0 OR MIT OR Zlib |  | 9 |  |  |  |
-| BSD-3-Clause | 7 | 2 |  |  |  |
+| BSD-3-Clause | 6 | 2 |  |  |  |
 | MIT OR Unlicense |  | 5 |  |  |  |
 | Android SDK License |  |  |  | 4 |  |
 | 0BSD | 1 |  | 1 | 1 |  |
@@ -56,16 +56,16 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | Package | Version | License |
 | --- | --- | --- |
 | [`@babel/runtime`](https://www.npmjs.com/package/@babel/runtime/v/7.29.7) | 7.29.7 | MIT |
-| [`@bufbuild/protobuf`](https://www.npmjs.com/package/@bufbuild/protobuf/v/2.12.1) | 2.12.1 | Apache-2.0 AND BSD-3-Clause |
+| [`@bufbuild/protobuf`](https://www.npmjs.com/package/@bufbuild/protobuf/v/2.17.0) | 2.17.0 | Apache-2.0 AND BSD-3-Clause |
 | [`@cesium/core`](https://www.npmjs.com/package/@cesium/core/v/0.1.3) | 0.1.3 | Apache-2.0 |
 | [`@cesium/engine`](https://www.npmjs.com/package/@cesium/engine/v/26.7.0) | 26.7.0 | Apache-2.0 |
 | [`@cesium/gltf`](https://www.npmjs.com/package/@cesium/gltf/v/0.2.1) | 0.2.1 | Apache-2.0 |
 | [`@cesium/wasm-splats`](https://www.npmjs.com/package/@cesium/wasm-splats/v/0.1.0-alpha.2) | 0.1.0-alpha.2 | Apache-2.0 |
 | [`@cesium/widgets`](https://www.npmjs.com/package/@cesium/widgets/v/16.3.3) | 16.3.3 | Apache-2.0 |
-| [`@dimforge/rapier3d-compat`](https://www.npmjs.com/package/@dimforge/rapier3d-compat/v/0.12.0) | 0.12.0 | Apache-2.0 |
+| [`@dimforge/rapier3d-compat`](https://www.npmjs.com/package/@dimforge/rapier3d-compat/v/0.21.0) | 0.21.0 | Apache-2.0 |
 | [`@emotion/is-prop-valid`](https://www.npmjs.com/package/@emotion/is-prop-valid/v/1.4.0) | 1.4.0 | MIT |
 | [`@emotion/memoize`](https://www.npmjs.com/package/@emotion/memoize/v/0.9.0) | 0.9.0 | MIT |
-| [`@fontsource/manrope`](https://www.npmjs.com/package/@fontsource/manrope/v/5.3.0) | 5.3.0 | OFL-1.1 |
+| [`@fontsource/manrope`](https://www.npmjs.com/package/@fontsource/manrope/v/5.3.2) | 5.3.2 | OFL-1.1 |
 | [`@fortawesome/fontawesome-common-types`](https://www.npmjs.com/package/@fortawesome/fontawesome-common-types/v/6.6.0) | 6.6.0 | MIT |
 | [`@fortawesome/fontawesome-svg-core`](https://www.npmjs.com/package/@fortawesome/fontawesome-svg-core/v/6.6.0) | 6.6.0 | MIT |
 | [`@fortawesome/free-solid-svg-icons`](https://www.npmjs.com/package/@fortawesome/free-solid-svg-icons/v/6.6.0) | 6.6.0 | CC-BY-4.0 AND MIT |
@@ -77,10 +77,10 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`@mediapipe/tasks-vision`](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.17) | 0.10.17 | Apache-2.0 |
 | [`@monogrid/gainmap-js`](https://www.npmjs.com/package/@monogrid/gainmap-js/v/3.4.0) | 3.4.0 | MIT |
 | [`@nodable/entities`](https://www.npmjs.com/package/@nodable/entities/v/3.1.0) | 3.1.0 | MIT |
-| [`@photostructure/tz-lookup`](https://www.npmjs.com/package/@photostructure/tz-lookup/v/11.6.0) | 11.6.0 | CC0-1.0 |
-| [`@pmndrs/handle`](https://www.npmjs.com/package/@pmndrs/handle/v/6.6.30) | 6.6.30 | MIT (declared: SEE LICENSE IN LICENSE) |
-| [`@pmndrs/pointer-events`](https://www.npmjs.com/package/@pmndrs/pointer-events/v/6.6.30) | 6.6.30 | MIT (declared: SEE LICENSE IN LICENSE) |
-| [`@pmndrs/xr`](https://www.npmjs.com/package/@pmndrs/xr/v/6.6.30) | 6.6.30 | MIT (declared: SEE LICENSE IN LICENSE) |
+| [`@photostructure/tz-lookup`](https://www.npmjs.com/package/@photostructure/tz-lookup/v/11.8.0) | 11.8.0 | CC0-1.0 |
+| [`@pmndrs/handle`](https://www.npmjs.com/package/@pmndrs/handle/v/6.6.32) | 6.6.32 | MIT (declared: SEE LICENSE IN LICENSE) |
+| [`@pmndrs/pointer-events`](https://www.npmjs.com/package/@pmndrs/pointer-events/v/6.6.32) | 6.6.32 | MIT (declared: SEE LICENSE IN LICENSE) |
+| [`@pmndrs/xr`](https://www.npmjs.com/package/@pmndrs/xr/v/6.6.32) | 6.6.32 | MIT (declared: SEE LICENSE IN LICENSE) |
 | [`@react-spring/animated`](https://www.npmjs.com/package/@react-spring/animated/v/9.7.5) | 9.7.5 | MIT |
 | [`@react-spring/core`](https://www.npmjs.com/package/@react-spring/core/v/9.7.5) | 9.7.5 | MIT |
 | [`@react-spring/rafz`](https://www.npmjs.com/package/@react-spring/rafz/v/9.7.5) | 9.7.5 | MIT |
@@ -89,7 +89,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`@react-spring/types`](https://www.npmjs.com/package/@react-spring/types/v/9.7.5) | 9.7.5 | MIT |
 | [`@react-three/drei`](https://www.npmjs.com/package/@react-three/drei/v/9.122.0) | 9.122.0 | MIT |
 | [`@react-three/fiber`](https://www.npmjs.com/package/@react-three/fiber/v/8.18.0) | 8.18.0 | MIT |
-| [`@react-three/xr`](https://www.npmjs.com/package/@react-three/xr/v/6.6.30) | 6.6.30 | MIT (declared: SEE LICENSE IN LICENSE) |
+| [`@react-three/xr`](https://www.npmjs.com/package/@react-three/xr/v/6.6.32) | 6.6.32 | MIT (declared: SEE LICENSE IN LICENSE) |
 | [`@spz-loader/core`](https://www.npmjs.com/package/@spz-loader/core/v/0.3.1) | 0.3.1 | Apache-2.0 |
 | [`@tweenjs/tween.js`](https://www.npmjs.com/package/@tweenjs/tween.js/v/23.1.3) | 23.1.3 | MIT |
 | [`@tweenjs/tween.js`](https://www.npmjs.com/package/@tweenjs/tween.js/v/25.0.0) | 25.0.0 | MIT |
@@ -101,12 +101,12 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`@types/react-reconciler`](https://www.npmjs.com/package/@types/react-reconciler/v/0.26.7) | 0.26.7 | MIT |
 | [`@types/react-reconciler`](https://www.npmjs.com/package/@types/react-reconciler/v/0.28.9) | 0.28.9 | MIT |
 | [`@types/stats.js`](https://www.npmjs.com/package/@types/stats.js/v/0.17.4) | 0.17.4 | MIT |
-| [`@types/three`](https://www.npmjs.com/package/@types/three/v/0.183.1) | 0.183.1 | MIT |
+| [`@types/stylis`](https://www.npmjs.com/package/@types/stylis/v/4.2.7) | 4.2.7 | MIT |
+| [`@types/three`](https://www.npmjs.com/package/@types/three/v/0.188.0) | 0.188.0 | MIT |
 | [`@types/trusted-types`](https://www.npmjs.com/package/@types/trusted-types/v/2.0.7) | 2.0.7 | MIT |
 | [`@types/webxr`](https://www.npmjs.com/package/@types/webxr/v/0.5.24) | 0.5.24 | MIT |
 | [`@use-gesture/core`](https://www.npmjs.com/package/@use-gesture/core/v/10.3.1) | 10.3.1 | MIT |
 | [`@use-gesture/react`](https://www.npmjs.com/package/@use-gesture/react/v/10.3.1) | 10.3.1 | MIT |
-| [`@webgpu/types`](https://www.npmjs.com/package/@webgpu/types/v/0.1.69) | 0.1.69 | BSD-3-Clause |
 | [`@webxr-input-profiles/assets`](https://www.npmjs.com/package/@webxr-input-profiles/assets/v/1.0.20) | 1.0.20 | MIT (declared: (none)) |
 | [`@zip.js/zip.js`](https://www.npmjs.com/package/@zip.js/zip.js/v/2.25.0) | 2.25.0 | BSD-3-Clause |
 | [`3d-tiles-renderer`](https://www.npmjs.com/package/3d-tiles-renderer/v/0.4.28) | 0.4.28 | Apache-2.0 |
@@ -146,7 +146,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`is-unsafe`](https://www.npmjs.com/package/is-unsafe/v/2.0.3) | 2.0.3 | MIT |
 | [`isexe`](https://www.npmjs.com/package/isexe/v/2.0.0) | 2.0.0 | ISC |
 | [`its-fine`](https://www.npmjs.com/package/its-fine/v/1.2.5) | 1.2.5 | MIT |
-| [`iwer`](https://www.npmjs.com/package/iwer/v/2.3.0) | 2.3.0 | MIT |
+| [`iwer`](https://www.npmjs.com/package/iwer/v/2.9.2) | 2.9.2 | MIT |
 | [`js-tokens`](https://www.npmjs.com/package/js-tokens/v/4.0.0) | 4.0.0 | MIT |
 | [`jsep`](https://www.npmjs.com/package/jsep/v/1.6.0) | 1.6.0 | MIT |
 | [`kdbush`](https://www.npmjs.com/package/kdbush/v/4.1.0) | 4.1.0 | ISC |
@@ -158,7 +158,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`maath`](https://www.npmjs.com/package/maath/v/0.10.8) | 0.10.8 | MIT |
 | [`mersenne-twister`](https://www.npmjs.com/package/mersenne-twister/v/1.1.0) | 1.1.0 | MIT |
 | [`meshline`](https://www.npmjs.com/package/meshline/v/3.3.1) | 3.3.1 | MIT |
-| [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer/v/1.0.1) | 1.0.1 | MIT |
+| [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer/v/1.1.1) | 1.1.1 | MIT |
 | [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer/v/1.3.0) | 1.3.0 | MIT |
 | [`nosleep.js`](https://www.npmjs.com/package/nosleep.js/v/0.12.0) | 0.12.0 | MIT |
 | [`object-assign`](https://www.npmjs.com/package/object-assign/v/4.1.1) | 4.1.1 | MIT |
@@ -182,7 +182,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`react-reconciler`](https://www.npmjs.com/package/react-reconciler/v/0.27.0) | 0.27.0 | MIT |
 | [`react-use-measure`](https://www.npmjs.com/package/react-use-measure/v/2.1.7) | 2.1.7 | MIT |
 | [`require-from-string`](https://www.npmjs.com/package/require-from-string/v/2.0.2) | 2.0.2 | MIT |
-| [`resium`](https://www.npmjs.com/package/resium/v/1.24.0) | 1.24.0 | MIT |
+| [`resium`](https://www.npmjs.com/package/resium/v/1.29.0) | 1.29.0 | MIT |
 | [`resolve-protobuf-schema`](https://www.npmjs.com/package/resolve-protobuf-schema/v/2.1.0) | 2.1.0 | MIT |
 | [`scheduler`](https://www.npmjs.com/package/scheduler/v/0.21.0) | 0.21.0 | MIT |
 | [`scheduler`](https://www.npmjs.com/package/scheduler/v/0.23.2) | 0.23.2 | MIT |
@@ -191,20 +191,20 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`stats-gl`](https://www.npmjs.com/package/stats-gl/v/2.4.2) | 2.4.2 | MIT |
 | [`stats.js`](https://www.npmjs.com/package/stats.js/v/0.17.0) | 0.17.0 | MIT |
 | [`strnum`](https://www.npmjs.com/package/strnum/v/2.5.1) | 2.5.1 | MIT |
-| [`styled-components`](https://www.npmjs.com/package/styled-components/v/6.4.4) | 6.4.4 | MIT |
+| [`styled-components`](https://www.npmjs.com/package/styled-components/v/6.7.0) | 6.7.0 | MIT |
 | [`stylis`](https://www.npmjs.com/package/stylis/v/4.3.6) | 4.3.6 | MIT |
 | [`suspend-react`](https://www.npmjs.com/package/suspend-react/v/0.1.3) | 0.1.3 | MIT |
 | [`three`](https://www.npmjs.com/package/three/v/0.165.0) | 0.165.0 | MIT |
 | [`three`](https://www.npmjs.com/package/three/v/0.170.0) | 0.170.0 | MIT |
-| [`three`](https://www.npmjs.com/package/three/v/0.183.2) | 0.183.2 | MIT |
+| [`three`](https://www.npmjs.com/package/three/v/0.188.0) | 0.188.0 | MIT |
 | [`three-mesh-bvh`](https://www.npmjs.com/package/three-mesh-bvh/v/0.7.8) | 0.7.8 | MIT |
 | [`three-stdlib`](https://www.npmjs.com/package/three-stdlib/v/2.36.1) | 2.36.1 | MIT |
 | [`topojson-client`](https://www.npmjs.com/package/topojson-client/v/3.1.0) | 3.1.0 | ISC |
 | [`troika-three-text`](https://www.npmjs.com/package/troika-three-text/v/0.52.4) | 0.52.4 | MIT |
 | [`troika-three-utils`](https://www.npmjs.com/package/troika-three-utils/v/0.52.4) | 0.52.4 | MIT |
 | [`troika-worker-utils`](https://www.npmjs.com/package/troika-worker-utils/v/0.52.0) | 0.52.0 | MIT |
-| [`ts-poet`](https://www.npmjs.com/package/ts-poet/v/6.12.0) | 6.12.0 | Apache-2.0 |
-| [`ts-proto`](https://www.npmjs.com/package/ts-proto/v/2.12.0) | 2.12.0 | ISC |
+| [`ts-poet`](https://www.npmjs.com/package/ts-poet/v/6.12.1) | 6.12.1 | Apache-2.0 |
+| [`ts-proto`](https://www.npmjs.com/package/ts-proto/v/2.25.2) | 2.25.2 | ISC |
 | [`ts-proto-descriptors`](https://www.npmjs.com/package/ts-proto-descriptors/v/2.1.0) | 2.1.0 | ISC |
 | [`tslib`](https://www.npmjs.com/package/tslib/v/2.8.1) | 2.8.1 | 0BSD |
 | [`tunnel-rat`](https://www.npmjs.com/package/tunnel-rat/v/0.1.2) | 0.1.2 | MIT |
@@ -473,9 +473,9 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | Package | Version | License |
 | --- | --- | --- |
 | [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
-| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.4) | 8.2.4 | MIT |
-| [`@capacitor/ios`](https://www.npmjs.com/package/@capacitor/ios/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/ios`](https://www.npmjs.com/package/@capacitor/ios/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.1) | 8.3.1 | MIT |
 | [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.2) | 8.0.2 | MIT |
 | [`@capacitor/status-bar`](https://www.npmjs.com/package/@capacitor/status-bar/v/8.0.4) | 8.0.4 | MIT |
@@ -486,7 +486,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 | Package | Version | License |
 | --- | --- | --- |
-| [`capacitor-swift-pm`](https://github.com/ionic-team/capacitor-swift-pm/tree/8.6.0) | 8.6.0 | Apache-2.0 AND MIT |
+| [`capacitor-swift-pm`](https://github.com/ionic-team/capacitor-swift-pm/tree/8.7.2) | 8.7.2 | Apache-2.0 AND MIT |
 | [`ion-ios-geolocation`](https://github.com/ionic-team/ion-ios-geolocation/tree/3.0.0) | 3.0.0 | MIT |
 
 ## Android
@@ -495,9 +495,9 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 | Package | Version | License |
 | --- | --- | --- |
-| [`@capacitor/android`](https://www.npmjs.com/package/@capacitor/android/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/android`](https://www.npmjs.com/package/@capacitor/android/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
-| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.6.0) | 8.6.0 | MIT |
+| [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.4) | 8.2.4 | MIT |
 | [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.1) | 8.3.1 | MIT |
 | [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.2) | 8.0.2 | MIT |

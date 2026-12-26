@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { AccountLinks, DeleteMemoryAccount } from './DeleteMemoryAccount.js';
 import { DisconnectMemory } from './DisconnectMemory.js';
+import { MemorySelection } from './MemorySelection.js';
 import { MemoryDialog } from './MemoryDialog.js';
 import { memoryHost } from './memoryConnectHref.js';
 
@@ -21,6 +22,7 @@ export function MemoryConnection({ url, historyScope = false, onClose }: {
           <p className="mc-muted">{historyScope
             ? 'Atlas can read your photos and places here. It can’t change your Memory.'
             : 'Atlas can read your memories here and save to them.'}</p>
+          <MemorySelection connected/>
           <button className="mc-primary" type="button" onClick={() => window.location.reload()}>Refresh memories</button>
           <DisconnectMemory/>
           {historyScope ? <AccountLinks memoryUrl={url}/>

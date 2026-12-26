@@ -70,10 +70,11 @@ EXPOSE 8787
 # then runs the server as that user, with these permissions and no others.
 #
 # --allow-run is not among them: pipeline.ts's exiftool-vendored calls are still
-# stubs, so the running server never shells out today, and the image carries
-# neither ffmpeg nor exiftool. When that's wired up, install them here and scope
-# subprocess access to the vendored binary's resolved path instead of widening
-# this to -A — verified locally that
+# stubs, so the running server never shells out today. ExifTool's files are here,
+# because that npm package brings them, and nothing runs them. There is no ffmpeg.
+# When that's wired up, install ffmpeg here and scope subprocess access to the
+# vendored binary's resolved path instead of widening this to -A — verified
+# locally that
 #   --allow-run="<path to node_modules/exiftool-vendored.pl/bin/exiftool>"
 # is sufficient (no need to grant "perl" itself), plus --allow-sys=cpus,uid,gid
 # and --allow-read covering that same path and /usr/bin/perl (see PR

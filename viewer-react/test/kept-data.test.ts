@@ -14,7 +14,9 @@ const connection = vi.hoisted(() => ({ url: undefined as string | undefined }));
 vi.mock('../src/memory/auth.js', () => ({ nativeMemoryUrl: () => connection.url }));
 
 const MEMORY = 'https://memory.example.com/graphql?token=secret-token';
-const DRAFT = 'atlas.scrapbook.v1:atlas-sample';
+const DRAFT = 'atlas.scrapbook.v2:atlas-sample';
+/** From version 0.3.4 or earlier. */
+const OLD_DRAFT = 'atlas.scrapbook.v1:porto';
 const DRAWN = 'atlas.drawn.v1';
 const SCENES = 'atlas.scenes.v1';
 
@@ -114,6 +116,7 @@ describe('when the phone clears the web view’s storage', () => {
   it('puts back the draft, the drawings, the scenes, the choice of map and the added files', async () => {
     const before = await launch();
     localStorage.setItem(DRAFT, '{"title":"Japan"}');
+    localStorage.setItem(OLD_DRAFT, '{"title":"Porto"}');
     localStorage.setItem(DRAWN, '{"items":[1]}');
     localStorage.setItem(SCENES, '{"scenes":[1]}');
     localStorage.setItem('atlas.my-map', '1');
@@ -124,6 +127,7 @@ describe('when the phone clears the web view’s storage', () => {
     clearWebStorage();
     const after = await launch();
     expect(localStorage.getItem(DRAFT)).toBe('{"title":"Japan"}');
+    expect(localStorage.getItem(OLD_DRAFT)).toBe('{"title":"Porto"}');
     expect(localStorage.getItem(DRAWN)).toBe('{"items":[1]}');
     expect(localStorage.getItem(SCENES)).toBe('{"scenes":[1]}');
     expect(localStorage.getItem('atlas.my-map')).toBe('1');
@@ -301,23 +305,26 @@ describe('when putting things back does not go well', () => {
   });
 
   it('writes over no copy it could not read, and joins it with what was made since', async () => {
-    localStorage.setItem(DRAFT, '{"title":"Japan","memoryIds":["a","b"],"curated":false}');
+    localStorage.setItem(DRAFT, '{"title":"Japan","entries":[{"id":"a","caption":"Fuji"},{"id":"b"}],"curated":false}');
     localStorage.setItem(DRAWN, '{"v":1,"items":[{"id":"old"}]}');
+    localStorage.setItem(SCENES, '{"v":1,"scenes":[{"id":"s1"}],"shows":[{"id":"x"}]}');
     localStorage.setItem('atlas.my-map', '1');
     await lose();
     app.kept.mockRejectedValueOnce(new Error('The copies couldn’t be reached.'));
     const after = await launch();
     expect(localStorage.getItem(DRAWN)).toBeNull();
-    // Atlas saves an empty draft as it starts, and somebody draws and opens a file.
-    localStorage.setItem(DRAFT, '{"title":"","memoryIds":[],"curated":false}');
+    // Somebody collects a place again, without the words from before. They draw, write a scene and open a file.
+    localStorage.setItem(DRAFT, '{"title":"","entries":[{"id":"a"}],"curated":false}');
     localStorage.setItem(DRAWN, '{"v":1,"items":[{"id":"new"}]}');
+    localStorage.setItem(SCENES, '{"v":1,"scenes":[{"id":"s2"}],"shows":[{"id":"y"}]}');
     await after.keepFile(TODAY);
     await after.leave();
     expect(JSON.stringify([...files.values()])).toContain('Japan');
 
     const next = await launch();
-    expect(localStorage.getItem(DRAFT)).toBe('{"title":"Japan","memoryIds":["a","b"],"curated":false}');
+    expect(localStorage.getItem(DRAFT)).toBe('{"title":"Japan","entries":[{"id":"b"},{"id":"a","caption":"Fuji"}],"curated":false}');
     expect(localStorage.getItem(DRAWN)).toBe('{"v":1,"items":[{"id":"old"},{"id":"new"}]}');
+    expect(localStorage.getItem(SCENES)).toBe('{"v":1,"scenes":[{"id":"s1"},{"id":"s2"}],"shows":[{"id":"x"},{"id":"y"}]}');
     expect(localStorage.getItem('atlas.my-map')).toBe('1');
     expect(await next.keptFiles()).toEqual([RIDE, WALK, TODAY]);
     await next.leave();

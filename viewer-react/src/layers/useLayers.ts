@@ -223,7 +223,7 @@ export function useLayers(scope: string | null, opts: UseLayersOptions = {}): La
   // The account id arrives after the auth round trip, so (re)hydrate when the
   // scope resolves — the same reason `useScrapbook` re-reads on its scope.
   useEffect(readAgain, [readAgain]);
-  useOtherWindows(keyFor(scope), readAgain);
+  useOtherWindows([keyFor(scope)], readAgain);
 
   const addFromCatalog = useCallback((entry: CatalogEntry) => {
     const layer = layerFromCatalog(entry);

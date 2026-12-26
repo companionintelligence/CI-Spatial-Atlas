@@ -274,7 +274,7 @@ the Cloudflare dashboard: hostname `atlas.ci.computer`, setting **Disable Real U
 | 1 February 2027 | Google Play | 16 KB memory pages | No native code; the release checks it |
 | 1 February 2027 | Google Play | Trader declaration | **Owner** |
 | 1 February 2027 | Apple | Developer ID certificates from Apple's first authority expire | Sign with one from the G2 authority; the release warns about an older one |
-| 15 February 2027 | Google Play | A limit on memory use, for example 2 GB on phones with 4 GB | Not measured yet |
+| 15 February 2027 | Google Play | A limit on memory use, for example 2 GB on phones with 4 GB | At most about 450 MB on an emulated phone with 4 GB. Not measured on a real one |
 | April 2027 | Apple | Built with the iOS 27 SDK; pictures for iPhone Duo with the 27.1 SDK | The release uses Xcode 27 |
 | April 2027 | Google Play | Three foldable pictures (section 2), and an app that fills a foldable's screen and keeps its state when the phone folds | To do. Not tried on a foldable yet |
 | April 2027 | Google Play | A sign-in that comes back on a new phone without a tap (Restore Credentials) | To do. Today a sign-in stays on one phone (section 5) |

@@ -38,7 +38,7 @@
 //                        workflow merges the desktop and Android data into one notices file.
 //   --gradle <dir>       Run Gradle in the Android project <dir> to list its libraries.
 //   --gradle-deps <file> Read that list from a saved `gradlew :app:dependencies` report instead.
-//   --docs               Rewrite THIRD_PARTY.md and NOTICE.md at the repository root. Needs every scope.
+//   --docs               Rewrite THIRD_PARTY.md and NOTICE.md at the repository root. Needs every scope and --gradle.
 //   --strict             Fail when a component has no licence, a licence outside the allowed
 //                        list, or no licence text. Without it these are warnings. Release builds
 //                        use it (ATLAS_NOTICES_STRICT=1 in the environment does the same).
@@ -106,10 +106,10 @@ const RECIPROCAL = new Set(['MPL-2.0']);
  */
 const CLARIFICATIONS = {
   'npm:webgl-constants@1.1.1': { license: 'MIT', why: 'no "license" field; LICENSE is the MIT licence' },
-  'npm:@pmndrs/handle@6.6.30': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
-  'npm:@pmndrs/pointer-events@6.6.30': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
-  'npm:@pmndrs/xr@6.6.30': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
-  'npm:@react-three/xr@6.6.30': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
+  'npm:@pmndrs/handle@6.6.32': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
+  'npm:@pmndrs/pointer-events@6.6.32': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
+  'npm:@pmndrs/xr@6.6.32': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
+  'npm:@react-three/xr@6.6.32': { license: 'MIT', why: '"SEE LICENSE IN LICENSE"; LICENSE is the MIT licence' },
 };
 
 /**
@@ -1197,6 +1197,7 @@ function parseArgs(argv) {
   for (const s of options.scope) if (!SCOPES[s]) throw new Error(`unknown scope "${s}" (use ${Object.keys(SCOPES).join(', ')})`);
   const missing = Object.keys(SCOPES).filter((s) => !options.scope.includes(s));
   if (options.docs && missing.length) throw new Error(`--docs describes every app: add ${missing.join(', ')} to --scope`);
+  if (options.docs && !options.gradle && !options.gradleDeps) throw new Error('--docs describes every app: add --gradle viewer-react/mobile/android');
   return options;
 }
 
@@ -1232,7 +1233,7 @@ function main() {
     let report = null;
     if (options.gradleDeps) report = readFileSync(options.gradleDeps, 'utf8');
     else if (options.gradle) report = gradleReport(path.resolve(options.gradle));
-    if (report) counts.push(`android: ${collectMaven(notices, 'android', parseGradleReport(report)).count} Android libraries`);
+    if (report !== null) counts.push(`android: ${collectMaven(notices, 'android', parseGradleReport(report)).count} Android libraries`);
     else notices.problem('android: the Android libraries were not listed (pass --gradle or --gradle-deps)');
   }
   if (options.scope.includes('quest')) counts.push(`quest: ${collectQuest(notices).count} Android libraries`);

@@ -134,6 +134,7 @@ interface InspectorProps extends AerialAction {
   onCollect?: () => void;
   caption?: string;
   onCaption?: (text: string) => void;
+  notKept?: boolean;
 }
 
 function VisitList({ title, items, selected, choose }: {
@@ -193,7 +194,7 @@ export function MemoryInspector(props: InspectorProps) {
 
   if (!memory) return null;
   const { place, placeDescription, related, weather, onRead, onDismiss, onCollect, collected,
-    serverMap, onRooftop, rooftop3D, rooftopBusy, onFly, onExpand, sample, caption, onCaption } = props;
+    serverMap, onRooftop, rooftop3D, rooftopBusy, onFly, onExpand, sample, caption, onCaption, notKept } = props;
   const panorama = streetViewPanoramaUrl(memory.lat, memory.lon);
   const src = mediaThumb(memory);
   const hero = src === failedImage ? undefined : src;
@@ -311,7 +312,7 @@ export function MemoryInspector(props: InspectorProps) {
           <DayWeather memory={memory} weather={weather} offline={!!serverMap}/>
           <PlaceContext context={context} description={placeDescription} placeName={city}
             lat={memory.lat} lon={memory.lon} offline={!!serverMap}/>
-          {onCaption && <CaptionEditor nearby={nearby} memory={memory} weather={weather} saved={caption} onSave={onCaption}/>}
+          {onCaption && <CaptionEditor nearby={nearby} memory={memory} weather={weather} saved={caption} notKept={notKept} onSave={onCaption}/>}
           <details className="memory-details">
             <summary>Location and details</summary>
             {memory.place && site !== memory.place && <p>{memory.place}</p>}

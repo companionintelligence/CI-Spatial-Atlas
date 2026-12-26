@@ -10,7 +10,8 @@ export function watchImageryHealth(
 ): () => void {
   let active = true;
   let received = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let left = 10;
   const request = provider.requestImage;
   const fail = () => {
     if (!active) return;
@@ -20,11 +21,13 @@ export function watchImageryHealth(
   provider.requestImage = function (x, y, level, req) {
     const image = request.call(this, x, y, level, req);
     if (!image || received) return image;
-    timer ??= setTimeout(fail, timeoutMs);
+    // In steps. On a slow phone the first drawing can hold the page for seconds. A step that is late counts
+    // once, so a picture that came in the meantime is still taken.
+    timer ??= setInterval(() => { if (!--left) fail(); }, timeoutMs / 10);
     return image.then((result) => {
       if (result) {
         received = true;
-        clearTimeout(timer);
+        clearInterval(timer);
       }
       return result;
     });
@@ -44,7 +47,7 @@ export function watchImageryHealth(
   provider.errorEvent.addEventListener(onError);
   function dispose() {
     active = false;
-    clearTimeout(timer);
+    clearInterval(timer);
     provider.requestImage = request;
     provider.errorEvent.removeEventListener(onError);
   }

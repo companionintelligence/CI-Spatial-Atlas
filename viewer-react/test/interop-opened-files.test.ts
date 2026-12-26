@@ -27,19 +27,19 @@ function panel(files: (typeof walk)[], kept: boolean, inJourney = false) {
 }
 
 /** The panel over a connected Memory, with its export. */
-function exporting(story: Story, files: (typeof walk)[], onFilesSaved: (files: readonly (typeof walk)[]) => void) {
+function exporting(story: Story, files: (typeof walk)[], onExported: (files: readonly (typeof walk)[]) => void) {
   const { page, unmount } = mount(createElement(InteropPanel, {
     open: true, onClose: none, story, files, onImported: none, onRemoveFile: none, onClearImported: none,
-    memory: { url: 'https://ci.example/graphql', token: 't' }, onMemoryImported: none, onFilesSaved,
+    memory: { url: 'https://ci.example/graphql', token: 't' }, onMemoryImported: none, onExported,
   }));
-  const save = async (failed: { id: string; reason: string }[], warnings: string[] = []) => {
+  const save = async (failed: { id: string; reason: string }[], warnings: string[] = [], more: object = {}) => {
     vi.mocked(exportStoryWithReport).mockResolvedValueOnce({
-      ok: true, mediaEventIds: [], placeIds: [], skipped: [], failed, lossy: [], warnings,
+      ok: true, mediaEventIds: [], placeIds: [], skipped: [], failed, lossy: [], warnings, ...more,
     });
     all(page, 'button').find((button) => words(button) === 'Export to Memory')!.props.onClick();
     await settle();
   };
-  return { save, unmount };
+  return { save, unmount, says: () => words(page) };
 }
 
 describe('files opened in Atlas', () => {
@@ -83,31 +83,52 @@ describe('files opened in Atlas', () => {
   });
 
   it('are kept once their Memory has all of them', async () => {
-    const story: Story = { schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [], items: walk.items };
-    const onFilesSaved = vi.fn();
-    const told = importText('trip.json', JSON.stringify({ ...story, scenes: [{ id: 'one', title: 'One', description: 'We left early.' }] }));
+    const waypoints = (...names: string[]) => importText('june.gpx',
+      `<gpx>${names.map((name, i) => `<wpt lat="${i}" lon="2"><name>${name}</name></wpt>`).join('')}</gpx>`);
+    const [june, longer] = [waypoints('Mill', 'Pier'), { ...waypoints('Mill', 'Pier', 'Oak'), key: 'b' }];
+    const memory: Story = { schema: 'companion.atlas/story@1', id: 'companion-memory', title: 'My history', scenes: [], items: [] };
+    const told = importText('trip.json', JSON.stringify({ ...memory, id: 'trip', scenes: [{ id: 'one', title: 'One', description: 'We left early.' }] }));
     expect(told.story?.scenes).toHaveLength(1);
-    const { save, unmount } = exporting(story, [walk, told], onFilesSaved);
+    // Two versions of a file are open, and what is in both is on the map once.
+    const files = [june, longer, walk, told];
+    const story = resolveImportedStory(memory, false, files).baseStory!;
+    expect(story.items).toHaveLength(4);
+    const onExported = vi.fn();
+    const { save, unmount } = exporting(story, files, onExported);
     await save([{ id: 'may', reason: 'No room' }]);
-    await save([], ['Only the first 499 of 800 items fit in one save.']);
-    expect(onFilesSaved).not.toHaveBeenCalled();
+    await save([], ['Atlas saves 499 items at a time. Export again for the other 301.']);
+    await save([], [], { ok: false, mediaEventIds: ['ev1'] });
+    // Memory has changed all the same.
+    expect(onExported.mock.calls).toEqual([[[]], [[]], [[]]]);
+    await save([], [], { ok: false });
+    expect(onExported).toHaveBeenCalledTimes(3);
     await save([]);
-    // The words of a scene do not go to Memory with its places.
-    expect(onFilesSaved).toHaveBeenCalledWith([walk]);
+    // A line is only in the map as a whole, which the next export replaces. The words of a scene do not go there with its places.
+    expect(onExported).toHaveBeenLastCalledWith([june, longer]);
     unmount();
 
-    const saved = { ...walk, saved: true };
+    const saved = { ...june, saved: true };
     expect(panel([saved], false)).not.toContain(NOT_KEPT);
-    expect(panel([saved, importText('june.gpx', '<gpx><wpt lat="1" lon="2"><name>June</name></wpt></gpx>')], false)).toContain(NOT_KEPT);
-    expect([[walk], [saved]].map((files) => resolveImportedStory(story, false, files).unsavedFiles)).toEqual([true, false]);
+    expect(panel([saved, walk], false)).toContain(NOT_KEPT);
+    expect([[june], [saved]].map((some) => resolveImportedStory(memory, false, some).unsavedFiles)).toEqual([true, false]);
+  });
+
+  it('are said to be saved as soon as they are, however long the map takes to load them again', async () => {
+    const { save, says, unmount } = exporting({ schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [], items: walk.items }, [walk],
+      () => new Promise<void>(() => {}));
+    await save([]);
+    expect(says()).toMatch(/Export to Memory[^]*Saved to Companion Memory/);
+    expect(says()).not.toContain('Saving…');
+    unmount();
   });
 
   it('are not taken for saved when a journey went to Memory, which has only its own stops', async () => {
     const journey: Story = { schema: 'companion.atlas/story@1', id: 'scrapbook', title: 'Weekend', scenes: [{ id: 'sb-one', title: 'One' }] };
-    const onFilesSaved = vi.fn();
-    const { save, unmount } = exporting(journey, [walk], onFilesSaved);
+    const onExported = vi.fn();
+    const june = importText('june.gpx', '<gpx><wpt lat="1" lon="2"><name>June</name></wpt></gpx>');
+    const { save, unmount } = exporting(journey, [walk, june], onExported);
     await save([]);
-    expect(onFilesSaved.mock.calls.flat(2)).toEqual([]);
+    expect(onExported.mock.calls).toEqual([[[]]]);
     unmount();
   });
 });

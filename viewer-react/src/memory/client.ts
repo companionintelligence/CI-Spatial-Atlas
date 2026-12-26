@@ -1,5 +1,5 @@
 import {
-  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, createEventInputFromStory, writeMemoryEvent,
+  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, TooLargeForMemory, createEventInputFromStory, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
@@ -44,8 +44,18 @@ interface Answer<T> {
 const refused = ({ res, json }: Answer<unknown>): boolean =>
   res.status === 401 || !!json?.errors?.some((error) => error.extensions?.code === 'UNAUTHENTICATED');
 
-/** Companion Memory did not take a request because of its size. */
-export class TooLargeForMemory extends Error {}
+/** A GraphQL *validation* failure — the server does not have that field/arg —
+ *  as opposed to a runtime error, which retrying with fewer fields won't fix. */
+const UNKNOWN_FIELD = /cannot query field|unknown field|unknown type|unknown argument|has no field|is not defined by type|did you mean/i;
+
+/**
+ * True when an error says "this server's schema doesn't have that" — the one
+ * class of failure worth answering by asking for less.
+ */
+export function isSchemaGap(e: unknown): boolean {
+  return UNKNOWN_FIELD.test(e instanceof Error ? e.message : String(e));
+}
+
 const TOO_LARGE = 'This is more than Companion Memory takes at once. Download it as a file instead.';
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
@@ -267,7 +277,7 @@ export function writeEvent(
   src: MemorySource,
   input: CreateEventInput,
   opts: { signal?: AbortSignal } = {},
-): Promise<{ id: string; title?: string }> {
+): ReturnType<typeof writeMemoryEvent> {
   const save = lastSave.then(() =>
     writeMemoryEvent((query, variables) => memoryGraphQL(src, query, variables, opts), input));
   lastSave = lastSave.then(() => Promise.race([
@@ -285,7 +295,7 @@ export async function saveStoryToMemory(
   src: MemorySource,
   story: Story,
   { shareUrl, withoutPhotos = story }: { shareUrl?: string; withoutPhotos?: Story } = {},
-): Promise<{ id: string; title?: string; withoutPhotos?: boolean }> {
+): ReturnType<typeof writeMemoryEvent> {
   const save = (s: Story) => writeEvent(src, createEventInputFromStory(s, { shareUrl }));
   try {
     return await save(story);

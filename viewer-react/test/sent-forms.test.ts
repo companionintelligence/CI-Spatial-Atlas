@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { closeKeyboardWhenSent } from '../src/ui/sentForms.js';
 
-function page(touch: boolean) {
-  const field = { blur: vi.fn() };
+function page(touch: boolean, isField = true) {
+  const field = { blur: vi.fn(), matches: () => isField };
   const document = Object.assign(new EventTarget(), { activeElement: field as unknown });
   vi.stubGlobal('document', document);
   vi.stubGlobal('matchMedia', () => ({ matches: touch }));
@@ -22,6 +22,12 @@ describe('sending a form', () => {
 
   it('leaves the field alone on a computer', () => {
     const { document, field } = page(false);
+    document.dispatchEvent(new Event('submit'));
+    expect(field.blur).not.toHaveBeenCalled();
+  });
+
+  it('leaves the focus on a button, where a form that closes puts it', () => {
+    const { document, field } = page(true, false);
     document.dispatchEvent(new Event('submit'));
     expect(field.blur).not.toHaveBeenCalled();
   });

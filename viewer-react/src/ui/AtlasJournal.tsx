@@ -1,4 +1,5 @@
 import type { Story } from '@companion-atlas/story';
+import { HistoryStudio } from './HistoryStudio.js';
 import { ChapterPicker } from './ChapterPicker.js';
 import { useMemo, useState } from 'react';
 import { showRows } from './keyboardPlace.js';
@@ -20,7 +21,7 @@ function Thumbnail({ memory }: { memory: AtlasMemory }) {
   return mediaVideo(memory) ? <PlayIcon/> : src ? <CameraIcon/> : <PinIcon/>;
 }
 
-export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPlace, onClose, onPlay, onMedia, sample, story }: {
+export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPlace, onClose, onPlay, onMakeStory, onMedia, sample, loading, story }: {
   story: Story;
   memories: AtlasMemory[];
   /** What the map holds besides memories: mostly lines, areas and tracks from a file. */
@@ -31,8 +32,12 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
   onMedia: (memory: AtlasMemory, group: AtlasMemory[]) => void;
   onClose: () => void;
   onPlay: () => void;
+  onMakeStory?: (rows:AtlasMemory[], title:string, save?:boolean)=>void;
   sample: boolean;
+  /** The files that this device keeps are not back yet. */
+  loading?: boolean;
 }) {
+  const [studio, setStudio] = useState(false);
   const [filter, setFilter] = useState('');
   const [view, setView] = useState<View>(() => places.length && !memories.some(canLocate) ? 'Places' : 'Moments');
   const [site, setSite] = useState<string | null>(null);
@@ -68,15 +73,20 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
   const underPlaces = view !== 'Places' && others.length > 0 && (!ordered.length || !!filter.trim());
   return (
     <section className="atlas-journal" aria-label="Memory index" onKeyDown={e => {
-      if (e.key === 'Escape') { e.stopPropagation(); if (site) reset(); else onClose(); }
+      if (e.key === 'Escape') { e.stopPropagation(); if (studio) setStudio(false); else if (site) reset(); else onClose(); }
     }}>
       <div className="atlas-menu-head"><strong>Memories</strong>
         <button type="button" aria-label="Close memories" onClick={onClose}>×</button>
       </div>
+      {studio && onMakeStory ? <HistoryStudio memories={ordered} sample={sample} initial={filter}
+        onPlay={onMakeStory} onVisit={onSelect} onBack={()=>setStudio(false)}/> : <>
       <div className="index-actions">
         {latest && <button onClick={() => onSelect(latest)}><ClockIcon/>Latest</button>}
         {ordered.length > 0 && <button onClick={onPlay}><PlayIcon/>Guided journey</button>}
       </div>
+      {onMakeStory && ordered.length>0 && <button type="button" className="studio-create" onClick={()=>setStudio(true)}>
+        <CameraIcon/> Tell a story
+      </button>}
       <ChapterPicker story={story} memories={memories} onSelect={onSelect} />
       <input type="search" value={filter} placeholder="Filter by place, date or title"
         aria-label="Filter memories" onChange={e => { setFilter(e.target.value); reset(); }}/>
@@ -116,13 +126,15 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
           </button>)}
       </div>}
       {!count && <p className="sb-empty">{
-        underPlaces ? (ordered.length ? 'No memory matches.' : 'There are no memories on this map.')
+        loading && !ordered.length && !places.length ? 'Loading your files…'
+        : underPlaces ? (ordered.length ? 'No memory matches.' : 'There are no memories on this map.')
         : !ordered.length && !places.length ? 'No moments with a location in this view.'
         : view === 'Media' ? 'No photos or videos match this view.' : 'No matches. Try a place or year.'}</p>}
       {!count && underPlaces && <button type="button" className="journal-more" onClick={() => { setView('Places'); reset(); }}>
         {`Show ${others.length.toLocaleString()} under Places`}</button>}
       {limit < count && <button className="journal-more" onClick={(event) =>
         showRows(event, () => setLimit(limit + 36), event.currentTarget.previousElementSibling?.lastElementChild)}>Show more · {count - limit} left</button>}
+      </>}
       {sample && <a className="photo-credit" href={ownPageHref('/stories/credits.html')} target="_blank" rel="noopener">About the sample photographs ↗</a>}
     </section>
   );

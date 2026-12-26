@@ -128,6 +128,9 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
     };
   }, []);
 
+  // The browser has a button of its own for it as well.
+  useEffect(() => xrStore.subscribe(({ session }) => { if (session) setEntryError(null); }), []);
+
   // What had the keyboard focus goes with the panel, so the button that opened it gets it.
   const closeControls = () => {
     controlsButton.current?.focus();
@@ -245,7 +248,10 @@ export function XRStoryScene({ entry = 'vr', ...props }: StoryGlobeProps & { ent
           <InstallAtlas />
         </aside>
       )}
-      {pendingEntry && <div className="xr-alert" role="status">Waiting for the headset. Check for a boundary or permission prompt.</div>}
+      {/* There from the start, because a screen reader reads out only what changes in a status that it knows. */}
+      <div className={pendingEntry ? 'xr-alert' : undefined} role="status">
+        {pendingEntry && 'Waiting for the headset. Check for a boundary or permission prompt.'}
+      </div>
       {entryError && <div className="xr-alert" role="alert">{entryError}</div>}
       <footer className="xr-preview-footer">
         {(outside || detail !== 'ready') && <div className="xr-detail" role="status">

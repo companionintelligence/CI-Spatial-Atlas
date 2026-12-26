@@ -28,7 +28,7 @@ let stuck = '';
 
 beforeEach(async () => {
   local = new Store({
-    'atlas.my-map': '1', 'atlas.drawn.v1': '[]', 'atlas.scrapbook.v1:me': '{}', 'atlas.memory.address.v1': 'https://m.example',
+    'atlas.my-map': '1', 'atlas.drawn.v1': '[]', 'atlas.scrapbook.v1:me': '{}', 'atlas.scrapbook.v2:me': '{}', 'atlas.memory.address.v1': 'https://m.example',
     'atlas.position.v1.x': '{}', 'ci-memory.theme': 'dark', 'myatlas.note': 'another app',
   });
   tab = new Store({

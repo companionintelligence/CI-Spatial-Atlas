@@ -1,10 +1,11 @@
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MEMORY_CONNECTION_REQUIRED } from '../src/memory/scope.js';
 import { storedMemoryApiKey, storedMemoryToken } from '../src/memory/auth.js';
 import {
   credentialsForMemory, explicitStoryWins, isBundledSampleStory, takeUrlCredentials, useStory,
 } from '../src/story/useStory.js';
-import { mount } from './mount.js';
+import { mount, settle } from './mount.js';
 
 let href: string;
 
@@ -103,6 +104,38 @@ describe('credentials in the address', () => {
   });
 });
 
+describe('a deep link into personal history', () => {
+  const page = 'https://atlas.ci.computer/?memoryStart=2019-06-18&memoryEnd=2019-06-18&memoryLimit=80';
+  const load = async () => {
+    let now!: ReturnType<typeof useStory>;
+    const { unmount } = mount(createElement(() => { now = useStory(); return null; }));
+    await vi.waitFor(() => expect(now.loading).toBe(false));
+    unmount();
+    return now;
+  };
+
+  it('never fetches a sample instead of the requested personal date unless explicitly chosen', async () => {
+    const request = vi.fn(async () => Response.json({ schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [] }));
+    vi.stubGlobal('fetch', request);
+    open(page);
+    expect(await load()).toMatchObject({ story: null, error: MEMORY_CONNECTION_REQUIRED, isSample: false });
+    expect(request).not.toHaveBeenCalled();
+    open(page + '&story=/stories/world-postcards.json');
+    expect(await load()).toMatchObject({ isSample: true, error: null });
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it('sends only the selected civil day to a connected Memory and keeps the connection when empty', async () => {
+    open(page + '&memory=https://memory.example/api&memoryZone=America/Los_Angeles');
+    const request = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: { search: { totalCount: 0, edges: [] } } }));
+    vi.stubGlobal('fetch', request);
+    expect(await load()).toMatchObject({ isSample: false, error: null, source: 'memory', story: { items: [] } });
+    expect(JSON.parse(String(request.mock.calls[0]![1]!.body)).variables).toMatchObject({
+      first: 80, startTime: '2019-06-18T07:00:00.000Z', endTime: '2019-06-19T06:59:59.999Z',
+    });
+  });
+});
+
 describe('a story without a single date', () => {
   it('has the clock of today, wherever its places are', async () => {
     for (const lon of [undefined, 2.3, -122.4, 139.7]) {
@@ -118,6 +151,60 @@ describe('a story without a single date', () => {
       expect([lon, now.story!.createdAt?.slice(0, 4)]).toEqual([lon, String(new Date().getUTCFullYear())]);
     }
   });
+});
+
+it('loads the story again when it is asked to, and keeps what is on the map when that fails', async () => {
+  const answers = [
+    async () => Response.json({ schema: 'companion.atlas/story@1', id: 'trip', title: 'Before', scenes: [] }),
+    async () => { throw new TypeError('Failed to fetch'); },
+    async () => Response.json({ schema: 'companion.atlas/story@1', id: 'trip', title: 'After', scenes: [] }),
+  ];
+  vi.stubGlobal('fetch', () => answers.shift()!());
+  open('https://atlas.example/?story=/trip.json');
+  let now!: ReturnType<typeof useStory>;
+  const seen = new Set<string>();
+  const { unmount } = mount(createElement(() => {
+    now = useStory();
+    seen.add(`${now.story?.title ?? 'nothing'}${now.loading ? ' (loading)' : ''}${now.error ? ` (${now.error})` : ''}`);
+    return null;
+  }));
+  await vi.waitFor(() => expect(now.loading).toBe(false));
+  now.reload();
+  await settle();
+  expect(answers).toHaveLength(1);
+  expect(now.story!.title).toBe('Before');
+  now.reload();
+  await vi.waitFor(() => expect(now.story!.title).toBe('After'));
+  unmount();
+  expect([...seen]).toEqual(['nothing (loading)', 'Before', 'After']);
+});
+
+it('asks the Companion Hub for a Memory once, and goes on with that one when the Hub is gone later', async () => {
+  vi.resetModules();
+  // As in a build with VITE_COMPANION_HUB_URL.
+  vi.doMock('../src/discovery/companion.js', async (actual) => ({ ...await actual<object>(), companionHubFromEnv: () => 'https://hub.example' }));
+  const { useStory } = await import('../src/story/useStory.js');
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (what: unknown) => {
+    const { host } = new URL(String(what));
+    asked.push(host);
+    if (host === 'memory.example') return Response.json({ data: { search: { totalCount: 0, edges: [] } } });
+    return asked.length > 1 ? new Response('', { status: 502 })
+      : Response.json({ memory: { url: 'https://memory.example/api' } });
+  });
+  open('https://atlas.example/');
+  let now!: ReturnType<typeof useStory>;
+  const { unmount } = mount(createElement(() => { now = useStory(); return null; }));
+  await vi.waitFor(() => expect(now.loading).toBe(false));
+  const connected = { hub: 'https://hub.example', memory: true };
+  expect(now).toMatchObject({ source: 'memory', isSample: false, companion: connected, story: { id: 'companion-memory' } });
+  const before = now.story;
+  now.reload();
+  await vi.waitFor(() => expect(now.story).not.toBe(before));
+  expect(now).toMatchObject({ source: 'memory', isSample: false, companion: connected, story: { id: 'companion-memory' } });
+  unmount();
+  expect(asked).toEqual(['hub.example', 'memory.example', 'memory.example']);
+  vi.doUnmock('../src/discovery/companion.js');
 });
 
 describe('a Memory with more than Atlas loads at once', () => {

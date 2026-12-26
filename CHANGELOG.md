@@ -15,7 +15,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 ### Added
 - **A realistic sky.** Blue air and haze from orbit down to the street, clouds with depth, sunlight on open water, and city lights on the night side. Clouds, fog, rain, snow and lightning follow the weather report for a visit. In VR the globe has city lights, light on the water and the shadows of clouds. **Realistic sky and clouds** in Map > Display switches it off, and the device remembers that. A device that cannot draw it keeps the older sky, and reduced motion leaves out lightning.
 - **Your own map.** "Start my own map" opens an empty map. Its notes, drawings, scenes and files stay on the device and are there at the next start. The phone apps keep a second copy, except of files over 5 MB, because a phone can clear a web page's storage.
-- **Several files on one map.** A story file keeps its title, its scenes and the scrapbook you made from it when you add other files beside it.
+- **Several files on one map.** A story file keeps its title, its scenes and the scrapbook you made from it when you add map files beside it. The scenes of several story files come together on one map, called "My map". Your map has one scrapbook. What you collected, and what your scenes show, stays with its place when you open a newer version of its file or a copy that you exported. While its file is not open, the scrapbook lists it with your words, and you can remove it there. What you collected with an earlier version is in it once its file is open.
 - **KMZ files.** Atlas opens what Google Earth and My Maps export, without unzipping it first.
 - **Places without a date**, as most map files have them, show their names on the map. A press on a pin, line, area or track opens what the file says about it, and Memories and the search list them.
 - **Saved journeys open again.** After an import from Companion Memory, Import & export offers every journey that you saved there.
@@ -34,7 +34,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 ### Changed
 - **The maps come from EOX.** Satellite, streets and terrain need no key now. Esri asks for an account, which an app from a store cannot carry; set `VITE_ARCGIS_API_KEY` to use Esri's pictures. OpenStreetMap's own tile server and CARTO's dark layer are gone. The satellite map ends at ten meters a pixel, so journeys and searches stop a little higher, where it is sharp.
 - For nearby places, Wikipedia learns the place of the memory to about a kilometer instead of 100 meters. Each article comes with a short description.
-- **Places are looked up only when you ask.** Typing in the search box looks through the memories on the device. "Look up … on the map" and "Find the address" say where they send it.
+- **Places are looked up only when you ask.** Typing in the search box looks through the memories on the device. "Look up … on the map" and "Find the address" say where they send it. With **Places** chosen, words are looked up as you type.
 - **"Connect with Companion" loads up to 2,000 memories** instead of 200, the newest first. When a Memory has more, Atlas says how many.
 - The choice between Private, Household and Public is gone from the scrapbook. Companion Memory shows what Atlas saves only to you, whatever you chose.
 - **Signing in from a phone lasts.** The Companion approval opens over the app and stays for as long as you open Atlas at least once a week. It needs Companion Memory v2026.12.15 or later. After a password sign-in, a Memory from v2026.12.1 on gives the phone a key of its own. "Disconnect" ends it on the server too, and so does a new sign-in. Atlas says so when it could not.
@@ -46,7 +46,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The iPhone and Android apps have the same icon as the web app.
 - The headset view no longer downloads the map's engine, which was three quarters of its code. Controller models come from Atlas and not from another site, and the emulated headset for developers is out of every build.
 - The desktop app has a new identity, `com.companionintelligence.atlas`, so it starts empty, and it replaces an earlier pre-release. On Windows and Linux, open the old one and save your scrapbook with **Export story JSON** before you install this one. On a Mac the old version cannot save a file. Rename it in Applications before you copy this one there, and keep it as long as you need the map you made in it.
-- iPhone and iPad need iOS 16.4, Android needs Android System WebView 111, and the Mac app needs macOS 13.3.
+- The website needs Safari 16.4, Firefox 121, or Chrome or Edge 111. iPhone and iPad need iOS 16.4, Android needs Android System WebView 111, and the Mac app needs macOS 13.3.
 - The Android test builds had a throwaway key. Uninstall one before you install this version, and connect once more. That deletes what you made in it.
 - **For servers.** Compose stores uploads in RustFS instead of MinIO, whose free images stopped getting fixes, and needs a login that you choose. Files in an old MinIO volume stay there, so copy them yourself. The API image runs as its own user. The MCP server on stdio keeps its stories in the file that `ATLAS_DB_PATH` names, where the API can open them. It needs Node.js 22.13. `hub/` is gone: Hubs install Atlas from the Marketplace. The hosted API keeps up to 1 GB of uploads per account and limits how often an account can change something.
 
@@ -58,6 +58,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The guided journey plays a map that holds only scenes of your own. The time bar reaches the dates of a file that you open over a Memory.
 - The scrapbook that you make from a linked story stays with that link.
 - A scene made from a memory has its pin at that place. It could be thousands of kilometers away.
+- A journey that you save or download has the pictures of all your scenes. Those of scenes that are no stops in it were missing.
 - A very long scene text no longer stops the guided journey.
 - A guided journey that you start from the last memory begins at the first one. It showed the last scene and stayed there.
 - A story opened from a link begins with its title, its first stop and all its places in view. It opened on the card of the last stop, and its title was nowhere to be seen.
@@ -70,17 +71,19 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - When the sound of a scene has ended, its button plays it again. It went on offering a pause.
 - Two windows with the same scene both show what you wrote last. The next letter in the other window brought the old text back.
 - A caption that you have not saved is still there when you open the memory again.
+- When this device has no room for what you draw, write or collect, Atlas says so, and how to save it. It was gone at the next start, without a word.
 
 #### The map
 - The view of all places of a trip around the world faces the stop on the time bar, and shows as many of the others as it can with it. It could face an empty ocean at night.
 - Seen at a slant, the land no longer falls into lighter and darker squares.
-- After a slow start, the globe gets its offline map as soon as that has loaded. It stayed without one until the next start.
-- A list or panel that somebody opens before the globe is there stays open. On a slow device it closed again once the globe came up, and a file chosen at that moment was lost.
+- After a slow start, the globe gets its offline map as soon as that has loaded. It stayed without one until the next start. On a device that is busy with the first drawing, Atlas no longer gives up on satellite pictures that have arrived.
+- What you open or choose before the globe is there stays, and the map goes to it: a memory, a photo, a place, a list, a panel, a time on the time bar, a speed, a flat map or a guided journey. What you close by then stays closed. On a slow device it was gone again once the globe came up, and a file chosen at that moment was lost.
+- A nearby alert that starts Atlas opens its memory. Atlas used to open as always, somewhere else.
 - **Fit all** keeps every place clear of the menu, the title, an open card, the bars and the header of an embedded map, in all three projections. The end of a route from north to south used to lie under the time bar, and on a phone the flat map of a journey around the world stood to one side. It also goes closer to a small map, which was never shown from less than 35 km.
 - Hundreds of memories in one town no longer melt into a black spot. Pins that have no room come out as you go closer. In such a town the route leaves out the ways from stop to stop, and a way that you took often is drawn once. A scrapbook keeps every connection.
 - Clouds look like clouds. They were ellipses full of fine lines.
 - The line of a journey and the dot that travels along it stand out on a light map too.
-- On the flat map with height, Fit all, "Point north" and "Tilt" keep the place that you look at. Changing the projection keeps the title and the photo cards, and shows the whole map again.
+- On the flat map with height, Fit all, "Point north" and "Tilt" keep the place that you look at. Changing the projection keeps the title and the photo cards, and shows the whole map again. A journey that reaches a stop in the meantime goes there afterwards.
 - Photo cards on the globe no longer slip under the title of the journey, the map's buttons or the notice that the satellite picture is unavailable, and cards within one city say what each photo shows.
 - The North Pole no longer looks like a hole in the map.
 - "Earth today" was empty for every day after November 2, when the satellite behind it stopped sending pictures. It now uses the next one.
@@ -123,14 +126,14 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - A file whose places all share one id opens quickly. It could take minutes.
 - Words with `<` or `&` in them show correctly in Google Earth after an export, and a photo's caption keeps its line breaks.
 - An exported journey of May 1–3 is no longer called "may-13", and the name of a file keeps the letters of every script.
-- A GeoJSON file in meters, or with latitude first, no longer scatters its places over the globe. When none of them is on the globe, Atlas says how to export the file again.
+- A GeoJSON file in meters no longer scatters its places over the globe. When none of the places in a file is on the globe, Atlas says how to export the file again.
 - KML files with spaces beside the commas of their coordinates, or with one place on each line, show in the right spot. Their places were on the equator. GPX points with a longitude above 180 degrees are on the map.
 - Map files from older programs keep their letters, such as München and São João. KML files in UTF-16 came in empty.
 - A GPX recording whose times have no time zone plays as a recording. KML recordings without times, and closed rings, show as lines.
 - KML files keep more of their look: the colors of projects from Google Earth on the web, a shared style beside a small one of the place, areas without a fill, and lines beside a hidden outline.
 - Saved places from Google Takeout have their names, and those without a location are no longer pins in the sea off Africa.
 - Areas in GeoJSON files with elevations lie on the ground, and a height that means "no data", such as -32768, counts as none.
-- `1200` beside a date in a GeoJSON file is an hour. It was the year 1200.
+- `1200` beside a date in a GeoJSON file no longer makes it the year 1200. The place has its day, without the hour.
 - A story with an area from a GeoJSON file that gives its opacity in percent opens again after an export.
 - An exported KML file keeps a day a day, without an hour that nobody wrote. A time span without an end stays open, and an area without colors of its own keeps its white outline.
 
@@ -148,15 +151,19 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 
 #### Companion Memory
 - Photos and videos from a private Memory stopped opening after five minutes. Atlas now asks the Memory for a new link, in VR too. Photos imported from a Memory open again too.
-- **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again.
-- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory. When they are too large to send, Atlas saves the journey or map without them and says so. An export that is too large altogether says that too. It blamed the connection.
+- **Saving a journey again updates it in Companion Memory**, and so does exporting a map again. Memory kept the first version while Atlas said that it had saved. What you deleted in Memory comes back when you save it again, and what you changed there stays as you changed it. A journey with places from a file is added once more if you saved it with an earlier version, or if one of those places has changed in the file since.
+- **Files no longer mix up each other's places in Companion Memory.** Two files with the same name did, and so did two stories whose places have the same ids. A file with the same name counts as a newer version of the first one: for a place that both have, its text replaces the earlier text.
+- An export to Companion Memory has everything from the files you opened. It left out a friend's first note when you had drawn one yourself, because version 0.3 gave both the same id.
+- A journey keeps the photos stored inside an opened story file when you save it to Companion Memory, and also when you save it again without that file. When they are too large to send, Atlas saves the journey or map without them and says so. An export that is too large altogether says that too. It blamed the connection.
 - Pins and notes without a date have none in Companion Memory either. "Export to Memory" gave them the day of your oldest memory, or January 1, 1970, and after an import they were missing from the map.
 - A note reaches Companion Memory with its words. Journeys made only of scenes no longer replace each other there, and a saved journey no longer lies on the map as a pin without a name.
 - Atlas offered sign-ins that could not work. "Sign in with Companion" is gone from atlas.ci.computer, because it never opened a Memory. "Connect with Companion" shows only where Companion answers, which a copy of Atlas on a Hub is not yet, and it says why a Memory did not let Atlas in.
+- "Import from Memory" brings places as you corrected them in Companion Memory. It brought them as Atlas had sent them. A journey still opens as it was saved.
+- After "Export to Memory", the places of a file stay on the map when you remove the file, now from your Memory, as long as they are among its newest 2,000. A map with more than 499 things takes several exports. While Atlas stays open, each one goes on where the last one stopped. Every export sent the same first 499.
 - "Import from Memory" goes by the days on the cards. From and To counted days in UTC, so the last dinner of a trip to California was missing.
 - A place with only a day goes to Companion Memory as that day, and one on the date line stays there. It was saved near Greenwich.
 - When one thing that Atlas saved in Companion Memory can't be read, an import brings all the others and names that one.
-- Open a file whose places are already in your Companion Memory, and each place is on the map once. They were all there twice.
+- Open a file whose places are already in your Companion Memory, and each place is on the map once. They were all there twice. A place that is the same in two versions of a file is on the map only once, too.
 - A time without a time zone reaches Companion Memory as the hour at its place. Each Memory read it in a time zone of its own.
 
 #### Phones and tablets
@@ -228,7 +235,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 ### Security
 - A token or API key leaves the address bar once Atlas has read it, and share links and embed code never carry one.
 - A photo loses its place and camera details before it is uploaded.
-- A phone's sign-in stays on that phone and is gone when the app is deleted. On Android it is never saved without encryption.
+- A phone's sign-in stays on that phone, and an app that was deleted and installed again does not have it. On Android it is never saved without encryption.
 - A page that another site frames is treated as an embed: it opens the shared story and nothing else.
 - Credits that come with a story, a layer or a 3D model are shown as plain text, links and small pictures.
 - A shared story cannot name a map layer that has Atlas prepare millions of squares and stops it.
@@ -237,7 +244,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - After "Show my location", Atlas does not remember a map view near you.
 - The pages run only the scripts that come with Atlas. The website sends security headers on every page, and asks Cloudflare not to add its measurement script.
 - A KML layer that comes with a story or a file is not told where you look. Only one that you add yourself learns which part of the map you see when it loads.
-- Cesium 1.148.1 (DOMPurify 3.5.1) and Vite 7.3.8.
+- Cesium 1.148.1 (DOMPurify 3.5.1) and Vite 7.3.8. Capacitor 8.7.2 in the phone apps, and Fastify 5.12.10, Hono 4.13.28 and ExifTool 13.69 in the server, all with security fixes.
 
 ### Releases
 - Signing, uploading, publishing and deploying run only from `main`, never with a throwaway Android key, and `:latest` moves only for the newest release. An image is published only under the version it contains. Every action is pinned to a commit.

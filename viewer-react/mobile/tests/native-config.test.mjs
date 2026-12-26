@@ -28,6 +28,16 @@ test('Atlas mobile keeps map and Memory services on HTTPS', () => {
   assert.match(config, /zoomEnabled:\s*true/);
 });
 
+// Capacitor's four packages belong together, and `cap sync` writes their version into the iPhone project.
+test('Both apps are built with one version of Capacitor', async () => {
+  const { packages } = JSON.parse(await read('package-lock.json'));
+  const version = (name) => packages[`node_modules/@capacitor/${name}`].version;
+  const resolved = JSON.parse(await read('ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'));
+  for (const name of ['android', 'cli', 'core']) assert.equal(version(name), version('ios'), `@capacitor/${name}`);
+  assert.match(await read('ios/App/CapApp-SPM/Package.swift'), new RegExp(`capacitor-swift-pm\\.git", exact: "${version('ios')}"`));
+  assert.equal(resolved.pins.find((pin) => pin.identity === 'capacitor-swift-pm').state.version, version('ios'));
+});
+
 // ios/version.xcconfig is the one version source: the Android build reads versionName and
 // versionCode from it with the patterns below (android/app/build.gradle), and the release
 // workflow checks the tag against MARKETING_VERSION.

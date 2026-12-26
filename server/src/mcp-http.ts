@@ -11,11 +11,11 @@
  * method's own request schema. Some of those schemas hold arrays and records
  * with no length limit, such as `initialize`'s `clientInfo.icons` and
  * `capabilities.experimental`. zod records an issue for every failing element
- * and keeps going (GHSA-mrhx-c7xc-m3w5), and the SDK answers a failed parse
- * with every issue in the error message. One 1 MiB `initialize` cost about 10
- * seconds of CPU, over 2 GB of memory and a 128 MB response, with no token
- * needed. The SDK's own `maxToolInputElements` (see mcp.ts) covers only
- * `tools/call` arguments.
+ * and keeps going (GHSA-mrhx-c7xc-m3w5), and until version 1.32.3 the SDK
+ * answered a failed parse with every issue in the error message. One 1 MiB
+ * `initialize` cost about 10 seconds of CPU, over 2 GB of memory and a 128 MB
+ * response, with no token needed. The SDK's own `maxToolInputElements` (see
+ * mcp.ts) covers only `tools/call` arguments.
  *
  * So the parsed body is measured here, before the auth preHandler and before
  * the SDK sees it, and a body with more than MCP_MAX_BODY_ELEMENTS array

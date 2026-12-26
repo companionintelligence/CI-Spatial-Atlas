@@ -1,10 +1,18 @@
 # Weekly pull requests for newer versions, grouped to keep them few. A major version comes on its own,
-# because it needs reading first. Security updates come one by one, once Dependabot alerts are on in the
-# repository settings.
+# because it needs reading first. Security updates come one by one, once Dependabot alerts and Dependabot
+# security updates are both on in the repository settings. `update-types` below does not hold them back.
 #
 # Update these by hand:
 # - the base images of viewer-react/Dockerfile and server/Dockerfile. Dependabot cannot read a FROM line
 #   that starts with a build argument.
+# - the images in docker-compose.yml, docker-compose.dev.yml, docker/Dockerfile.worker and publish-image.yml, and
+#   bundletool in mobile-release.yml.
+# - NOTICE.md and THIRD_PARTY.md, when an update raises a package that NOTICE.md names. Its last lines say
+#   how. Until then the check is red.
+# - major versions of Capacitor, by its migration guide.
+# - major versions of React and of Vite, each with everything that is built on it, and 3d-tiles-renderer.
+# - Tauri's command line tool, with its Rust crates.
+# - @companionintelligence/*, from GitHub's package registry, which refuses Dependabot.
 # - Gradle, the Android libraries and the Swift packages. They move with Capacitor.
 # - Rust: viewer-react/desktop/src-tauri/rust-toolchain.toml, and the two desktop workflows with it.
 version: 2
@@ -15,9 +23,34 @@ updates:
     directory: '/'
     schedule:
       interval: 'weekly'
+    # React without react-dom, or without the libraries of the VR view, leaves a page that never starts.
+    # Vite and its plugins go together in the same way. Below 1.0, a minor version can change anything.
+    ignore:
+      - dependency-name: 'react*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'react-reconciler'
+        update-types: ['version-update:semver-minor']
+      - dependency-name: '@types/react*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@react-three/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '3d-tiles-renderer'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: 'vite'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@vitejs/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@companionintelligence/*'
+    # A minor version of what draws the globe can change how it looks, and @noble/post-quantum checks sign-ins.
+    # They stay out of the large group, which nobody reads line by line.
     groups:
+      cesium:
+        patterns: ['cesium', 'resium']
+      three:
+        patterns: ['three', '@types/three']
       minor-and-patch:
         update-types: ['minor', 'patch']
+        exclude-patterns: ['cesium', 'resium', 'three', '@types/three', '@noble/post-quantum']
 
   # The phone and desktop shells. An update here needs a build of the app, so it stays apart.
   - package-ecosystem: 'npm'
@@ -26,12 +59,19 @@ updates:
       - '/viewer-react/desktop'
     schedule:
       interval: 'weekly'
+    # A major version of Capacitor also changes the iPhone and Android projects, all of its packages at once.
+    ignore:
+      - dependency-name: '@capacitor/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@tauri-apps/cli'
     groups:
       capacitor:
         patterns: ['@capacitor/*']
       minor-and-patch:
         update-types: ['minor', 'patch']
+        exclude-patterns: ['@capacitor/*']
 
+  # The check on pull requests does not compile Rust: run desktop-build.yml on the branch first.
   - package-ecosystem: 'cargo'
     directory: '/viewer-react/desktop/src-tauri'
     schedule:
@@ -40,6 +80,7 @@ updates:
       minor-and-patch:
         update-types: ['minor', 'patch']
 
+  # The check on pull requests runs only its own actions: start the changed workflow on the branch first.
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
