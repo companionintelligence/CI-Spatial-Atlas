@@ -89,6 +89,9 @@
   accent-color: var(--atlas-amber);
   scrollbar-color: var(--atlas-line-2) transparent;
 }
+/* Android WebView can repeat tiles of the controls across the WebGL map. Composite the
+   surrounding panels separately. A transform would also move the fixed projection switch. */
+.atlas-app[data-android-webview] > :not(.atlas-stage) { will-change: opacity; }
 .atlas-app.is-embed { padding: 0; } /* It has a grid of its own. */
 .atlas-app button, .atlas-app summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .atlas-app :focus-visible { outline: 2px solid var(--atlas-amber); outline-offset: 2px; }

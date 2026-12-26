@@ -220,6 +220,19 @@ async function start(files?: Files) {
   return { ...app, says, button, press, tap, pick, open, globe };
 }
 
+it.each(['android', 'ios', 'web'])('scopes the Android WebView layer fix on %s', async (platform) => {
+  const previous = Reflect.get(globalThis, 'Capacitor');
+  vi.stubGlobal('Capacitor', { isNativePlatform: () => platform !== 'web', getPlatform: () => platform });
+  try {
+    const app = await start();
+    try {
+      const shell = all(app.page, 'div').find(node => node.props.className === 'atlas-app');
+      expect(shell).toBeDefined();
+      expect(shell!.props['data-android-webview']).toBe(platform === 'android' ? true : undefined);
+    } finally { app.unmount(); }
+  } finally { vi.stubGlobal('Capacitor', previous); }
+});
+
 /** Goes from the sample to the person's own map, whose files are still out. */
 async function ownMap() {
   const app = await start();
