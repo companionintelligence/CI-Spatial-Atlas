@@ -42,4 +42,3 @@ describe('history on this map',()=>{
     expect(rows).toHaveLength(300);
   });
 });
-

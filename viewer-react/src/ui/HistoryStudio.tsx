@@ -13,7 +13,7 @@ type Props = {
   initial: string;
   onBack: () => void;
   onVisit: (m: AtlasMemory) => void;
-  onPlay: (rows: AtlasMemory[], title: string) => void;
+  onPlay: (rows: AtlasMemory[], title: string, save?: boolean) => void;
 };
 
 function spokenVoice() {
@@ -133,7 +133,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
   return <div className="history-studio">
     <button className="studio-back" onClick={onBack}>‹ Back to memories</button>
     <h3>Tell a story</h3>
-    <p>Search {sample ? 'the sample' : 'this map'} by person, place, season or year. Nothing leaves Atlas to find matches.</p>
+    <p>Search {sample ? 'the sample' : 'this map'} by person, place, season or year. Search runs on this device.</p>
     <fieldset disabled={busy}>
       <input type="search" aria-label="Ask my history" placeholder="Summer photos by the ocean" maxLength={160} value={query}
         onChange={e=>{setQuery(e.target.value);focus('');}}/>
@@ -166,11 +166,12 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
           {route.legs.length>40 && <p>Showing the first 40 legs. Select a chapter for more detail.</p>}
         </details>}
         <label>Story title<input type="text" maxLength={120} value={title} placeholder={historyTitle(cut)} onChange={e=>{edit();setTitle(e.target.value);}}/></label>
-        <p>{cut.length} of {selection.length.toLocaleString()} stops selected{selection.length>12?' · Highlights only':''}. Edits last until you close this view.</p>
+        <p>{cut.length} of {selection.length.toLocaleString()} stops selected{selection.length>12?' · Highlights only':''}. Save a story file before leaving to keep edits.</p>
         <button className="studio-play" disabled={!cut.length} onClick={()=>{
           onPlay(cut.map(m=>({...m,narrative:caption(m)})), name);
         }}><PlayIcon/> Play on the globe</button>
         <div className="studio-options">
+          <button disabled={!cut.length} onClick={()=>onPlay(cut.map(m=>({...m,narrative:caption(m)})), name, true)}>Save story file</button>
           <button disabled={!cut.length} onClick={()=>void run('caption')}>Draft captions</button>
           {voice && <button disabled={!cut.length} onClick={read}>{speaking?'Stop reading':'Read aloud'}</button>}
           {!sample && recordingType() && <button disabled={!cut.length} onClick={()=>void run('film')}>Make silent film</button>}
@@ -181,10 +182,10 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
     </fieldset>
     {message && <p role="status">{message}</p>}
     {busy && <button onClick={()=>{task.current?.abort();setMessage('Stopped.');}}>Cancel</button>}
-    {cut.map((m,i)=><div className="studio-stop" key={m.id}>
+    {cut.map(m=><div className="studio-stop" key={m.id}>
       <button disabled={busy} onClick={()=>onVisit(m)} aria-label={'Visit '+m.title}>
         {mediaThumb(m) ? <img loading="lazy" src={mediaThumb(m)} alt="" referrerPolicy="no-referrer"/> : <PinIcon/>}
-        <span><b>{i+1}. {m.title}</b><small>{m.whenDate} {m.whenTime}</small></span>
+        <span><b>{m.title}</b><small>{m.whenDate} {m.whenTime}</small></span>
       </button>
       <button disabled={busy} aria-label={'Remove '+m.title+' from this story'} onClick={()=>{edit();setExcluded(prev=>new Set(prev).add(m.id));}}>×</button>
       <textarea aria-label={'Caption for '+m.title} disabled={busy} value={caption(m)} maxLength={600} placeholder="Add a caption" onChange={e=>write(m.id,e.target.value)}/>

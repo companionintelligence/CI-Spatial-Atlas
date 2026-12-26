@@ -2663,9 +2663,17 @@ export function AtlasApp() {
       {journalOpen && !presenting && chrome.topBar &&
         <AtlasJournal story={story} memories={memoriesNamed} selected={focusedId} onClose={() => setJournalOpen(false)}
           places={otherPlaces} onPlace={goToPlace}
-          onMakeStory={journey ? undefined : (rows, title) => {
+          onMakeStory={journey ? undefined : (rows, title, save) => {
+            const selection = buildScrapbookStory(rows.map(toEntry), { title, visibility: 'private' });
+            if (save) {
+              const pictures = new Map(rows.map(m => ['sb-' + m.id, m.media]));
+              const data = withLocalScrapbookPhotos(withPictures(selection, baseStory), pictures);
+              const file = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+              downloadBlob(file, fileStem(title, 'journey') + '.story.json');
+              return;
+            }
             setJournalOpen(false);
-            playStory(buildScrapbookStory(rows.map(toEntry), { title, visibility: 'private' }), rows);
+            playStory(selection, rows);
           }}
           loading={!complete} sample={displaySample} onSelect={inspectFromList} onPlay={() => startPresent(true)}
           onMedia={(m, group) => { setGallery(group); setLightbox(m); }} />}

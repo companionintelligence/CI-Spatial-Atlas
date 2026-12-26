@@ -32,7 +32,7 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
   onMedia: (memory: AtlasMemory, group: AtlasMemory[]) => void;
   onClose: () => void;
   onPlay: () => void;
-  onMakeStory?: (rows:AtlasMemory[], title:string)=>void;
+  onMakeStory?: (rows:AtlasMemory[], title:string, save?:boolean)=>void;
   sample: boolean;
   /** The files that this device keeps are not back yet. */
   loading?: boolean;

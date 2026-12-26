@@ -105,4 +105,3 @@ export function routeSummary(rows: AtlasMemory[]) {
   const unknown = legs.filter(l => l.mode === 'unknown' || l.mode === 'gap' || l.mode === 'invalid').length;
   return { km, unknown, legs };
 }
-

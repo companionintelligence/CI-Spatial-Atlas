@@ -1,4 +1,4 @@
-.atlas-journal .studio-back{justify-content:flex-start;color:var(--atlas-fg-dim);font-size:13px}
+.atlas-app .atlas-journal .history-studio .studio-back{justify-content:flex-start;color:var(--atlas-fg-dim);font-size:13px}
 .history-studio{font:14px/1.45 var(--font-sans);overflow-wrap:anywhere;min-width:0}
 .history-studio h3{font-size:21px;letter-spacing:-.025em;font-weight:600;margin:3px 0}
 .history-studio p,.history-studio small,.studio-compare figcaption{font:13px/1.45 var(--font-sans);color:var(--atlas-fg-dim);margin:0}
@@ -8,16 +8,16 @@
 .history-studio select,.history-studio textarea,.history-studio input{box-sizing:border-box;min-width:0;width:100%;color:inherit;background:var(--atlas-bg-2);font:14px/1.45 var(--font-sans);border:1px solid var(--atlas-line);border-radius:10px;padding:8px}
 .history-studio label{display:grid;gap:4px;font-size:13px}
 .history-studio select{height:42px;text-overflow:ellipsis}
-.history-studio button{font:500 14px var(--font-sans);gap:6px;min-width:0;white-space:normal}
+.atlas-app .atlas-journal .history-studio button{font:500 14px var(--font-sans);gap:6px;min-width:0;white-space:normal}
 .history-studio summary{padding:10px 0;cursor:pointer}
 .history-studio details p{margin:6px 0}
-.atlas-journal .studio-play{background:var(--atlas-accent,#bce9df);color:var(--atlas-bg-1,#08191f);font-weight:600;padding:9px}
+.atlas-app .atlas-journal .history-studio .studio-play{min-height:44px;background:var(--atlas-accent,#bce9df);color:var(--atlas-bg-1,#08191f);font-weight:600;padding:9px}
 .atlas-journal .studio-options{display:flex;gap:6px;flex-wrap:wrap}
-.studio-options button,.atlas-journal .studio-create{background:color-mix(in srgb,currentColor 7%,transparent);padding:6px 10px;border:1px solid var(--atlas-line)}
-.studio-options button[aria-pressed=true]{background:var(--atlas-accent,#bce9df);color:var(--atlas-bg-1,#08191f)}
+.atlas-app .atlas-journal .studio-options button,.atlas-app .atlas-journal .studio-create{background:color-mix(in srgb,currentColor 7%,transparent);padding:6px 10px;border:1px solid var(--atlas-line);font-size:13px}
+.atlas-app .atlas-journal .studio-options button[aria-pressed=true]{background:var(--atlas-accent,#bce9df);color:var(--atlas-bg-1,#08191f)}
 .atlas-journal .studio-create{width:100%;margin-bottom:12px;font:500 14px var(--font-sans);gap:8px}
 .studio-stop{display:grid;grid-template-columns:minmax(0,1fr) 40px;align-items:center;gap:7px;margin:12px 0;padding-top:10px;border-top:1px solid var(--atlas-line)}
-.studio-stop>button:first-child{display:flex;text-align:left;justify-content:start;gap:10px;min-width:0}
+.atlas-app .history-studio .studio-stop>button:first-child{display:flex;text-align:left;justify-content:start;gap:10px;min-width:0}
 .studio-stop img{width:56px;height:50px;object-fit:cover;border-radius:7px}
 .studio-stop span{min-width:0;display:grid}
 .studio-stop b{font-weight:600}
