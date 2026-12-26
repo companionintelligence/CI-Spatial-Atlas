@@ -5,3 +5,5 @@
 @media (pointer: coarse), (hover: none) {
   .lb-credit { margin-top: 0; padding-block: 13px; }
 }
+
+.lb-spatial { display: flex; width: fit-content; min-height: 44px; align-items: center; color: inherit; font-weight: 600; text-underline-offset: .2em; }

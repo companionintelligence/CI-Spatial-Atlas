@@ -2706,7 +2706,7 @@ export function AtlasApp() {
           : undefined}
       />
       )}
-      <Lightbox memory={lightbox} group={gallery} onSelect={setLightbox} onClose={closeLightbox}
+      <Lightbox memory={lightbox} memoryEndpoint={displaySample || sharedStory ? undefined : memory?.url} group={gallery} onSelect={setLightbox} onClose={closeLightbox}
         onMap={m => { closeLightbox(); inspect(m); }} />
       {chrome.drawing && (
         <AuthoringToolbar
