@@ -8,6 +8,7 @@
  * connected Memory under its address. Their copy only has a fingerprint of that, so it goes back
  * while this device is connected to that Memory.
  */
+import { onDeviceOnly } from '../localOnly.js';
 import { nativeMemoryUrl } from '../memory/auth.js';
 import type { KeptFile } from '../story/myMap.js';
 import { nativePlugin } from './bridge.js';
@@ -194,6 +195,7 @@ const storedKeys = (): string[] =>
 
 /** Where this device is signed in, by either of the two ways to connect. */
 function connectedMemories(): string[] {
+  if (onDeviceOnly()) return [];
   const grant = JSON.parse(sessionStorage.getItem('atlas.history.grant') ?? 'null') as { approvedMemoryUrl?: string } | null;
   return [nativeMemoryUrl(), grant?.approvedMemoryUrl].filter((url) => url !== undefined);
 }

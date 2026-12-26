@@ -60,7 +60,7 @@ export function deviceMaps(standalone: boolean, onChange: () => void) {
         ? 'No device map selected'
         : 'Download maps to this device';
     if (!supported()) {
-      summary.textContent = 'Device maps unavailable';
+      summary.textContent = 'Map downloads need browser storage';
       message.textContent = 'Use HTTPS or localhost and a browser supporting offline storage and gzip.';
       return;
     }

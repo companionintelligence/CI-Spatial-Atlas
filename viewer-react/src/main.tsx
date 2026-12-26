@@ -2,7 +2,7 @@ import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './theme/theme.css';
 import './theme/atlas.css';
-import { loadMapCoverage } from './localOnly.js';
+import { loadMapCoverage, onDeviceOnly } from './localOnly.js';
 import { StartupError } from './StartupError.js';
 import { restoreHistoryGrant } from './auth/historyGrant.js';
 import { loadCesium } from './cesiumRuntime.js';
@@ -59,7 +59,10 @@ async function restoreWork(): Promise<void> {
 // Ready before the first render too, so the viewer starts on a saved native connection instead of
 // the bundled demo. The connection comes first: drawings kept for a Memory go back only while this
 // device is connected to it.
-const restored = Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]).then(restoreWork);
+// An offline phone opens its own files without waiting for a Keychain answer or
+// exchanging a pending approval. Leave the saved account intact for a connected build.
+const restored = onDeviceOnly() ? restoreWork()
+  : Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]).then(restoreWork);
 
 Promise.all([openView(), restored])
   .then(([view]) => {

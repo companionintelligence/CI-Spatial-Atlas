@@ -12,7 +12,8 @@ final class OfflineDrivePlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     @objc func available(_ call: CAPPluginCall) {
-        call.resolve(["enabled": !DriveRegion.installed.isEmpty])
+        let regions = DriveRegion.installed.map(\.name)
+        call.resolve(["enabled": !regions.isEmpty, "regions": regions])
     }
 
     @objc func open(_ call: CAPPluginCall) {

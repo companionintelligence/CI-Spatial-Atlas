@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { onDeviceOnly } from '../localOnly.js';
 import { historyDraftScope } from '../auth/historyGrant.js';
 import { applyPhotoClocks, changePhotoClocks, readPhotoChoices, savePhotoChoices, type PhotoClock } from '../model/photoClock.js';
 import { loadStory, timelineBounds, type Story } from '@companion-atlas/story';
@@ -157,10 +158,16 @@ export function useStory(): {
   const [resolved, setResolved] = useState<{ source: StorySource; memory: MemorySource } | null>(null);
   const [companion, setCompanion] = useState<CompanionState | null>(null);
   const [attempt, setAttempt] = useState(0);
-  useState(takeUrlCredentials); // Before anything below reads the address.
+  const offline = onDeviceOnly();
+  const hub = offline ? null : COMPANION_HUB;
+  useState(() => { if (!offline) takeUrlCredentials(); }); // Before reading the address.
 
   const params = new URLSearchParams(window.location.search);
-  const explicitStory = params.get('story')?.trim() || null;
+  const requested = params.get('story')?.trim() || null;
+  // Only these two story files ship in the phone bundle. My map uses the
+  // local story schema and replaces the sample content with on-device data.
+  const explicitStory = offline && requested !== SAMPLE_STORY_URL && requested !== LEGACY_SAMPLE_URL
+    ? null : requested;
   // An iframe's `src` is written by the *embedding* page, so in embed mode
   // every parameter is attacker-supplied: `?embed=1&memory=https://evil&token=…`
   // would point Atlas at a server of the embedder's choosing, with credentials,
@@ -169,12 +176,12 @@ export function useStory(): {
   //
   // Environment variables are unaffected: those are the deployment's own
   // choice, not something a third-party page can write.
-  const urlCredentials = memoryCredentialsAllowed(window.location.search);
+  const urlCredentials = !offline && memoryCredentialsAllowed(window.location.search);
   const memoryParam = urlCredentials ? params.get('memory') : null;
   // The installed PWA launches at `/`, without the `?memory=` the connect
   // sheet used in the previous tab. Only the sheet saves a Memory address;
   // a shared link never rewrites it, and embeds cannot read it.
-  const browserChoice = selectedBrowserMemory(
+  const browserChoice: BrowserMemoryChoice = offline ? { url: null, source: null } : selectedBrowserMemory(
     window.location.search,
     env.VITE_MEMORY_URL,
     urlCredentials,
@@ -185,14 +192,14 @@ export function useStory(): {
   // baked for a different deployment, even though it is a configured choice.
   // A separately approved grant outranks a remembered browser address, while
   // a URL choice, deployment setting, native connection, or embed still wins.
-  const useHistoryGrant = hasHistoryGrant() && canUseApprovedHistoryGrant({
+  const useHistoryGrant = !offline && hasHistoryGrant() && canUseApprovedHistoryGrant({
     explicitStory, memoryParam, configuredMemoryUrl: memoryParam ?? env.VITE_MEMORY_URL,
     nativeMemoryUrl: nativeMemoryUrl(), embed: !urlCredentials,
   });
   // A story link must open that story even when this device has a remembered
   // Memory. Otherwise Hub discovery comes after configured/browser choices,
   // then the native shell's Keychain connection.
-  const memoryUrl = explicitStory || useHistoryGrant ? null : configuredMemoryUrl ?? nativeMemoryUrl();
+  const memoryUrl = offline || explicitStory || useHistoryGrant ? null : configuredMemoryUrl ?? nativeMemoryUrl();
   // A URL supplied in the address bar is an explicit connection choice. Do not
   // silently combine it with credentials baked into a different deployment:
   // that is especially dangerous for `?memory=/memory`, where the intended
@@ -207,7 +214,7 @@ export function useStory(): {
     buildApiKey: env.VITE_MEMORY_API_KEY,
   });
   const source: StorySource = memoryUrl || useHistoryGrant ? 'memory' : 'story';
-  const late = !explicitStory && !memoryUrl && !useHistoryGrant && savedSignInLate();
+  const late = !offline && !explicitStory && !memoryUrl && !useHistoryGrant && savedSignInLate();
 
   useEffect(() => { void dropExpiredHandoffs(); }, []);
 
@@ -234,7 +241,7 @@ export function useStory(): {
       try {
         // A Portal sign-in that just came back is finished first, so its token is in
         // place before the Memory request is made.
-        await finishPortalSignIn(env);
+        if (!offline) await finishPortalSignIn(env);
         let s: Story;
         const explicit = explicitStory;
         // This token is separate from capture sign-in. Portal resolves its one
@@ -255,11 +262,11 @@ export function useStory(): {
         // Nothing configured: ask the Companion Hub where the Memory server is. Only when
         // the build names a Hub, and never over an explicit `?story=`.
         let discovered: CompanionResources | null = null;
-        if (!configuredMemoryUrl && !explicit && COMPANION_HUB) {
-          discovered = await discoverCompanionResources(COMPANION_HUB);
+        if (!configuredMemoryUrl && !explicit && hub) {
+          discovered = await discoverCompanionResources(hub);
         }
-        if (!cancelled && COMPANION_HUB) {
-          setCompanion({ hub: COMPANION_HUB, memory: Boolean(discovered?.memory), llm: discovered?.llm ?? null });
+        if (!cancelled && hub) {
+          setCompanion({ hub, memory: Boolean(discovered?.memory), llm: discovered?.llm ?? null });
         }
         const target = explicit ? null : configuredMemoryUrl ?? discovered?.memory?.url ?? memoryUrl ?? null;
         if (target) {
@@ -292,7 +299,7 @@ export function useStory(): {
           // No `?story=` and no memory source means we fell back to the bundled
           // demo. Flag it so the shell can label it rather than passing fixtures
           // off as the user's own memories.
-          if (!cancelled) setIsSample(isBundledSampleStory(explicit, window.location.origin));
+          if (!cancelled) setIsSample(offline || isBundledSampleStory(explicit, window.location.origin));
         }
         if (!cancelled) {
           setStory(s);

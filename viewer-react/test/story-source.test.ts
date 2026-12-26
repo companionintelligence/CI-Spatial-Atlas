@@ -26,7 +26,37 @@ const open = (address: string, keeps = true) => {
   });
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe('local-only phone startup', () => {
+  it.each(['', '?memory=https://example.invalid&token=link', '?story=https://example.invalid/p.json'])(
+    'keeps the saved connection untouched and reads only the bundled story for %s', async (search) => {
+      open('capacitor://localhost/' + search);
+      vi.stubEnv('VITE_CI_LOCAL_ONLY', 'true');
+      vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios' });
+      const address = 'https://saved.example/';
+      vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'atlas.memory.address.v1' ? address : null });
+      const grant = JSON.stringify({ accessToken: 'saved', refreshToken: 'refresh', expiresAt: Date.now() + 60_000 });
+      sessionStorage.setItem('atlas.history.grant', grant);
+      const request = vi.fn(async () => Response.json({
+        schema: 'companion.atlas/story@1', id: 'world-postcards', title: 'Postcards', scenes: [],
+      }));
+      vi.stubGlobal('fetch', request);
+      let result!: ReturnType<typeof useStory>;
+      const { unmount } = mount(createElement(() => { result = useStory(); return null; }));
+      try {
+        await vi.waitFor(() => expect(result.loading).toBe(false));
+        expect(request.mock.calls).toEqual([['/stories/world-postcards.json']]);
+        expect(result.error).toBeNull();
+        expect(result.isSample).toBe(true);
+        expect(result.historyGrantActive).toBe(false);
+        expect(result.memory).toBeNull();
+        expect(sessionStorage.getItem('atlas.history.grant')).toBe(grant);
+        expect(storedMemoryToken('https://example.invalid')).toBeUndefined();
+      } finally { unmount(); }
+    },
+  );
+});
 
 describe('explicit story source', () => {
   const origin = 'https://atlas.example';

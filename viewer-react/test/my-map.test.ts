@@ -33,6 +33,14 @@ describe('which map opens', () => {
     expect(opensOnMyMap()).toBe(false);
   });
 
+  it('defaults to the local map in an offline app and respects a saved choice', () => {
+    expect(opensOnMyMap(true)).toBe(true);
+    rememberMyMap(false);
+    expect(opensOnMyMap(true)).toBe(false);
+    rememberMyMap(true);
+    expect(opensOnMyMap(true)).toBe(true);
+  });
+
   it('is their own for someone who drew before there was a choice', () => {
     writeItems(null, [{ id: 'mine', type: 'marker', position: { lat: 1, lon: 2 } }]);
     expect(opensOnMyMap()).toBe(true);

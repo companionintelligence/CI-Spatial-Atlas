@@ -282,3 +282,22 @@ dialog.ci-directions {
   margin: 8px 0;
   color: var(--ci-text-muted);
 }
+
+
+.ci-directions .wd-drive {
+  border-top: 1px solid var(--wd-line);
+  padding-top: 16px;
+  overflow-wrap: anywhere;
+}
+.ci-directions .wd-drive strong {
+  font-size: 19px;
+}
+.ci-directions .wd-drive p {
+  margin: 6px 0 16px;
+  color: var(--ci-text-muted);
+}
+.ci-directions .wd-drive button {
+  width: 100%;
+  min-height: 48px;
+  font-size: 16px;
+}

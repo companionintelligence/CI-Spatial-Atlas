@@ -12,6 +12,7 @@ import {
   type Basemap,
 } from '../src/renderers/basemaps.js';
 import { s2cloudlessAttribution, s2cloudlessLicence, s2cloudlessYear } from '../src/renderers/openMaps.js';
+import { loadMapCoverage } from '../src/localOnly.js';
 import { createTerrain, openTerrainUrl, terrainCredit } from '../src/renderers/terrain.js';
 
 /**
@@ -34,6 +35,25 @@ import { createTerrain, openTerrainUrl, terrainCredit } from '../src/renderers/t
 const ids = (list: Basemap[]) => list.map((b) => b.id);
 
 describe('picker composition', () => {
+  it('uses the built-in globe in a local-only phone app, keeping Hub tiles for the web app', async () => {
+    vi.stubEnv('VITE_CI_LOCAL_ONLY', 'true');
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true });
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await loadMapCoverage();
+      expect(fetch).not.toHaveBeenCalled();
+      const phone = buildBasemaps({});
+      expect(ids(phone)).toEqual(['natural']);
+      expect(resolveBasemap('imagery', phone).id).toBe('natural');
+      vi.stubGlobal('Capacitor', undefined);
+      expect(ids(buildBasemaps({}))).toEqual(['natural', 'imagery']);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('offers the open tier with no configuration at all', () => {
     const open = buildBasemaps({});
     expect(ids(open)).toEqual([

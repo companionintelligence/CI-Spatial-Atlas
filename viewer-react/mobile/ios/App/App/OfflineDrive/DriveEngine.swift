@@ -13,7 +13,16 @@ struct DriveRegion: Decodable, Identifiable {
     static var installed: [DriveRegion] {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("catalog.json")),
               let maps = try? JSONDecoder().decode([DriveRegion].self, from: data) else { return [] }
-        return maps.filter { $0.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil }
+        // The web handoff and native picker must agree on the files present.
+        // The engine still verifies the complete digest before using a map.
+        return maps.filter { region in
+            guard region.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
+                  !region.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  (13...268435456).contains(region.bytes) else { return false }
+            let file = folder.appendingPathComponent(region.sha256 + ".cimap")
+            let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            return info?.isRegularFile == true && info?.fileSize == region.bytes
+        }
     }
 }
 

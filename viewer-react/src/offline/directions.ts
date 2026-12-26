@@ -2,7 +2,8 @@ import { coordinates, distance, instruction, itinerary, type Location, type Rout
 import { drawRoute } from './routeMap';
 import { announcement, LocalVoice, narration, type Clip } from './voice';
 import { deviceMaps } from './deviceMaps';
-import { deviceAudio } from './deviceStore';
+import { deviceAudio, supported } from './deviceStore';
+import { showDrivingMaps, type ShellDrive } from './nativeDrive';
 import './directions.css';
 
 const hubCall = async (input: object, signal: AbortSignal) => {
@@ -36,6 +37,17 @@ export function openDirections(destination?: Location, title?: string, standalon
   const head = node('div', '', 'wd-head');
   const close = node('button', 'Close');
   head.append(node('h2', standalone ? document.title.replace('Companion ', '') : 'Offline directions'), close);
+  const shell = (window as { Capacitor?: { getPlatform?(): string; Plugins?: { OfflineDrive?: ShellDrive } } }).Capacitor;
+  const platform = standalone ? undefined : shell?.getPlatform?.();
+  const driver = platform === 'android' || platform === 'ios' ? shell?.Plugins?.OfflineDrive : undefined;
+  if (platform === 'ios' && location.protocol === 'capacitor:' && !supported()) {
+    close.onclick = () => dialog.close();
+    dialog.onclose = () => dialog.remove();
+    dialog.onkeydown = (event) => event.stopPropagation();
+    dialog.append(head);
+    showDrivingMaps(dialog, driver, destination, title);
+    return;
+  }
   const form = node('form');
   const modes = node('div', '', 'wd-modes');
   modes.setAttribute('role', 'group');
@@ -162,12 +174,6 @@ export function openDirections(destination?: Location, title?: string, standalon
   form.append(maps.panel);
   // The native driver owns its GPS, voice and route. Never leave
   // a parallel WebView watch or audio player running after a handoff.
-  type ShellDrive = {
-    available(): Promise<{ enabled: boolean }>;
-    open(args: { origin: string; destination: string }): Promise<void>;
-  };
-  const shell = (window as { Capacitor?: { getPlatform?(): string; Plugins?: { OfflineDrive?: ShellDrive } } }).Capacitor;
-  const driver = !standalone && ['android', 'ios'].includes(shell?.getPlatform?.() ?? '') ? shell?.Plugins?.OfflineDrive : undefined;
   if (driver) {
     void driver.available().then(({ enabled }) => {
       if (!enabled || !dialog.isConnected) return;

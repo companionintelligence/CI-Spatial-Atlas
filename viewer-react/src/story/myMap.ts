@@ -21,14 +21,14 @@ const FILES = 'files';
 export interface KeptFile { fileName: string; text: string }
 
 /** Whether Atlas opens on their map. Whoever drew here before there was a choice has one. */
-export function opensOnMyMap(): boolean {
+export function opensOnMyMap(defaultToMine = false): boolean {
   try {
     const chosen = localStorage.getItem(CHOICE);
     if (chosen !== null) return chosen === '1';
   } catch {
-    return false;
+    return defaultToMine;
   }
-  return readItems(null).length > 0 || readScenes(null).scenes.length > 0;
+  return defaultToMine || readItems(null).length > 0 || readScenes(null).scenes.length > 0;
 }
 
 export function rememberMyMap(open: boolean): void {

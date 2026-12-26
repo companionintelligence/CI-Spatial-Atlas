@@ -25,7 +25,7 @@ import { Rail, TopBar } from './ui/Shell.js';
 import { MapLayers } from './ui/MapLayers.js';
 import { VisibilityToggles, type AuthoredCategory } from './ui/VisibilityToggles.js';
 import { NoteCard } from './ui/NoteCard.js';
-import { DEFAULT_BASEMAP } from './renderers/basemaps.js';
+import { DEFAULT_BASEMAP, resolveBasemap } from './renderers/basemaps.js';
 import { satelliteTiles, type SatelliteSource } from './renderers/openMaps.js';
 import { useViewInAR } from './renderers/useViewInAR.js';
 import { probeXRSupport, type XRLike } from './renderers/rendererForDevice.js';
@@ -59,6 +59,7 @@ import { PlaceCard } from './ui/PlaceCard.js';
 import { TimeMachine } from './ui/TimeMachine.js';
 import { CommandPalette } from './ui/CommandPalette.js';
 import { MemoryConnection } from './ui/MemoryConnection.js';
+import { onDeviceOnly } from './localOnly.js';
 import { isNativeShell } from './native/bridge.js';
 import { escapePageLayer, onBack, onFileOpened, watchBack } from './native/atlasShell.js';
 import { onDesktopFileOpened } from './native/desktopShell.js';
@@ -218,7 +219,8 @@ export function AtlasApp() {
   // Without a Memory or a linked story, Atlas opens the sample journey or the
   // person's own map, which is kept on this device. A link to a place in the
   // sample opens the sample, whichever of the two they last chose.
-  const [mine, setMine] = useState(() => chrome.topBar && !opened.camera && (opened.timeMs == null || !!xrReturn) && opensOnMyMap());
+  const [mine, setMine] = useState(() => chrome.topBar && !opened.camera && (opened.timeMs == null || !!xrReturn)
+    && opensOnMyMap(onDeviceOnly() && !new URLSearchParams(window.location.search).get('story')));
   const onMyMap = isSample && !memImport && mine;
   // Files dropped on the globe are merged into the rendered story rather than
   // kept as a side-channel, so an imported placemark is exportable, collectable,
@@ -331,7 +333,7 @@ export function AtlasApp() {
   /** The viewer that is on its way there. */
   const goingToDevice = useRef<Cesium.Viewer | null>(null);
   const [offlinePack, setOfflinePack] = useState(savedMap);
-  const [basemap, setBasemap] = useState<string>(() => offlinePack ? 'saved' : DEFAULT_BASEMAP);
+  const [basemap, setBasemap] = useState<string>(() => offlinePack ? 'saved' : resolveBasemap(undefined).id);
   const [satelliteSource, setSatelliteSource] = useState<SatelliteSource>(() => satelliteTiles().provider);
   // Projection. Starts on the globe because that is what Atlas is for; a story
   // that is really a map is one click from being read as one.
