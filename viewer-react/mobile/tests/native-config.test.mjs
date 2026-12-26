@@ -71,7 +71,7 @@ test('Both apps offer every AtlasShell method and event the viewer uses', async 
   assert.ok(swift.includes('notifyListeners("fileOpened"'));
 
   assert.match(controller, /registerPluginInstance\(AtlasShellPlugin\(\)\)/);
-  assert.match(await read('ios/App/App/SceneDelegate.swift'), /rootViewController = AtlasViewController\(\)/);
+  assert.match(await read('ios/App/App/SceneDelegate.swift'), /OfflineLaunch\.install\([^\n]+\) \{\s+AtlasViewController\(\)\s+\}/);
   assert.match(activity, /registerPlugin\(AtlasShellPlugin\.class\);[\s\S]+super\.onCreate/);
 });
 
@@ -236,4 +236,15 @@ test('Android shows alerts with the Atlas mark, and asks for nothing alarms woul
   const icon = /smallIcon: '(\w+)'/.exec(config)?.[1];
   assert.match(await read(`android/app/src/main/res/drawable/${icon}.xml`), /<vector/);
   assert.ok((await read('android/app/src/main/res/raw/keep.xml')).includes(`"@drawable/${icon}"`));
+});
+
+test('Private iOS launch leaves the explorer unopened during offline driving', async () => {
+  assert.doesNotMatch(plist, /UISceneStoryboardFile|UIMainStoryboardFile/);
+  const home = await read('ios/App/App/OfflineDrive/OfflineDrivePlugin.swift');
+  assert.match(home, /#if CI_LOCAL_ONLY/);
+  assert.ok(home.includes('<meta name="ci-local-only"'));
+  assert.ok(home.includes('guard localOnly else'));
+  assert.ok(home.includes('Button(explorerTitle, action: openExplorer)'));
+  assert.ok(home.includes('OfflineDriveView(client: client)'));
+  assert.doesNotMatch(home, /WKWebView\(/);
 });

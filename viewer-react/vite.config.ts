@@ -104,6 +104,18 @@ function pwaCheck(): Plugin {
   };
 }
 
+// Mark the bundled document so iOS can choose the private launch screen before
+// creating a WebKit view. The web client already reads this same marker.
+function localOnlyDocument(env: Record<string, string>): Plugin | false {
+  const enabled = [process.env.CI_LOCAL_ONLY, env.VITE_CI_LOCAL_ONLY].some((flag) =>
+    /^(1|true|on|yes|enabled)$/i.test(flag?.trim() ?? ''),
+  );
+  return enabled && {
+    name: 'ci-local-only-document',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'ci-local-only', content: 'true' }, injectTo: 'head-prepend' }],
+  };
+}
+
 export default defineConfig(({ command, mode }) => {
   if (command === 'build') refuseBundledMemoryCredentials(mode);
 
@@ -124,6 +136,7 @@ export default defineConfig(({ command, mode }) => {
       controllerModels(),
       licenceNotices(),
       contentSecurityPolicy(),
+      localOnlyDocument(loadEnv(mode, process.cwd(), 'VITE_')),
       pwaCheck(),
     ],
     server: {
