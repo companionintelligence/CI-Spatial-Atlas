@@ -47,3 +47,4 @@
 .atlas-btn:hover { background: var(--foreground); }
 .atlas-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .atlas-btn:disabled { opacity: .5; cursor: default; }
+.atlas-btn[aria-busy="true"] { background: var(--primary); opacity: .8; cursor: progress; }
