@@ -33,7 +33,7 @@ describe('personal station weather', () => {
     expect(weatherAt({ ...visit, timeEstimated: true })).toBeNull();
   });
 
-  it('never sends a third station ID and does not retry a network failure at another station', async () => {
+  it('never sends a third station ID and stops on an explicit offline error', async () => {
     const fetch = vi.fn(async (url: string) => url === '/weather-stations.json'
       ? Response.json(stationList) : new Response(null, { status: 404 }));
     vi.stubGlobal('fetch', fetch);
@@ -44,6 +44,34 @@ describe('personal station weather', () => {
     expect(fetch).toHaveBeenCalledTimes(3);
     fetch.mockRejectedValueOnce(new Error('Offline'));
     await expect(lookUpWeather(visit)).rejects.toThrow('Offline');
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('uses the second station when a missing year lacks cross-origin headers', async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url === '/weather-stations.json') return Response.json(stationList);
+      if (url.endsWith('NEAR1.csv.gz')) throw new TypeError('Failed to fetch');
+      return new Response(reports);
+    });
+    vi.stubGlobal('fetch', fetch);
+    const { weatherAt, lookUpWeather } = await import('../src/memory/stationWeather.js');
+    expect(await lookUpWeather(visit)).toBe(true);
+    expect(weatherAt(visit)).toMatchObject({ tempC: 22, day: { stationId: 'NEAR2' } });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps Retry when a station was unreadable and never asks a third station', async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url === '/weather-stations.json') return Response.json(stationList);
+      if (url.endsWith('NEAR1.csv.gz')) throw new TypeError('Failed to fetch');
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const { lookUpWeather } = await import('../src/memory/stationWeather.js');
+    await expect(lookUpWeather(visit)).rejects.toThrow('Station archive unreachable');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    vi.stubGlobal('navigator', { onLine: false });
+    await expect(lookUpWeather(visit)).rejects.toThrow('Failed to fetch');
     expect(fetch).toHaveBeenCalledTimes(4);
   });
 

@@ -3,6 +3,7 @@ import { type AtlasMemory, mediaThumb } from '../model/atlasModel.js';
 import { askHistory, chapters, highlights, historyTitle, placesByVisits, routeSummary } from '../scrapbook/history.js';
 import { browserWriter, captionSeed, polishCaption } from '../scrapbook/captions.js';
 import { downloadBlob, fileStem } from '../interop/exportFile.js';
+import { historyFile, HistoryFileError } from '../scrapbook/historyFile.js';
 import { recordingType, makeFilm } from '../scrapbook/film.js';
 import { PlayIcon, PinIcon } from './icons.js';
 import './historyStudio.css';
@@ -13,7 +14,7 @@ type Props = {
   initial: string;
   onBack: () => void;
   onVisit: (m: AtlasMemory) => void;
-  onPlay: (rows: AtlasMemory[], title: string, save?: boolean) => void;
+  onPlay: (rows: AtlasMemory[], title: string) => void;
 };
 
 function spokenVoice() {
@@ -94,13 +95,18 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
     line.onend=line.onerror=()=>{ if(speech.current===line){speech.current=null;setSpeaking(false);} };
     speech.current=line; setSpeaking(true); window.speechSynthesis.speak(line);
   }
-  async function run(action: 'caption'|'film') {
+  async function run(action: 'caption'|'film'|'save') {
     if(task.current)return;
     edit(); setBusy(true);
     const control=new AbortController();
     task.current=control;
     try {
-      if (action==='film') {
+      if (action==='save') {
+        const file = await historyFile(cut.map(m=>({...m,narrative:caption(m)})), name, control.signal, setMessage);
+        control.signal.throwIfAborted();
+        downloadBlob(file, fileStem(name, 'journey') + '.story.json');
+        setMessage('Story file prepared. Keep this copy private.');
+      } else if (action==='film') {
         const result=await makeFilm(cut.map(memory=>({memory,caption:caption(memory)})),control.signal,setMessage);
         if (!control.signal.aborted) { setMovie(result); setMessage('Your silent, captioned film is ready.'); }
       } else {
@@ -125,7 +131,10 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
         }
       }
     } catch(err) {
-      if(!control.signal.aborted)setMessage(action==='film' && err instanceof Error ? err.message : 'Drafting stopped. Your edits are still here.');
+      if (!control.signal.aborted) {
+        if (action === 'save') setMessage(err instanceof HistoryFileError ? err.message : 'Could not prepare this file. Your edits are still here.');
+        else setMessage(action==='film' && err instanceof Error ? err.message : 'Drafting stopped. Your edits are still here.');
+      }
     } finally {
       if(task.current===control){task.current=null;setBusy(false);}
     }
@@ -171,7 +180,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
           onPlay(cut.map(m=>({...m,narrative:caption(m)})), name);
         }}><PlayIcon/> Play on the globe</button>
         <div className="studio-options">
-          <button disabled={!cut.length} onClick={()=>onPlay(cut.map(m=>({...m,narrative:caption(m)})), name, true)}>Save story file</button>
+          <button disabled={!cut.length} onClick={()=>void run('save')}>Save story file</button>
           <button disabled={!cut.length} onClick={()=>void run('caption')}>Draft captions</button>
           {voice && <button disabled={!cut.length} onClick={read}>{speaking?'Stop reading':'Read aloud'}</button>}
           {!sample && recordingType() && <button disabled={!cut.length} onClick={()=>void run('film')}>Make silent film</button>}
