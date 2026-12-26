@@ -1,0 +1,193 @@
+dialog.ci-directions {
+  --wd-line: color-mix(in srgb, var(--ci-text) 20%, transparent);
+  --wd-wash: color-mix(in srgb, var(--ci-accent) 14%, var(--ci-bg));
+  box-sizing: border-box;
+  inset: 0;
+  margin: auto;
+  width: min(556px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--ci-bg);
+  color: var(--ci-text);
+  padding: 18px;
+  border-radius: 20px;
+  border: 1px solid var(--wd-line);
+  box-shadow: 0 12px 44px color-mix(in srgb, var(--ci-bg-deep) 28%, transparent);
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+  letter-spacing: normal;
+  text-align: left;
+  touch-action: auto;
+  user-select: text;
+  pointer-events: auto;
+}
+.ci-directions::backdrop {
+  background: color-mix(in srgb, var(--ci-bg-deep) 70%, transparent);
+}
+.ci-directions [hidden] {
+  display: none !important;
+}
+.ci-directions .wd-head,
+.ci-directions .wd-row,
+.ci-directions .wd-summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 10px;
+}
+.ci-directions h2 {
+  font:
+    650 21px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: -0.5px;
+  color: inherit;
+  margin: 0;
+}
+.ci-directions .wd-row span {
+  width: 38px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.ci-directions input {
+  border: 1px solid var(--wd-line);
+  padding: 10px;
+  min-width: 0;
+  flex: 1;
+  width: 100%;
+  border-radius: 10px;
+  color: var(--ci-text);
+  background: var(--ci-card);
+  font:
+    16px/1.25 system-ui,
+    sans-serif;
+}
+.ci-directions input::placeholder {
+  color: var(--ci-text-muted);
+}
+.ci-directions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  color: var(--ci-accent);
+  background: var(--wd-wash);
+  font:
+    600 14px/1.3 system-ui,
+    sans-serif;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  padding: 8px 12px;
+  text-transform: none;
+}
+.ci-directions .wd-row button {
+  width: 100px;
+  padding: 7px;
+}
+.ci-directions .wd-primary {
+  color: var(--ci-bg);
+  background: var(--ci-accent);
+}
+.ci-directions button:hover {
+  filter: brightness(0.94);
+}
+.ci-directions button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.ci-directions :focus-visible {
+  outline: 3px solid var(--info);
+  outline-offset: 1px;
+}
+.ci-directions .wd-choices {
+  display: grid;
+  gap: 6px;
+}
+.ci-directions .wd-choices button {
+  justify-content: flex-start;
+  text-align: left;
+}
+.ci-directions .wd-status {
+  font-size: 14px;
+  color: var(--ci-text-muted);
+  margin: 8px 0;
+}
+.ci-directions .wd-summary {
+  border-top: 1px solid var(--wd-line);
+  padding-top: 10px;
+}
+.ci-directions .wd-summary strong {
+  font-size: 19px;
+}
+.ci-directions .wd-cue:not(:empty) {
+  background: var(--ci-accent);
+  color: var(--ci-bg);
+  border-radius: 12px;
+  padding: 14px;
+  font-weight: 650;
+  font-size: 19px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.ci-directions canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  position: static;
+  border-radius: 12px;
+  aspect-ratio: 520/214;
+}
+.ci-directions ol {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  max-height: min(22dvh, 210px);
+  overflow: auto;
+  position: relative;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.ci-directions li {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  padding: 10px 7px;
+  border-top: 1px solid var(--wd-line);
+  overflow-wrap: anywhere;
+}
+.ci-directions li[aria-current] {
+  background: var(--wd-wash);
+  font-weight: 600;
+}
+.ci-directions li b {
+  font-size: 20px;
+  color: var(--ci-accent);
+}
+.ci-directions small {
+  font-size: 12px;
+  color: var(--ci-text-muted);
+  white-space: pre-line;
+}
+.ci-directions li small {
+  padding-left: 6px;
+  white-space: nowrap;
+}
+@media (max-width: 460px) {
+  dialog.ci-directions {
+    padding: 12px;
+  }
+  .ci-directions h2 {
+    font-size: 19px;
+  }
+  .ci-directions .wd-row button {
+    width: 86px;
+    font-size: 13px;
+  }
+  .ci-directions .wd-summary strong {
+    font-size: 17px;
+  }
+}

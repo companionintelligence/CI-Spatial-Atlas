@@ -256,7 +256,16 @@ test('local-only uses the app key only against the local Hub and disables public
   assert.deepEqual(await api.send(200, 'coverage'), { maxZoom: 12 })
   await api.send(200, 'places', post({ op: 'api', q: 'Synthetic address' }))
   assert.equal((await api.read('tiles/2/1/3')).headers.get('content-type'), 'image/webp')
+  const route = { op: 'route', lat: 1, lon: 2, endLat: 1, endLon: 3 }
+  await api.send(404, 'places', post(route))
+  await api.send(404, 'navigation', post(route))
+  const nav = post(route)
+  nav.headers['x-ci-navigation'] = '1'
+  nav.headers['sec-fetch-site'] = 'cross-site'
+  await api.send(404, 'navigation', nav)
+  nav.headers['sec-fetch-site'] = 'same-origin'
+  await api.send(200, 'navigation', nav)
   env.HUB_URL = 'https://photon.komoot.io'
   await api.send(503, 'places', post({ op: 'reverse', lat: 1, lon: 2 }))
-  assert.deepEqual(calls, [{ op: 'coverage' }, { op: 'api', q: 'Synthetic address' }, { op: 'tile', z: 2, x: 1, y: 3 }])
+  assert.deepEqual(calls, [{ op: 'coverage' }, { op: 'api', q: 'Synthetic address' }, { op: 'tile', z: 2, x: 1, y: 3 }, route])
 })

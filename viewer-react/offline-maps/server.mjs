@@ -262,6 +262,18 @@ export async function createMapServer({
     try {
       if (!req.url.startsWith(PREFIX)) throw missing()
       const path = req.url.slice(PREFIX.length)
+      if (local && path === 'navigation' && req.method === 'POST') {
+        if (req.headers['x-ci-navigation'] !== '1' ||
+            (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) throw missing()
+        const input = await requestRegion(req, value => value)
+        if (!['api', 'route', 'tile', 'coverage'].includes(input?.op)) throw missing()
+        const reply = await fromHub(input)
+        if (input.op !== 'tile') return json(200, await reply.json())
+        const type = reply.headers.get('content-type')?.split(';')[0]
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw missing()
+        res.writeHead(200, { 'Content-Type': type })
+        return res.end(Buffer.from(await reply.arrayBuffer()))
+      }
       if (local && path === 'places' && req.method === 'POST') {
         if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') throw missing()
         const input = await requestRegion(req, value => value)

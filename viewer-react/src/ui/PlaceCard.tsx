@@ -3,6 +3,7 @@ import { clockFace } from '../model/clockPicker.js';
 import { FlagIcon, ClockIcon, PlaneIcon } from './icons.js';
 import { dayOnly, dayOnlyName, resolveInstant, type Place } from '@companion-atlas/story';
 import { isFilePlace, kindOfPlace } from '../story/filePlaces.js';
+import { localOnly } from '../localOnly.js';
 import './PlaceCard.css';
 
 const KIND_LABEL: Record<string, string> = {
@@ -54,6 +55,13 @@ export function PlaceCard({ place, onFly, onClose }: {
           {visits > 0 ? <>{visits} visit{visits === 1 ? '' : 's'}{lastVisit && <span className="m">last {lastVisit}</span>}</> : lastVisit}
         </div>}
         <div className="atlas-insp-actions">
+          {localOnly() && place.latitude != null && place.longitude != null && (
+            <button className="atlas-btn" onClick={() => {
+              if (place.latitude == null || place.longitude == null) return;
+              const point = { lat: place.latitude, lon: place.longitude };
+              void import('../offline/directions.js').then(m => m.openDirections(point, place.name ?? undefined));
+            }}>Walk here</button>
+          )}
           <button className="atlas-btn primary" onClick={() => onFly(place)} disabled={place.latitude == null}>
             <PlaneIcon />Fly here
           </button>
