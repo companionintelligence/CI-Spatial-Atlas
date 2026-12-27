@@ -15,7 +15,11 @@ import { historyConnectHref, memoryAddressFromInput } from './memoryConnectHref.
  *
  * With `memoryUrl` it signs in again to the Memory that Atlas is already connected to.
  */
-export function ConnectToMemory({ memoryUrl: connected, onCancel }: { memoryUrl?: string; onCancel?: () => void }) {
+export function ConnectToMemory({ memoryUrl: connected, onCancel, onSignedIn }: {
+  memoryUrl?: string; onCancel?: () => void;
+  /** Optional isolated view. Its short-lived session ends with that view. */
+  onSignedIn?: (url: string, token: string) => void;
+}) {
   const [address, setAddress] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -44,8 +48,9 @@ export function ConnectToMemory({ memoryUrl: connected, onCancel }: { memoryUrl?
     setError(null);
 
     try {
-      const signedIn = await signInToMemory({ memoryUrl, email, password });
+      const signedIn = await signInToMemory({ memoryUrl, email, password, persist: !onSignedIn });
       setPassword('');
+      if (onSignedIn) return onSignedIn(memoryUrl, signedIn.accessToken);
       let still = signedIn.left ? keyLeft(signedIn.left) : null;
       if (isNativeShell()) {
         // The new sign-in takes the place of an approval, which would come back once it ends.
@@ -110,7 +115,8 @@ export function ConnectToMemory({ memoryUrl: connected, onCancel }: { memoryUrl?
         <button className="mc-primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         {onCancel && <button className="mc-secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button>}
       </div>
-      <p className="mc-muted">Your password goes only to this server. {isNativeShell()
+      <p className="mc-muted">Your password goes only to this server. {onSignedIn
+        ? 'This sign-in lasts only for the room review.' : isNativeShell()
         ? 'Atlas stays signed in with a key of its own, in this device’s secure storage, until you disconnect.'
         : 'In a browser, this sign-in lasts a few minutes.'}</p>
     </form>

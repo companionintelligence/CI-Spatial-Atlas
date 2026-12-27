@@ -5,6 +5,7 @@ import { DisconnectMemory } from './DisconnectMemory.js';
 import { MemorySelection } from './MemorySelection.js';
 import { MemoryDialog } from './MemoryDialog.js';
 import { memoryHost } from './memoryConnectHref.js';
+import { OpenRoomVisits } from './OpenRoomVisits.js';
 
 /** The Memory Atlas is connected to: what it may do there, and how to end the connection. */
 export function MemoryConnection({ url, historyScope = false, onClose }: {
@@ -23,6 +24,7 @@ export function MemoryConnection({ url, historyScope = false, onClose }: {
             ? 'Atlas can read your photos and places here. It can’t change your Memory.'
             : 'Atlas can read your memories here and save to them.'}</p>
           <MemorySelection connected/>
+          <OpenRoomVisits/>
           <button className="mc-primary" type="button" onClick={() => window.location.reload()}>Refresh memories</button>
           <DisconnectMemory/>
           {historyScope ? <AccountLinks memoryUrl={url}/>

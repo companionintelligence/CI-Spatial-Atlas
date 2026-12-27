@@ -1,0 +1,295 @@
+import { AccessError, NotAvailable, openReview, type Comparison, type Identity, type Observation, type Pair, type Visit } from './review.js';
+import './explorer.css';
+
+/** Shared, transient view. The host supplies sign-in, navigation and its own map. */
+export interface ExplorerOptions {
+  identity: () => Promise<Identity | null>;
+  linked: Pair | null;
+  peer: 'Atlas' | 'Compass';
+  showMap: (host: HTMLElement, point: NonNullable<Observation['earth']>, signal: AbortSignal) => Promise<void>;
+  mapLabel: string;
+  mapNote: string;
+}
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+}
+
+function button(name: string, handler: () => void) {
+  const b = element('button', name);
+  b.type = 'button';
+  b.onclick = handler;
+  return b;
+}
+
+const date = (v: Visit) => v.observedAt.replace('T', ' ').replace(/(?:\.\d+)?Z$/, ' UTC');
+const changeText = {
+  moved: 'Moved',
+  within_error: 'Within measurement error',
+  unverified: 'Comparison unverified',
+  only_before: 'Recorded on the earlier visit only',
+  only_after: 'Recorded on the later visit only',
+};
+const metres = (m: number) => m.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' m';
+const uncertainty = (m: number | null) => m === null ? 'accuracy unknown' : '±' + metres(m);
+
+function visitLabel(v: Visit) {
+  return v.placeName + ' / ' + v.roomName + ' · ' + date(v) + ' · rev ' + v.revision;
+}
+
+function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>, compare: (pair: Pair) => void,
+  fail: (e: unknown) => void, active: () => boolean) {
+  const before = element('select');
+  const after = element('select');
+  const first = element('label', 'Earlier visit');
+  const last = element('label', 'Later visit');
+  first.append(before);
+  last.append(after);
+  const windows = element('div');
+  windows.className = 'sr-pickers';
+  windows.append(first, last);
+  const summary = element('p');
+  summary.setAttribute('role', 'status');
+  const submit = button('Compare visits', () => {
+    if (before.value && after.value) compare({ before: before.value, after: after.value });
+  });
+  const visits = new Map<string, Visit>();
+  const options = (select: HTMLSelectElement, choices: Visit[]) => {
+    const previous = select.value;
+    select.replaceChildren(...choices.map(v => new Option(visitLabel(v), v.visitId)));
+    if (choices.some(v => v.visitId === previous)) select.value = previous;
+    select.disabled = !choices.length;
+  };
+  const earlier = () => {
+    const later = visits.get(after.value);
+    options(before, later ? [...visits.values()].filter(v => v.placeId === later.placeId && v.roomId === later.roomId &&
+      Date.parse(v.observedAt) < Date.parse(later.observedAt)) : []);
+    submit.disabled = !before.value;
+    summary.textContent = !visits.size ? 'No reviewed visits found. Publish a room from Scan first.'
+      : before.value ? 'Choose two visits in the same room.' : 'No earlier visit in this room yet. Choose another room or load older visits.';
+  };
+  after.onchange = earlier;
+  let cursor: string | undefined;
+  const more = button('Load older visits', () => void load());
+  async function load() {
+    more.disabled = submit.disabled = before.disabled = after.disabled = true;
+    summary.textContent = 'Finding visits…';
+    try {
+      const page = await read.list(cursor);
+      if (!active()) return;
+      for (const visit of page.visits) {
+        // The picker only needs headings. Always re-read both visits when opening a comparison.
+        visits.set(visit.visitId, { ...visit, objects: [] });
+      }
+      options(after, [...visits.values()]);
+      cursor = page.nextCursor ?? undefined;
+      more.hidden = !cursor;
+      more.disabled = false;
+      earlier();
+    } catch (e) { fail(e); }
+  }
+  host.append(summary, windows, submit, more);
+  void load();
+}
+
+/** A metric X/Z plan uses the same extent for both visits only when aligned. */
+function drawPlan(host: HTMLElement, v: Visit, other: Visit, selected: string, choose: (id: string) => void) {
+  const aligned = v.aligned && other.aligned && v.frameId === other.frameId;
+  const positions = [...v.objects, ...(aligned ? other.objects : [])].flatMap(o => o.positionM ? [o.positionM] : []);
+  if (!v.objects.some(o => o.positionM)) {
+    host.append(element('p', 'No room positions were recorded for this visit.'));
+    return;
+  }
+  const xs = positions.map(p => p[0]);
+  const zs = positions.map(p => p[2]);
+  const midX = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const midZ = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const scale = Math.max(1, Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+  const plan = element('div');
+  plan.className = 'sr-plan';
+  const place = (marker: HTMLElement, p: number[]) => {
+    marker.style.left = 50 + (p[0] - midX) / scale * 80 + '%';
+    marker.style.top = 50 + (p[2] - midZ) / scale * 80 + '%';
+    plan.append(marker);
+  };
+  const here = v.objects.find(o => o.objectId === selected);
+  const there = other.objects.find(o => o.objectId === selected);
+  const compare = aligned && here?.confirmed && there?.confirmed && there.positionM && here.positionM;
+  if (compare && there?.positionM) {
+    const ghost = element('span');
+    ghost.setAttribute('aria-hidden', 'true');
+    place(ghost, there.positionM);
+  }
+  v.objects.forEach((o, i) => {
+    if (!o.positionM) return;
+    const marker = button(String(i + 1), () => choose(o.objectId));
+    marker.setAttribute('aria-label', 'Show ' + o.label + ' · ' + (i + 1));
+    marker.setAttribute('aria-pressed', String(selected === o.objectId));
+    place(marker, o.positionM);
+  });
+  const hint = aligned ? 'Shared room frame' : 'Separate room frames. Positions cannot be compared.';
+  host.append(plan, element('small', hint + ' · X right, Z down · Grid ' + metres(scale / 8) +
+    (compare ? ' · Outline shows the other visit.' : '')));
+}
+
+function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, reset: () => void, signal: AbortSignal) {
+  const { before, after, changes } = result;
+  const peer = element('a', 'Open both in ' + opts.peer + ' ↗');
+  const origin = opts.peer === 'Atlas' ? 'https://atlas.ci.computer/' : 'https://xr.ci.computer/';
+  peer.href = origin + '#spatial?before=' + before.visitId + '&after=' + after.visitId;
+  peer.target = '_blank';
+  peer.rel = 'noreferrer noopener';
+  const switcher = element('div');
+  switcher.className = 'sr-pickers';
+  const detail = element('section');
+  const actions = element('div');
+  actions.className = 'sr-actions';
+  actions.append(button('Choose other visits', reset), peer);
+  const title = element('h3');
+  host.replaceChildren(title, switcher, detail, actions);
+  let current = after;
+  let selected = changes.find(c => c.status === 'moved')?.objectId ?? '';
+  let map: AbortController | undefined;
+  signal.addEventListener('abort', () => map?.abort(), { once: true });
+  const visitButton = (name: string, visit: Visit) => {
+    const b = button(name, () => { current = visit; render(); });
+    b.append(element('small', date(visit)));
+    return b;
+  };
+  const earlier = visitButton('Earlier', before);
+  const later = visitButton('Later', after);
+  switcher.append(earlier, later);
+  const render = () => {
+    map?.abort();
+    const v = current;
+    title.textContent = v.placeName + ' / ' + v.roomName;
+    earlier.setAttribute('aria-pressed', String(v === before));
+    later.setAttribute('aria-pressed', String(v === after));
+    const layout = element('div');
+    layout.className = 'sr-layout';
+    const view = element('div');
+    const list = element('div');
+    list.className = 'sr-list';
+    const sidebar = element('div');
+    layout.append(view, sidebar);
+    const all = [...v.objects.map(o => o.objectId), ...changes.map(c => c.objectId).filter(id => !v.objects.some(o => o.objectId === id))];
+    if (!selected) selected = all[0];
+    const choose = (id: string) => {
+      selected = id;
+      render();
+      detail.querySelector<HTMLButtonElement>('.sr-list [aria-pressed=true]')?.focus({ preventScroll: true });
+    };
+    drawPlan(view, v, v === after ? before : after, selected, choose);
+    const info = element('div');
+    info.className = 'sr-detail';
+    info.setAttribute('aria-live', 'polite');
+    const picked = v.objects.find(o => o.objectId === selected);
+    const frame = element('div');
+    if (picked) {
+      info.append(element('strong', picked.label + (picked.confirmed ? '' : ' · Identity unconfirmed')));
+      if (picked.positionM) info.append(element('p', 'X / Y / Z  ' + picked.positionM.map(metres).join(' / ') + ' · ' + uncertainty(picked.accuracyM)));
+      const p = picked.earth;
+      if (p) {
+        const rough = p.approximate || p.accuracyM === null;
+        info.append(element('p', (rough ? 'Approximate area' : 'Earth position') + ' · ' + uncertainty(p.accuracyM)));
+        if (!rough) {
+          info.append(element('p', p.lat.toFixed(6) + ', ' + p.lng.toFixed(6)));
+          const open = button(opts.mapLabel, () => {
+            if (signal.aborted) return;
+            open.hidden = true;
+            frame.className = 'sr-map';
+            frame.scrollIntoView({ block: 'nearest' });
+            const currentMap = map = new AbortController();
+            void opts.showMap(frame, p, currentMap.signal).catch(() => {
+              if (!currentMap.signal.aborted) frame.textContent = 'Map unavailable. The room plan is still available.';
+            });
+          });
+          info.append(open, element('small', opts.mapNote));
+        }
+      } else info.append(element('p', 'No Earth position.'));
+      const evidence = element('details');
+      evidence.append(element('summary', 'Source and identifiers'),
+        element('p', 'Visit ' + v.visitId + ' · revision ' + v.revision),
+        element('p', 'Object ' + picked.objectId),
+        element('p', picked.evidenceId ? 'Evidence ' + picked.evidenceId : 'No evidence reference.'));
+      info.append(evidence);
+    } else if (all.length) info.append(element('p', 'No sighting on this visit. It might have been missed.'));
+    sidebar.append(list, info);
+    if (!all.length) list.append(element('p', 'No reviewed objects on either visit.'));
+    for (const id of all) {
+      const c = changes.find(c => c.objectId === id)!;
+      const n = v.objects.findIndex(o => o.objectId === id);
+      const name = n >= 0 ? (n + 1) + '. ' + v.objects[n].label : c.label;
+      const row = button(name, () => choose(id));
+      row.setAttribute('aria-pressed', String(id === selected));
+      row.append(element('small', changeText[c.status] + (c.distanceM === null ? '' : ' · ' + metres(c.distanceM))));
+      list.append(row);
+    }
+    detail.replaceChildren(layout, frame);
+  };
+  render();
+}
+
+/** Closing, switching account or hiding a view must also stop delayed responses and map work. */
+export function mountExplorer(root: HTMLElement, opts: ExplorerOptions) {
+  let controller: AbortController | undefined;
+  let deadline: ReturnType<typeof setTimeout>;
+  let selection = opts.linked;
+  const clear = () => {
+    controller?.abort();
+    clearTimeout(deadline);
+    root.replaceChildren();
+  };
+  const retry = (message: string) => {
+    clear();
+    const alert = element('p', message);
+    alert.setAttribute('role', 'status');
+    root.append(alert, button('Reload visits', () => void start()));
+  };
+  async function start(pair = selection) {
+    clear();
+    if (document.hidden) return;
+    selection = pair;
+    const { signal } = controller = new AbortController();
+    root.append(element('p', 'Opening reviewed visits…'));
+    let user: Identity | null = null;
+    const active = () => !signal.aborted && !document.hidden && !!user?.current();
+    const fail = (error: unknown) => {
+      if (signal.aborted) return;
+      retry(error instanceof AccessError ? 'Sign in with your own Companion Memory account to open these visits.'
+        : error instanceof NotAvailable ? 'These visits or spatial review are unavailable on this Memory.'
+        : 'Could not verify the visit data. Check your connection and Memory version.');
+    };
+    try {
+      user = await opts.identity();
+      if (!user || !active()) throw new AccessError();
+      const client = await openReview(user, signal);
+      if (!active()) throw new AccessError();
+      const body = element('div');
+      root.replaceChildren(element('small', 'Private · ' + client.host), body);
+      const watch = setInterval(() => {
+        if (!active()) retry('Your Memory connection changed. Sign in to review visits again.');
+      }, 1000);
+      signal.addEventListener('abort', () => clearInterval(watch), { once: true });
+      deadline = setTimeout(() => retry('Refresh to check access and see the latest revisions.'), 120000);
+      if (!pair) {
+        picker(body, client, selected => void start(selected), fail, active);
+        return;
+      }
+      const comparison = await client.compare(pair);
+      if (!active()) throw new AccessError();
+      display(body, comparison, opts, () => void start(null), signal);
+    } catch (error) { fail(error); }
+  }
+  const visibility = () => document.hidden ? clear() : void start();
+  document.addEventListener('visibilitychange', visibility);
+  window.addEventListener('pagehide', clear);
+  void start();
+  return () => {
+    clear();
+    document.removeEventListener('visibilitychange', visibility);
+    window.removeEventListener('pagehide', clear);
+  };
+}

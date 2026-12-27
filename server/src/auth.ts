@@ -53,7 +53,7 @@
  * operations is a deliberate follow-up rather than invented here; ownership
  * carries the model in the meantime. See docs/architecture.md §13.
  */
-import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey, type KeyLike } from 'jose';
+import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey, type CryptoKey, type KeyObject } from 'jose';
 
 import { isMlDsaToken, verifyPortalMlDsaJwt, type PortalKeySource } from './portal-ml-dsa.js';
 
@@ -134,7 +134,7 @@ function remoteJwks(uri: string): RemoteJwks {
 export async function verifyToken(
   token: string,
   cfg: OidcConfig,
-  keys: JWTVerifyGetKey | KeyLike | Uint8Array,
+  keys: JWTVerifyGetKey | CryptoKey | KeyObject | Uint8Array,
   mlDsaKeys?: PortalKeySource,
 ): Promise<AuthContext> {
   // Reject a token that carries no expiry or no subject before any claim is
@@ -160,10 +160,10 @@ export async function verifyToken(
 async function verifyClassic(
   token: string,
   cfg: OidcConfig,
-  keys: JWTVerifyGetKey | KeyLike | Uint8Array,
+  keys: JWTVerifyGetKey | CryptoKey | KeyObject | Uint8Array,
   requiredClaims: string[],
 ): Promise<JWTPayload> {
-  const { payload } = await jwtVerify(token, keys as JWTVerifyGetKey, {
+  const { payload } = await jwtVerify(token, keys, {
     issuer: cfg.issuer,
     audience: cfg.audience,
     // Pin the acceptable signature algorithms. `jwtVerify` otherwise accepts
@@ -172,8 +172,7 @@ async function verifyClassic(
     // would let an attacker sign their own token with the *public* key as an
     // HMAC secret and have it verify. Listing only asymmetric algorithms makes
     // that class of confusion impossible rather than unlikely.
-    // ML-DSA-65 is not listed: jose 5 cannot verify it, and `verifyToken` sends
-    // those tokens to `verifyPortalMlDsaJwt` before they reach here.
+    // `verifyToken` routes ML-DSA-65 to `verifyPortalMlDsaJwt`.
     algorithms: ['EdDSA', 'ES256', 'ES384', 'RS256', 'PS256'],
     requiredClaims,
   });
