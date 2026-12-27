@@ -130,8 +130,10 @@ home in San Francisco. The route spans 20 chapters, with 300 dated stops and
   list the image authors, licenses and source links.
 - **Search** matches your memories as you type and sends nothing. To find a
   place, choose **Look up … on the map** or the **Places** filter. The words then
-  go to Photon, with the area of the open memory rounded to about 10 km. Decimal
-  coordinates are read in the viewer.
+  go to the server named in Search (Photon by default). Only **Share the focused
+  memory’s area** adds its position rounded to 0.1° until you close Search or
+  choose **Memories**. Decimal coordinates are read in the viewer. **Find the
+  address** sends a pin’s coordinates rounded to four decimal places.
 - Select the date in the bottom bar to pick a day, move between days with
   memories or jump to the first or last stop. Switch to UTC to compare cities.
 - If an older camera saved local time as UTC, open the photo in connected
@@ -219,6 +221,7 @@ geocoder, OIDC and alternative imagery providers.
 | `VITE_GOOGLE_STREET_TILES_KEY` | Dedicated, site-restricted Map Tiles key for immersive VR panoramas. Configure Street View Tiles quotas first. |
 | `VITE_GOOGLE_MAPS_EMBED_KEY` | Optional dedicated Maps Embed API key for interactive Street View. Restrict it to the Atlas website and the Maps Embed API. |
 | `VITE_MAPBOX_TOKEN` | Sharper satellite basemap |
+| `VITE_GEOCODER_URL` / `VITE_GEOCODER_PROVIDER` | Place and pin lookups. For Photon use a browser-accessible origin or a path ending in `/api`, e.g. `/places/api` with a same-origin proxy that also serves `/places/reverse`. Rebuild the viewer after changes. |
 | `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN` | Your real located memories from CI-Server (development only — see below) |
 | `VITE_COMPANION_HUB_URL` | Your Companion Hub, which names the Memory server when `VITE_MEMORY_URL` is not set ([`docs/DISCOVERY.md`](docs/DISCOVERY.md)) |
 | `VITE_ATLAS_API` | The processing server's API (e.g. `http://localhost:8787/api`), for uploads. `ATLAS_CORS_ORIGINS` on the API must name this viewer's origin. |

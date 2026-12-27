@@ -34,6 +34,9 @@ services:
       args:
         VITE_CESIUM_ION_TOKEN: ${VITE_CESIUM_ION_TOKEN:-}
         VITE_MEMORY_URL: ${VITE_MEMORY_URL:-}
+        VITE_GEOCODER_URL: ${VITE_GEOCODER_URL:-}
+        VITE_GEOCODER_PROVIDER: ${VITE_GEOCODER_PROVIDER:-}
+        VITE_GEOCODER_EMAIL: ${VITE_GEOCODER_EMAIL:-}
         # Terrain heights without an account. Cesium reads exactly one terrain
         # wire format (quantized-mesh-1.0) and nobody publishes a free global
         # service in it, so the keyless route is necessarily "point at a

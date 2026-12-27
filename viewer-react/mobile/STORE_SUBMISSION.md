@@ -70,7 +70,7 @@ for each, in this order: globe, memory, guided journey, own map, Map panel, list
 |---|---|---|
 | EOX (map pictures) | At launch and as the map moves | Which squares of the map |
 | NASA, OpenTopoMap, USGS, OpenSeaMap | After choosing that map or layer | The same; NASA also gets the date |
-| Photon by komoot (place search) | When the person looks a place up, types with **Places** chosen, or asks for a pin's address | The words, with the area of the open memory to about 10 km; for a pin, its place to about 11 m |
+| Photon by komoot by default (place search) | When the person looks a place up, types with **Places** chosen, or asks for a pin's address | Search text. The open memory's area rounded to 0.1° only with permission for that search session. A pin's coordinates rounded to four decimals on address lookup. |
 | Wikipedia | On request | A place, rounded to about a kilometer |
 | Meteostat | On request | A weather station and a year |
 | Google Maps, in the person's browser | When they open it from **Street View** | The place of the stop, the place they looked up, or the middle of the map, to about a meter |

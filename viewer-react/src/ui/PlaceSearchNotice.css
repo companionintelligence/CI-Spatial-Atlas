@@ -1,2 +1,3 @@
 /* Small print wherever it stands, so its links keep the colour of the text. */
+.place-notice { overflow-wrap: anywhere; }
 .place-notice a { color: inherit; text-underline-offset: .2em; }

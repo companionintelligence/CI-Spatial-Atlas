@@ -1,20 +1,29 @@
 import { geocoderConfig, type GeocoderProvider } from '../memory/geocode.js';
 import './PlaceSearchNotice.css';
 
-const PROVIDERS: Record<GeocoderProvider, { name: string; url: string }> = {
-  photon: { name: 'Photon', url: 'https://photon.komoot.io/' },
-  nominatim: { name: 'Nominatim', url: 'https://nominatim.org/' },
-  pelias: { name: 'Pelias', url: 'https://pelias.io/' },
+const PROVIDERS: Record<GeocoderProvider, string> = {
+  photon: 'Photon',
+  nominatim: 'Nominatim',
+  pelias: 'Pelias',
 };
 
-/** Says where a looked-up place goes, and credits OpenStreetMap, which asks for that wherever its places show. */
-export function PlaceSearchNotice({ id, className }: { id?: string; className: string }) {
-  const { name, url } = PROVIDERS[geocoderConfig().provider];
+function destination(endpoint: string) {
+  try {
+    return new URL(endpoint, globalThis.location?.href).host || 'this server';
+  } catch {
+    return endpoint.startsWith('/') ? 'this server' : 'an invalid server address';
+  }
+}
+
+/** Name the actual recipient without displaying the URL path or query. */
+export function PlaceSearchNotice({ id, className, pin }: { id?: string; className: string; pin?: boolean }) {
+  const { provider, endpoint } = geocoderConfig();
   return (
     <p id={id} className={`place-notice ${className}`}>
-      Places come from <a href={url} target="_blank" rel="noopener noreferrer">{name}</a>, using{' '}
+      Place searches send your text to {destination(endpoint)} ({PROVIDERS[provider]}).
+      {pin && ' Finding a pin’s address sends its coordinates rounded to four decimal places.'}
+      {' '}Map data ©{' '}
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>.
-      {' '}What you look up is sent there.
     </p>
   );
 }

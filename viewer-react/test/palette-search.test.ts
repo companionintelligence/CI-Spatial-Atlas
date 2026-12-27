@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import type { GeoPlace } from '../src/memory/geocode.js';
 import type { FilePlace } from '../src/story/filePlaces.js';
-import { all, mount, words } from './mount.js';
+import { all, click, mount, settle, words } from './mount.js';
 
 /**
  * The ⌘K palette, now that it searches places as well as memories.
@@ -115,6 +115,7 @@ const place = (id: string, name: string, detail?: string): GeoPlace => ({
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -219,6 +220,51 @@ describe('what somebody types stays here until they ask for places', () => {
     expect(paletteKey('Enter', 0, [offer])).toEqual({ type: 'run', item: offer });
   });
 
+  it('names the configured host and port, and explains the precision of a pin lookup', async () => {
+    const geocoder = await import('../src/memory/geocode.js');
+    const config = geocoder.geocoderConfig({ VITE_GEOCODER_URL: 'https://places.example.test:2322/private/api' });
+    vi.spyOn(geocoder, 'geocoderConfig').mockReturnValue(config);
+    const { PlaceSearchNotice } = await import('../src/ui/PlaceSearchNotice.js');
+    const html = renderToStaticMarkup(createElement(PlaceSearchNotice, { className: 'note', pin: true }));
+    expect(html).toContain('places.example.test:2322 (Photon)');
+    expect(html).toContain('coordinates rounded to four decimal places');
+    expect(html).not.toContain('private');
+    expect(html).not.toContain('photon.komoot.io');
+  });
+
+  it('shares the rounded area only by opt-in and resets it on returning to Memories', async () => {
+    vi.stubGlobal('document', { activeElement: null, getElementById: () => null });
+    const { calls } = stubGeocoder(photon('Berlin'));
+    const { CommandPalette } = await load();
+    const { page, unmount } = mount(createElement(CommandPalette, {
+      open: true, memories: [], near: { lat: 52.517, lon: 13.389 },
+      onClose: () => {}, onSelect: () => {}, onSelectPlace: () => {},
+    }));
+    const checkbox = () => all(page, 'input').find((node) => node.props.type === 'checkbox');
+    const choose = (label: string) => click(all(page, 'button').find((node) => words(node) === label)!);
+    try {
+      expect(checkbox()!.props.checked).toBe(false);
+      choose('Places');
+      all(page, 'input')[0]!.props.onChange({ target: { value: 'Berlin' } });
+      await vi.waitFor(() => expect(calls).toHaveLength(1), { timeout: 2500 });
+      const plain = new URL(calls[0]!).searchParams;
+      for (const key of ['lat', 'lon', 'location_bias_scale']) expect(plain.has(key)).toBe(false);
+
+      checkbox()!.props.onChange({ target: { checked: true } });
+      await vi.waitFor(() => expect(calls).toHaveLength(2), { timeout: 2500 });
+      const biased = new URL(calls[1]!).searchParams;
+      expect([biased.get('lat'), biased.get('lon')]).toEqual(['52.5', '13.4']);
+
+      choose('Memories');
+      expect(checkbox()).toBeUndefined();
+      choose('Places');
+      await settle();
+      expect(checkbox()!.props.checked).toBe(false);
+    } finally {
+      unmount();
+    }
+  });
+
   it('says where a lookup goes and credits OpenStreetMap, unless it only searches memories', async () => {
     const { CommandPalette } = await load();
     const nothing = () => {};
@@ -226,8 +272,8 @@ describe('what somebody types stays here until they ask for places', () => {
       open: true, memories: [], onClose: nothing, onSelect: nothing, onSelectPlace,
     }));
     const html = palette(nothing);
-    expect(html.replace(/<[^>]+>/g, '')).toContain('Places come from Photon, using OpenStreetMap. What you look up is sent there.');
-    expect(html).toContain('href="https://photon.komoot.io/"');
+    expect(html).toContain('Place searches send your text to photon.komoot.io (Photon).');
+    expect(html).not.toContain('type="checkbox"');
     expect(html).toContain('href="https://www.openstreetmap.org/copyright"');
     expect(palette()).not.toContain('Photon');
   });
