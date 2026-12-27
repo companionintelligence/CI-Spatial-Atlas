@@ -31,6 +31,8 @@ let unanswered = false;
 interface TabCredentials {
   accessToken?: string;
   apiKey?: string;
+  /** A bearer received from a sign-in rather than a link. */
+  signedIn?: boolean;
 }
 interface StoredMemoryAuth extends TabCredentials {
   memoryUrl: string;
@@ -57,7 +59,7 @@ function readStoredAuth(): StoredMemoryAuth | null {
     const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
     const memoryUrl = text(parsed.memoryUrl);
 
-    return memoryUrl ? { memoryUrl, accessToken: text(parsed.accessToken), apiKey: text(parsed.apiKey) } : null;
+    return memoryUrl ? { memoryUrl, accessToken: text(parsed.accessToken), apiKey: text(parsed.apiKey), signedIn: parsed.signedIn === true } : null;
   } catch {
     return null;
   }
@@ -71,6 +73,11 @@ function storedFor(memoryUrl: string): TabCredentials {
 }
 
 export const storedMemoryToken = (memoryUrl: string): string | undefined => storedFor(memoryUrl).accessToken;
+/** Room history requires a personal sign-in. Link credentials and app keys never count. */
+export function signedMemoryToken(memoryUrl: string): string | undefined {
+  const auth = storedFor(memoryUrl);
+  return auth.signedIn ? auth.accessToken : undefined;
+}
 export const storedMemoryApiKey = (memoryUrl: string): string | undefined => storedFor(memoryUrl).apiKey;
 
 /** File credentials for this tab under their Memory. False when the tab cannot keep them. */
@@ -89,7 +96,7 @@ export function storeMemoryCredentials(memoryUrl: string, credentials: TabCreden
 }
 
 export function storeMemoryToken(memoryUrl: string, accessToken: string): void {
-  storeMemoryCredentials(memoryUrl, { accessToken });
+  storeMemoryCredentials(memoryUrl, { accessToken, signedIn: true });
 }
 
 /** Forget this tab's Companion Memory sign-in. */
@@ -210,7 +217,7 @@ export async function signInToMemory({ memoryUrl, email, password, persist = tru
   const { accessToken } = body;
   if (!persist) return { accessToken };
 
-  const kept = storeMemoryCredentials(memoryUrl, { accessToken });
+  const kept = storeMemoryCredentials(memoryUrl, { accessToken, signedIn: true });
   if (isNativeShell()) return { accessToken, ...await keepNativeConnection(memoryUrl, accessToken) };
   return {
     accessToken,

@@ -25,7 +25,9 @@ const loadApproved = () => window.location.assign(historyConnectHref(window.loca
  * opening it again carries on with it. Cancel drops it: no timer, opener or navigation may keep
  * using it after that.
  */
-export function HistoryGrantConnect({ renewal = false, onClose, focused = false }: { renewal?: boolean; onClose?: () => void; focused?: boolean }) {
+export function HistoryGrantConnect({ renewal = false, onClose, focused = false, onApproved = loadApproved }: {
+  renewal?: boolean; onClose?: () => void; focused?: boolean; onApproved?: () => void;
+}) {
   const [code, setCode] = useState<HistoryDeviceCode | null>(pendingHistoryApproval);
   const [step, setStep] = useState<Step>(code ? 'approval' : 'ready');
   const [networkRetry, setNetworkRetry] = useState(false);
@@ -93,7 +95,7 @@ export function HistoryGrantConnect({ renewal = false, onClose, focused = false 
     const replaced = nativeMemoryUrl();
     const ended = !replaced || await endMemoryConnection();
     await clearLocalHandoff();
-    if (ended) loadApproved();
+    if (ended) onApproved();
     else setLeft(keyLeft(replaced));
   };
 
@@ -155,7 +157,7 @@ export function HistoryGrantConnect({ renewal = false, onClose, focused = false 
     <div className="mc-flow">
       <p role="status">{step === 'request' ? 'Getting a code from Companion…' : 'Opening your memories…'}</p>
       {step === 'request' && <button className="mc-secondary" type="button" onClick={cancel}>Cancel</button>}
-      {left && <StillListedDialog title="Connected" replaced left={left} onDone={loadApproved}/>}
+      {left && <StillListedDialog title="Connected" replaced left={left} onDone={onApproved}/>}
     </div>
   );
 

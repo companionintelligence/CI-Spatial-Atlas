@@ -12,6 +12,7 @@ import { companionApprovalAvailable } from '../memory/available.js';
 import { forgetMemoryUrl, memoryAddress, pendingMemoryUrl, rememberedMemoryUrl } from '../story/rememberedMemory.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
 import { isNativeShell } from '../native/bridge.js';
+import { OpenRoomVisits } from './OpenRoomVisits.js';
 
 type View = 'signed in' | 'approval' | 'direct' | 'deleting';
 
@@ -65,6 +66,7 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false, la
   const body = (
     <>
       {view !== 'deleting' && <MemorySelection/>}
+      {!landing && view !== 'deleting' && <OpenRoomVisits/>}
       {view === 'signed in' && signedInTo && <div className="mc-flow">
         <p>This device is signed in to <b>{memoryHost(signedInTo)}</b>.</p>
         <a className="mc-primary" href={historyConnectHref(window.location.href)}>Open my memories</a>

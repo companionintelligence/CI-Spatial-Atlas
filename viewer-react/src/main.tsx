@@ -36,6 +36,12 @@ const reactRoot = createRoot(root);
  * downloaded: a headset never loads Cesium, and a desktop never loads 3D Tiles and WebXR.
  */
 async function openView(): Promise<ReactNode> {
+  // A visit link never loads the entire history or starts either renderer.
+  // In particular, a handoff must not steer credentials through ?memory=.
+  if (location.hash.startsWith('#spatial')) {
+    const { SpatialVisits } = await import('./spatial/SpatialVisits.js');
+    return <SpatialVisits hash={location.hash} />;
+  }
   // Before rendererForDevice(), which asks navigator.xr whether an immersive session is possible.
   await maybeInstallXREmulator();
   const choice = await rendererForDevice();
