@@ -3,7 +3,8 @@
  * and Atlas so neither app needs the other installed. No cookie, shared key,
  * URL credential, media or persistent cache is part of this path.
  */
-export interface Pair { before: string; after: string }
+export interface Pair { before: string; after: string; revisions?: { before: number; after: number } }
+export class StaleSelection extends Error {}
 export interface Observation {
   objectId: string;
   label: string;
@@ -43,8 +44,8 @@ export function readPair(hash: string): Pair | null {
 }
 
 const id = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s);
-const label = (s: unknown) => typeof s === 'string' && s.length <= 160 && !!s.trim() &&
-  [...s].every(c => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127);
+const label = (s: unknown) => typeof s === 'string' && s.length > 0 && s.length <= 160 &&
+  s.trim() === s && !/[\p{Cc}\p{Cs}]/u.test(s);
 const bounded = (value: number, limit: number) => Number.isFinite(value) && Math.abs(value) <= limit;
 const accuracy = (value: number | null) => value === null || (bounded(value, 1e6) && value >= 0);
 
@@ -68,7 +69,7 @@ function checkVisit(v: Visit) {
       (Array.isArray(o.positionM) && o.positionM.length === 3 && o.positionM.every(x => bounded(x, 1e6)))));
     const p = o.earth;
     requireValid(p === null || (p && bounded(p.lat, 90) && bounded(p.lng, 180) &&
-      typeof p.approximate === 'boolean' && accuracy(p.accuracyM)));
+      typeof p.approximate === 'boolean' && accuracy(p.accuracyM) && (p.approximate || p.accuracyM !== null)));
   }
 }
 
@@ -79,6 +80,8 @@ export function verifyComparison(result: Comparison, requested: Pair): Compariso
   requireValid(before.visitId === requested.before && after.visitId === requested.after &&
     before.placeId === after.placeId && before.roomId === after.roomId &&
     Date.parse(before.observedAt) < Date.parse(after.observedAt));
+  if (requested.revisions && (requested.revisions.before !== before.revision ||
+      requested.revisions.after !== after.revision)) throw new StaleSelection();
   const left = new Map(before.objects.map(o => [o.objectId, o]));
   const right = new Map(after.objects.map(o => [o.objectId, o]));
   const remaining = new Set([...left.keys(), ...right.keys()]);
@@ -88,17 +91,18 @@ export function verifyComparison(result: Comparison, requested: Pair): Compariso
     requireValid(remaining.delete(objectId) && label(change.label));
     const a = left.get(objectId);
     const b = right.get(objectId);
-    if (status === 'moved' || status === 'within_error') {
-      requireValid(before.aligned && after.aligned && before.frameId === after.frameId &&
-        a?.confirmed && b?.confirmed && a.positionM && b.positionM &&
-        a.accuracyM !== null && b.accuracyM !== null && distanceM !== null &&
-        Number.isFinite(distanceM) && distanceM >= 0);
-      const distance = Math.hypot(...a.positionM.map((value, i) => value - b.positionM![i]));
-      requireValid(Math.abs(distance - distanceM) <= 0.001 &&
-        (status === 'moved') === (distance >= 0.15 && distance > a.accuracyM + b.accuracyM));
+    requireValid(change.label === (b ?? a)?.label);
+    if (!a || !b) {
+      requireValid(distanceM === null && status === (a ? 'only_before' : 'only_after'));
+    } else if (!before.aligned || !after.aligned || before.frameId !== after.frameId ||
+      !a.confirmed || !b.confirmed || !a.positionM || !b.positionM || a.accuracyM === null || b.accuracyM === null) {
+      requireValid(distanceM === null && status === 'unverified');
     } else {
-      requireValid(distanceM === null && (status === 'unverified' ||
-        (status === 'only_before' && a && !b) || (status === 'only_after' && b && !a)));
+      requireValid(distanceM !== null && Number.isFinite(distanceM) && distanceM >= 0);
+      const distance = Math.hypot(...a.positionM.map((value, i) => value - b.positionM![i]));
+      const moved = distance >= 0.15 && distance > a.accuracyM + b.accuracyM;
+      requireValid(Math.abs(distance - distanceM) <= 1e-12 * Math.max(1, distance) &&
+        status === (moved ? 'moved' : 'within_error'));
     }
   }
   requireValid(!remaining.size);

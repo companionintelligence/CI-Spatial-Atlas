@@ -48,12 +48,35 @@ describe('reviewed room visits', () => {
       (r: Comparison) => r.after.objects[0].confirmed = false,
       (r: Comparison) => r.after.objects.push(r.after.objects[0]),
       (r: Comparison) => r.changes[0].distanceM = 11,
+      (r: Comparison) => r.changes[0].label = 'Other',
+      (r: Comparison) => r.before.objects[0].earth = { lat: 34, lng: 48, approximate: false, accuracyM: null },
       (r: Comparison) => r.changes.pop(),
     ]) {
       const r = sample();
       alter(r);
       expect(() => verifyComparison(r, pair)).toThrow();
     }
+  });
+
+  it('accepts unverified only for a paired sighting without reliable distance', () => {
+    const r = sample();
+    r.changes[0].status = 'unverified';
+    r.changes[0].distanceM = null;
+    expect(() => verifyComparison(r, pair)).toThrow();
+    r.before.objects[0].confirmed = false;
+    expect(verifyComparison(r, pair)).toBe(r);
+    r.before.objects = [];
+    expect(() => verifyComparison(r, pair)).toThrow();
+    r.changes[0].status = 'only_after';
+    expect(verifyComparison(r, pair)).toBe(r);
+  });
+
+  it('requires both manually selected revisions to still match on compare', () => {
+    const r = sample();
+    for (const revisions of [{ before: 2, after: 1 }, { before: 1, after: 2 }]) {
+      expect(() => verifyComparison(r, { ...pair, revisions })).toThrow();
+    }
+    expect(verifyComparison(r, { ...pair, revisions: { before: 2, after: 2 } })).toBe(r);
   });
 
   it('checks the selected account, never sends cookies and discards a late answer after account change', async () => {

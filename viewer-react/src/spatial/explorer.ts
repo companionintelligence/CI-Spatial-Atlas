@@ -1,4 +1,4 @@
-import { AccessError, NotAvailable, openReview, type Comparison, type Identity, type Observation, type Pair, type Visit } from './review.js';
+import { AccessError, NotAvailable, StaleSelection, openReview, type Comparison, type Identity, type Observation, type Pair, type Visit } from './review.js';
 import { byteLimit, readPublicLayer, type PublicLayer } from './publicLayer.js';
 import './explorer.css';
 
@@ -58,7 +58,10 @@ function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>,
   const summary = element('p');
   summary.setAttribute('role', 'status');
   const submit = button('Compare visits', () => {
-    if (before.value && after.value) compare({ before: before.value, after: after.value });
+    const left = visits.get(before.value);
+    const right = visits.get(after.value);
+    if (left && right) compare({ before: left.visitId, after: right.visitId,
+      revisions: { before: left.revision, after: right.revision } });
   });
   const visits = new Map<string, Visit>();
   const options = (select: HTMLSelectElement, choices: Visit[]) => {
@@ -350,6 +353,11 @@ export function mountExplorer(root: HTMLElement, opts: ExplorerOptions) {
     const active = () => !signal.aborted && !document.hidden && !!user?.current();
     const fail = (error: unknown) => {
       if (signal.aborted) return;
+      if (error instanceof StaleSelection) {
+        selection = null;
+        retry('A visit changed since you chose it. Reload and select the current revisions.');
+        return;
+      }
       retry(error instanceof AccessError ? 'Sign in with your own Companion Memory account to open these visits.'
         : error instanceof NotAvailable ? 'These visits or spatial review are unavailable on this Memory.'
         : 'Could not verify the visit data. Check your connection and Memory version.');
