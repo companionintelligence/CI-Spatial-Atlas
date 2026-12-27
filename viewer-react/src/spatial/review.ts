@@ -14,7 +14,7 @@ export interface Observation {
   earth: { lat: number; lng: number; approximate: boolean; accuracyM: number | null } | null;
   evidenceId: string | null;
 }
-export interface Visit {
+export interface VisitHeading {
   placeId: string;
   placeName: string;
   roomId: string;
@@ -22,6 +22,8 @@ export interface Visit {
   visitId: string;
   observedAt: string;
   revision: number;
+}
+export interface Visit extends VisitHeading {
   frameId: string | null;
   aligned: boolean;
   objects: Observation[];
@@ -33,7 +35,8 @@ export interface Change {
   distanceM: number | null;
 }
 export interface Comparison { before: Visit; after: Visit; changes: Change[] }
-interface Page { visits: Visit[]; nextCursor: string | null }
+interface Summary extends VisitHeading { objectCount: number }
+interface Page { visits: (Visit | Summary)[]; nextCursor: string | null }
 
 /** Accept no selectors besides a pair of opaque IDs. Never widen a malformed link to a listing. */
 export function readPair(hash: string): Pair | null {
@@ -53,11 +56,15 @@ function requireValid(ok: unknown): asserts ok {
   if (!ok) throw new Error('Invalid spatial record');
 }
 
-function checkVisit(v: Visit) {
+function checkHeading(v: VisitHeading) {
   requireValid(v && id(v.visitId) && id(v.roomId) && id(v.placeId) && label(v.placeName) && label(v.roomName));
   requireValid(Number.isInteger(v.revision) && v.revision > 0 && v.revision <= 2147483647);
   requireValid(typeof v.observedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(v.observedAt)
     && Number.isFinite(Date.parse(v.observedAt)) && new Date(v.observedAt).toISOString().slice(0, 19) === v.observedAt.slice(0, 19));
+}
+
+function checkVisit(v: Visit) {
+  checkHeading(v);
   requireValid(typeof v.aligned === 'boolean' && (id(v.frameId) || (!v.aligned && v.frameId === null)));
   requireValid(Array.isArray(v.objects) && v.objects.length <= 200);
   const seen = new Set<string>();
@@ -71,6 +78,20 @@ function checkVisit(v: Visit) {
     requireValid(p === null || (p && bounded(p.lat, 90) && bounded(p.lng, 180) &&
       typeof p.approximate === 'boolean' && accuracy(p.accuracyM) && (p.approximate || p.accuracyM !== null)));
   }
+}
+
+/** Reduce legacy full responses immediately. A broken summary never causes a retry for full visits. */
+function pickerHeading(v: Visit | Summary, summary: boolean): VisitHeading {
+  if (summary) {
+    checkHeading(v);
+    requireValid('objectCount' in v && Number.isInteger(v.objectCount) && v.objectCount >= 0 && v.objectCount <= 200);
+    requireValid(!('objects' in v) && !('aligned' in v) && !('frameId' in v));
+  } else {
+    requireValid(v && 'objects' in v);
+    checkVisit(v);
+  }
+  const { visitId, observedAt, revision, placeId, placeName, roomId, roomName } = v;
+  return { visitId, observedAt, revision, placeId, placeName, roomId, roomName };
 }
 
 export function verifyComparison(result: Comparison, requested: Pair): Comparison {
@@ -155,20 +176,22 @@ export async function openReview(identity: Identity, signal: AbortSignal) {
       clearTimeout(deadline);
     }
   }
-  const session = await get<{accountId: string; canRead: boolean; version: number}>('/session');
+  const session = await get<{accountId: string; canRead: boolean; canSummarize?: boolean; version: number}>('/session');
   if (session.version !== 1 || session.canRead !== true || typeof session.accountId !== 'string' ||
       !/^[0-9a-zA-Z_-]{1,128}$/.test(session.accountId)) throw new AccessError();
+  requireValid(session.canSummarize === undefined || typeof session.canSummarize === 'boolean');
+  const summary = session.canSummarize === true;
   return {
     host: url.host,
     async list(cursor?: string) {
       const query = new URLSearchParams({ limit: '10' });
+      if (summary) query.set('summary', '1');
       if (cursor) query.set('cursor', cursor);
       const page = await get<Page>('/visits?' + query, session.accountId);
       requireValid(Array.isArray(page.visits) && page.visits.length <= 10);
-      page.visits.forEach(checkVisit);
       requireValid(page.nextCursor === null || (typeof page.nextCursor === 'string' &&
         page.nextCursor.length > 0 && page.nextCursor.length <= 2048 && page.nextCursor !== cursor));
-      return page;
+      return { visits: page.visits.map(v => pickerHeading(v, summary)), nextCursor: page.nextCursor };
     },
     async compare(pair: Pair) {
       requireValid(id(pair.before) && id(pair.after) && pair.before !== pair.after);

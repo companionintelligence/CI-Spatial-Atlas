@@ -79,6 +79,64 @@ describe('reviewed room visits', () => {
     expect(verifyComparison(r, { ...pair, revisions: { before: 2, after: 2 } })).toBe(r);
   });
 
+  it('asks for summaries on every supported page, retains only headings and opens links directly', async () => {
+    const original = globalThis.fetch;
+    const v = visit(true);
+    const { visitId, revision, observedAt, placeId, placeName, roomId, roomName } = v;
+    const heading = { visitId, revision, observedAt, placeId, placeName, roomId, roomName };
+    const identity = { api: 'https://example.org/api', bearer: 'token', current: () => true };
+    try {
+      for (const canSummarize of [true, false, undefined]) {
+        const calls: URL[] = [];
+        globalThis.fetch = async (url, options) => {
+          const route = new URL(String(url));
+          if (route.pathname.endsWith('/session')) return Response.json({ version: 1, canRead: true, accountId: 'owner', canSummarize });
+          expect(new Headers(options?.headers).get('X-Spatial-Account')).toBe('owner');
+          calls.push(route);
+          if (route.pathname.endsWith('/compare')) return Response.json(sample());
+          return Response.json({ visits: [canSummarize ? { ...heading, objectCount: 1 } : v],
+            nextCursor: route.searchParams.has('cursor') ? null : 'older+/=' });
+        };
+        const client = await openReview(identity, new AbortController().signal);
+        expect(await client.compare(pair)).toEqual(sample());
+        expect(calls.map(r => r.pathname)).toEqual(['/api/v1/spatial/compare']);
+        expect(calls[0].searchParams.has('summary')).toBe(false);
+        const first = await client.list();
+        expect(first).toEqual({ visits: [heading], nextCursor: 'older+/=' });
+        expect(await client.list(first.nextCursor!)).toEqual({ visits: [heading], nextCursor: null });
+        expect(calls[2].searchParams.get('cursor')).toBe('older+/=');
+        for (const route of calls.slice(1)) {
+          expect(route.searchParams.get('summary')).toBe(canSummarize ? '1' : null);
+          expect(route.searchParams.get('limit')).toBe('10');
+        }
+      }
+    } finally { globalThis.fetch = original; }
+  });
+
+  it('does not downgrade to full reads on invalid summaries or capability flags', async () => {
+    const original = globalThis.fetch;
+    const { visitId, revision, observedAt, placeId, placeName, roomId, roomName } = visit(true);
+    const heading = { visitId, revision, observedAt, placeId, placeName, roomId, roomName, objectCount: 1 };
+    const identity = { api: 'https://example.org/api', bearer: 'token', current: () => true };
+    try {
+      let flag: unknown = 'true';
+      let requests = 0;
+      let item: unknown;
+      globalThis.fetch = async url => {
+        if (String(url).endsWith('/session')) return Response.json({ version: 1, canRead: true, accountId: 'owner', canSummarize: flag });
+        requests++;
+        return Response.json({ visits: [item], nextCursor: null });
+      };
+      await expect(openReview(identity, new AbortController().signal)).rejects.toThrow();
+      flag = true;
+      const client = await openReview(identity, new AbortController().signal);
+      const broken = [null, { ...heading, objectCount: -1 }, { ...heading, objectCount: 201 }, { ...heading, revision: 0 },
+        { ...heading, visitId: 'wrong' }, { ...heading, frameId: null }, { ...heading, objects: [] }, visit(true)];
+      for (item of broken) await expect(client.list()).rejects.toThrow();
+      expect(requests).toBe(broken.length);
+    } finally { globalThis.fetch = original; }
+  });
+
   it('checks the selected account, never sends cookies and discards a late answer after account change', async () => {
     let current = true;
     const calls: { url: string; options?: RequestInit }[] = [];
