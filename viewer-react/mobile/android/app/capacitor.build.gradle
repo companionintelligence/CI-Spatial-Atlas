@@ -13,7 +13,6 @@ dependencies {
     implementation project(':capacitor-geolocation')
     implementation project(':capacitor-local-notifications')
     implementation project(':capacitor-splash-screen')
-    implementation project(':capacitor-status-bar')
 
 }
 
