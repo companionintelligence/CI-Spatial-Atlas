@@ -1,4 +1,4 @@
-import { AccessError, NotAvailable, StaleSelection, openReview, type Comparison, type Identity, type Observation, type Pair, type Visit, type VisitHeading } from './review.js';
+import { AccessError, NotAvailable, StaleSelection, openReview, readVisitFile, type Comparison, type Identity, type Observation, type Pair, type Visit, type VisitHeading } from './review.js';
 import { byteLimit, readPublicLayer, type PublicLayer } from './publicLayer.js';
 import { orbitView } from '../room-replay/orbit.js';
 import { reviewPoints } from './reviewPoints.js';
@@ -27,7 +27,8 @@ function button(name: string, handler: () => void) {
   return b;
 }
 
-const date = (v: VisitHeading) => v.observedAt.replace('T', ' ').replace(/(?:\.\d+)?Z$/, ' UTC');
+const date = (v: VisitHeading) => (v.roomName.endsWith(' · upload times') ? 'Uploaded ' : '') +
+  v.observedAt.replace('T', ' ').replace(/(?:\.000)?Z$/, ' UTC');
 const changeText = {
   moved: 'Moved',
   within_error: 'Within measurement error',
@@ -211,23 +212,30 @@ function layerPicker(active: () => boolean, refresh: () => void) {
   return { controls, visible: () => enabled ? layer : undefined };
 }
 
-function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, reset: () => void, signal: AbortSignal, active: () => boolean) {
+type DisplayOptions = Pick<ExplorerOptions, 'showMap' | 'mapNote'> & Partial<Pick<ExplorerOptions, 'peer' | 'mapLabel'>>;
+
+function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, reset: () => void, signal: AbortSignal, active: () => boolean) {
   const { before, after, changes } = result;
-  const peer = element('a', 'Open both in ' + opts.peer + ' ↗');
-  const origin = opts.peer === 'Atlas' ? 'https://atlas.ci.computer/' : 'https://xr.ci.computer/';
-  peer.href = origin + '#spatial?before=' + before.visitId + '&after=' + after.visitId;
-  peer.target = '_blank';
-  peer.rel = 'noreferrer noopener';
   const switcher = element('div');
   switcher.className = 'sr-pickers';
   const detail = element('section');
   const actions = element('div');
   actions.className = 'sr-actions';
-  actions.append(button('Choose other visits', reset), peer);
+  if (opts.peer) {
+    const peer = element('a', 'Open both in ' + opts.peer + ' ↗');
+    const origin = opts.peer === 'Atlas' ? 'https://atlas.ci.computer/' : 'https://xr.ci.computer/';
+    peer.href = origin + '#spatial?before=' + before.visitId + '&after=' + after.visitId;
+    peer.target = '_blank';
+    peer.rel = 'noreferrer noopener';
+    actions.append(button('Choose other visits', reset), peer);
+  } else {
+    actions.append(button('Clear file', reset));
+  }
   const title = element('h3');
   const context = layerPicker(active, () => render());
   const hasPosition = [before, after].some(v => v.objects.some(o => o.earth && !o.earth.approximate && o.earth.accuracyM !== null));
-  host.replaceChildren(title, switcher, detail, ...(hasPosition ? [context.controls] : []), actions);
+  host.replaceChildren(...(opts.peer ? [] : [actions]), title, switcher, detail, ...(hasPosition ? [context.controls] : []));
+  if (opts.peer) host.append(actions);
   let current = after;
   let selected = changes.find(c => c.status === 'moved')?.objectId ?? '';
   let map: AbortController | undefined;
@@ -260,7 +268,7 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
     layers.append(overlay, ' Overlay both visits');
     overlay.onchange = () => orbit.update(mode(), selected);
     view.append(orbit.controls, plan, orbit.host, layers, orbit.message,
-      element('small', '3D shows confirmed positions in the shared room frame. Unverified comparisons stay in the floor plan.'));
+      element('small', '3D shows confirmed positions in a shared room frame. Missing accuracy means movement is unverified.'));
   } else view.append(plan);
   signal.addEventListener('abort', () => {
     map?.abort();
@@ -317,14 +325,14 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
             openLocal = show;
             legend.append(element('strong', 'Private marker · ' + picked.label + ' · ' + uncertainty(p.accuracyM)),
               element('small', 'Public points and outlines in gold · ' + layer.attribution));
-          } else {
+          } else if (opts.mapLabel) {
             const open = button(opts.mapLabel, () => {
               open.hidden = true;
               show();
               frame.scrollIntoView({ block: 'nearest' });
             });
             info.append(open, element('small', opts.mapNote));
-          }
+          } else info.append(element('small', opts.mapNote));
         }
       } else info.append(element('p', 'No Earth position.'));
       const evidence = element('details');
@@ -350,6 +358,65 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
     openLocal?.();
   };
   render();
+}
+
+/** Open only a file chosen in this view. No history request, receiver, peer URL or account storage. */
+export function mountFileReview(root: HTMLElement, opts: Omit<DisplayOptions, 'peer'>, accountGuard: () => () => boolean) {
+  const note = element('p', 'Choose the private JSON file from Review for Memory in Scan. The two visits stay in this tab. Hiding or closing this view clears them.');
+  const file = element('input');
+  file.type = 'file';
+  file.accept = '.json,application/json';
+  const picker = element('label', 'Reviewed visits file · up to 1 MB');
+  picker.className = 'sr-context';
+  picker.append(file);
+  const status = element('p');
+  status.setAttribute('role', 'status');
+  const body = element('div');
+  root.replaceChildren(note, picker, status, body);
+  let review: AbortController | undefined;
+  const reset = (message = '') => {
+    review?.abort();
+    review = undefined;
+    body.replaceChildren();
+    file.value = '';
+    picker.hidden = note.hidden = false;
+    status.textContent = message;
+  };
+  file.onchange = async () => {
+    const source = file.files?.[0];
+    reset();
+    if (!source || document.hidden) return;
+    const { signal } = review = new AbortController();
+    const unchanged = accountGuard();
+    const active = () => !signal.aborted && !document.hidden && unchanged();
+    const watch = setInterval(() => {
+      if (!active()) reset('Your account changed. Choose a file again.');
+    }, 500);
+    signal.addEventListener('abort', () => clearInterval(watch), { once: true });
+    status.textContent = 'Checking both visits…';
+    try {
+      const comparison = await readVisitFile(source);
+      if (!active()) return;
+      picker.hidden = note.hidden = true;
+      status.textContent = 'Private · Local file only';
+      display(body, comparison, opts, () => reset(), signal, active);
+    } catch {
+      if (!signal.aborted) reset('Choose a valid companion.visits.v1 file up to 1 MB with two visits to one room.');
+    }
+  };
+  const hide = () => reset('File cleared. Choose a file to review it again.');
+  const visibility = () => { if (document.hidden && review) hide(); };
+  document.addEventListener('visibilitychange', visibility);
+  window.addEventListener('pagehide', hide);
+  window.addEventListener('hashchange', hide);
+  return () => {
+    document.removeEventListener('visibilitychange', visibility);
+    window.removeEventListener('pagehide', hide);
+    window.removeEventListener('hashchange', hide);
+    file.onchange = null;
+    reset();
+    root.replaceChildren();
+  };
 }
 
 /** Closing, switching account or hiding a view must also stop delayed responses and map work. */

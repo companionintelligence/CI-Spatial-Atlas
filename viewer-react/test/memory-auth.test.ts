@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearMemoryTokenForUrl, isMemoryAuthError, signInToMemory, signedMemoryToken, storedMemoryToken,
-  storeMemoryCredentials, storeMemoryToken } from '../src/memory/auth.js';
+  storeMemoryCredentials, storeMemoryToken, unchangedTabAuth } from '../src/memory/auth.js';
 
 function storage() {
   const values = new Map<string, string>();
@@ -20,6 +20,20 @@ beforeEach(() => {
 });
 
 describe('viewer Memory authentication', () => {
+  it('invalidates transient file reviews on sign-in, account change or sign-out', () => {
+    const offline = unchangedTabAuth();
+    expect(offline()).toBe(true);
+    storeMemoryToken('/memory', 'first');
+    expect(offline()).toBe(false);
+    const first = unchangedTabAuth();
+    expect(first()).toBe(true);
+    storeMemoryToken('/memory', 'next');
+    expect(first()).toBe(false);
+    const next = unchangedTabAuth();
+    clearMemoryTokenForUrl('/memory');
+    expect(next()).toBe(false);
+  });
+
   it('withholds link credentials and legacy sessions from spatial review', () => {
     storeMemoryCredentials('/memory', { accessToken: 'from-link', apiKey: 'app-key' });
     expect(signedMemoryToken('/memory')).toBeUndefined();

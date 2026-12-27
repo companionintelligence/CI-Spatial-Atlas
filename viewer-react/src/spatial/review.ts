@@ -94,40 +94,71 @@ function pickerHeading(v: Visit | Summary, summary: boolean): VisitHeading {
   return { visitId, observedAt, revision, placeId, placeName, roomId, roomName };
 }
 
-export function verifyComparison(result: Comparison, requested: Pair): Comparison {
-  const { before, after, changes } = result;
+/** Use the same movement rules for local files and the independent check of a Memory reply. */
+function compareVisits(before: Visit, after: Visit): Change[] {
   checkVisit(before);
   checkVisit(after);
-  requireValid(before.visitId === requested.before && after.visitId === requested.after &&
-    before.placeId === after.placeId && before.roomId === after.roomId &&
+  requireValid(before.visitId !== after.visitId && before.placeId === after.placeId && before.roomId === after.roomId &&
     Date.parse(before.observedAt) < Date.parse(after.observedAt));
-  if (requested.revisions && (requested.revisions.before !== before.revision ||
-      requested.revisions.after !== after.revision)) throw new StaleSelection();
   const left = new Map(before.objects.map(o => [o.objectId, o]));
   const right = new Map(after.objects.map(o => [o.objectId, o]));
-  const remaining = new Set([...left.keys(), ...right.keys()]);
-  requireValid(Array.isArray(changes) && changes.length <= remaining.size);
-  for (const change of changes) {
-    const { objectId, status, distanceM } = change;
-    requireValid(remaining.delete(objectId) && label(change.label));
+  return [...new Set([...left.keys(), ...right.keys()])].sort().map((objectId): Change => {
     const a = left.get(objectId);
     const b = right.get(objectId);
-    requireValid(change.label === (b ?? a)?.label);
-    if (!a || !b) {
-      requireValid(distanceM === null && status === (a ? 'only_before' : 'only_after'));
-    } else if (!before.aligned || !after.aligned || before.frameId !== after.frameId ||
+    const item = { objectId, label: (b ?? a)!.label };
+    if (!a || !b) return { ...item, status: a ? 'only_before' : 'only_after', distanceM: null };
+    if (!before.aligned || !after.aligned || before.frameId !== after.frameId ||
       !a.confirmed || !b.confirmed || !a.positionM || !b.positionM || a.accuracyM === null || b.accuracyM === null) {
-      requireValid(distanceM === null && status === 'unverified');
-    } else {
-      requireValid(distanceM !== null && Number.isFinite(distanceM) && distanceM >= 0);
-      const distance = Math.hypot(...a.positionM.map((value, i) => value - b.positionM![i]));
-      const moved = distance >= 0.15 && distance > a.accuracyM + b.accuracyM;
-      requireValid(Math.abs(distance - distanceM) <= 1e-12 * Math.max(1, distance) &&
-        status === (moved ? 'moved' : 'within_error'));
+      return { ...item, status: 'unverified', distanceM: null };
+    }
+    const [x, y, z] = a.positionM;
+    const [u, v, w] = b.positionM;
+    const distanceM = Math.hypot(x - u, y - v, z - w);
+    const moved = distanceM >= 0.15 && distanceM > a.accuracyM + b.accuracyM;
+    return { ...item, status: moved ? 'moved' : 'within_error', distanceM };
+  });
+}
+
+export function verifyComparison(result: Comparison, requested: Pair): Comparison {
+  const { before, after, changes } = result;
+  const expected = new Map(compareVisits(before, after).map(change => [change.objectId, change]));
+  requireValid(before.visitId === requested.before && after.visitId === requested.after);
+  if (requested.revisions && (requested.revisions.before !== before.revision ||
+      requested.revisions.after !== after.revision)) throw new StaleSelection();
+  requireValid(Array.isArray(changes) && changes.length === expected.size);
+  for (const { objectId, label, status, distanceM } of changes) {
+    const claim = expected.get(objectId);
+    requireValid(claim && expected.delete(objectId) && label === claim.label && status === claim.status);
+    const distance = claim.distanceM;
+    requireValid(distance === null ? distanceM === null : distanceM !== null && Number.isFinite(distanceM) && distanceM >= 0 &&
+      Math.abs(distance - distanceM) <= 1e-12 * Math.max(1, distance));
+  }
+  return result;
+}
+
+function exactFields(item: object, keys: string[]) {
+  requireValid(item && !Array.isArray(item) && Object.keys(item).length === keys.length &&
+    keys.every(key => Object.prototype.hasOwnProperty.call(item, key)));
+}
+
+/** A file has no server authority. Reject extras at every level and derive all verdicts here. */
+export async function readVisitFile(file: Blob): Promise<Comparison> {
+  requireValid(file.size > 0 && file.size <= 1024 * 1024);
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+  const data = JSON.parse(text) as { schema: string; visits: Visit[] };
+  exactFields(data, ['schema', 'visits']);
+  requireValid(data.schema === 'companion.visits.v1' && Array.isArray(data.visits) && data.visits.length === 2);
+  const [before, after] = data.visits;
+  const changes = compareVisits(before, after);
+  for (const visit of data.visits) {
+    exactFields(visit, ['visitId', 'revision', 'placeId', 'placeName', 'roomId', 'roomName', 'observedAt', 'frameId', 'aligned', 'objects']);
+    requireValid(!visit.observedAt.startsWith('0000') && !/\.\d{4,}Z$/.test(visit.observedAt));
+    for (const item of visit.objects) {
+      exactFields(item, ['objectId', 'label', 'confirmed', 'positionM', 'accuracyM', 'earth', 'evidenceId']);
+      if (item.earth) exactFields(item.earth, ['lat', 'lng', 'accuracyM', 'approximate']);
     }
   }
-  requireValid(!remaining.size);
-  return result;
+  return { before, after, changes };
 }
 
 export interface Identity {
