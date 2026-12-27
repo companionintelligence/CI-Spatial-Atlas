@@ -208,9 +208,10 @@
   text-shadow: none; filter: drop-shadow(0 1px 3px #000) drop-shadow(0 2px 14px #03050a);
 }
 .route-intro button { display: flex; pointer-events: auto; text-shadow: inherit; }
-/* A held tap on Play journey can open Android's text selection toolbar over the
-   controls. Keep the labels out of the selection without affecting story text. */
-.route-intro button, .pr-bar button, .time-transport button {
+/* Android can select nearby control labels on a held tap. Leave the memory
+   text and the draggable timeline alone. */
+.route-intro button, .pr-bar button, .time-transport button,
+.atlas-projection button, .atlas-globe-controls button {
   -webkit-user-select: none;
   user-select: none;
   touch-action: manipulation;
