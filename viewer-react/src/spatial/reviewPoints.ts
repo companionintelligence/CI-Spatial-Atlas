@@ -1,3 +1,4 @@
+import { visitTiming } from './reviewTime.js';
 import type { Comparison, Observation } from './review.js';
 import type { RoomObject } from '../room-replay/shared.js';
 import type { RoomPoint } from '../room-replay/spatial.js';
@@ -12,6 +13,8 @@ export function reviewPoints({ before, after, changes }: Comparison): RoomPoint[
     const { objectId, label, positionM } = observation;
     return { thingId: objectId, observationId: objectId, label, position: positionM };
   }
+  // The renderer draws an arrow only for 'moved'. Upload order never determines direction.
+  const movement = visitTiming(before, after).ordered ? 'moved' : 'separated';
   const left = new Map(before.objects.map(o => [o.objectId, point(o)]));
   const right = new Map(after.objects.map(o => [o.objectId, point(o)]));
   const points: RoomPoint[] = [];
@@ -22,7 +25,7 @@ export function reviewPoints({ before, after, changes }: Comparison): RoomPoint[
     if (status === 'only_before' && earlier) points.push({ thingId, label, earlier, status: 'earlier-only' });
     if (status === 'only_after' && later) points.push({ thingId, label, later, status: 'later-only' });
     if (earlier && later && distanceM !== null) {
-      points.push({ thingId, label, earlier, later, distanceM, status: status === 'moved' ? 'moved' : 'stable' });
+      points.push({ thingId, label, earlier, later, distanceM, status: status === 'moved' ? movement : 'stable' });
     }
   }
   return points;

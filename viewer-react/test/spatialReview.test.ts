@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openReview, readPair, readVisitFile, verifyComparison, type Comparison, type Visit } from '../src/spatial/review.js';
+import { visitTiming } from '../src/spatial/reviewTime.js';
 import { reviewPoints } from '../src/spatial/reviewPoints.js';
 
 const pair = { before: 'a'.repeat(32), after: 'b'.repeat(32) };
@@ -24,6 +25,24 @@ describe('local reviewed pair', () => {
   const schema = 'companion.visits.v1';
   const file = (input: unknown) => readVisitFile(new Blob([JSON.stringify(input)]));
   const read = (a: Visit, b: Visit) => file({ schema, visits: [a, b] });
+
+  it('uses neutral sides and no direction for either upload time, even with confirmed separation', async () => {
+    for (const mask of [0, 1, 2, 3]) {
+      const { before, after } = sample();
+      if (mask & 1) before.roomName += ' · upload times';
+      if (mask & 2) after.roomName += ' · upload times';
+      const result = await read(before, after);
+      const timing = visitTiming(before, after);
+      expect(timing.ordered).toBe(mask === 0);
+      expect(timing.earlier).toBe(mask ? 'Visit A' : 'Earlier');
+      expect(timing.later).toBe(mask ? 'Visit B' : 'Later');
+      expect(timing.note.includes('Capture order is unknown')).toBe(mask !== 0);
+      expect(result.changes[0].status).toBe('moved');
+      const [point] = reviewPoints(result);
+      expect(point.status).toBe(mask ? 'separated' : 'moved');
+      expect(point.distanceM).toBe(2);
+    }
+  });
 
   it('derives a comparison from exact identities, without inventing capture times or coordinates', async () => {
     const { before, after } = sample();

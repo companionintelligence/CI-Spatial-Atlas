@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { compareVisits, type RoomChange, type RoomReplay } from './shared.js'
 
-export type RoomPoint = Omit<RoomChange, 'status'> & { status: RoomChange['status'] | 'unverified' };
+export type RoomPoint = Omit<RoomChange, 'status'> & { status: RoomChange['status'] | 'unverified' | 'separated' };
 type Mode = 'earlier' | 'later' | 'both'
 type Side = Exclude<Mode, 'both'>
 type Pick = (id: string) => void
@@ -15,7 +15,8 @@ export function showSpatial(host: HTMLElement, pair: RoomReplay, mode: Mode, foc
 
 // No geography, wall dimensions or mesh extents are inferred. A stem is the
 // signed elevation relative to the common Y=0 plane, not an object dimension.
-export function showPoints(host: HTMLElement, changes: (RoomPoint | LandmarkRow)[], mode: Mode, focus: string, select: Pick) {
+export function showPoints(host: HTMLElement, changes: (RoomPoint | LandmarkRow)[], mode: Mode, focus: string, select: Pick,
+  labels = { earlier: 'Earlier', later: 'Later' }) {
   const rows = changes.flatMap(c => (['earlier','later'] as const).flatMap(side => {
     const point=c[side]
     return point ? [{c, side, point, position:new THREE.Vector3(...point.position)}] : []
@@ -163,7 +164,7 @@ export function showPoints(host: HTMLElement, changes: (RoomPoint | LandmarkRow)
       if(!m.group.visible||!chosen)continue
       const line=document.createElement('div')
       line.style.color=ink(colors[m.side])
-      line.textContent=(m.side==='earlier'?'Earlier':'Later')+' · '+m.label+' · Y '+m.position.y.toFixed(2)+' m'
+      line.textContent=labels[m.side]+' · '+m.label+' · Y '+m.position.y.toFixed(2)+' m'
       panel.append(line)
       count++
     }
