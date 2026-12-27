@@ -14,6 +14,7 @@ import './review.css'
 type Options = {
   Guide?: ComponentType<{ speaking: boolean }>
   Globe?: ComponentType<MapProps>
+  Spatial?: ComponentType<MapProps>
   standalone?: boolean
   kitchen?: RoomReplay
   narration?: (pair: RoomReplay) => string | undefined
@@ -39,12 +40,13 @@ function download(pair: RoomReplay) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
 
-function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Options) {
+function Inspection({ pair, Guide, Globe, Spatial, narration }: { pair: RoomReplay } & Options) {
   const changes = useMemo(() => compareVisits(pair), [pair])
   const [mode, setMode] = useState<Mode>('both')
   const [focus, setFocus] = useState(changes[0].thingId)
   const item = changes.find((c) => c.thingId === focus)!
   const [world, setWorld] = useState(false)
+  const [orbit, setOrbit] = useState(false)
   const [playing, play] = useState(false)
   const [speech, setSpeech] = useState<Speech>('silent')
   const utterance = useRef<SpeechSynthesisUtterance | null>(null)
@@ -208,7 +210,12 @@ function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Op
               {playing ? '■ Stop' : '▶ Play visits'}
             </button>
           </div>
-          {world && Globe ? <Globe {...mapProps} /> : <Plan {...mapProps} />}
+          {Spatial && <div className="rr-actions" role="group" aria-label="Room view">
+            <button aria-pressed={!world && !orbit} onClick={()=>{setWorld(false);setOrbit(false)}}>Floor plan</button>
+            <button aria-pressed={!world && orbit} onClick={()=>{setWorld(false);setOrbit(true)}}>3D view</button>
+            {located&&<button aria-pressed={world} onClick={()=>setWorld(true)}>Earth</button>}
+          </div>}
+          {world && Globe ? <Globe {...mapProps} /> : Spatial && orbit ? <Spatial {...mapProps}/> : <Plan {...mapProps} />}
           <div className="rr-line">
             <strong>
               {changes.indexOf(item) + 1} · {item.label}
@@ -250,7 +257,7 @@ function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Op
                     .map((v) => (pair[v].origin!.accuracyM == null ? 'unknown' : pair[v].origin!.accuracyM + ' m'))
                     .join(' / ')}
                 </span>
-                <button onClick={() => setWorld(!world)}>{world ? 'Room plan' : 'Explore on Earth'}</button>
+                <button onClick={() => {setWorld(!world);setOrbit(false)}}>{world ? 'Room plan' : 'Explore on Earth'}</button>
               </div>
             ) : (
               <p>No verified origin for both visits. Explore the room locally.</p>

@@ -1,0 +1,27 @@
+import type { Comparison, Observation } from './review.js';
+import type { RoomChange, RoomObject } from '../room-replay/shared.js';
+
+// A review has a local +Y up frame, with no guaranteed compass bearing.
+// Use only verified positions and the measurement-aware verdict from verifyComparison.
+// Neither Earth coordinates nor source references enter the WebGL renderer.
+export function reviewPoints({ before, after, changes }: Comparison): RoomChange[] {
+  if (!before.aligned || !after.aligned || !before.frameId || before.frameId !== after.frameId) return [];
+  function point(observation: Observation | undefined): RoomObject | undefined {
+    if (!observation?.confirmed || !observation.positionM) return;
+    const { objectId, label, positionM } = observation;
+    return { thingId: objectId, observationId: objectId, label, position: positionM };
+  }
+  const left = new Map(before.objects.map(o => [o.objectId, point(o)]));
+  const right = new Map(after.objects.map(o => [o.objectId, point(o)]));
+  const points: RoomChange[] = [];
+  for (const { objectId: thingId, label, distanceM, status } of changes) {
+    if (status === 'unverified') continue;
+    const earlier = left.get(thingId), later = right.get(thingId);
+    if (status === 'only_before' && earlier) points.push({ thingId, label, earlier, status: 'earlier-only' });
+    if (status === 'only_after' && later) points.push({ thingId, label, later, status: 'later-only' });
+    if (earlier && later && distanceM !== null) {
+      points.push({ thingId, label, earlier, later, distanceM, status: status === 'moved' ? 'moved' : 'stable' });
+    }
+  }
+  return points;
+}

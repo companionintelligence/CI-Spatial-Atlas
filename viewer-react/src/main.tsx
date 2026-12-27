@@ -35,7 +35,7 @@ const reactRoot = createRoot(root);
  * drawers, the scrubber) exists inside an immersive session. Only the one that opens is
  * downloaded: a headset never loads Cesium, and a desktop never loads 3D Tiles and WebXR.
  */
-const replay = new URLSearchParams(location.search).get('roomReplay') === '1';
+const replay = !window.location.hash?.startsWith('#spatial') && new URLSearchParams(window.location.search).get('roomReplay') === '1';
 async function openView(): Promise<ReactNode> {
   // A visit link never loads the entire history or starts either renderer.
   // In particular, a handoff must not steer credentials through ?memory=.

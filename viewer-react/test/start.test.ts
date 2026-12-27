@@ -8,6 +8,7 @@ const start = vi.hoisted(() => ({
 vi.mock('react-dom/client', () => ({ createRoot: () => ({ render: start.render }) }));
 vi.mock('../src/cesiumRuntime.js', () => ({ loadCesium: start.loadCesium }));
 vi.mock('../src/mapApp.js', () => ({ MapApp: function MapApp() { return null; } }));
+vi.mock('../src/room-replay/AtlasReplay.js', () => ({ AtlasReplay: function AtlasReplay() { return null; } }));
 vi.mock('../src/spatial/SpatialVisits.js', () => ({ SpatialVisits: function SpatialVisits() { return null; } }));
 vi.mock('../src/native/keptData.js', () => ({ restoreKeptData: start.restore, keepData: start.keep }));
 vi.mock('../src/renderers/rendererForDevice.js', () => ({ rendererForDevice: async () => 'cesium' }));
@@ -32,6 +33,14 @@ function shown(): string {
   while (isValidElement(view.props.children)) view = view.props.children as typeof view;
   return (view.type as { name: string }).name;
 }
+
+it('loads the room replay without opening a saved workspace or a globe', async () => {
+  window.location.search = '?roomReplay=1';
+  await import('../src/main.js');
+  await vi.waitFor(() => expect(shown()).toBe('AtlasReplay'));
+  expect(start.loadCesium).not.toHaveBeenCalled();
+  expect(start.restore).not.toHaveBeenCalled();
+});
 
 it('opens a room handoff without booting the full history viewer or globe', async () => {
   window.location.hash = '#spatial?before=' + 'a'.repeat(32) + '&after=' + 'b'.repeat(32);

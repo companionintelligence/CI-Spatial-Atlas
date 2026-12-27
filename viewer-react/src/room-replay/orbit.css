@@ -1,0 +1,4 @@
+.sr-review .orbit-views { display:flex; flex-wrap:wrap; margin:0 0 .7rem; gap: .5rem }
+.sr-review .orbit-scene { width:100%; height:clamp(300px, 46dvh, 480px); border-radius:.8rem; overflow:hidden; position:relative }
+.sr-review .orbit-message:not(:empty), .sr-review .sr-overlay { display:block; font-size:.87rem; margin:.65rem 0 }
+.sr-review .sr-overlay input { width:auto; display:inline-block; }
