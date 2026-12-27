@@ -332,7 +332,8 @@ function buildUrl(
     }
   } else {
     p.set('q', query);
-    p.set('limit', String(limit));
+    // Ask for the alternate even if a caller wants just the best match.
+    p.set('limit', String(Math.max(2, limit)));
     if (photonSpeaks(lang)) p.set('lang', lang);
     if (near) {
       p.set('lat', String(near.lat));
@@ -348,7 +349,8 @@ function buildUrl(
 const tenth = (degrees: number): number => Math.round(degrees * 10) / 10;
 
 /** Often where one of the person's own photos was taken. The search needs only the region. */
-const regionOf = (near: GeocodeOptions['near']) => near && { lat: tenth(near.lat), lon: tenth(near.lon) };
+const regionOf = (near: GeocodeOptions['near']) => near && validLatLon(near.lat, near.lon)
+  ? { lat: tenth(near.lat), lon: tenth(near.lon) } : undefined;
 
 /** Photon refuses a search in any other language. Without one, it answers with local names. */
 const photonSpeaks = (lang?: string): lang is string => lang === 'en' || lang === 'de' || lang === 'fr';
@@ -473,7 +475,8 @@ function parsePhoton(body: unknown, index: number): GeoPlace | undefined {
     bounds: Array.isArray(p.extent) && p.extent.length === 4
       ? boundsOf(p.extent[0], p.extent[3], p.extent[2], p.extent[1])
       : undefined,
-    kind: p.osm_value ?? p.type,
+    // A city and its surrounding state may both be OSM administrative boundaries.
+    kind: p.osm_value === 'administrative' ? p.type ?? p.osm_value : p.osm_value ?? p.type,
     source: 'photon',
   };
 }
@@ -565,15 +568,23 @@ function parse(provider: GeocoderProvider, payload: unknown, limit: number): Geo
   const parseRow =
     provider === 'nominatim' ? parseNominatim : provider === 'pelias' ? parsePelias : parsePhoton;
 
-  const out: GeoPlace[] = [];
+  const byLabel = new Map<string, GeoPlace>();
   for (const [i, row] of rows.entries()) {
+    if (!row || typeof row !== 'object') continue;
     const place = parseRow(row, i);
-    // A city and the region named after it read the same ("Lisbon, Portugal"), and the city comes
-    // first. A second row that nobody can tell from it only takes another place's room.
-    if (place && !out.some(({ label }) => label === place.label)) out.push(place);
-    if (out.length >= limit) break;
+    if (!place) continue;
+    const first = byLabel.get(place.label);
+    // Photon sometimes ranks the region ahead of the identically named city.
+    // Replace in place so different labels keep the provider's ranking.
+    if (!first) {
+      if (byLabel.size < limit) byLabel.set(place.label, place);
+    } else if (provider === 'photon' && /^(state|region|county|administrative)$/.test(first.kind ?? '')
+        && /^(city|town)$/.test(place.kind ?? '')) {
+      byLabel.set(place.label, place);
+    }
+    if (byLabel.size >= limit && provider !== 'photon') break;
   }
-  return out;
+  return [...byLabel.values()];
 }
 
 // ---------------------------------------------------------------------------
@@ -668,10 +679,12 @@ export async function findPlaces(query: string, opts: GeocodeOptions = {}): Prom
     // No credentials: this is a third party being asked where a place is, and
     // it has no business receiving this app's cookies.
     credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'origin',
   });
   if (!res.ok) throw new Error(`The place search answered ${res.status}`);
   const places = parse(cfg.provider, await res.json(), limit);
-  remember(key, places);
+  if (places.length) remember(key, places);
   return places.slice();
 }
 
@@ -728,6 +741,8 @@ export async function reverseGeocode(
     signal: opts.signal,
     headers: { accept: 'application/json' },
     credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'origin',
   });
   if (!res.ok) throw new Error(`The address lookup answered ${res.status}`);
   const body = await res.json();

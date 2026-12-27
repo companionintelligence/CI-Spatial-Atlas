@@ -43,6 +43,9 @@ ARG VITE_CESIUM_ION_TOKEN=""
 # Optional trusted origin for private room comparisons. No token or path.
 ARG VITE_ROOM_MEMORY_ORIGIN=""
 ARG VITE_MEMORY_URL=""
+ARG VITE_GEOCODER_URL=""
+ARG VITE_GEOCODER_PROVIDER=""
+ARG VITE_GEOCODER_EMAIL=""
 # Self-hosted quantized-mesh terrain: the only terrain route that needs no
 # account, and the reason renderers/terrain.ts exists. These have to be ARGs,
 # not runtime ENVs — Vite inlines VITE_* at build time, so an env var on the
@@ -59,6 +62,9 @@ ARG VITE_TERRAIN_CREDIT=""
 ARG VITE_ATLAS_API=""
 ENV VITE_CESIUM_ION_TOKEN=$VITE_CESIUM_ION_TOKEN \
     VITE_MEMORY_URL=$VITE_MEMORY_URL \
+    VITE_GEOCODER_URL=$VITE_GEOCODER_URL \
+    VITE_GEOCODER_PROVIDER=$VITE_GEOCODER_PROVIDER \
+    VITE_GEOCODER_EMAIL=$VITE_GEOCODER_EMAIL \
     VITE_TERRAIN_URL=$VITE_TERRAIN_URL \
     VITE_TERRAIN_CREDIT=$VITE_TERRAIN_CREDIT \
     VITE_ATLAS_API=$VITE_ATLAS_API

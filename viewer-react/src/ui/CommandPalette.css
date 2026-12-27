@@ -4,6 +4,17 @@
   color: var(--muted-foreground);
   font: 500 12px/1.45 var(--font-sans);
 }
+.atlas-cmdk .cmdk-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  color: var(--foreground);
+  font: 500 13px/1.4 var(--font-sans);
+  cursor: pointer;
+}
+.atlas-cmdk .cmdk-area input { flex: none; width: 16px; height: 16px; margin: 0; }
 @media (pointer: coarse), (hover: none) {
   .atlas-app .atlas-cmdk .browse-switch button { min-height: 44px; }
 }

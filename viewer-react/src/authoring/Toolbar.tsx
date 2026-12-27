@@ -465,7 +465,9 @@ export function AuthoringToolbar({
               onUse={onUseAddress}
             />
           )}
-          {mode === 'marker' && onSearchAddress && <PlaceSearchNotice className="draw-note" />}
+          {mode === 'marker' && (onSearchAddress || onFindAddress) && (
+            <PlaceSearchNotice className="draw-note" pin={Boolean(onFindAddress)} />
+          )}
           {/* A note is nothing but its text — placing one with none refuses
               ("A note needs some text."), which used to be the FIRST thing a
               person discovered, after already clicking the globe once on the

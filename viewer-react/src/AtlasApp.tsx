@@ -2700,8 +2700,7 @@ export function AtlasApp() {
           flyToGeoPlace(gp);
           closePalette();
         }}
-        // Bias short queries toward what is on screen — "springfield" meaning
-        // the one nearby rather than the one in Illinois.
+        // The palette offers this area as an opt-in for nearby results.
         near={focused?.lat != null && focused?.lon != null
           ? { lat: focused.lat, lon: focused.lon }
           : undefined}

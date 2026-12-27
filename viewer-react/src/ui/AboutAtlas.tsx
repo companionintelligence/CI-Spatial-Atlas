@@ -47,7 +47,7 @@ function Credits() {
       </ul>
       <h3>Search, weather and articles</h3>
       <ul>
-        <li>Places and addresses: <Site href="https://photon.komoot.io/">Photon</Site> by komoot, using data © {OSM} contributors, under the Open Database License.</li>
+        <li>Default place and address service: <Site href="https://photon.komoot.io/">Photon</Site> by komoot, using data © {OSM} contributors, under the Open Database License.</li>
         <li>Past weather: adapted from <Site href="https://meteostat.net/docs/license">Meteostat</Site> and its data providers, {CC_BY}.</li>
         <li>Articles: <Site href="https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content">Wikipedia</Site> contributors, <Site href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</Site>.</li>
       </ul>

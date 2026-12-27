@@ -329,9 +329,7 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
    */
   onSelectPlace?: (place: GeoPlace) => void;
   /**
-   * Where the camera is looking, to bias short queries. Cheap, and it is the
-   * difference between "springfield" meaning the one nearby and the one in
-   * Illinois.
+   * The focused memory's area. Only shared if the person checks the box.
    *
    * Read once per open and then held (see `holdNear`); a caller is free to let
    * this move with the camera, and it moves constantly during playback.
@@ -351,18 +349,18 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
   /** Has this geocoder ever returned a row? See `placeStateFor`. */
   const answeredRef = useRef(false);
   /** The geocoder bias, frozen for the life of one open palette. See `holdNear`. */
-  const heldNearRef = useRef<HeldNear>(null);
+  const [heldNear, setHeldNear] = useState<HeldNear>(() => holdNear(null, open, near));
+  const [shareArea, setShareArea] = useState(false);
+  const bias = shareArea ? heldNear?.near : undefined;
 
   // Reset + focus on open (before paint, so no stale-results flash); restore
   // focus to the trigger on close. Places are reset too — they belong to a
   // query, and last session's "Berlin" under an empty box is a ghost.
   useLayoutEffect(() => {
-    // Take (or release) the bias here, and *only* here. `near` is deliberately
-    // not a dependency: not re-running when it changes is precisely what
-    // freezes it, and this effect runs before the passive effect below in the
-    // same commit, so the searcher is always built from the reading taken at
-    // the moment the palette opened.
-    heldNearRef.current = holdNear(heldNearRef.current, open, near);
+    // Playback can change the focused memory every second. Keep the opening
+    // position fixed, and never carry permission into the next search session.
+    setHeldNear((held) => holdNear(held, open, near));
+    setShareArea(false);
     if (open) {
       restoreRef.current = document.activeElement as HTMLElement | null;
       setScope('both');
@@ -387,26 +385,13 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
   const placesEnabled = Boolean(onSelectPlace);
   const lookup = placesEnabled ? placeLookup(scope, query, asked) : 'no';
 
-  // One searcher for the life of the open palette. `createPlaceSearch` *is* the
-  // debounce, the request-floor pacing and the abort-on-supersede, and all of
-  // that state lives in the instance: a new one per keystroke would race the
-  // old one instead of superseding it, and would fire a request per letter at
-  // an endpoint whose usage policy is somebody's goodwill.
-  //
-  // The deps are the two booleans and nothing else, which is the same argument
-  // one step further. `onSelectPlace` is a prop a parent may rebuild every
-  // render; `near` follows the focused memory and therefore changes about once
-  // a second while the story plays. Either as a dependency tears the searcher
-  // down mid-flight — cancelling the search the user is waiting for, restarting
-  // a debounce that (at Nominatim's 1.1 s floor) then never gets to fire, and
-  // leaving "Searching places…" on screen forever. The bias is read from the
-  // ref the layout effect froze instead.
-  //
+  // Only changing consent should restart a search while the palette is open.
+  // Using live coordinates or a changing callback here would keep resetting
+  // the debounce during playback, starving the search.
   // Declared *above* the query effect: effects run in source order within a
   // commit, so the searcher exists before the first query effect looks for it.
   useEffect(() => {
     if (!open || !placesEnabled) return;
-    const bias = heldNearRef.current?.near;
     const searcher = createPlaceSearch(bias ? { near: bias } : {});
     searchRef.current = searcher;
     return () => {
@@ -415,7 +400,7 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
       searcher.cancel();
       searchRef.current = null;
     };
-  }, [open, placesEnabled]);
+  }, [open, placesEnabled, bias]);
 
   useEffect(() => {
     const searcher = searchRef.current;
@@ -456,12 +441,7 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
       setPlaces(next.places);
       setPlaceState(next.state);
     });
-    // Only what a search actually depends on. `near` used to be listed here to
-    // re-issue the search the effect above had just cancelled by rebuilding the
-    // searcher; now that the bias is frozen for the open palette there is
-    // nothing to re-issue, and keeping it would restart the debounce on every
-    // step of the playback fly-through.
-  }, [open, query, placesEnabled, scope, lookup]);
+  }, [open, query, placesEnabled, scope, lookup, bias]);
 
   const items = useMemo<PaletteItem[]>(
     () => {
@@ -509,7 +489,7 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
       controls[(offset + controls.length) % controls.length]?.focus();
       return;
     }
-    if ((e.target as HTMLElement).closest('button,a') && e.key !== 'Escape') return;
+    if ((e.target as HTMLElement).closest('button,a,input[type=checkbox]') && e.key !== 'Escape') return;
     const action = paletteKey(e.key, active, items);
     if (action.type === 'ignore') return;
     e.preventDefault();
@@ -558,11 +538,23 @@ export function CommandPalette({ open, memories, ownPlaces = NONE, onClose, onSe
         {placesEnabled && <div className="browse-switch" role="group" aria-label="Search in">
           {(['both', 'memory', 'place'] as const).map((filter, index) =>
             <button type="button" key={filter} aria-pressed={scope === filter}
-              onClick={() => { setScope(filter); setActive(0); inputRef.current?.focus(); }}>
+              onClick={() => {
+                if (filter === 'memory') setShareArea(false);
+                setScope(filter);
+                setActive(0);
+                inputRef.current?.focus();
+              }}>
               {['All', 'Memories', 'Places'][index]}
             </button>)}
         </div>}
         {notice && <PlaceSearchNotice id={NOTICE_ID} className="cmdk-notice" />}
+        {notice && heldNear?.near && (
+          <label className="cmdk-area">
+            <input type="checkbox" checked={shareArea} aria-describedby={NOTICE_ID}
+              onChange={(event) => setShareArea(event.target.checked)} />
+            Share the focused memory’s area (rounded to 0.1°) until search closes
+          </label>
+        )}
         <ul className="cmdk-list" id={LIST_ID} role="listbox" aria-label="Results">
           {groups.map((g) => (
             // role="group" rather than a bare header row: a listbox owns options

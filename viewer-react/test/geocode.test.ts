@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeoPlace } from '../src/memory/geocode.js';
 
@@ -165,6 +166,30 @@ describe('Photon (the default)', () => {
     ]);
   });
 
+  it.each(['state', 'region', 'county'])('prefers a city even when its %s fills the list first', async (type) => {
+    const row = (type: string, lon: number) => ({
+      geometry: { coordinates: [lon, 38.7] },
+      properties: { name: 'Lisbon', country: 'Portugal', type, osm_value: 'administrative' },
+    });
+    const { calls } = stubGeocoder({ features: [row(type, -9.14), row('city', -9.13)] });
+    const { geocode } = await load();
+    const places = await geocode('Lisbon', { limit: 1 });
+    expect(new URL(calls[0]!).searchParams.get('limit')).toBe('2');
+    expect(places).toMatchObject([{ label: 'Lisbon, Portugal', kind: 'city', lon: -9.13 }]);
+  });
+
+  it('keeps the original order of different labels, including a same-named place abroad', async () => {
+    const row = (type: string, country: string, lon: number) => ({
+      geometry: { coordinates: [lon, 38.7] },
+      properties: { name: 'Lisbon', country, type },
+    });
+    stubGeocoder({ features: [
+      row('state', 'Portugal', -9.14), row('town', 'USA', -91.4), row('city', 'Portugal', -9.13),
+    ] });
+    const { geocode } = await load();
+    expect((await geocode('Lisbon')).map((place) => place.lon)).toEqual([-9.13, -91.4]);
+  });
+
   it('biases towards the camera when told where it is looking', async () => {
     const { calls } = stubGeocoder(photonBerlin);
     const { geocode } = await load();
@@ -206,6 +231,7 @@ describe('Photon (the default)', () => {
   it('drops rows whose coordinates are missing or out of range', async () => {
     stubGeocoder({
       features: [
+        null,
         { geometry: { coordinates: [200, 95] }, properties: { name: 'Nowhere' } },
         { geometry: {}, properties: { name: 'Also nowhere' } },
         photonBerlin.features[0],
@@ -368,6 +394,35 @@ describe('failure is silence, not an exception', () => {
     stubGeocoder({ error: 'unauthorized' });
     const { geocode } = await load();
     await expect(geocode('berlin')).resolves.toEqual([]);
+    stubGeocoder(photonBerlin);
+    await expect(geocode('berlin')).resolves.toHaveLength(1);
+  });
+});
+
+describe('self-hosted place lookup', () => {
+  it('takes all three public build settings from Compose through Docker into Vite', () => {
+    const compose = readFileSync(new URL('../../docker-compose.yml', import.meta.url), 'utf8');
+    const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+    for (const key of ['VITE_GEOCODER_URL', 'VITE_GEOCODER_PROVIDER', 'VITE_GEOCODER_EMAIL']) {
+      expect(compose).toContain(key + ': ${' + key + ':-}');
+      expect(dockerfile).toContain('ARG ' + key + '=""');
+      expect(dockerfile).toContain(key + '=$' + key);
+    }
+  });
+
+  it('uses the configured proxy for search and pin addresses without sending credentials or following redirects', async () => {
+    vi.stubGlobal('location', { href: 'https://atlas.example.test/story' });
+    const { calls } = stubGeocoder(photonBerlin);
+    const { geocode, geocoderConfig, reverseGeocode } = await load();
+    const config = geocoderConfig({ VITE_GEOCODER_URL: '/places/api', VITE_GEOCODER_PROVIDER: 'photon' });
+    await geocode('Berlin', config);
+    await reverseGeocode(52.51, 13.4, config);
+    expect(calls.map((value) => value.split('?')[0])).toEqual([
+      'https://atlas.example.test/places/api', 'https://atlas.example.test/places/reverse',
+    ]);
+    for (const call of vi.mocked(fetch).mock.calls) {
+      expect(call[1]).toMatchObject({ credentials: 'omit', redirect: 'error', referrerPolicy: 'origin' });
+    }
   });
 });
 
