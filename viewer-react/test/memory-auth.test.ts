@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearMemoryTokenForUrl, isMemoryAuthError, signInToMemory, storedMemoryToken, storeMemoryToken } from '../src/memory/auth.js';
+import { clearMemoryTokenForUrl, isMemoryAuthError, signInToMemory, signedMemoryToken, storedMemoryToken,
+  storeMemoryCredentials, storeMemoryToken } from '../src/memory/auth.js';
 
 function storage() {
   const values = new Map<string, string>();
@@ -19,6 +20,16 @@ beforeEach(() => {
 });
 
 describe('viewer Memory authentication', () => {
+  it('withholds link credentials and legacy sessions from spatial review', () => {
+    storeMemoryCredentials('/memory', { accessToken: 'from-link', apiKey: 'app-key' });
+    expect(signedMemoryToken('/memory')).toBeUndefined();
+    storeMemoryToken('/memory', 'fresh-personal-token');
+    expect(signedMemoryToken('/memory')).toBe('fresh-personal-token');
+    expect(signedMemoryToken('/other')).toBeUndefined();
+    clearMemoryTokenForUrl('/memory');
+    expect(signedMemoryToken('/memory')).toBeUndefined();
+  });
+
   it('forgets a saved-address token without clearing another server’s sign-in', () => {
     storeMemoryToken('https://active.example/api', 'active-token');
     expect(clearMemoryTokenForUrl('https://saved.example/api')).toBe(false);

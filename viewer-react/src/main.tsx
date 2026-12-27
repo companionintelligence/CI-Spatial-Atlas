@@ -38,9 +38,9 @@ const reactRoot = createRoot(root);
 async function openView(): Promise<ReactNode> {
   // A visit link never loads the entire history or starts either renderer.
   // In particular, a handoff must not steer credentials through ?memory=.
-  if (location.hash.startsWith('#spatial')) {
+  if (window.location.hash?.startsWith('#spatial')) {
     const { SpatialVisits } = await import('./spatial/SpatialVisits.js');
-    return <SpatialVisits hash={location.hash} />;
+    return <SpatialVisits hash={window.location.hash} />;
   }
   // Before rendererForDevice(), which asks navigator.xr whether an immersive session is possible.
   await maybeInstallXREmulator();
