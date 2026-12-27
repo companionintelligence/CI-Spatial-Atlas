@@ -215,6 +215,7 @@ export function InteropPanel({
 
       <section className="io-section">
         <h3>Bring data in</h3>
+        <a className="atlas-btn" href="?roomReplay=1" target="_blank" rel="noopener noreferrer">Explore two room visits from Memory ↗</a>
         <p className="io-hint">
           KML, KMZ, GPX, GeoJSON or an Atlas story.{kept && ' Files stay on this device until you remove them.'}
         </p>

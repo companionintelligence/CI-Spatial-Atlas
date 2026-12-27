@@ -35,12 +35,17 @@ const reactRoot = createRoot(root);
  * drawers, the scrubber) exists inside an immersive session. Only the one that opens is
  * downloaded: a headset never loads Cesium, and a desktop never loads 3D Tiles and WebXR.
  */
+const replay = new URLSearchParams(location.search).get('roomReplay') === '1';
 async function openView(): Promise<ReactNode> {
   // A visit link never loads the entire history or starts either renderer.
   // In particular, a handoff must not steer credentials through ?memory=.
   if (window.location.hash?.startsWith('#spatial')) {
     const { SpatialVisits } = await import('./spatial/SpatialVisits.js');
     return <SpatialVisits hash={window.location.hash} />;
+  }
+  if (replay) {
+    const { AtlasReplay } = await import('./room-replay/AtlasReplay.js');
+    return <AtlasReplay />;
   }
   // Before rendererForDevice(), which asks navigator.xr whether an immersive session is possible.
   await maybeInstallXREmulator();
@@ -66,7 +71,7 @@ async function restoreWork(): Promise<void> {
 // Ready before the first render too, so the viewer starts on a saved native connection instead of
 // the bundled demo. The connection comes first: drawings kept for a Memory go back only while this
 // device is connected to it.
-const restored = Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]).then(restoreWork);
+const restored = replay ? Promise.resolve() : Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]).then(restoreWork);
 
 Promise.all([openView(), restored])
   .then(([view]) => {
