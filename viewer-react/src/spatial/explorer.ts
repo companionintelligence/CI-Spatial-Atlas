@@ -1,4 +1,4 @@
-import { AccessError, NotAvailable, StaleSelection, openReview, type Comparison, type Identity, type Observation, type Pair, type Visit } from './review.js';
+import { AccessError, NotAvailable, StaleSelection, openReview, type Comparison, type Identity, type Observation, type Pair, type Visit, type VisitHeading } from './review.js';
 import { byteLimit, readPublicLayer, type PublicLayer } from './publicLayer.js';
 import './explorer.css';
 
@@ -25,7 +25,7 @@ function button(name: string, handler: () => void) {
   return b;
 }
 
-const date = (v: Visit) => v.observedAt.replace('T', ' ').replace(/(?:\.\d+)?Z$/, ' UTC');
+const date = (v: VisitHeading) => v.observedAt.replace('T', ' ').replace(/(?:\.\d+)?Z$/, ' UTC');
 const changeText = {
   moved: 'Moved',
   within_error: 'Within measurement error',
@@ -36,11 +36,11 @@ const changeText = {
 const metres = (m: number) => m.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' m';
 const uncertainty = (m: number | null) => m === null ? 'accuracy unknown' : '±' + metres(m);
 
-function roomLabel(v: Visit) {
+function roomLabel(v: VisitHeading) {
   return v.placeName === v.roomName ? v.roomName : v.placeName + ' / ' + v.roomName;
 }
 
-function visitLabel(v: Visit) {
+function visitLabel(v: VisitHeading) {
   return roomLabel(v) + ' · ' + date(v) + ' · rev ' + v.revision;
 }
 
@@ -63,8 +63,8 @@ function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>,
     if (left && right) compare({ before: left.visitId, after: right.visitId,
       revisions: { before: left.revision, after: right.revision } });
   });
-  const visits = new Map<string, Visit>();
-  const options = (select: HTMLSelectElement, choices: Visit[]) => {
+  const visits = new Map<string, VisitHeading>();
+  const options = (select: HTMLSelectElement, choices: VisitHeading[]) => {
     const previous = select.value;
     select.replaceChildren(...choices.map(v => new Option(visitLabel(v), v.visitId)));
     if (choices.some(v => v.visitId === previous)) select.value = previous;
@@ -87,10 +87,7 @@ function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>,
     try {
       const page = await read.list(cursor);
       if (!active()) return;
-      for (const visit of page.visits) {
-        // The picker only needs headings. Always re-read both visits when opening a comparison.
-        visits.set(visit.visitId, { ...visit, objects: [] });
-      }
+      for (const visit of page.visits) visits.set(visit.visitId, visit);
       options(after, [...visits.values()]);
       cursor = page.nextCursor ?? undefined;
       more.hidden = !cursor;
