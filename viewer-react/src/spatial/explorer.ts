@@ -1,5 +1,6 @@
 import { AccessError, NotAvailable, StaleSelection, openReview, readVisitFile, type Comparison, type Identity, type Observation, type Pair, type Visit, type VisitHeading } from './review.js';
-import { byteLimit, readPublicLayer, type PublicLayer } from './publicLayer.js';
+import { usesUploadTime, visitTiming } from './reviewTime.js';
+import { byteLimit, layerPause, layerPeriod, readPublicLayer, type PublicLayer } from './publicLayer.js';
 import { orbitView } from '../room-replay/orbit.js';
 import { reviewPoints } from './reviewPoints.js';
 import './explorer.css';
@@ -27,7 +28,7 @@ function button(name: string, handler: () => void) {
   return b;
 }
 
-const date = (v: VisitHeading) => (v.roomName.endsWith(' · upload times') ? 'Uploaded ' : '') +
+const date = (v: VisitHeading) => (usesUploadTime(v) ? 'Uploaded ' : 'Captured ') +
   v.observedAt.replace('T', ' ').replace(/(?:\.000)?Z$/, ' UTC');
 const changeText = {
   moved: 'Moved',
@@ -51,8 +52,8 @@ function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>,
   fail: (e: unknown) => void, active: () => boolean) {
   const before = element('select');
   const after = element('select');
-  const first = element('label', 'Earlier visit');
-  const last = element('label', 'Later visit');
+  const first = element('label', 'Visit A');
+  const last = element('label', 'Visit B');
   first.append(before);
   last.append(after);
   const windows = element('div');
@@ -73,17 +74,24 @@ function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>,
     if (choices.some(v => v.visitId === previous)) select.value = previous;
     select.disabled = !choices.length;
   };
+  const describePair = () => {
+    const a = visits.get(before.value);
+    const b = visits.get(after.value);
+    summary.textContent = !visits.size ? 'No reviewed visits found. Publish a room from Scan first.'
+      : a && b ? visitTiming(a, b).note || 'Choose two visits in the same room.'
+      : 'No matching record precedes this timestamp. Choose a different Visit B or load more visits.';
+  };
   const earlier = () => {
     const later = visits.get(after.value);
     options(before, later ? [...visits.values()].filter(v => v.placeId === later.placeId && v.roomId === later.roomId &&
       Date.parse(v.observedAt) < Date.parse(later.observedAt)) : []);
     submit.disabled = !before.value;
-    summary.textContent = !visits.size ? 'No reviewed visits found. Publish a room from Scan first.'
-      : before.value ? 'Choose two visits in the same room.' : 'No earlier visit in this room yet. Choose another room or load older visits.';
+    describePair();
   };
+  before.onchange = describePair;
   after.onchange = earlier;
   let cursor: string | undefined;
-  const more = button('Load older visits', () => void load());
+  const more = button('Load more visits', () => void load());
   async function load() {
     more.disabled = submit.disabled = before.disabled = after.disabled = true;
     summary.textContent = 'Finding visits…';
@@ -167,12 +175,16 @@ function layerPicker(active: () => boolean, refresh: () => void) {
   form.append(fileLabel, creditLabel);
   let layer: PublicLayer | undefined;
   let enabled = false;
+  const showStatus = (paused: boolean) => {
+    const state = !enabled ? 'Off' : paused ? 'Paused' : 'On';
+    summary.textContent = layer ? 'Public map layer · ' + state : 'Add public map layer';
+  };
   const update = () => {
     form.hidden = !!layer;
     remove.hidden = !layer;
     toggle.textContent = enabled ? 'Hide public layer' : 'Show public layer';
-    summary.textContent = layer ? 'Public map layer · ' + (enabled ? 'On' : 'Off') : 'Add public map layer';
-    status.textContent = layer ? 'Public · ' + layer.featureCount + (layer.featureCount === 1 ? ' feature · ' : ' features · ') + layer.attribution : '';
+    status.textContent = layer ? 'Public · ' + layer.featureCount + (layer.featureCount === 1 ? ' feature · ' : ' features · ') +
+      layer.attribution + ' · ' + layerPeriod(layer) : '';
     refresh();
   };
   const toggle = button('Show public layer', () => void load());
@@ -197,7 +209,7 @@ function layerPicker(active: () => boolean, refresh: () => void) {
         layer = readPublicLayer(text, credit.value);
         credit.value = file.value = '';
       } catch {
-        if (active()) status.textContent = 'Check the attribution and GeoJSON. Use WGS84 points, lines or polygons within the limits.';
+        if (active()) status.textContent = 'Check the attribution, WGS84 geometry and dates. Put validFrom and validTo only on the collection, in date order.';
         return;
       } finally {
         toggle.disabled = credit.disabled = file.disabled = false;
@@ -208,14 +220,19 @@ function layerPicker(active: () => boolean, refresh: () => void) {
   }
   controls.append(summary, element('p', 'View a public dataset beside your selected private observation. The file stays in this review. No external tiles are requested.'),
     element('small', 'GeoJSON FeatureCollection · 2 MB · 1,000 shapes · 10,000 vertices. Polygons show outlines only.'),
+    element('small', 'Optional validFrom and validTo apply to the whole collection. Use UTC dates or timestamps ending in Z. Both limits are inclusive.'),
     form, status, toggle, remove);
-  return { controls, visible: () => enabled ? layer : undefined };
+  return { controls, showStatus, visible: () => enabled ? layer : undefined };
 }
 
 type DisplayOptions = Pick<ExplorerOptions, 'showMap' | 'mapNote'> & Partial<Pick<ExplorerOptions, 'peer' | 'mapLabel'>>;
 
 function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, reset: () => void, signal: AbortSignal, active: () => boolean) {
   const { before, after, changes } = result;
+  const timing = visitTiming(before, after);
+  const captions = timing.ordered ? changeText : {
+    ...changeText, moved: 'Positions differ', only_before: 'Recorded in Visit A only', only_after: 'Recorded in Visit B only',
+  };
   const switcher = element('div');
   switcher.className = 'sr-pickers';
   const detail = element('section');
@@ -234,7 +251,8 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
   const title = element('h3');
   const context = layerPicker(active, () => render());
   const hasPosition = [before, after].some(v => v.objects.some(o => o.earth && !o.earth.approximate && o.earth.accuracyM !== null));
-  host.replaceChildren(...(opts.peer ? [] : [actions]), title, switcher, detail, ...(hasPosition ? [context.controls] : []));
+  host.replaceChildren(...(opts.peer ? [] : [actions]), title, switcher,
+    ...(timing.note ? [element('p', timing.note)] : []), detail, ...(hasPosition ? [context.controls] : []));
   if (opts.peer) host.append(actions);
   let current = after;
   let selected = changes.find(c => c.status === 'moved')?.objectId ?? '';
@@ -260,7 +278,7 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
   };
   const orbit = orbitView(plan, (engine, host) => {
     if (!active()) throw new Error('Review expired');
-    return engine.showPoints(host, points, mode(), selected, choose);
+    return engine.showPoints(host, points, mode(), selected, choose, timing);
   });
   if (points.length) {
     const layers = element('label');
@@ -268,7 +286,7 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
     layers.append(overlay, ' Overlay both visits');
     overlay.onchange = () => orbit.update(mode(), selected);
     view.append(orbit.controls, plan, orbit.host, layers, orbit.message,
-      element('small', '3D shows confirmed positions in a shared room frame. Missing accuracy means movement is unverified.'));
+      element('small', '3D shows confirmed positions in a shared room frame. Missing accuracy leaves the comparison unverified.'));
   } else view.append(plan);
   signal.addEventListener('abort', () => {
     map?.abort();
@@ -279,14 +297,15 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
     b.append(element('small', date(visit)));
     return b;
   };
-  const earlier = visitButton('Earlier', before);
-  const later = visitButton('Later', after);
+  const earlier = visitButton(timing.earlier, before);
+  const later = visitButton(timing.later, after);
   switcher.append(earlier, later);
   const render = () => {
     map?.abort();
     if (!active()) return;
     const layer = context.visible();
     const v = current;
+    const pause = layer && layerPause(layer, timing.ordered ? Date.parse(v.observedAt) : null);
     title.textContent = roomLabel(v);
     earlier.setAttribute('aria-pressed', String(v === before));
     later.setAttribute('aria-pressed', String(v === after));
@@ -321,18 +340,18 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
               if (!currentMap.signal.aborted) frame.textContent = 'Map unavailable. The room plan is still available.';
             });
           };
-          if (layer) {
+          if (layer && !pause) {
             openLocal = show;
             legend.append(element('strong', 'Private marker · ' + picked.label + ' · ' + uncertainty(p.accuracyM)),
-              element('small', 'Public points and outlines in gold · ' + layer.attribution));
-          } else if (opts.mapLabel) {
+              element('small', 'Public points and outlines in gold · ' + layer.attribution + ' · ' + layerPeriod(layer)));
+          } else if (!layer && opts.mapLabel) {
             const open = button(opts.mapLabel, () => {
               open.hidden = true;
               show();
               frame.scrollIntoView({ block: 'nearest' });
             });
             info.append(open, element('small', opts.mapNote));
-          } else info.append(element('small', opts.mapNote));
+          } else if (!layer) info.append(element('small', opts.mapNote));
         }
       } else info.append(element('p', 'No Earth position.'));
       const evidence = element('details');
@@ -350,10 +369,14 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
       const name = n >= 0 ? (n + 1) + '. ' + v.objects[n].label : c.label;
       const row = button(name, () => choose(id));
       row.setAttribute('aria-pressed', String(id === selected));
-      row.append(element('small', changeText[c.status] + (c.distanceM === null ? '' : ' · ' + metres(c.distanceM))));
+      row.append(element('small', captions[c.status] + (c.distanceM === null ? '' : ' · ' + metres(c.distanceM))));
       list.append(row);
     }
-    if (layer && !openLocal) legend.textContent = 'Public layer paused. Select an observation with a precise Earth position and known accuracy.';
+    context.showStatus(!openLocal);
+    if (layer && !openLocal) {
+      legend.setAttribute('role', 'status');
+      legend.textContent = 'Public layer paused. ' + (pause || 'Select an observation with a precise Earth position and known accuracy.');
+    }
     mapSlot.replaceChildren(...(layer ? [legend] : []), frame);
     openLocal?.();
   };

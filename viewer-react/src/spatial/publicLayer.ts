@@ -1,7 +1,12 @@
 /** Local public data is independent from a visit and can never supply a location for it. */
 type LonLat = [number, number];
 export type PublicShape = { type: 'Point'; coordinates: LonLat } | { type: 'LineString'; coordinates: LonLat[] };
-export type PublicLayer = { attribution: string; shapes: PublicShape[]; featureCount: number };
+export type PublicLayer = {
+  attribution: string;
+  shapes: PublicShape[];
+  featureCount: number;
+  validity?: { from?: number; to?: number };
+};
 
 export const byteLimit = 2_000_000;
 const shapeLimit = 1000;
@@ -16,12 +21,48 @@ function record(input: unknown): Record<string, unknown> {
   return input as Record<string, unknown>;
 }
 
+// A date denotes a whole UTC day. Instants must be UTC and exactly representable in milliseconds.
+function boundary(value: unknown, end: boolean): number {
+  check(typeof value === 'string' && !value.startsWith('0000') &&
+    /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/.test(value));
+  const instant = value.length === 10 ? value + (end ? 'T23:59:59.999Z' : 'T00:00:00Z') : value;
+  const ms = Date.parse(instant);
+  check(Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === instant.slice(0, 19));
+  return ms;
+}
+
+function rejectNestedBounds(input: unknown) {
+  if (input && typeof input === 'object') check(!('validFrom' in input || 'validTo' in input));
+}
+
+export function layerPause(layer: PublicLayer, captureMs: number | null): string {
+  if (!layer.validity) return '';
+  if (captureMs === null || !Number.isFinite(captureMs)) return 'Dated layers need capture times for both visits.';
+  const { from, to } = layer.validity;
+  if ((from !== undefined && captureMs < from) || (to !== undefined && captureMs > to)) {
+    return 'This visit falls outside the public layer’s date range.';
+  }
+  return '';
+}
+
+export function layerPeriod(layer: PublicLayer): string {
+  if (!layer.validity) return 'Undated context';
+  const { from, to } = layer.validity;
+  const format = (ms: number) => new Date(ms).toISOString().replace('T', ' ').replace('.000Z', 'Z');
+  return ['Valid', from !== undefined && 'from ' + format(from), to !== undefined && 'through ' + format(to)]
+    .filter(Boolean).join(' ');
+}
+
 /** Accept RFC 7946 coordinates only. Drop properties, links, styles, heights and all other metadata. */
 export function readPublicLayer(text: string, credit: string): PublicLayer {
   check(text.length <= byteLimit);
   const source = record(JSON.parse(text));
   check(source.type === 'FeatureCollection' && Array.isArray(source.features) &&
     source.features.length > 0 && source.features.length <= shapeLimit);
+  rejectNestedBounds(source.properties);
+  const from = 'validFrom' in source ? boundary(source.validFrom, false) : undefined;
+  const to = 'validTo' in source ? boundary(source.validTo, true) : undefined;
+  check(from === undefined || to === undefined || from <= to);
   const credits = new Set([typeof source.attribution === 'string' ? source.attribution.trim() : '', credit.trim()]);
   credits.delete('');
   check(credits.size > 0);
@@ -59,6 +100,10 @@ export function readPublicLayer(text: string, credit: string): PublicLayer {
   for (const input of source.features) {
     const feature = record(input);
     check(feature.type === 'Feature' && shapes.length < shapeLimit);
+    // Do not silently flatten a per-feature window into an undated collection.
+    rejectNestedBounds(feature);
+    rejectNestedBounds(feature.properties);
+    rejectNestedBounds(feature.geometry);
     const { type, coordinates } = record(feature.geometry);
     switch (type) {
       case 'Point': shapes.push({ type, coordinates: point(coordinates) }); break;
@@ -70,5 +115,7 @@ export function readPublicLayer(text: string, credit: string): PublicLayer {
       default: throw new Error('Unsupported geometry');
     }
   }
-  return { attribution, shapes, featureCount: source.features.length };
+  const layer: PublicLayer = { attribution, shapes, featureCount: source.features.length };
+  if (from !== undefined || to !== undefined) layer.validity = { from, to };
+  return layer;
 }

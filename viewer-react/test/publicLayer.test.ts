@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Cartesian3, Color, EntityCollection, JulianDate } from 'cesium';
 import { addPublicContext } from '../src/spatial/roomGlobe.js';
-import { readPublicLayer } from '../src/spatial/publicLayer.js';
+import { layerPause, readPublicLayer } from '../src/spatial/publicLayer.js';
 
 const collection = (...geometries: unknown[]) => JSON.stringify({
   type: 'FeatureCollection', attribution: 'City · public domain',
@@ -34,6 +34,41 @@ describe('review public layer', () => {
       shapes: [{ type: 'Point', coordinates: [7, 42] }, { type: 'LineString', coordinates: ring }],
     });
     expect(readPublicLayer(collection(point), '  Map office  ').attribution).toBe('City · public domain · Map office');
+  });
+
+  it('uses inclusive UTC dates and exact instants, including one-sided bounds', () => {
+    const read = (bounds: object) => readPublicLayer(JSON.stringify({ ...JSON.parse(collection(point)), ...bounds }), '');
+    const day = read({ validFrom: '2024-02-29', validTo: '2024-02-29' });
+    const start = Date.parse('2024-02-29T00:00:00Z');
+    const end = Date.parse('2024-02-29T23:59:59.999Z');
+    expect(layerPause(day, start - 1)).toContain('outside');
+    expect(layerPause(day, start)).toBe('');
+    expect(layerPause(day, end)).toBe('');
+    expect(layerPause(day, end + 1)).toContain('outside');
+    expect(layerPause(day, null)).toContain('capture times');
+    expect(layerPause(day, NaN)).toContain('capture times');
+    expect(layerPause(read({}), null)).toBe('');
+    const instant = read({ validFrom: '2024-02-29T00:00:00.1Z', validTo: '2024-02-29T00:00:00.100Z' });
+    expect(layerPause(instant, start + 100)).toBe('');
+    expect(layerPause(instant, start + 101)).toContain('outside');
+    expect(layerPause(read({ validFrom: '2024-02-29T00:00:00Z' }), end + 1)).toBe('');
+    expect(layerPause(read({ validTo: '2024-02-29' }), start - 1)).toBe('');
+  });
+
+  it('rejects malformed UTC bounds, inverted windows and ambiguous feature dates', () => {
+    const raw = JSON.parse(collection(point));
+    const reject = (patch: object) => expect(() => readPublicLayer(JSON.stringify({ ...raw, ...patch }), '')).toThrow();
+    for (const invalid of [null, 0, {}, '', '0000-01-01', '2023-02-29', '2024-02-30T12:00:00Z',
+      '2024-02-29T12:00:00', '2024-02-29T12:00:00+00:00', '2024-02-29T24:00:00Z', '2024-02-29T00:00:00.0001Z']) {
+      reject({ validFrom: invalid });
+      reject({ validTo: invalid });
+    }
+    reject({ validFrom: '2024-02-29', validTo: '2024-02-28' });
+    const window = { validFrom: '2024-02-29' };
+    reject({ properties: window });
+    for (const patch of [window, { properties: window }, { geometry: { ...point, ...window } }]) {
+      reject({ ...window, features: [raw.features[0], { ...raw.features[0], ...patch }] });
+    }
   });
 
   it('flattens multi-geometries while preserving holes', () => {
