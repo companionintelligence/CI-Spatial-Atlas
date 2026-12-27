@@ -39,6 +39,22 @@ dialog.sr-review {
 .sr-review button[aria-pressed=true] { color: var(--primary-foreground); background: var(--primary); }
 .sr-review :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .sr-review details { margin-top: .85rem; font-size: .9rem; }
+.sr-review .sr-context { margin-bottom: 1rem; }
+.sr-review .sr-context input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: .55rem;
+  font: inherit;
+  min-height: 44px;
+  margin-top: .4rem;
+}
+.sr-context .sr-pickers[hidden] { display: none; }
+.sr-context button { margin-right: .5rem; }
 .sr-layout, .sr-pickers { display: grid; gap: .9rem; grid-template-columns: repeat(2,minmax(0, 1fr)); margin: 1rem 0; }
 .sr-list { display: flex; flex-flow: column; overflow: auto; gap: .4rem; max-height: 12rem; padding: .25rem; }
 .sr-list button { text-align: left; flex-shrink: 0; }
@@ -76,6 +92,6 @@ dialog.sr-review {
   .sr-review h2 { font-size: 1rem; }
   .sr-review .sr-actions button { font-size: .88rem; }
   .sr-review .sr-pickers { gap: .5rem; }
-  .sr-review .sr-pickers:has(select) { grid-template-columns: minmax(0,1fr); }
+  .sr-review .sr-pickers:has(select, input) { grid-template-columns: minmax(0,1fr); }
   .sr-review .sr-pickers button { padding-inline: .25rem; }
 }
