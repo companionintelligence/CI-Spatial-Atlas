@@ -65,6 +65,16 @@ function readStoredAuth(): StoredMemoryAuth | null {
   }
 }
 
+/** Invalidate a transient local view on sign-in or sign-out without giving it any credentials. */
+export function unchangedTabAuth() {
+  const original = readStoredAuth();
+  return () => {
+    const next = readStoredAuth();
+    return next?.memoryUrl === original?.memoryUrl && next?.accessToken === original?.accessToken &&
+      next?.apiKey === original?.apiKey && next?.signedIn === original?.signedIn;
+  };
+}
+
 /** Return this tab's credentials only when they belong to this exact Memory connection. */
 function storedFor(memoryUrl: string): TabCredentials {
   const stored = readStoredAuth();

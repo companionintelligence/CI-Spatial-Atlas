@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { compareVisits, type RoomChange, type RoomReplay } from './shared.js'
 
+export type RoomPoint = Omit<RoomChange, 'status'> & { status: RoomChange['status'] | 'unverified' };
 type Mode = 'earlier' | 'later' | 'both'
 type Side = Exclude<Mode, 'both'>
 type Pick = (id: string) => void
@@ -13,7 +14,7 @@ export function showSpatial(host: HTMLElement, pair: RoomReplay, mode: Mode, foc
 
 // No geography, wall dimensions or mesh extents are inferred. A stem is the
 // signed elevation relative to the common Y=0 plane, not an object dimension.
-export function showPoints(host: HTMLElement, changes: RoomChange[], mode: Mode, focus: string, select: Pick) {
+export function showPoints(host: HTMLElement, changes: RoomPoint[], mode: Mode, focus: string, select: Pick) {
   const rows = changes.flatMap(c => (['earlier','later'] as const).flatMap(side => {
     const point=c[side]
     return point ? [{c, side, point, position:new THREE.Vector3(...point.position)}] : []

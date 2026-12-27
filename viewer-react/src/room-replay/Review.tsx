@@ -396,6 +396,13 @@ export function Review(options: Options) {
           </div>
           <nav aria-label="Comparison">
             {!options.standalone && <a href={location.pathname}>Exit</a>}
+            {!linked && !options.standalone && window.top === window && (
+              <button onClick={() => {
+                clear()
+                history.replaceState(null, '', location.pathname + '#spatial-file')
+                location.reload()
+              }}>Open reviewed visits file</button>
+            )}
             {!linked && options.kitchen && (
               <button
                 onClick={() => {

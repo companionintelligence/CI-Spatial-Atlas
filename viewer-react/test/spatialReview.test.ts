@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { openReview, readPair, verifyComparison, type Comparison, type Visit } from '../src/spatial/review.js';
+import { openReview, readPair, readVisitFile, verifyComparison, type Comparison, type Visit } from '../src/spatial/review.js';
+import { reviewPoints } from '../src/spatial/reviewPoints.js';
 
 const pair = { before: 'a'.repeat(32), after: 'b'.repeat(32) };
 function visit(earlier: boolean): Visit {
@@ -18,6 +19,84 @@ function sample(): Comparison {
     changes: [{ objectId: '4'.repeat(32), label: 'Drill', distanceM: 2, status: 'moved' }],
   };
 }
+
+describe('local reviewed pair', () => {
+  const schema = 'companion.visits.v1';
+  const file = (input: unknown) => readVisitFile(new Blob([JSON.stringify(input)]));
+  const read = (a: Visit, b: Visit) => file({ schema, visits: [a, b] });
+
+  it('derives a comparison from exact identities, without inventing capture times or coordinates', async () => {
+    const { before, after } = sample();
+    expect(await read(before, after)).toEqual(sample());
+    before.roomName = after.roomName = 'Storage · upload times';
+    before.objects.push({ ...before.objects[0], objectId: '5'.repeat(32) });
+    after.objects.push({ ...after.objects[0], objectId: '6'.repeat(32) });
+    after.objects[0].label = 'Electric drill';
+    const result = await read(before, after);
+    expect(result.before).toEqual(before);
+    expect(result.after).toEqual(after);
+    expect(result.changes.map(c => c.status)).toEqual(['moved', 'only_before', 'only_after']);
+    expect(result.changes[0].label).toBe('Electric drill');
+    expect(verifyComparison(result, pair)).toBe(result);
+  });
+
+  it('requires at least 15 cm and separated uncertainty bounds for movement', async () => {
+    const { before, after } = sample();
+    before.objects[0].accuracyM = after.objects[0].accuracyM = 0.125;
+    after.objects[0].positionM = [0.25, 1, 2];
+    expect((await read(before, after)).changes[0].status).toBe('within_error');
+    before.objects[0].accuracyM = after.objects[0].accuracyM = 0;
+    after.objects[0].positionM[0] = 0.149;
+    expect((await read(before, after)).changes[0].status).toBe('within_error');
+    after.objects[0].positionM[0] = 0.15;
+    expect((await read(before, after)).changes[0].status).toBe('moved');
+  });
+
+  it('keeps confirmed positions with unknown accuracy separate from movement claims', async () => {
+    const { before, after } = sample();
+    after.objects[0].accuracyM = null;
+    const result = await read(before, after);
+    expect(result.changes[0].status).toBe('unverified');
+    expect(result.changes[0].distanceM).toBeNull();
+    const points = reviewPoints(result);
+    expect(points[0].status).toBe('unverified');
+    expect(points[0].distanceM).toBeUndefined();
+    expect(points[0].later?.position).toEqual([2, 1, 2]);
+    for (const patch of [{ confirmed: false }, { positionM: null }]) {
+      const next = visit(false);
+      Object.assign(next.objects[0], patch);
+      const comparison = await read(before, next);
+      expect(comparison.changes[0].status).toBe('unverified');
+      expect(reviewPoints(comparison)).toEqual([]);
+    }
+    after.frameId = '8'.repeat(32);
+    expect(reviewPoints(await read(before, after))).toEqual([]);
+  });
+
+  it('rejects other formats, extra fields, malformed UTC, oversize and inconsistent records', async () => {
+    const { before, after } = sample();
+    for (const payload of [
+      { schema: 'companion.room-replay/1', visits: [before, after] },
+      { schema, visits: [before, after], changes: [] },
+      { schema, visits: [before] }, { schema, visits: [before, after, after] },
+      { schema, visits: [after, before] }, { schema, visits: [before, before] },
+    ]) await expect(file(payload)).rejects.toThrow();
+    for (const patch of [
+      { capturedAt: before.observedAt }, { observedAt: '0000-01-01T10:00:00Z' },
+      { observedAt: '2024-02-30T10:00:00Z' }, { observedAt: '2026-12-21T10:00:00.1234Z' },
+      { observedAt: after.observedAt }, { placeId: 'f'.repeat(32) }, { visitId: after.visitId },
+      { revision: 0 }, { roomName: ' storage' }, { roomId: 'G'.repeat(32) }, { frameId: null },
+      { objects: [...before.objects, ...before.objects] },
+    ]) await expect(read({ ...before, ...patch }, after)).rejects.toThrow();
+    for (const patch of [
+      { photo: 'private' }, { accuracyM: -1 }, { positionM: [0, 0, 1000001] }, { evidenceId: 'invalid' },
+      { earth: { lat: 1, lng: 2, approximate: false, accuracyM: null } },
+      { earth: { lat: 1, lng: 2, approximate: true, accuracyM: null, extra: true } },
+    ]) await expect(read({ ...before, objects: [Object.assign({}, before.objects[0], patch)] }, after)).rejects.toThrow();
+    await expect(readVisitFile(new Blob([new Uint8Array([255])]))).rejects.toThrow();
+    await expect(readVisitFile(new Blob([' '.repeat(1024 * 1024), JSON.stringify({ schema, visits: [before, after] })]))).rejects.toThrow();
+  });
+});
 
 describe('reviewed room visits', () => {
   it('takes only distinct opaque IDs, never a server or credential from a handoff', () => {

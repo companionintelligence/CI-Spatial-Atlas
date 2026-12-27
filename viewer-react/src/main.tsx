@@ -71,7 +71,8 @@ async function restoreWork(): Promise<void> {
 // Ready before the first render too, so the viewer starts on a saved native connection instead of
 // the bundled demo. The connection comes first: drawings kept for a Memory go back only while this
 // device is connected to it.
-const restored = replay ? Promise.resolve() : Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]).then(restoreWork);
+const restored = replay || window.location.hash === '#spatial-file' ? Promise.resolve()
+  : Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]).then(restoreWork);
 
 Promise.all([openView(), restored])
   .then(([view]) => {
