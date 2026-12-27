@@ -1,3 +1,5 @@
+import { loadLandmarks, type LandmarkPair } from './landmarks.js'
+import { LandmarkView } from './LandmarkView.js'
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import {
   answerQuestion,
@@ -346,6 +348,7 @@ function Inspection({ pair, Guide, Globe, Spatial, narration }: { pair: RoomRepl
 
 export function Review(options: Options) {
   const linked = memoryMode()
+  const [landmarks, setLandmarks] = useState<LandmarkPair | null>(null)
   const [pair, setPair] = useState<RoomReplay | null>(() =>
     linked ? null : (options.standalone && options.kitchen) || sampleReplay()
   )
@@ -357,6 +360,7 @@ export function Review(options: Options) {
     disconnect.current?.()
     disconnect.current = null
     ticket.current++
+    setLandmarks(null)
     setPair(null)
     setError('')
   }
@@ -364,6 +368,11 @@ export function Review(options: Options) {
     clear()
     const current = ticket.current
     try {
+      if (/\.landmarks\.json$/i.test(file.name)) {
+        const points = await loadLandmarks(file)
+        if (current === ticket.current) setLandmarks(points)
+        return
+      }
       const result = await loadReplayFile(file)
       if (current === ticket.current) setPair(result)
     } catch (e) {
@@ -446,13 +455,15 @@ export function Review(options: Options) {
             )}
             {!linked && (
               <button className="rr-open" onClick={() => input.current?.click()}>
-                Open from Memory
+                Open file
               </button>
             )}
           </nav>
         </header>
         {error && <p role="alert">{error}</p>}
-        {pair ? (
+        {landmarks ? (
+          <LandmarkView key={ticket.current} pair={landmarks} />
+        ) : pair ? (
           <Inspection key={ticket.current} {...options} pair={pair} />
         ) : (
           <h1>{linked ? (error ? 'Connection closed' : 'Waiting for Memory…') : 'Open a room comparison'}</h1>
@@ -461,7 +472,7 @@ export function Review(options: Options) {
           <footer>Private view · Keep the comparison open in Memory. Access is checked periodically.</footer>
         ) : (
           <footer>
-            Choose a .room.json export from Memory → Things → Room visits. This view keeps the comparison in this tab.
+            Open a .landmarks.json file for reviewed points or a .room.json export from Memory → Things → Room visits. This view keeps the comparison in this tab.
             Saved copies include positions and stay on your device until you delete them.
           </footer>
         )}
