@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateKeyPair, SignJWT, type KeyLike } from 'jose';
+import { generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import { verifyToken, oidcConfigFromEnv, type OidcConfig } from '../src/auth.js';
 
 const cfg: OidcConfig = {
@@ -11,7 +11,7 @@ const cfg: OidcConfig = {
 };
 
 async function sign(
-  priv: KeyLike,
+  priv: CryptoKey,
   opts: { iss?: string; aud?: string; sub?: string; exp?: string | number; scope?: string } = {},
 ): Promise<string> {
   return new SignJWT({ scope: opts.scope ?? 'openid profile', email: 'liam@ci' })
