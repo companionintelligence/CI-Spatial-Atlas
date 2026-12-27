@@ -2,10 +2,12 @@ package com.companionintelligence.atlas;
 
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
+import androidx.core.view.WindowCompat;
 import androidx.lifecycle.Lifecycle;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
@@ -42,6 +44,12 @@ public class MainActivity extends BridgeActivity {
         );
         super.onCreate(savedInstanceState);
         matchTextSize(getResources().getConfiguration());
+
+        // Android 15+ already draws behind the system bars. On older releases the
+        // theme makes them transparent and SystemBars handles cutouts and the IME.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        }
 
         if (getBridge() != null && !getBridge().isMinimumWebViewInstalled()) {
             getBridge().getWebView().loadUrl("file:///android_asset/update-webview.html");

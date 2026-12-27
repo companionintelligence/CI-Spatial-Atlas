@@ -45,6 +45,14 @@ const config: CapacitorConfig = {
     zoomEnabled: true,
   },
   android: {
+    // Core SystemBars manages both bars on Android. Keep the legacy StatusBar plugin
+    // on iOS only so two plugins never compete to style the Android window.
+    includePlugins: [
+      '@capacitor/browser',
+      '@capacitor/geolocation',
+      '@capacitor/local-notifications',
+      '@capacitor/splash-screen',
+    ],
     // Same reason as ios.zoomEnabled: the Android default is false.
     zoomEnabled: true,
     // The first Chrome with color-mix(), which the interface colours are made of. An older
@@ -69,15 +77,14 @@ const config: CapacitorConfig = {
       iconColor: '#00a9a7',
     },
     StatusBar: {
-      // Capacitor DARK = light glyphs, for a dark app. (backgroundColor is gone on
-      // purpose: @capacitor/status-bar ignores it on Android 15+, which this app targets.
-      // What shows behind the bars is set in values/colors.xml and values/styles.xml.)
+      // Light glyphs on the dark iOS status bar.
       style: 'DARK',
     },
     SystemBars: {
-      // Core plugin in Capacitor 8 (Android). Same intent as StatusBar.style: light glyphs on
-      // the status and navigation bars. Without it the bars follow the phone's light/dark
-      // setting and a light-mode phone paints dark icons onto the dark app.
+      // Match index.html before the first paint, so modern WebViews do not jump from
+      // native padding to CSS insets as soon as the viewport meta tag is detected.
+      initialViewportFitValueHint: 'cover',
+      insetsHandling: 'css',
       style: 'DARK',
     },
   },

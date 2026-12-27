@@ -22,6 +22,28 @@ test('Atlas mobile bundles the viewer and uses its stable app identifier', () =>
   assert.doesNotMatch(config, /server:\s*\{[^}]*url:/s);
 });
 
+test('Android applies insets from the first frame and keeps the legacy status bar on iOS only', async () => {
+  assert.match(await read('../index.html'), /name="viewport"[^>]*viewport-fit=cover/);
+  assert.match(config, /SystemBars:\s*\{[^}]*initialViewportFitValueHint:\s*'cover'[^}]*insetsHandling:\s*'css'/);
+  assert.match(manifest, /android:windowSoftInputMode="adjustResize"/);
+  assert.match(activity, /WindowCompat.setDecorFitsSystemWindows\(getWindow\(\), false\)/);
+  const theme = await read('android/app/src/main/res/values/styles.xml');
+  for (const bar of ['statusBarColor', 'navigationBarColor']) {
+    assert.ok(theme.includes('name="android:' + bar + '">@android:color/transparent</item>'));
+  }
+
+  // Check both the source list and generated Gradle files. Sync must preserve the other plugins.
+  const include = /android:\s*\{[\s\S]*?includePlugins:\s*\[([\s\S]*?)\]/.exec(config)?.[1] ?? '';
+  const plugins = [...include.matchAll(/'@capacitor\/([^']+)'/g)].map(([, name]) => name);
+  assert.deepEqual(plugins, ['browser', 'geolocation', 'local-notifications', 'splash-screen']);
+  for (const gradle of ['android/capacitor.settings.gradle', 'android/app/capacitor.build.gradle']) {
+    const source = await read(gradle);
+    for (const name of plugins) assert.ok(source.includes("':capacitor-" + name + "'"), name);
+    assert.doesNotMatch(source, /capacitor-status-bar/);
+  }
+  assert.match(await read('ios/App/CapApp-SPM/Package.swift'), /CapacitorStatusBar/);
+});
+
 test('Atlas mobile keeps map and Memory services on HTTPS', () => {
   assert.match(config, /androidScheme:\s*'https'/);
   assert.doesNotMatch(config, /allowMixedContent:\s*true/);

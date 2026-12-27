@@ -13,6 +13,9 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Draw the same dark background behind the system bars on Android 14 and earlier. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <!-- The system-bar strips show this (see colors.xml); the default is white, which
              left the light status-bar clock and icons invisible on a dark app. -->
         <item name="android:windowBackground">@color/atlasBackground</item>

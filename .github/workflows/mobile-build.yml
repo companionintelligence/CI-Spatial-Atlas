@@ -83,10 +83,9 @@ jobs:
           # installs exactly what this build needs.
           packages: ''
       # compileSdk/targetSdk 36 live in viewer-react/mobile/android/variables.gradle.
-      # `assembleDebug` resolves no build-tools on AGP 8.13 (checked with --info);
-      # 35.0.0 is the version the release workflows use.
+      # AGP 9.1.1 uses SDK Build Tools 36.0.0.
       - name: Install SDK components
-        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0"
+        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       # The web build puts the notices into the bundle, so they come first. See
       # mobile-release.yml for the first two commands.

@@ -7,8 +7,8 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        // 8.13.0 is the AGP Capacitor 8 ships with (compileSdk 36 needs 8.10.0 or newer).
-        classpath 'com.android.tools.build:gradle:8.13.0'
+        // AGP 9 optimizes release resources together with code by default.
+        classpath 'com.android.tools.build:gradle:9.1.1'
         classpath 'com.google.gms:google-services:4.4.4'
 
         // NOTE: Do not place your application dependencies here; they belong

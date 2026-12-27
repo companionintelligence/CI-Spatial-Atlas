@@ -10,8 +10,8 @@ separate mobile UI: the app ships `viewer-react/dist` inside a WKWebView
 | Name | Companion Atlas |
 | Capacitor | 8.7 (see [Capacitor 8](#capacitor-8): 7.x loses extended support on 2026-12-08) |
 | iOS | deployment target 16.4, Swift Package Manager (no CocoaPods), Xcode 26 or newer |
-| Android | minSdk 24 with Android System WebView 111 or newer, compileSdk/targetSdk 36, AGP 8.13.0, Gradle 8.14.3, JDK 21 |
-| Plugins | `@capacitor/browser`, `geolocation`, `local-notifications`, `splash-screen` and `status-bar`, and [two of the app's own](#what-the-app-adds-to-the-page) |
+| Android | minSdk 24 with Android System WebView 111 or newer, compileSdk/targetSdk 36, AGP 9.1.1, Gradle 9.8.2, JDK 21 |
+| Plugins | `@capacitor/browser`, `geolocation`, `local-notifications`, `splash-screen` and `status-bar` (iOS only), and [two of the app's own](#what-the-app-adds-to-the-page) |
 
 ## Capacitor 8
 
@@ -39,7 +39,7 @@ security repairs of November and December 2026. What the move changed:
   the PWA or the iOS app). Without that the top bar sat under the status bar.
 - **`zoomEnabled: true` on both platforms.** Capacitor defaults it to false, which switches
   pinch-zoom off (WCAG 1.4.4).
-- AGP 8.13.0 and Gradle 8.14.3 are Capacitor 8's own versions.
+- The Android app uses [AGP 9.1.1](https://developer.android.com/build/releases/agp-9-1-0-release-notes) for optimized resource shrinking with R8.
 
 An update takes `@capacitor/android`, `cli`, `core` and `ios` together. After `npm install`, build the web
 app and run `npx cap sync`, then `xcodebuild -resolvePackageDependencies` in `ios/App`, and write the
@@ -101,8 +101,7 @@ from hosted Atlas, because the app's own address means nothing outside it
 - **iOS:** macOS and Xcode 26 or newer. Dependencies come from Swift Package Manager, so
   there is no CocoaPods step; the first build downloads `capacitor-swift-pm`.
 - **Android:** JDK 21 and an Android SDK with `platforms;android-36` (`ANDROID_HOME` set).
-  Android Studio Otter 2025.2.1 or newer if you use the IDE. Its bundled Java works for Gradle 8.14.3
-  up to version 24; an Android Studio that brings Java 25 needs a JDK 21 beside it.
+  Install `build-tools;36.0.0` and use an Android Studio version compatible with AGP 9.1.1.
 
 ## Build and run
 
@@ -261,7 +260,10 @@ Little, now that Capacitor 8's own template uses API 36, AGP 8.13.0 and UIScene:
   up to 200 percent, and less in a window lower than 480 dp (150 percent at 360 dp).
 - **The launch screen** shows the mark until the page has its own loading screen
   (`viewer-react/src/native/splash.ts`), and for 3 seconds at the longest.
-- **Android system bars.** Targeting 36 forces edge-to-edge. `windowBackground`
+- **Android system bars.** Android 15 and later enforce edge-to-edge for this target.
+  On earlier versions, `MainActivity` asks the window to draw behind transparent bars.
+  Only Capacitor's built-in `SystemBars` controls the Android bars. Its viewport hint
+  matches `index.html` so the first frame gets the same insets as the rest. `windowBackground`
   (`values/colors.xml`, `values/styles.xml`) paints the bar strips the app's dark colour
   instead of white, `SystemBars.style: 'DARK'` keeps their icons light, and the page pads
   itself for the bars (see [Capacitor 8](#capacitor-8)).
