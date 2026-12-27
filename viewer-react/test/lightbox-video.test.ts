@@ -14,6 +14,19 @@ const memory: AtlasMemory = {
 };
 
 describe('full media view', () => {
+  it('links a connected video to a spatial still without forwarding its media or API key', () => {
+    const event = 'bbad742d-c75a-4755-820b-6b0935ea50d3';
+    const source = { ...memory, id: 'mem:' + btoa('event:' + event), sourceKind: 'ci-memory', itemType: 'video' };
+    const view = (memoryEndpoint?: string) => renderToStaticMarkup(createElement(Lightbox, {
+      memory: source, memoryEndpoint, onClose: () => {},
+    }));
+    const html = view('https://studio.lab.ts.net:18442/api/graphql?token=secret');
+    expect(html).toContain('Create spatial still');
+    expect(html).toContain('/spatial-photo#memory=https%3A%2F%2Fstudio.lab.ts.net%3A18442&amp;event=' + event);
+    expect(html).not.toContain('secret');
+    expect(view()).not.toContain('/spatial-photo');
+  });
+
   it('plays the video source with controls instead of showing its thumbnail as the content', () => {
     const html = renderToStaticMarkup(createElement(Lightbox, { memory, onClose: () => {} }));
     expect(html).toContain('<video');

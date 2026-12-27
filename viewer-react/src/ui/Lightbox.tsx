@@ -1,3 +1,4 @@
+import { spatialPhotoLink } from '../memory/spatialPhoto.js';
 import { displayPlaceName } from '../model/browse.js';
 import { NextIcon, PrevIcon, PinIcon } from './icons.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -8,8 +9,9 @@ import './Lightbox.css';
 /** Full-bleed media view for a memory. Shows a real image or playable video when
  *  the story carries a loadable URL, otherwise the memory's tint hero. Focus is
  *  moved into the dialog on open, trapped, and restored to the trigger on close. */
-export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
+export function Lightbox({ memory, memoryEndpoint, group = [], onSelect, onMap, onClose }: {
   memory: AtlasMemory | null;
+  memoryEndpoint?: string;
   group?: AtlasMemory[];
   onSelect?: (m: AtlasMemory) => void;
   onMap?: (m: AtlasMemory) => void;
@@ -52,6 +54,7 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
   if (!memory) return null;
   const videoUrl = mediaVideo(memory);
   const url = mediaFull(memory);
+  const spatial = spatialPhotoLink(memory, memoryEndpoint, (import.meta as ImportMeta & { env?: { VITE_SPATIAL_PORTAL?: string } }).env?.VITE_SPATIAL_PORTAL);
   const credit = videoUrl ? undefined : photoCredit(url);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -78,6 +81,9 @@ export function Lightbox({ memory, group = [], onSelect, onMap, onClose }: {
           <b>{memory.title}</b>
           {memory.narrative && <p>{memory.narrative}</p>}
           <span>{[displayPlaceName(memory.place), whenLine(memory)].filter(Boolean).join(' · ')}</span>
+          {spatial && <a className="lb-spatial" href={spatial} target="_blank" rel="noopener noreferrer">
+            {videoUrl ? 'Create spatial still' : 'Create spatial photo'}
+          </a>}
           {credit && <a className="lb-credit" href={credit.href} target="_blank" rel="noopener noreferrer">
             Photo: {credit.author}, {credit.licence}
           </a>}
