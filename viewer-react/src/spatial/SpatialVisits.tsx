@@ -24,11 +24,11 @@ async function selectedMemory(): Promise<Identity | null> {
   return { api: new URL(api, location.origin).href, bearer, current: () => signedMemoryToken(api) === bearer };
 }
 
-const showMap: ExplorerOptions['showMap'] = async (target, point, signal) => {
+const showMap: ExplorerOptions['showMap'] = async (target, point, signal, layer) => {
   await loadCesium();
   if (signal.aborted) return;
   const { roomGlobe } = await import('./roomGlobe.js');
-  await roomGlobe(target, point, signal);
+  await roomGlobe(target, point, signal, layer);
 };
 
 function readIntent(hash: string) {

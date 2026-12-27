@@ -1,4 +1,5 @@
 import { AccessError, NotAvailable, openReview, type Comparison, type Identity, type Observation, type Pair, type Visit } from './review.js';
+import { byteLimit, readPublicLayer, type PublicLayer } from './publicLayer.js';
 import './explorer.css';
 
 /** Shared, transient view. The host supplies sign-in, navigation and its own map. */
@@ -6,7 +7,7 @@ export interface ExplorerOptions {
   identity: () => Promise<Identity | null>;
   linked: Pair | null;
   peer: 'Atlas' | 'Compass';
-  showMap: (host: HTMLElement, point: NonNullable<Observation['earth']>, signal: AbortSignal) => Promise<void>;
+  showMap: (host: HTMLElement, point: NonNullable<Observation['earth']>, signal: AbortSignal, layer?: PublicLayer) => Promise<void>;
   mapLabel: string;
   mapNote: string;
 }
@@ -35,8 +36,12 @@ const changeText = {
 const metres = (m: number) => m.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' m';
 const uncertainty = (m: number | null) => m === null ? 'accuracy unknown' : '±' + metres(m);
 
+function roomLabel(v: Visit) {
+  return v.placeName === v.roomName ? v.roomName : v.placeName + ' / ' + v.roomName;
+}
+
 function visitLabel(v: Visit) {
-  return v.placeName + ' / ' + v.roomName + ' · ' + date(v) + ' · rev ' + v.revision;
+  return roomLabel(v) + ' · ' + date(v) + ' · rev ' + v.revision;
 }
 
 function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>, compare: (pair: Pair) => void,
@@ -134,7 +139,77 @@ function drawPlan(host: HTMLElement, v: Visit, other: Visit, selected: string, c
     (compare ? ' · Outline shows the other visit.' : '')));
 }
 
-function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, reset: () => void, signal: AbortSignal) {
+/** Owned by one comparison. Never put this file in account storage, a share link or a saved story. */
+function layerPicker(active: () => boolean, refresh: () => void) {
+  const controls = element('details');
+  controls.className = 'sr-context';
+  const summary = element('summary', 'Add public map layer');
+  const file = element('input');
+  file.type = 'file';
+  file.accept = '.geojson,.json,application/geo+json,application/json';
+  const fileLabel = element('label', 'Local GeoJSON file');
+  fileLabel.append(file);
+  const credit = element('input');
+  credit.type = 'text';
+  credit.maxLength = 240;
+  credit.autocomplete = 'off';
+  credit.spellcheck = false;
+  credit.placeholder = 'Source, author and license';
+  const creditLabel = element('label', 'Attribution (required if missing from file)');
+  creditLabel.append(credit);
+  const status = element('p');
+  status.setAttribute('role', 'status');
+  const form = element('div');
+  form.className = 'sr-pickers';
+  form.append(fileLabel, creditLabel);
+  let layer: PublicLayer | undefined;
+  let enabled = false;
+  const update = () => {
+    form.hidden = !!layer;
+    remove.hidden = !layer;
+    toggle.textContent = enabled ? 'Hide public layer' : 'Show public layer';
+    summary.textContent = layer ? 'Public map layer · ' + (enabled ? 'On' : 'Off') : 'Add public map layer';
+    status.textContent = layer ? 'Public · ' + layer.featureCount + (layer.featureCount === 1 ? ' feature · ' : ' features · ') + layer.attribution : '';
+    refresh();
+  };
+  const toggle = button('Show public layer', () => void load());
+  const remove = button('Remove file', () => {
+    layer = undefined;
+    enabled = false;
+    update();
+  });
+  remove.hidden = true;
+  async function load() {
+    if (!active()) return;
+    if (!layer) {
+      const source = file.files?.[0];
+      if (!source || !source.size || source.size > byteLimit) {
+        status.textContent = 'Choose a GeoJSON file up to 2 MB.';
+        return;
+      }
+      toggle.disabled = credit.disabled = file.disabled = true;
+      try {
+        const text = await source.text();
+        if (!active()) return;
+        layer = readPublicLayer(text, credit.value);
+        credit.value = file.value = '';
+      } catch {
+        if (active()) status.textContent = 'Check the attribution and GeoJSON. Use WGS84 points, lines or polygons within the limits.';
+        return;
+      } finally {
+        toggle.disabled = credit.disabled = file.disabled = false;
+      }
+    }
+    enabled = !enabled;
+    update();
+  }
+  controls.append(summary, element('p', 'View a public dataset beside your selected private observation. The file stays in this review. No external tiles are requested.'),
+    element('small', 'GeoJSON FeatureCollection · 2 MB · 1,000 shapes · 10,000 vertices. Polygons show outlines only.'),
+    form, status, toggle, remove);
+  return { controls, visible: () => enabled ? layer : undefined };
+}
+
+function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, reset: () => void, signal: AbortSignal, active: () => boolean) {
   const { before, after, changes } = result;
   const peer = element('a', 'Open both in ' + opts.peer + ' ↗');
   const origin = opts.peer === 'Atlas' ? 'https://atlas.ci.computer/' : 'https://xr.ci.computer/';
@@ -148,7 +223,9 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
   actions.className = 'sr-actions';
   actions.append(button('Choose other visits', reset), peer);
   const title = element('h3');
-  host.replaceChildren(title, switcher, detail, actions);
+  const context = layerPicker(active, () => render());
+  const hasPosition = [before, after].some(v => v.objects.some(o => o.earth && !o.earth.approximate && o.earth.accuracyM !== null));
+  host.replaceChildren(title, switcher, detail, ...(hasPosition ? [context.controls] : []), actions);
   let current = after;
   let selected = changes.find(c => c.status === 'moved')?.objectId ?? '';
   let map: AbortController | undefined;
@@ -163,8 +240,10 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
   switcher.append(earlier, later);
   const render = () => {
     map?.abort();
+    if (!active()) return;
+    const layer = context.visible();
     const v = current;
-    title.textContent = v.placeName + ' / ' + v.roomName;
+    title.textContent = roomLabel(v);
     earlier.setAttribute('aria-pressed', String(v === before));
     later.setAttribute('aria-pressed', String(v === after));
     const layout = element('div');
@@ -187,6 +266,8 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
     info.setAttribute('aria-live', 'polite');
     const picked = v.objects.find(o => o.objectId === selected);
     const frame = element('div');
+    const legend = element('p');
+    let openLocal: (() => void) | undefined;
     if (picked) {
       info.append(element('strong', picked.label + (picked.confirmed ? '' : ' · Identity unconfirmed')));
       if (picked.positionM) info.append(element('p', 'X / Y / Z  ' + picked.positionM.map(metres).join(' / ') + ' · ' + uncertainty(picked.accuracyM)));
@@ -196,17 +277,26 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
         info.append(element('p', (rough ? 'Approximate area' : 'Earth position') + ' · ' + uncertainty(p.accuracyM)));
         if (!rough) {
           info.append(element('p', p.lat.toFixed(6) + ', ' + p.lng.toFixed(6)));
-          const open = button(opts.mapLabel, () => {
-            if (signal.aborted) return;
-            open.hidden = true;
+          const show = () => {
+            if (!active()) return;
             frame.className = 'sr-map';
-            frame.scrollIntoView({ block: 'nearest' });
             const currentMap = map = new AbortController();
-            void opts.showMap(frame, p, currentMap.signal).catch(() => {
+            void opts.showMap(frame, p, currentMap.signal, layer).catch(() => {
               if (!currentMap.signal.aborted) frame.textContent = 'Map unavailable. The room plan is still available.';
             });
-          });
-          info.append(open, element('small', opts.mapNote));
+          };
+          if (layer) {
+            openLocal = show;
+            legend.append(element('strong', 'Private marker · ' + picked.label + ' · ' + uncertainty(p.accuracyM)),
+              element('small', 'Public points and outlines in gold · ' + layer.attribution));
+          } else {
+            const open = button(opts.mapLabel, () => {
+              open.hidden = true;
+              show();
+              frame.scrollIntoView({ block: 'nearest' });
+            });
+            info.append(open, element('small', opts.mapNote));
+          }
         }
       } else info.append(element('p', 'No Earth position.'));
       const evidence = element('details');
@@ -227,7 +317,9 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
       row.append(element('small', changeText[c.status] + (c.distanceM === null ? '' : ' · ' + metres(c.distanceM))));
       list.append(row);
     }
-    detail.replaceChildren(layout, frame);
+    if (layer && !openLocal) legend.textContent = 'Public layer paused. Select an observation with a precise Earth position and known accuracy.';
+    detail.replaceChildren(layout, ...(layer ? [legend] : []), frame);
+    openLocal?.();
   };
   render();
 }
@@ -280,7 +372,7 @@ export function mountExplorer(root: HTMLElement, opts: ExplorerOptions) {
       }
       const comparison = await client.compare(pair);
       if (!active()) throw new AccessError();
-      display(body, comparison, opts, () => void start(null), signal);
+      display(body, comparison, opts, () => void start(null), signal, active);
     } catch (error) { fail(error); }
   }
   const visibility = () => document.hidden ? clear() : void start();
