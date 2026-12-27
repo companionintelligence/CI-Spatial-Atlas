@@ -40,6 +40,8 @@ RUN npm run build -w packages/story-schema
 # defaults — `?memory=`/`?token=`/`?apiKey=` URL params still override at runtime,
 # so a single built image can point at different Companion Memory servers per load.
 ARG VITE_CESIUM_ION_TOKEN=""
+# Optional trusted origin for private room comparisons. No token or path.
+ARG VITE_ROOM_MEMORY_ORIGIN=""
 ARG VITE_MEMORY_URL=""
 # Self-hosted quantized-mesh terrain: the only terrain route that needs no
 # account, and the reason renderers/terrain.ts exists. These have to be ARGs,

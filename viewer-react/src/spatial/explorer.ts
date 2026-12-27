@@ -1,5 +1,7 @@
 import { AccessError, NotAvailable, StaleSelection, openReview, type Comparison, type Identity, type Observation, type Pair, type Visit, type VisitHeading } from './review.js';
 import { byteLimit, readPublicLayer, type PublicLayer } from './publicLayer.js';
+import { orbitView } from '../room-replay/orbit.js';
+import { reviewPoints } from './reviewPoints.js';
 import './explorer.css';
 
 /** Shared, transient view. The host supplies sign-in, navigation and its own map. */
@@ -229,7 +231,41 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
   let current = after;
   let selected = changes.find(c => c.status === 'moved')?.objectId ?? '';
   let map: AbortController | undefined;
-  signal.addEventListener('abort', () => map?.abort(), { once: true });
+  const view = element('div');
+  const plan = element('div');
+  const layout = element('div');
+  layout.className = 'sr-layout';
+  const sidebar = element('div');
+  const mapSlot = element('div');
+  layout.append(view, sidebar);
+  detail.append(layout, mapSlot);
+  const points = reviewPoints(result);
+  const overlay = document.createElement('input');
+  overlay.type = 'checkbox';
+  overlay.checked = true;
+  const mode = () => overlay.checked ? 'both' : current === before ? 'earlier' : 'later';
+  const choose = (id: string) => {
+    if (!active()) return;
+    selected = id;
+    render();
+    detail.querySelector<HTMLButtonElement>('.sr-list [aria-pressed=true]')?.focus({ preventScroll: true });
+  };
+  const orbit = orbitView(plan, (engine, host) => {
+    if (!active()) throw new Error('Review expired');
+    return engine.showPoints(host, points, mode(), selected, choose);
+  });
+  if (points.length) {
+    const layers = element('label');
+    layers.className = 'sr-overlay';
+    layers.append(overlay, ' Overlay both visits');
+    overlay.onchange = () => orbit.update(mode(), selected);
+    view.append(orbit.controls, plan, orbit.host, layers, orbit.message,
+      element('small', '3D shows confirmed positions in the shared room frame. Unverified comparisons stay in the floor plan.'));
+  } else view.append(plan);
+  signal.addEventListener('abort', () => {
+    map?.abort();
+    orbit.clear();
+  }, { once: true });
   const visitButton = (name: string, visit: Visit) => {
     const b = button(name, () => { current = visit; render(); });
     b.append(element('small', date(visit)));
@@ -246,21 +282,13 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
     title.textContent = roomLabel(v);
     earlier.setAttribute('aria-pressed', String(v === before));
     later.setAttribute('aria-pressed', String(v === after));
-    const layout = element('div');
-    layout.className = 'sr-layout';
-    const view = element('div');
     const list = element('div');
     list.className = 'sr-list';
-    const sidebar = element('div');
-    layout.append(view, sidebar);
     const all = [...v.objects.map(o => o.objectId), ...changes.map(c => c.objectId).filter(id => !v.objects.some(o => o.objectId === id))];
     if (!selected) selected = all[0];
-    const choose = (id: string) => {
-      selected = id;
-      render();
-      detail.querySelector<HTMLButtonElement>('.sr-list [aria-pressed=true]')?.focus({ preventScroll: true });
-    };
-    drawPlan(view, v, v === after ? before : after, selected, choose);
+    plan.replaceChildren();
+    drawPlan(plan, v, v === after ? before : after, selected, choose);
+    orbit.update(mode(), selected);
     const info = element('div');
     info.className = 'sr-detail';
     info.setAttribute('aria-live', 'polite');
@@ -306,7 +334,7 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
         element('p', picked.evidenceId ? 'Evidence ' + picked.evidenceId : 'No evidence reference.'));
       info.append(evidence);
     } else if (all.length) info.append(element('p', 'No sighting on this visit. It might have been missed.'));
-    sidebar.append(list, info);
+    sidebar.replaceChildren(list, info);
     if (!all.length) list.append(element('p', 'No reviewed objects on either visit.'));
     for (const id of all) {
       const c = changes.find(c => c.objectId === id)!;
@@ -318,7 +346,7 @@ function display(host: HTMLElement, result: Comparison, opts: ExplorerOptions, r
       list.append(row);
     }
     if (layer && !openLocal) legend.textContent = 'Public layer paused. Select an observation with a precise Earth position and known accuracy.';
-    detail.replaceChildren(layout, ...(layer ? [legend] : []), frame);
+    mapSlot.replaceChildren(...(layer ? [legend] : []), frame);
     openLocal?.();
   };
   render();

@@ -119,6 +119,7 @@ jobs:
         run: npm run build
         env:
           ATLAS_NOTICES_DIR: ${{ runner.temp }}/notices
+          VITE_ROOM_MEMORY_ORIGIN: ${{ vars.VITE_ROOM_MEMORY_ORIGIN }}
           VITE_CESIUM_ION_TOKEN: ${{ inputs.deploy && secrets.VITE_CESIUM_ION_TOKEN || '' }}
           VITE_ARCGIS_API_KEY: ${{ inputs.deploy && secrets.VITE_ARCGIS_API_KEY || '' }}
           # The existing key works for Embed. Keep direct billed services
