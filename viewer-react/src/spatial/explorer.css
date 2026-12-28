@@ -95,3 +95,30 @@ dialog.sr-review {
   .sr-review .sr-pickers:has(select, input) { grid-template-columns: minmax(0,1fr); }
   .sr-review .sr-pickers button { padding-inline: .25rem; }
 }
+
+.sr-review .sr-plan .sr-connector {
+  position: absolute;
+  transform-origin: left center;
+  border-top: 2px dashed var(--warning);
+  pointer-events: none;
+}
+.sr-review .sr-plan span { z-index: 2; pointer-events: none; width: 46px; height: 46px; }
+.sr-review .sr-overlay { display:flex; align-items:center; gap:.5rem; min-height:44px; }
+.sr-review .sr-overlay input { appearance:auto; cursor:pointer; width:1.2rem; height:1.2rem; }
+.sr-review .sr-alignment, .sr-review .sr-gap {
+  padding: .65rem .85rem;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  font-size: .9rem;
+}
+.sr-review .sr-gap { margin-top: .35rem; font-variant-numeric: tabular-nums; }
+.sr-review .sr-gap div {
+  display: grid;
+  grid-template-columns: 1rem 1fr minmax(4.5rem, auto);
+  align-items: center;
+  text-align: right;
+  gap: .65rem;
+  margin-block: .2rem;
+}
+.sr-review .sr-gap span { background: var(--border); }
+.sr-review .sr-gap i { display: block; height: .32rem; background: var(--primary); }

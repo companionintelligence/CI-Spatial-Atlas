@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { openReview, readPair, readVisitFile, verifyComparison, type Comparison, type Visit } from '../src/spatial/review.js';
+import { openReview, parseVisitPair, readPair, readVisitFile, verifyComparison, type Comparison, type Visit } from '../src/spatial/review.js';
 import { visitTiming } from '../src/spatial/reviewTime.js';
-import { reviewPoints } from '../src/spatial/reviewPoints.js';
+import { reviewGeometry, reviewPoints } from '../src/spatial/reviewPoints.js';
 import { listenForReview, sharedPair, sourceOrigin } from '../src/spatial/handoff.js';
 
 const pair = { before: 'a'.repeat(32), after: 'b'.repeat(32) };
@@ -398,5 +398,79 @@ describe('reviewed room visits', () => {
       expect(calls[1].options).toMatchObject({ credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
         headers: { 'X-Spatial-Account': 'owner', Authorization: 'Bearer owner-token' } });
     } finally { globalThis.fetch = original; }
+  });
+});
+
+describe('local comparison geometry', () => {
+  function registered() {
+    const a = visit(true), b = visit(false);
+    const controls = [[0, 0, 0], [3, 0, 0], [3, 1, 3], [0, 2, 3], [1, 1, 1]];
+    a.objects = controls.map(([x, y, z], i) => ({
+      ...a.objects[0], objectId: String(4 + i).repeat(32), label: 'Mark ' + i,
+      positionM: [x, y, z], accuracyM: 0.01,
+    }));
+    b.aligned = false;
+    b.frameId = null;
+    // A quarter turn and translation. Only the last sighting differs in room coordinates.
+    b.objects = a.objects.map((o, i) => {
+      const [x, y, z] = o.positionM!;
+      return { ...o, positionM: [10 - z, y + 2, 3 + x + (i === 4 ? 0.8 : 0)] };
+    });
+    return [a, b];
+  }
+  const read = (visits: Visit[]) => parseVisitPair({ schema: 'companion.visits.v1', visits });
+
+  it('overlays a robust local fit without changing measured data or granting an automatic movement arrow', () => {
+    const visits = registered();
+    const original = JSON.stringify(visits);
+    const result = read(visits);
+    const geometry = reviewGeometry(result);
+    const { alignment } = geometry;
+    expect(alignment.mode).toBe('automatic');
+    expect(alignment.inliers).toBe(4);
+    expect(alignment.points[4].status).toBe('estimated');
+    expect(alignment.points[4].distanceM).toBeCloseTo(0.8);
+    const points = reviewPoints(result, geometry);
+    expect(points[4].later?.position[0]).toBeCloseTo(1.8);
+    expect(points[4].later?.position[2]).toBeCloseTo(1);
+    expect(points.every(p => p.status === 'unverified' && p.distanceM === undefined)).toBe(true);
+    expect(JSON.stringify(visits)).toBe(original);
+    expect(result.changes.every(c => c.status === 'unverified' && c.distanceM === null)).toBe(true);
+    expect(() => verifyComparison({ ...result, changes: result.changes.map(c => ({
+      ...c, status: 'moved', distanceM: 0.8,
+    })) }, pair)).toThrow();
+  });
+
+  it('keeps unknown accuracy unverified in both derived and recorded frames', () => {
+    const [a, b] = registered();
+    b.objects[0].accuracyM = null;
+    const estimate = reviewGeometry(read([a, b])).alignment;
+    expect(estimate.mode).toBe('automatic');
+    expect(estimate.points[4].status).toBe('unverified');
+    const file = sample();
+    file.after.objects[0].accuracyM = null;
+    file.after.objects[0].positionM = [0, 1.08, 2];
+    const result = read([file.before, file.after]);
+    const shared = reviewGeometry(result).alignment;
+    expect(shared.mode).toBe('shared');
+    expect(shared.points[0].status).toBe('unverified');
+    expect(shared.points[0].distanceM).toBeCloseTo(0.08);
+    expect(reviewPoints(result)[0].distanceM).toBeUndefined();
+  });
+
+  it('declines an underconstrained or inconsistent fit and ignores unconfirmed identities', () => {
+    const [a, b] = registered();
+    b.objects[0].confirmed = b.objects[1].confirmed = false;
+    const sparse = read([a, b]);
+    expect(reviewGeometry(sparse).alignment.matched).toBe(3);
+    expect(reviewGeometry(sparse).alignment.mode).toBe('insufficient');
+    expect(reviewPoints(sparse)).toEqual([]);
+    b.objects[0].confirmed = b.objects[1].confirmed = true;
+    b.objects[0].positionM = [40, 50, 60];
+    const conflict = read([a, b]);
+    const { alignment } = reviewGeometry(conflict);
+    expect(alignment.mode).toBe('ambiguous');
+    expect(alignment.points.every(p => p.distanceM === null && p.b === null)).toBe(true);
+    expect(reviewPoints(conflict)).toEqual([]);
   });
 });

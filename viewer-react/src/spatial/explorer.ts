@@ -3,7 +3,8 @@ import { usesUploadTime, visitTiming } from './reviewTime.js';
 import { listenForReview, sourceOrigin, type Selection } from './handoff.js';
 import { byteLimit, layerPause, layerPeriod, readPublicLayer, type PublicLayer } from './publicLayer.js';
 import { orbitView } from '../room-replay/orbit.js';
-import { reviewPoints } from './reviewPoints.js';
+import type { AlignedPoint, Alignment } from './visitAlignment.js';
+import { reviewGeometry, reviewPoints } from './reviewPoints.js';
 import './explorer.css';
 
 /** Shared, transient view. The host supplies sign-in, navigation and its own map. */
@@ -33,13 +34,51 @@ const date = (v: VisitHeading) => (usesUploadTime(v) ? 'Uploaded ' : 'Captured '
   v.observedAt.replace('T', ' ').replace(/(?:\.000)?Z$/, ' UTC');
 const changeText = {
   moved: 'Moved',
-  within_error: 'Within measurement error',
+  within_error: 'Below movement threshold',
   unverified: 'Comparison unverified',
   only_before: 'Recorded on the earlier visit only',
   only_after: 'Recorded on the later visit only',
 };
 const metres = (m: number) => m.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' m';
 const uncertainty = (m: number | null) => m === null ? 'accuracy unknown' : '±' + metres(m);
+
+const gap = (m: number) => m < 1 ? (100 * m).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' cm' : metres(m);
+
+function alignmentNote({ mode, inliers, matched, rmsM, points }: Alignment) {
+  if (mode === 'shared') {
+    const unknown = points.filter(p => p.uncertaintyM === null).length;
+    return 'Shared room frame · ' + matched + ' matched' +
+      (unknown ? ' · ' + unknown + ' with unknown accuracy. These gaps cannot confirm movement.' : '');
+  }
+  if (mode === 'automatic') return 'Automatic alignment · ' + inliers + ' of ' + matched +
+    ' landmarks agree · RMS fit error ' + gap(rmsM!) + '. Estimated gaps need review. The reference landmarks may also have shifted.';
+  if (mode === 'ambiguous') return 'Separate room frames. Landmarks disagree, so no overlay or distances are shown.';
+  return 'Separate room frames. To align these visits, confirm at least four matching landmarks spread around the room.';
+}
+
+// Absolute component lengths in the displayed frame. The bar scale is shared
+// across all objects, including vertical gaps invisible in the floor plan.
+function gapDetails(point: AlignedPoint, maximum: number, automatic: boolean) {
+  const box = element('div');
+  box.className = 'sr-gap';
+  const { a, b, distanceM, status, uncertaintyM } = point;
+  if (!b || distanceM === null) return box;
+  box.append(element('strong', (automatic ? 'Estimated gap · ' : 'Position gap · ') + gap(distanceM)));
+  for (const [i, axis] of ['X', 'Y', 'Z'].entries()) {
+    const length = Math.abs(a[i] - b[i]);
+    const row = element('div', axis);
+    const track = element('span');
+    const bar = element('i');
+    bar.style.width = (maximum ? 100 * length / maximum : 0) + '%';
+    track.append(bar);
+    row.append(track, gap(length));
+    box.append(row);
+  }
+  if (status === 'estimated') box.append(element('small', 'Review this difference. This object was excluded from the fit.'));
+  if (uncertaintyM === null) box.append(element('small', 'Accuracy unknown. A gap alone cannot establish movement.'));
+  else if (!automatic) box.append(element('small', 'Combined position error · ' + gap(uncertaintyM)));
+  return box;
+}
 
 function roomLabel(v: VisitHeading) {
   return v.placeName === v.roomName ? v.roomName : v.placeName + ' / ' + v.roomName;
@@ -112,8 +151,8 @@ function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>,
 }
 
 /** A metric X/Z plan uses the same extent for both visits only when aligned. */
-function drawPlan(host: HTMLElement, v: Visit, other: Visit, selected: string, choose: (id: string) => void) {
-  const aligned = v.aligned && other.aligned && v.frameId === other.frameId;
+function drawPlan(host: HTMLElement, v: Visit, other: Visit, selected: string, choose: (id: string) => void,
+  aligned: boolean, overlay: boolean) {
   const positions = [...v.objects, ...(aligned ? other.objects : [])].flatMap(o => o.positionM ? [o.positionM] : []);
   if (!v.objects.some(o => o.positionM)) {
     host.append(element('p', 'No room positions were recorded for this visit.'));
@@ -133,8 +172,15 @@ function drawPlan(host: HTMLElement, v: Visit, other: Visit, selected: string, c
   };
   const here = v.objects.find(o => o.objectId === selected);
   const there = other.objects.find(o => o.objectId === selected);
-  const compare = aligned && here?.confirmed && there?.confirmed && there.positionM && here.positionM;
-  if (compare && there?.positionM) {
+  const compare = aligned && overlay && here?.confirmed && there?.confirmed && there.positionM && here.positionM;
+  if (compare && there?.positionM && here?.positionM) {
+    const dx = here.positionM[0] - there.positionM[0];
+    const dz = here.positionM[2] - there.positionM[2];
+    const line = element('i');
+    line.className = 'sr-connector';
+    line.style.width = 80 * Math.hypot(dx, dz) / scale + '%';
+    line.style.transform = 'rotate(' + Math.atan2(dz, dx) + 'rad)';
+    place(line, there.positionM);
     const ghost = element('span');
     ghost.setAttribute('aria-hidden', 'true');
     place(ghost, there.positionM);
@@ -146,8 +192,7 @@ function drawPlan(host: HTMLElement, v: Visit, other: Visit, selected: string, c
     marker.setAttribute('aria-pressed', String(selected === o.objectId));
     place(marker, o.positionM);
   });
-  const hint = aligned ? 'Shared room frame' : 'Separate room frames. Positions cannot be compared.';
-  host.append(plan, element('small', hint + ' · X right, Z down · Grid ' + metres(scale / 8) +
+  host.append(plan, element('small', 'X right, Z down · Grid ' + metres(scale / 8) +
     (compare ? ' · Outline shows the other visit.' : '')));
 }
 
@@ -232,6 +277,14 @@ type DisplayOptions = Pick<ExplorerOptions, 'showMap' | 'mapNote'> &
 function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, reset: () => void, signal: AbortSignal, active: () => boolean) {
   const { before, after, changes } = result;
   const timing = visitTiming(before, after);
+  const geometry = reviewGeometry(result);
+  const { alignment, projected } = geometry;
+  const automatic = alignment.mode === 'automatic';
+  const differences = new Map(alignment.points.map(p => [p.objectId, p]));
+  const largest = alignment.points.reduce<AlignedPoint | undefined>((best, p) =>
+    (p.distanceM ?? -1) > (best?.distanceM ?? -1) ? p : best, undefined);
+  const summary = element('p', alignmentNote(alignment));
+  summary.className = 'sr-alignment';
   const captions = timing.ordered ? changeText : {
     ...changeText, moved: 'Positions differ', only_before: 'Recorded in Visit A only', only_after: 'Recorded in Visit B only',
   };
@@ -254,10 +307,11 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
   const context = layerPicker(active, () => render());
   const hasPosition = [before, after].some(v => v.objects.some(o => o.earth && !o.earth.approximate && o.earth.accuracyM !== null));
   host.replaceChildren(...(opts.peer ? [] : [actions]), title, switcher,
-    ...(timing.note ? [element('p', timing.note)] : []), detail, ...(hasPosition ? [context.controls] : []));
+    ...(timing.note ? [element('p', timing.note)] : []), summary, detail, ...(hasPosition ? [context.controls] : []));
   if (opts.peer) host.append(actions);
   let current = opts.selection?.record === 'a' ? before : after;
-  let selected = opts.selection?.objectId ?? changes.find(c => c.status === 'moved')?.objectId ?? '';
+  let selected = opts.selection?.objectId ?? changes.find(c => c.status === 'moved')?.objectId ??
+    alignment.points.find(p => p.status === 'estimated')?.objectId ?? largest?.objectId ?? '';
   let map: AbortController | undefined;
   const view = element('div');
   const plan = element('div');
@@ -267,7 +321,7 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
   const mapSlot = element('div');
   layout.append(view, sidebar);
   detail.append(layout, mapSlot);
-  const points = reviewPoints(result);
+  const points = reviewPoints(result, geometry);
   const overlay = document.createElement('input');
   overlay.type = 'checkbox';
   overlay.checked = true;
@@ -286,9 +340,8 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
     const layers = element('label');
     layers.className = 'sr-overlay';
     layers.append(overlay, ' Overlay both visits');
-    overlay.onchange = () => orbit.update(mode(), selected);
-    view.append(orbit.controls, plan, orbit.host, layers, orbit.message,
-      element('small', '3D shows confirmed positions in a shared room frame. Missing accuracy leaves the comparison unverified.'));
+    overlay.onchange = () => redraw();
+    view.append(orbit.controls, plan, orbit.host, layers, orbit.message);
   } else view.append(plan);
   signal.addEventListener('abort', () => {
     map?.abort();
@@ -302,6 +355,12 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
   const earlier = visitButton(timing.earlier, before);
   const later = visitButton(timing.later, after);
   switcher.append(earlier, later);
+  const redraw = () => {
+    plan.replaceChildren();
+    drawPlan(plan, current === before ? before : projected, current === before ? projected : before,
+      selected, choose, !!alignment.toA, overlay.checked);
+    orbit.update(mode(), selected);
+  };
   const render = () => {
     map?.abort();
     if (!active()) return;
@@ -315,9 +374,7 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
     list.className = 'sr-list';
     const all = [...v.objects.map(o => o.objectId), ...changes.map(c => c.objectId).filter(id => !v.objects.some(o => o.objectId === id))];
     if (!selected) selected = all[0];
-    plan.replaceChildren();
-    drawPlan(plan, v, v === after ? before : after, selected, choose);
-    orbit.update(mode(), selected);
+    redraw();
     const info = element('div');
     info.className = 'sr-detail';
     info.setAttribute('aria-live', 'polite');
@@ -327,7 +384,9 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
     let openLocal: (() => void) | undefined;
     if (picked) {
       info.append(element('strong', picked.label + (picked.confirmed ? '' : ' · Identity unconfirmed')));
-      if (picked.positionM) info.append(element('p', 'X / Y / Z  ' + picked.positionM.map(metres).join(' / ') + ' · ' + uncertainty(picked.accuracyM)));
+      const difference = differences.get(selected);
+      if (difference?.b) info.append(gapDetails(difference, largest?.distanceM ?? 0, automatic));
+      if (picked.positionM) info.append(element('p', (automatic ? 'Original ' : '') + 'X / Y / Z  ' + picked.positionM.map(metres).join(' / ') + ' · ' + uncertainty(picked.accuracyM)));
       const p = picked.earth;
       if (p) {
         const rough = p.approximate || p.accuracyM === null;
@@ -371,8 +430,21 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
       const name = n >= 0 ? (n + 1) + '. ' + v.objects[n].label : c.label;
       const row = button(name, () => choose(id));
       row.setAttribute('aria-pressed', String(id === selected));
-      row.append(element('small', captions[c.status] + (c.distanceM === null ? '' : ' · ' + metres(c.distanceM))));
+      const difference = differences.get(id);
+      let description = captions[c.status];
+      if (c.distanceM !== null) description += ' · ' + metres(c.distanceM);
+      else if (difference?.distanceM != null) {
+        if (difference.status === 'estimated') description = 'Review estimated difference';
+        description += ' · ' + gap(difference.distanceM) + ' gap';
+      }
+      row.append(element('small', description));
       list.append(row);
+    }
+    // Reveal a selected difference even when the handoff targets a row below the fold.
+    const activeRow = list.querySelector<HTMLButtonElement>('[aria-pressed=true]');
+    if (activeRow) {
+      const offset = activeRow.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      list.scrollTop = Math.max(0, offset - (list.clientHeight - activeRow.offsetHeight) / 2);
     }
     context.showStatus(!openLocal);
     if (layer && !openLocal) {
