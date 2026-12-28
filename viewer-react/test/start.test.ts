@@ -49,6 +49,15 @@ it('opens a room handoff without booting the full history viewer or globe', asyn
   expect(start.loadCesium).not.toHaveBeenCalled();
 });
 
+it('keeps a shared review isolated from saved history and workspaces', async () => {
+  window.location.hash = '#spatial-review?from=https%3A%2F%2Fmemory.example';
+  await import('../src/main.js');
+  await vi.waitFor(() => expect(shown()).toBe('SpatialVisits'));
+  expect(start.loadCesium).not.toHaveBeenCalled();
+  expect(start.restore).not.toHaveBeenCalled();
+  expect(start.keep).not.toHaveBeenCalled();
+});
+
 it('opens the map when the text is back, however long the app takes', async () => {
   vi.useFakeTimers();
   let back!: () => void;

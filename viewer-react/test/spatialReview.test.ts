@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openReview, readPair, readVisitFile, verifyComparison, type Comparison, type Visit } from '../src/spatial/review.js';
 import { visitTiming } from '../src/spatial/reviewTime.js';
 import { reviewPoints } from '../src/spatial/reviewPoints.js';
+import { listenForReview, sharedPair, sourceOrigin } from '../src/spatial/handoff.js';
 
 const pair = { before: 'a'.repeat(32), after: 'b'.repeat(32) };
 function visit(earlier: boolean): Visit {
@@ -20,6 +21,99 @@ function sample(): Comparison {
     changes: [{ objectId: '4'.repeat(32), label: 'Drill', distanceM: 2, status: 'moved' }],
   };
 }
+
+describe('review from Memory', () => {
+  it('only renews a live view and terminates it on timeout, revoke, replacement, account change or hide', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const reason of ['wait', 'timeout', 'close', 'replacement', 'switch', 'hidden', 'late']) {
+        const send = vi.fn();
+        const win = Object.assign(new EventTarget(), { opener: { postMessage: send } });
+        const doc = Object.assign(new EventTarget(), { hidden: false });
+        vi.stubGlobal('window', win);
+        vi.stubGlobal('document', doc);
+        const port = { onmessage: null as null | ((e: { data: unknown; ports: [] }) => void), close: vi.fn(), postMessage: vi.fn() };
+        const remote = { close: vi.fn() };
+        vi.stubGlobal('MessageChannel', class { port1 = port; port2 = remote; });
+        let same = true;
+        const draw = vi.fn(), clear = vi.fn();
+        const session = listenForReview('https://memory.test', () => same, draw, clear);
+        await Promise.resolve();
+        expect(send).toHaveBeenCalledWith('companion.review.ready.v1', 'https://memory.test', [remote]);
+        expect(win.opener).toBeNull();
+        const { before, after } = sample();
+        before.objects[0].evidenceId = after.objects[0].evidenceId = null;
+        const open = { type: 'companion.review.open.v1', pair: { schema: 'companion.visits.v1', visits: [before, after] } };
+        const deliver = (data: unknown) => port.onmessage?.({ data, ports: [] });
+        if (reason === 'wait') vi.advanceTimersByTime(90_000);
+        deliver(open);
+        if (reason !== 'wait') {
+          expect(draw).toHaveBeenCalledTimes(1);
+          vi.advanceTimersByTime(50_000);
+          deliver('companion.review.renew.v1');
+          vi.advanceTimersByTime(50_000);
+          expect(session.active()).toBe(true);
+          if (reason === 'timeout') vi.advanceTimersByTime(10_000);
+          if (reason === 'close') deliver('companion.review.close.v1');
+          if (reason === 'replacement') deliver(open);
+          if (reason === 'switch') { same = false; vi.advanceTimersByTime(500); }
+          if (reason === 'hidden') { doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange')); }
+          if (reason === 'late') { vi.setSystemTime(Date.now() + 20_000); deliver('companion.review.renew.v1'); }
+        }
+        deliver(open);
+        expect(draw).toHaveBeenCalledTimes(reason === 'wait' ? 0 : 1);
+        expect(session.active()).toBe(false);
+        expect(clear).toHaveBeenCalledTimes(1);
+        expect(port.postMessage).toHaveBeenCalledWith('companion.review.closed.v1');
+        expect(port.close).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('addresses exactly one absolute, secure opener origin without paths or credentials', () => {
+    const hash = (from: string) => '#spatial-review?' + new URLSearchParams({ from });
+    for (const from of ['https://memory.example', 'https://home.test:8891', 'http://localhost:5173', 'http://127.0.0.1']) {
+      expect(sourceOrigin(hash(from))).toBe(from);
+      expect(sourceOrigin(hash(from) + '&from=' + from)).toBeNull();
+      expect(sourceOrigin(hash(from) + '&token=extra')).toBeNull();
+    }
+    for (const from of ['', '*', 'null', 'data:text/html,hi', 'https://user@memory.example',
+      'http://private.test', 'http://localhost.example', 'https://memory.example/',
+      'https://memory.example?server=bad', 'https://memory.example#location', 'https://memory.example/path']) {
+      expect(sourceOrigin(hash(from))).toBeNull();
+    }
+    expect(sourceOrigin('#spatial?from=https%3A%2F%2Fexample.org')).toBeNull();
+  });
+
+  it('accepts one strict pair, derives changes and refuses evidence, Earth and extra fields', () => {
+    const { before, after } = sample();
+    before.objects[0].evidenceId = after.objects[0].evidenceId = null;
+    const pair = { schema: 'companion.visits.v1', visits: [before, after] };
+    const message = { type: 'companion.review.open.v1', pair };
+    expect(sharedPair(message).changes).toEqual(sample().changes);
+    const target = { objectId: before.objects[0].objectId, record: 'a' };
+    expect(sharedPair({ ...message, selection: target }).selection).toEqual(target);
+    for (const selection of [null, {}, { ...target, record: 'c' }, { ...target, objectId: '9'.repeat(32) }, { ...target, other: 1 }]) {
+      expect(() => sharedPair({ ...message, selection })).toThrow();
+    }
+    for (const input of [null, {}, { ...message, token: 'secret' }, { ...message, type: 'other' },
+      { ...message, pair: { ...pair, visits: [before, after, after] } },
+      { ...message, pair: { ...pair, changes: [] } }]) {
+      expect(() => sharedPair(input)).toThrow();
+    }
+    for (const index of [0, 1]) {
+      for (const extra of [{ evidenceId: 'd'.repeat(32) }, { earth: { lat: 40, lng: 14, approximate: true, accuracyM: null } },
+        { positionM: [0, 0, Number.NaN] }, { positionM: new Array(3) }, { photo: 'not permitted' }]) {
+        const input = structuredClone(message);
+        Object.assign(input.pair.visits[index].objects[0], extra);
+        expect(() => sharedPair(input)).toThrow();
+      }
+    }
+  });
+});
 
 describe('local reviewed pair', () => {
   const schema = 'companion.visits.v1';

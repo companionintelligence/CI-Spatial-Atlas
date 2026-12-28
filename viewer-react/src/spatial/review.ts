@@ -145,7 +145,12 @@ function exactFields(item: object, keys: string[]) {
 export async function readVisitFile(file: Blob): Promise<Comparison> {
   requireValid(file.size > 0 && file.size <= 1024 * 1024);
   const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
-  const data = JSON.parse(text) as { schema: string; visits: Visit[] };
+  return parseVisitPair(JSON.parse(text));
+}
+
+/** Apply the same strict shape and measurement checks to a structured clone. */
+export function parseVisitPair(input: unknown): Comparison {
+  const data = input as { schema: string; visits: Visit[] };
   exactFields(data, ['schema', 'visits']);
   requireValid(data.schema === 'companion.visits.v1' && Array.isArray(data.visits) && data.visits.length === 2);
   const [before, after] = data.visits;
@@ -155,9 +160,12 @@ export async function readVisitFile(file: Blob): Promise<Comparison> {
     requireValid(!visit.observedAt.startsWith('0000') && !/\.\d{4,}Z$/.test(visit.observedAt));
     for (const item of visit.objects) {
       exactFields(item, ['objectId', 'label', 'confirmed', 'positionM', 'accuracyM', 'earth', 'evidenceId']);
+      if (item.positionM) requireValid(Object.keys(item.positionM).length === 3 && [...item.positionM].every(Number.isFinite));
       if (item.earth) exactFields(item.earth, ['lat', 'lng', 'accuracyM', 'approximate']);
     }
+    requireValid(Object.keys(visit.objects).length === visit.objects.length);
   }
+  requireValid(Object.keys(data.visits).length === 2);
   return { before, after, changes };
 }
 

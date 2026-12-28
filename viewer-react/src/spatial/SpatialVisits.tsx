@@ -7,7 +7,7 @@ import { ConnectToMemory } from '../ui/ConnectToMemory.js';
 import { HistoryGrantConnect } from '../ui/HistoryGrantConnect.js';
 import { DisconnectMemory } from '../ui/DisconnectMemory.js';
 import { loadCesium } from '../cesiumRuntime.js';
-import { mountExplorer, mountFileReview, type ExplorerOptions } from './explorer.js';
+import { mountExplorer, mountFileReview, mountSharedReview, type ExplorerOptions } from './explorer.js';
 import { readPair, type Identity, type Pair } from './review.js';
 
 async function selectedMemory(): Promise<Identity | null> {
@@ -32,6 +32,8 @@ const showMap: ExplorerOptions['showMap'] = async (target, point, signal, layer)
 };
 
 function readIntent(hash: string) {
+  // Handle all handoff attempts in the isolated view, including malformed ones.
+  if (hash.startsWith('#spatial-review')) return 'shared' as const;
   if (window.top !== window || location.search) return undefined;
   if (hash === '#spatial-file') return 'file' as const;
   if (!memoryConnectAvailable()) return undefined;
@@ -57,10 +59,12 @@ export function SpatialVisits({ hash }: { hash: string }) {
   const [approval, setApproval] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    history.replaceState(history.state, '', location.pathname + (linked === 'file' ? '#spatial-file' : '#spatial'));
+    const anchor = linked === 'shared' ? location.search + '#spatial-review' : linked === 'file' ? '#spatial-file' : '#spatial';
+    history.replaceState(history.state, '', location.pathname + anchor);
   }, [linked]);
   useEffect(() => {
     if (linked === undefined || switching || !root.current) return;
+    if (linked === 'shared') return mountSharedReview(root.current, hash, accountGuard);
     if (linked === 'file') return mountFileReview(root.current, localGlobe, accountGuard);
     return mountExplorer(root.current, {
       identity: direct ? async () => direct : approval ? async () => {
@@ -73,7 +77,7 @@ export function SpatialVisits({ hash }: { hash: string }) {
       linked, peer: 'Compass',
       ...localGlobe,
     });
-  }, [linked, direct, approval, switching]);
+  }, [linked, direct, approval, switching, hash]);
 
   const exit = () => {
     history.replaceState(null, '', location.pathname);
@@ -86,7 +90,7 @@ export function SpatialVisits({ hash }: { hash: string }) {
         <button type="button" onClick={exit}>Close visits</button>
       </div>
       {linked === undefined ? <p role="alert">Open a valid visit link in a standalone Atlas browser with Memory access enabled.</p>
-        : linked === 'file' ? <div ref={root}/>
+        : linked === 'file' || linked === 'shared' ? <div ref={root}/>
         : switching ? <div className="mc-body">
           {companionApprovalAvailable() && <HistoryGrantConnect focused onApproved={() => {
             setApproval(true);
