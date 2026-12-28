@@ -48,6 +48,8 @@ export function listenForReview(
   const { port1, port2 } = new MessageChannel();
   const listeners = new AbortController();
   const { signal } = listeners;
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  let notify: ((message: string, origin: string, ports: MessagePort[]) => void) | undefined;
   let sent = false;
   let open = false;
   let until = Date.now() + 90_000;
@@ -63,6 +65,8 @@ export function listenForReview(
     if (signal.aborted) return;
     listeners.abort();
     clearInterval(watch);
+    clearTimeout(readyTimer);
+    notify = undefined;
     port1.onmessage = port1.onmessageerror = null;
     if (sent) port1.postMessage('companion.review.closed.v1');
     else port2.close();
@@ -75,7 +79,23 @@ export function listenForReview(
   window.addEventListener('pagehide', close, { signal });
   window.addEventListener('hashchange', close, { signal });
   window.addEventListener('pageshow', check, { signal });
-  document.addEventListener('visibilitychange', check, { signal });
+  // A popup can start hidden or briefly lose visibility during a tab transition.
+  // Wait before requesting private data. Once received, hiding still clears it immediately.
+  function visibility() {
+    clearTimeout(readyTimer);
+    if (!active()) return close();
+    if (sent || document.hidden || !notify) return;
+    readyTimer = setTimeout(() => {
+      if (!active()) return close();
+      if (document.hidden || !notify) return;
+      try {
+        notify('companion.review.ready.v1', origin, [port2]);
+        sent = true;
+        notify = undefined;
+      } catch { close(); }
+    }, 450);
+  }
+  document.addEventListener('visibilitychange', visibility, { signal });
   port1.onmessageerror = close;
   port1.onmessage = ({ data, ports }) => {
     if (!active() || document.hidden || ports.length) return close();
@@ -92,13 +112,11 @@ export function listenForReview(
   queueMicrotask(() => {
     if (!active()) return close();
     try {
-      window.opener.postMessage('companion.review.ready.v1', origin, [port2]);
-      sent = true;
-    } catch { close(); }
-    finally {
-      // Do not keep navigation authority over the Memory window.
-      try { window.opener = null; } catch { /* Some shells expose a read-only opener. */ }
-    }
+      // Retain only the ability to post the handshake while waiting for the foreground.
+      notify = window.opener.postMessage.bind(window.opener);
+      window.opener = null;
+    } catch { return close(); }
+    visibility();
   });
   return { active, close, signal };
 }

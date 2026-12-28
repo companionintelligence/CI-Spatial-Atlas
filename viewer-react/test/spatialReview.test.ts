@@ -23,6 +23,55 @@ function sample(): Comparison {
 }
 
 describe('review from Memory', () => {
+  it('waits for a stable foreground before requesting visits, without extending the original deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const reason of ['foreground', 'expired', 'switched', 'cancelled']) {
+        const send = vi.fn(), clear = vi.fn();
+        const win = Object.assign(new EventTarget(), { opener: { postMessage: send } });
+        const doc = Object.assign(new EventTarget(), { hidden: true });
+        vi.stubGlobal('window', win);
+        vi.stubGlobal('document', doc);
+        const remote = { close: vi.fn() };
+        vi.stubGlobal('MessageChannel', class { port1 = { close: vi.fn(), postMessage: vi.fn() }; port2 = remote; });
+        let same = true;
+        const session = listenForReview('https://memory.test', () => same, vi.fn(), clear);
+        await Promise.resolve();
+        expect(win.opener).toBeNull();
+        const hide = (hidden: boolean) => {
+          doc.hidden = hidden;
+          doc.dispatchEvent(new Event('visibilitychange'));
+        };
+        vi.advanceTimersByTime(reason === 'expired' ? 89_000 : 1000);
+        hide(false);
+        vi.advanceTimersByTime(400);
+        hide(true);
+        vi.advanceTimersByTime(300);
+        hide(false);
+        if (reason === 'switched') same = false;
+        if (reason === 'cancelled') session.close();
+        vi.advanceTimersByTime(449);
+        expect(send).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        if (reason === 'foreground') {
+          expect(send).toHaveBeenCalledWith('companion.review.ready.v1', 'https://memory.test', [remote]);
+          hide(true);
+          hide(false);
+          vi.advanceTimersByTime(500);
+          expect(send).toHaveBeenCalledTimes(1);
+        } else {
+          expect(send).not.toHaveBeenCalled();
+          expect(clear).toHaveBeenCalledTimes(1);
+          expect(remote.close).toHaveBeenCalledTimes(1);
+        }
+        session.close();
+      }
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('only renews a live view and terminates it on timeout, revoke, replacement, account change or hide', async () => {
     vi.useFakeTimers();
     try {
@@ -39,6 +88,7 @@ describe('review from Memory', () => {
         const draw = vi.fn(), clear = vi.fn();
         const session = listenForReview('https://memory.test', () => same, draw, clear);
         await Promise.resolve();
+        vi.advanceTimersByTime(450);
         expect(send).toHaveBeenCalledWith('companion.review.ready.v1', 'https://memory.test', [remote]);
         expect(win.opener).toBeNull();
         const { before, after } = sample();
