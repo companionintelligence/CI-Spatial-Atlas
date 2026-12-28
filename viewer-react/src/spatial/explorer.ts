@@ -1,5 +1,6 @@
 import { AccessError, NotAvailable, StaleSelection, openReview, readVisitFile, type Comparison, type Identity, type Observation, type Pair, type Visit, type VisitHeading } from './review.js';
 import { usesUploadTime, visitTiming } from './reviewTime.js';
+import { listenForReview, sourceOrigin, type Selection } from './handoff.js';
 import { byteLimit, layerPause, layerPeriod, readPublicLayer, type PublicLayer } from './publicLayer.js';
 import { orbitView } from '../room-replay/orbit.js';
 import { reviewPoints } from './reviewPoints.js';
@@ -225,7 +226,8 @@ function layerPicker(active: () => boolean, refresh: () => void) {
   return { controls, showStatus, visible: () => enabled ? layer : undefined };
 }
 
-type DisplayOptions = Pick<ExplorerOptions, 'showMap' | 'mapNote'> & Partial<Pick<ExplorerOptions, 'peer' | 'mapLabel'>>;
+type DisplayOptions = Pick<ExplorerOptions, 'showMap' | 'mapNote'> &
+  Partial<Pick<ExplorerOptions, 'peer' | 'mapLabel'>> & { shared?: boolean; selection?: Selection };
 
 function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, reset: () => void, signal: AbortSignal, active: () => boolean) {
   const { before, after, changes } = result;
@@ -246,7 +248,7 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
     peer.rel = 'noreferrer noopener';
     actions.append(button('Choose other visits', reset), peer);
   } else {
-    actions.append(button('Clear file', reset));
+    actions.append(button(opts.shared ? 'End private review' : 'Clear file', reset));
   }
   const title = element('h3');
   const context = layerPicker(active, () => render());
@@ -254,8 +256,8 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
   host.replaceChildren(...(opts.peer ? [] : [actions]), title, switcher,
     ...(timing.note ? [element('p', timing.note)] : []), detail, ...(hasPosition ? [context.controls] : []));
   if (opts.peer) host.append(actions);
-  let current = after;
-  let selected = changes.find(c => c.status === 'moved')?.objectId ?? '';
+  let current = opts.selection?.record === 'a' ? before : after;
+  let selected = opts.selection?.objectId ?? changes.find(c => c.status === 'moved')?.objectId ?? '';
   let map: AbortController | undefined;
   const view = element('div');
   const plan = element('div');
@@ -381,6 +383,30 @@ function display(host: HTMLElement, result: Comparison, opts: DisplayOptions, re
     openLocal?.();
   };
   render();
+}
+
+/** A temporary Memory selection cannot sign in, list other visits, or open a map. */
+export function mountSharedReview(root: HTMLElement, hash: string, accountGuard: () => () => boolean) {
+  const origin = sourceOrigin(hash);
+  const clear = () => root.replaceChildren(element('p', 'Private review closed. Open these visits again from Memory.'));
+  if (!origin || !window.opener || window.top !== window || location.search) {
+    clear();
+    return clear;
+  }
+
+  const source = element('small', 'From ' + origin);
+  const details = element('div');
+  details.textContent = 'Waiting for the two visits from Memory…';
+  root.replaceChildren(source, details);
+  const session = listenForReview(origin, accountGuard(), comparison => {
+    display(details, comparison, {
+      shared: true,
+      selection: comparison.selection,
+      mapNote: '',
+      showMap: async () => { throw new Error('No Earth coordinates in a private review'); },
+    }, session.close, session.signal, session.active);
+  }, clear);
+  return session.close;
 }
 
 /** Open only a file chosen in this view. No history request, receiver, peer URL or account storage. */
