@@ -20,7 +20,12 @@ export function MemoryDialog({ title, onClose, children, busy = false, icon = <C
 
   return (
     <dialog className="mc-dialog" ref={dialog} aria-labelledby={titleId}
-      onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
+      onCancel={event => {
+        // React also passes on the cancel of a dialog that opened from this one, and of a file field.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
       onClick={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
       <div className="mc-body">
         <header>
