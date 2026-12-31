@@ -151,6 +151,10 @@ npm run notices:android          # Gradle lists the Android libraries, so sync o
 ATLAS_NOTICES_DIR="$PWD/notices/android" npm run build
 ```
 
+In PowerShell, write `npm.cmd` instead of `npm` where scripts are disabled, which is the default. The last line is
+`$env:ATLAS_NOTICES_DIR = "$PWD\notices\android"; npm.cmd run build`, and the variable stays set until you close the
+window.
+
 CI makes the debug APK and the Simulator app in
 [`.github/workflows/mobile-build.yml`](../../.github/workflows/mobile-build.yml)
 (manual dispatch only: `gh workflow run mobile-build.yml --ref <branch>`).
