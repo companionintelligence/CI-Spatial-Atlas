@@ -5,13 +5,15 @@
    ———————————————————————————————————————————————————————————————— */
 :root {
   /* Shared overlay roles. The editorial shell supplies the rest of the palette. */
-  --atlas-bg: var(--teal-950);
+  --atlas-bg: var(--background);
   --atlas-teal-600: var(--chart-2);
-  --atlas-mint: #95dbbe;
-  --atlas-dusk: #ffb27a;         --atlas-coral: #ff8d6e;    --atlas-violet: #b79cff;
-  --atlas-radius: 0.625rem;
+  --atlas-mint: var(--primary);
+  --atlas-dusk: var(--warning);
+  --atlas-coral: var(--destructive);
+  --atlas-violet: var(--chart-4);
+  --atlas-radius: var(--radius-lg);
   --atlas-mono: 'SFMono-Regular', 'JetBrains Mono', ui-monospace, monospace;
-  --atlas-shadow: 0 18px 50px rgba(0,0,0,.55), 0 2px 0 rgba(114,221,212,.04) inset;
+  --atlas-shadow: var(--shadow-lg);
 
   /* What the system bars and a camera cutout take at the top of the screen. The Android
      app (Capacitor 8, viewer-react/mobile) runs this page edge-to-edge, because index.html
@@ -70,7 +72,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
 
 .atlas-app {
   position: fixed; inset: 0; color: var(--atlas-fg);
-  font-family: 'Manrope', 'Avenir Next', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   /* minmax(0, 1fr), not 1fr: a bare 1fr grows to the top bar's min-content width, so
      between 761px and 900px the stage (and everything anchored in it) ran past the
@@ -419,7 +421,7 @@ body { background: var(--atlas-bg); overflow: hidden; }
   backdrop-filter: blur(10px); box-shadow: var(--atlas-shadow); font-size: 12px; color: var(--atlas-fg);
 }
 .atlas-journey-chip b { color: var(--atlas-fg-hi); }
-.atlas-journey-chip button { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--atlas-line-2); background: rgba(4,18,26,.5); color: var(--atlas-fg); font: 600 11px Manrope, sans-serif; cursor: pointer; }
+.atlas-journey-chip button { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--atlas-line-2); background: var(--atlas-bg-2); color: var(--atlas-fg); font: 600 11px Manrope, sans-serif; cursor: pointer; }
 .atlas-journey-chip button:hover { border-color: var(--atlas-mint); color: var(--atlas-mint); }
 
 @media (prefers-reduced-motion: reduce) { .atlas-app *, .atlas-overlay * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
@@ -464,28 +466,21 @@ body { background: var(--atlas-bg); overflow: hidden; }
 .lay-opt, .lay-row {
   display: grid; align-items: center; gap: 2px 8px; padding: 8px;
   border-radius: 9px; border: 1px solid var(--atlas-line);
-  background: rgba(4,18,26,.5); color: var(--atlas-fg);
+  background: var(--atlas-bg-2); color: var(--atlas-fg);
   font: inherit; text-align: left; cursor: pointer;
 }
-.lay-opt { grid-template-columns: 18px 1fr; grid-template-areas: 'sw label' 'sw hint'; }
+.lay-opt { grid-template-columns: var(--atlas-icon-lg) minmax(0, 1fr); grid-template-areas: "symbol label" "symbol hint"; }
 .lay-row { grid-template-columns: 18px 1fr; grid-template-areas: 'ic label' 'ic hint'; }
 .lay-row svg { grid-area: ic; width: 16px; height: 16px; }
-.lay-swatch { grid-area: sw; width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--atlas-line-2); }
+.lay-symbol { grid-area: symbol; width: var(--atlas-icon-lg); height: var(--atlas-icon-lg); color: var(--muted-foreground); }
+.lay-opt.active .lay-symbol { color: var(--primary); }
 .lay-label { grid-area: label; font-size: 12px; font-weight: 600; }
 .lay-hint { grid-area: hint; font-size: 11px; color: var(--atlas-fg-dim); line-height: 1.35; }
 .lay-opt:hover, .lay-row:hover { border-color: var(--atlas-line-2); }
 .lay-opt.active, .lay-row.active {
-  border-color: var(--atlas-teal); background: rgba(64,155,155,.14); color: var(--atlas-fg);
+  border-color: var(--atlas-teal); background: var(--tint); color: var(--atlas-fg);
 }
 .lay-opt:focus-visible, .lay-row:focus-visible { outline: 2px solid var(--atlas-aqua-light); outline-offset: 2px; }
-/* Swatches approximate each basemap so the choice reads without loading tiles. */
-.lay-imagery { background: linear-gradient(135deg,#1f3d2a,#3f6b3a 45%,#243b52); }
-.lay-streets { background: linear-gradient(135deg,#e8e3d8,#cfd6c8); }
-.lay-terrain { background: linear-gradient(135deg,#cbb894,#8fa07a); }
-.lay-dark    { background: linear-gradient(135deg,#2a2f33,#43494e); }
-.lay-natural { background: linear-gradient(135deg,#3c5a3a,#6b7f4e 50%,#2c4a63); }
-.lay-mapbox-satellite { background: linear-gradient(135deg,#20303f,#4a6b4a 45%,#8a7c5e); }
-.lay-mapbox-outdoors  { background: linear-gradient(135deg,#e6e1d3,#bcd6a8 55%,#8fae86); }
 
 /* ---- Inspector: place identity & visit history --------------------------- */
 /* Header used when a memory has no real media — most of them. Carries the

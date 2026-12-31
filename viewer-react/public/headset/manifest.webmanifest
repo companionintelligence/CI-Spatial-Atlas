@@ -9,8 +9,8 @@
   "display": "fullscreen",
   "orientation": "landscape",
   "categories": ["travel", "lifestyle"],
-  "background_color": "#041620",
-  "theme_color": "#041620",
+  "background_color": "#020f18",
+  "theme_color": "#020f18",
   "pico_xr_button_selector": "#enter-vr",
   "icons": [
     {

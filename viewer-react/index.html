@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-colorway="phthalo">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -25,9 +25,9 @@
     <meta name="twitter:image" content="https://atlas.ci.computer/og-image.png" />
     <meta name="twitter:image:alt" content="Companion Atlas: the globe mark on a dark teal background, with the headline Review and plan your travels in 3D." />
     <!-- Installable as an app (public/manifest.webmanifest has display: standalone).
-         #041620 is the canon dark background the app paints (--teal-950): the colour of the
+         #020f18 is the canon dark background the app paints (--background): the colour of the
          title bar or status bar around the globe, and of the splash screen before it. -->
-    <meta name="theme-color" content="#041620" />
+    <meta name="theme-color" content="#020f18" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Atlas" />
@@ -85,7 +85,7 @@
     <div id="root">
       <!-- Painted before the bundle loads, so a slow connection shows the app, not a blank page.
            React replaces this when the app mounts. Same drawing as the in-app BootScreen. -->
-      <div class="atlas-boot" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#041620;color:#fff9ec;font:500 14px/1.4 Manrope,'Avenir Next',system-ui,sans-serif">
+      <div class="atlas-boot" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#020f18;color:#e8f2f4;font:500 14px/1.4 Manrope,'Avenir Next',system-ui,sans-serif">
         <div style="display:flex;flex-direction:column;align-items:center;gap:12px">
           <img src="/icons/icon.svg" width="56" height="56" alt="" style="animation:atlas-boot-breathe 2.4s ease-in-out infinite"/>
           <span>Loading Companion Atlas…</span>

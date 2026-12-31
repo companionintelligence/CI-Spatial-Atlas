@@ -1,3 +1,4 @@
+import { BookOpen, ChevronLeft, ExternalLink, Images, MapPin, Search, Timer, X } from 'lucide-react';
 import type { Story } from '@companion-atlas/story';
 import { HistoryStudio } from './HistoryStudio.js';
 import { ChapterPicker } from './ChapterPicker.js';
@@ -11,7 +12,8 @@ import { canLocate, latestLocated } from '../story/resume.js';
 import { ownPageHref } from '../native/publicHref.js';
 import { ClockIcon, PlayIcon, PinIcon, CameraIcon } from './icons.js';
 
-type View = 'Moments' | 'Media' | 'Places';
+const viewIcons = { Moments: Timer, Media: Images, Places: MapPin };
+type View = keyof typeof viewIcons;
 const NONE: readonly FilePlace[] = [];
 function Thumbnail({ memory }: { memory: AtlasMemory }) {
   const src = mediaThumb(memory);
@@ -75,8 +77,8 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
     <section className="atlas-journal" aria-label="Memory index" onKeyDown={e => {
       if (e.key === 'Escape') { e.stopPropagation(); if (studio) setStudio(false); else if (site) reset(); else onClose(); }
     }}>
-      <div className="atlas-menu-head"><strong>Memories</strong>
-        <button type="button" aria-label="Close memories" onClick={onClose}>×</button>
+      <div className="atlas-menu-head"><strong><BookOpen aria-hidden="true"/>Memories</strong>
+        <button type="button" aria-label="Close memories" onClick={onClose}><X aria-hidden="true"/></button>
       </div>
       {studio && onMakeStory ? <HistoryStudio memories={ordered} sample={sample} initial={filter}
         onPlay={onMakeStory} onVisit={onSelect} onBack={()=>setStudio(false)}/> : <>
@@ -88,15 +90,20 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
         <CameraIcon/> Tell a story
       </button>}
       <ChapterPicker story={story} memories={memories} onSelect={onSelect} />
-      <input type="search" value={filter} placeholder="Filter by place, date or title"
-        aria-label="Filter memories" onChange={e => { setFilter(e.target.value); reset(); }}/>
+      <label className="journal-filter">
+        <Search aria-hidden="true" />
+        <input type="search" value={filter} placeholder="Filter by place, date or title"
+          aria-label="Filter memories" onChange={e => { setFilter(e.target.value); reset(); }}/>
+      </label>
       <div className="browse-switch" role="group" aria-label="Browse memories">
-        {(['Moments', 'Media', 'Places'] as const).map(mode =>
-          <button key={mode} aria-pressed={view === mode} onClick={() => { setView(mode); reset(); }}>
-            {mode}{mode === 'Media' && !site ? ' · ' + media.length : ''}
-          </button>)}
+        {(['Moments', 'Media', 'Places'] as const).map(mode => {
+          const Icon = viewIcons[mode];
+          return <button key={mode} aria-pressed={view === mode} onClick={() => { setView(mode); reset(); }}>
+            <Icon aria-hidden="true"/>{mode}{mode === 'Media' && !site ? ' · ' + media.length : ''}
+          </button>;
+        })}
       </div>
-      {selectedGroup && <button className="journal-back" onClick={reset}>‹ All places · {entries[0]?.place || site}</button>}
+      {selectedGroup && <button className="journal-back" onClick={reset}><ChevronLeft aria-hidden="true"/>All places · {entries[0]?.place || site}</button>}
       {view === 'Media' ? <div className="journal-gallery">
         {media.slice(0, limit).map(m => <button key={m.id} type="button"
           aria-label={['Open ' + m.title, m.whenDate].filter(Boolean).join(', ')} onClick={() => onMedia(m, media)}>
@@ -135,7 +142,7 @@ export function AtlasJournal({ memories, places = NONE, selected, onSelect, onPl
       {limit < count && <button className="journal-more" onClick={(event) =>
         showRows(event, () => setLimit(limit + 36), event.currentTarget.previousElementSibling?.lastElementChild)}>Show more · {count - limit} left</button>}
       </>}
-      {sample && <a className="photo-credit" href={ownPageHref('/stories/credits.html')} target="_blank" rel="noopener">About the sample photographs ↗</a>}
+      {sample && <a className="photo-credit" href={ownPageHref('/stories/credits.html')} target="_blank" rel="noopener">About the sample photographs <ExternalLink aria-hidden="true"/></a>}
     </section>
   );
 }

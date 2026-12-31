@@ -10,9 +10,22 @@
 @import '@fontsource/manrope/600.css';
 @import '@fontsource/manrope/700.css';
 @import '@companionintelligence/tokens/tokens.css';
+@import '@companionintelligence/tokens/colorways.css';
 
 :root {
-  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+  /* The viewer is also built against 1.8, before the shared sizing aliases. */
+  --atlas-icon: var(--ci-icon-size, 1rem);
+  --atlas-icon-lg: var(--ci-icon-size-lg, 1.25rem);
+  --atlas-icon-gap: var(--ci-icon-gap, 0.5rem);
+  --atlas-panel-pad: var(--ci-panel-padding, 1.5rem);
+  --atlas-section-gap: var(--ci-section-gap, 1.5rem);
+}
+
+@media (max-width: 760px) {
+  :root {
+    --atlas-panel-pad: var(--ci-panel-padding, 1rem);
+    --atlas-section-gap: var(--ci-section-gap, 1rem);
+  }
 }
 
 html,

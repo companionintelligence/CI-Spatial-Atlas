@@ -8,13 +8,12 @@
 }
 .atlas-globe-controls button {
   display: inline-flex; align-items: center; justify-content: center;
-  gap: 6px; min-width: 40px; height: 40px; padding: 0 10px;
-  border: none; border-radius: 11px; background: transparent; color: var(--atlas-fg);
+  gap: var(--atlas-icon-gap); min-width: 40px; height: 40px; padding: 0 10px;
+  border: none; border-radius: var(--radius-md); background: transparent; color: var(--atlas-fg);
   font: 600 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
 }
-.atlas-globe-controls svg { width: 20px; height: 20px; }
-.globe-control-north path:first-of-type { stroke: var(--atlas-amber); }
-.atlas-globe-controls .globe-control-zoom { font: 400 23px/1 var(--font-sans); }
+.atlas-globe-controls svg { width: var(--atlas-icon-lg); height: var(--atlas-icon-lg); }
+.atlas-globe-controls .globe-control-north { color: var(--primary); }
 .atlas-globe-controls button:hover, .atlas-globe-controls button[aria-pressed=true] { background: var(--tint); color: var(--atlas-amber); }
 .atlas-globe-controls button:disabled { opacity: .45; cursor: default; }
 .atlas-app.is-quiet .atlas-globe-controls { bottom: var(--atlas-deck-bottom); opacity: .72; }
@@ -22,10 +21,10 @@
 @media (max-width: 760px), (max-height: 590px) {
   .atlas-app:not(.is-embed, .is-quiet) .atlas-globe-controls {
     left: calc(50% + 27px); right: auto; transform: translateX(-50%);
-    gap: 0; padding: 2px; border-radius: 14px;
+    gap: 0; padding: 2px; border-radius: var(--radius-lg);
   }
   .atlas-globe-controls button { height: 44px; min-width: 44px; padding: 0 6px; font-size: 12px; gap: 3px; }
-  .globe-control-tilt svg { display: none; }
+  .globe-control-tilt svg, .globe-control-fit svg { display: none; }
 }
 @media (max-width: 355px) {
   .atlas-app:not(.is-embed) .atlas-globe-controls .globe-control-clean { display: none; }
@@ -84,7 +83,7 @@
     padding: 2px;
     background: var(--atlas-glass);
     border: 1px solid var(--atlas-line);
-    border-radius: 14px;
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-md);
   }
   .globe-views-hint { bottom: 0; right: calc(100% + 8px); }

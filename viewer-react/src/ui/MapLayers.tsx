@@ -1,3 +1,7 @@
+import {
+  BookOpen, Earth, Layers, Map as MapIcon, Moon, Mountain, Satellite, SlidersHorizontal,
+  Trees, X, type LucideIcon,
+} from 'lucide-react';
 import { OfflineMaps, type OfflineProps } from '../offline/OfflineMaps.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction, type SVGProps } from 'react';
 import { BASEMAPS, DEFAULT_BASEMAP } from '../renderers/basemaps.js';
@@ -92,7 +96,7 @@ export function MapLayers({
 
       {open && (
         <div className={`atlas-layers-pop${layers ? ' has-manager' : ''}`} role="dialog" aria-label="Map layers">
-          <div className="atlas-menu-head"><strong>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={close}>×</button></div>
+          <div className="atlas-menu-head"><strong><Layers aria-hidden="true"/>Map & atmosphere</strong><button type="button" aria-label="Close map menu" onClick={close}><X aria-hidden="true"/></button></div>
           {manage && offline ? <OfflineMaps {...offline} back={() => showOffline(false)} /> : <>
           {layers && (
             <div className="laym-tabs" role="tablist" aria-label="Layer panels"
@@ -164,6 +168,14 @@ export function MapLayers({
 
 type PanelTab = 'display' | 'basemap' | 'layers' | 'catalog';
 
+const panelIcons: Record<PanelTab, LucideIcon> = {
+  basemap: MapIcon, display: SlidersHorizontal, layers: Layers, catalog: BookOpen,
+};
+const mapIcons: Partial<Record<string, LucideIcon>> = {
+  imagery: Satellite, streets: MapIcon, terrain: Mountain, natural: Earth, dark: Moon,
+  gibs: Satellite, 'mapbox-satellite': Satellite, 'mapbox-outdoors': Trees,
+};
+
 function Tab({ id, current, onSelect, count, children }: {
   id: PanelTab;
   current: PanelTab;
@@ -171,6 +183,7 @@ function Tab({ id, current, onSelect, count, children }: {
   count?: number;
   children: ReactNode;
 }) {
+  const Icon = panelIcons[id];
   return (
     <button
       className="laym-tab"
@@ -180,7 +193,7 @@ function Tab({ id, current, onSelect, count, children }: {
       tabIndex={current === id ? 0 : -1}
       onClick={() => onSelect(id)}
     >
-      {children}
+      <Icon aria-hidden="true"/>{children}
       {count ? <span className="laym-count">{count}</span> : null}
     </button>
   );
@@ -205,18 +218,21 @@ function BasemapPanel({ basemap, satelliteSource, sunLighting, buildings, buildi
   const mainMaps = featured.flatMap((id) => BASEMAPS.filter((b) => b.id === id));
   const otherMaps = BASEMAPS.filter((b) => !featured.includes(b.id));
   const [moreOpen, setMoreOpen] = useState(() => otherMaps.some((b) => b.id === basemap));
-  const option = (b: (typeof BASEMAPS)[number]) => (
-    <button
-      key={b.id}
-      className={`lay-opt${!photo && b.id === basemap ? ' active' : ''}`}
-      aria-pressed={!photo && b.id === basemap}
-      onClick={() => onBasemap(b.id)}
-    >
-      <span className={`lay-swatch lay-${b.id}`} aria-hidden="true" />
-      <span className="lay-label">{b.label}</span>
-      <span className="lay-hint">{b.id === DEFAULT_BASEMAP && satelliteSource === 'ion' ? 'Cesium ion World Imagery' : b.hint}</span>
-    </button>
-  );
+  const option = (b: (typeof BASEMAPS)[number]) => {
+    const Icon = mapIcons[b.id] ?? MapIcon;
+    return (
+      <button
+        key={b.id}
+        className={`lay-opt${!photo && b.id === basemap ? ' active' : ''}`}
+        aria-pressed={!photo && b.id === basemap}
+        onClick={() => onBasemap(b.id)}
+      >
+        <Icon className="lay-symbol" aria-hidden="true" />
+        <span className="lay-label">{b.label}</span>
+        <span className="lay-hint">{b.id === DEFAULT_BASEMAP && satelliteSource === 'ion' ? 'Cesium ion World Imagery' : b.hint}</span>
+      </button>
+    );
+  };
   return (
     <>
       {/* Hidden where no provider is set up: there is nothing the person using it can do about that. */}

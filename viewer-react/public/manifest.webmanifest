@@ -9,8 +9,8 @@
   "display": "standalone",
   "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "categories": ["travel", "lifestyle"],
-  "background_color": "#041620",
-  "theme_color": "#041620",
+  "background_color": "#020f18",
+  "theme_color": "#020f18",
   "icons": [
     {
       "src": "/icons/icon-192.png",
