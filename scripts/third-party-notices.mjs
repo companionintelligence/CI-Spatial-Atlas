@@ -1121,7 +1121,7 @@ function renderNoticeMd(notices) {
     );
   }
   const manrope = named(/^@fontsource\/manrope$/);
-  if (manrope.length) L.push(`- **Manrope** font (${versions(manrope)}), SIL Open Font License 1.1, Copyright 2019 The Manrope Project Authors.`);
+  if (manrope.length) L.push(`- **Manrope** font (${versions(manrope)}), SIL Open Font License 1.1, Copyright 2018 The Manrope Project Authors.`);
   const fontawesome = named(/^@fortawesome\//);
   if (fontawesome.length) L.push(`- **Font Awesome Free** icons (${versions(fontawesome)}), by Fonticons, Inc.: icons CC BY 4.0, code MIT (https://fontawesome.com/license/free).`);
   const unicode = components.filter((c) => /Unicode/.test(c.license ?? ''));
