@@ -7,7 +7,7 @@ processing server's dependencies are not listed.
 
 | Part | Ships in | Components | Listed from |
 | --- | --- | ---: | --- |
-| Web viewer | the website, which the Quest app opens, the viewer image, and inside every other app | 165 npm packages | `package-lock.json`: the runtime dependencies of `viewer-react` and of the workspace packages it uses, and packages the build copies files from |
+| Web viewer | the website, which the Quest app opens, the viewer image, and inside every other app | 166 npm packages | `package-lock.json`: the runtime dependencies of `viewer-react` and of the workspace packages it uses, and packages the build copies files from |
 | Desktop | the Windows, macOS and Linux installers | 240 Rust crates | `viewer-react/desktop/src-tauri/Cargo.lock`, for each target platform |
 | iOS | the iPhone and iPad app | 9 npm packages, 2 Swift packages | `viewer-react/mobile/package-lock.json`; the Xcode project's `Package.resolved` |
 | Android | the APK and the app bundle | 9 npm packages, 63 Android libraries | `viewer-react/mobile/package-lock.json`; Gradle's `releaseRuntimeClasspath` |
@@ -29,7 +29,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | Apache-2.0 OR MIT |  | 138 |  |  |  |
 | Apache-2.0 | 18 | 1 |  | 58 | 12 |
 | Unicode-3.0 |  | 15 |  |  |  |
-| ISC | 11 |  | 1 | 1 |  |
+| ISC | 12 |  | 1 | 1 |  |
 | Apache-2.0 OR MIT OR Zlib |  | 9 |  |  |  |
 | BSD-3-Clause | 6 | 2 |  |  |  |
 | MIT OR Unlicense |  | 5 |  |  |  |
@@ -65,7 +65,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`@dimforge/rapier3d-compat`](https://www.npmjs.com/package/@dimforge/rapier3d-compat/v/0.21.0) | 0.21.0 | Apache-2.0 |
 | [`@emotion/is-prop-valid`](https://www.npmjs.com/package/@emotion/is-prop-valid/v/1.4.0) | 1.4.0 | MIT |
 | [`@emotion/memoize`](https://www.npmjs.com/package/@emotion/memoize/v/0.9.0) | 0.9.0 | MIT |
-| [`@fontsource/manrope`](https://www.npmjs.com/package/@fontsource/manrope/v/5.3.2) | 5.3.2 | OFL-1.1 |
+| [`@fontsource/manrope`](https://www.npmjs.com/package/@fontsource/manrope/v/6.0.0) | 6.0.0 | OFL-1.1 |
 | [`@fortawesome/fontawesome-common-types`](https://www.npmjs.com/package/@fortawesome/fontawesome-common-types/v/6.6.0) | 6.6.0 | MIT |
 | [`@fortawesome/fontawesome-svg-core`](https://www.npmjs.com/package/@fortawesome/fontawesome-svg-core/v/6.6.0) | 6.6.0 | MIT |
 | [`@fortawesome/free-solid-svg-icons`](https://www.npmjs.com/package/@fortawesome/free-solid-svg-icons/v/6.6.0) | 6.6.0 | CC-BY-4.0 AND MIT |
@@ -132,8 +132,8 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`dprint-node`](https://www.npmjs.com/package/dprint-node/v/1.0.8) | 1.0.8 | MIT |
 | [`draco3d`](https://www.npmjs.com/package/draco3d/v/1.5.9) | 1.5.9 | Apache-2.0 |
 | [`earcut`](https://www.npmjs.com/package/earcut/v/3.0.2) | 3.0.2 | ISC |
-| [`fast-xml-builder`](https://www.npmjs.com/package/fast-xml-builder/v/1.3.2) | 1.3.2 | MIT |
-| [`fast-xml-parser`](https://www.npmjs.com/package/fast-xml-parser/v/5.12.1) | 5.12.1 | MIT |
+| [`fast-xml-builder`](https://www.npmjs.com/package/fast-xml-builder/v/1.3.4) | 1.3.4 | MIT |
+| [`fast-xml-parser`](https://www.npmjs.com/package/fast-xml-parser/v/5.12.2) | 5.12.2 | MIT |
 | [`fflate`](https://www.npmjs.com/package/fflate/v/0.6.11) | 0.6.11 | MIT |
 | [`fflate`](https://www.npmjs.com/package/fflate/v/0.8.3) | 0.8.3 | MIT |
 | [`gl-matrix`](https://www.npmjs.com/package/gl-matrix/v/3.4.4) | 3.4.4 | MIT |
@@ -143,7 +143,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`ieee754`](https://www.npmjs.com/package/ieee754/v/1.2.1) | 1.2.1 | BSD-3-Clause |
 | [`immediate`](https://www.npmjs.com/package/immediate/v/3.0.6) | 3.0.6 | MIT |
 | [`is-promise`](https://www.npmjs.com/package/is-promise/v/2.2.2) | 2.2.2 | MIT |
-| [`is-unsafe`](https://www.npmjs.com/package/is-unsafe/v/2.0.3) | 2.0.3 | MIT |
+| [`is-unsafe`](https://www.npmjs.com/package/is-unsafe/v/2.0.4) | 2.0.4 | MIT |
 | [`isexe`](https://www.npmjs.com/package/isexe/v/2.0.0) | 2.0.0 | ISC |
 | [`its-fine`](https://www.npmjs.com/package/its-fine/v/1.2.5) | 1.2.5 | MIT |
 | [`iwer`](https://www.npmjs.com/package/iwer/v/2.10.0) | 2.10.0 | MIT |
@@ -155,6 +155,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`lie`](https://www.npmjs.com/package/lie/v/3.3.0) | 3.3.0 | MIT |
 | [`long`](https://www.npmjs.com/package/long/v/5.3.2) | 5.3.2 | Apache-2.0 |
 | [`loose-envify`](https://www.npmjs.com/package/loose-envify/v/1.4.0) | 1.4.0 | MIT |
+| [`lucide-react`](https://www.npmjs.com/package/lucide-react/v/0.544.0) | 0.544.0 | ISC |
 | [`maath`](https://www.npmjs.com/package/maath/v/0.10.8) | 0.10.8 | MIT |
 | [`mersenne-twister`](https://www.npmjs.com/package/mersenne-twister/v/1.1.0) | 1.1.0 | MIT |
 | [`meshline`](https://www.npmjs.com/package/meshline/v/3.3.1) | 3.3.1 | MIT |
@@ -215,7 +216,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`webgl-sdf-generator`](https://www.npmjs.com/package/webgl-sdf-generator/v/1.1.1) | 1.1.1 | MIT |
 | [`webxr-layers-polyfill`](https://www.npmjs.com/package/webxr-layers-polyfill/v/1.1.0) | 1.1.0 | Apache-2.0 |
 | [`which`](https://www.npmjs.com/package/which/v/2.0.2) | 2.0.2 | ISC |
-| [`xml-naming`](https://www.npmjs.com/package/xml-naming/v/0.3.0) | 0.3.0 | MIT |
+| [`xml-naming`](https://www.npmjs.com/package/xml-naming/v/0.3.1) | 0.3.1 | MIT |
 | [`zod`](https://www.npmjs.com/package/zod/v/4.6.7) | 4.6.7 | MIT |
 | [`zustand`](https://www.npmjs.com/package/zustand/v/3.7.2) | 3.7.2 | MIT |
 | [`zustand`](https://www.npmjs.com/package/zustand/v/4.5.7) | 4.5.7 | MIT |
@@ -600,4 +601,4 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 
 ---
 
-_Generated by [`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs) (web: 165 npm packages, desktop: 240 crates, ios: 9 npm packages, ios: 2 Swift packages, android: 9 npm packages, android: 63 Android libraries, quest: 12 Android libraries). Regenerate it rather than editing it: after `npm install` at the root and in viewer-react/mobile and `npx cap sync android`, run `node scripts/third-party-notices.mjs --scope web,desktop,ios,android,quest --gradle viewer-react/mobile/android --docs`._
+_Generated by [`scripts/third-party-notices.mjs`](scripts/third-party-notices.mjs) (web: 166 npm packages, desktop: 240 crates, ios: 9 npm packages, ios: 2 Swift packages, android: 9 npm packages, android: 63 Android libraries, quest: 12 Android libraries). Regenerate it rather than editing it: after `npm install` at the root and in viewer-react/mobile and `npx cap sync android`, run `node scripts/third-party-notices.mjs --scope web,desktop,ios,android,quest --gradle viewer-react/mobile/android --docs`._
