@@ -19,7 +19,7 @@ These need a person with the company's accounts. None can be done from this repo
 | All | Give reviewers a Companion Memory with sample memories and an account on it, for the optional connection. It must be v2026.12.15 or later, because an older one does not accept **Connect with Companion**. For an address and a password v2026.12.1 is enough; before that, the sign-in ends after about five minutes. |
 | Apple | Accept the current agreements, answer the EU trader question, and give a review contact (name, phone, email). |
 | Apple, for the Mac | Add the macOS platform to the app record. Make a Mac Installer Distribution certificate, and a Mac App Store profile for `com.companionintelligence.atlas`. |
-| Google Play | Create the app, accept Play App Signing, make an upload key and keep it out of git, and make a service account for uploads. |
+| Google Play | The app is there, with build 13. Keep its upload key out of git. To upload with `mobile-release.yml`, make a service account. Make the declarations for precise location and trader status in time (section 9). |
 | Microsoft | Open a Partner Center account and reserve the name. Copy the three names on its Product identity page into the repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME`. |
 | Meta Horizon | Create the app **before 15 January 2027** (section 9), make a signing key, and answer the privacy questions. Before you submit it, keep Cloudflare's measurement script off the website (section 7). |
 | GitHub | Protect `main` and the `production` environment before adding any signing secret. |

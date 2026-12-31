@@ -11,7 +11,7 @@ store forms stay in [`viewer-react/mobile/STORE_SUBMISSION.md`](../viewer-react/
 | Web, and the installable web app | The full viewer at `atlas.ci.computer` | `deploy-cloudflare.yml` | Nothing |
 | Companion Hub | The viewer, with offline maps | Images, then `CI-Marketplace` | Listing still names the earlier version, and promises a connection to the Hub's Memory that does not work yet |
 | iPhone and iPad | The Capacitor app | App Store, record already open | Privacy and support pages, listing, review |
-| Android phones, tablets, foldables, Chromebooks | The Capacitor app | Google Play | Nothing new. Build 13 is there, and the next one needs a higher number |
+| Android phones, tablets, foldables, Chromebooks | The Capacitor app | Google Play | Declarations for precise location and trader status, due on 27 January and 1 February 2027 ([dates](../viewer-react/mobile/STORE_SUBMISSION.md#9-rules-with-a-date)). Build 13 is there, and the next one needs a higher number |
 | Samsung Galaxy phones | The same Android app | Galaxy Store, after Play | Seller account. Use the Play-signed file |
 | Meta Quest 3 and 3S | The headset view | Horizon Store, packaged from `/headset/` | App record, a test on a real headset |
 | PICO | The headset view | PICO's web app entry, same page | Ask PICO about OS 6 |
