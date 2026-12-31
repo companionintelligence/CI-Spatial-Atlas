@@ -5,6 +5,10 @@
  * Nothing in a draft says whose it is, and two people can share a device. But Memory gives each memory an id that
  * nothing else has, and returns it to its owner alone. So a draft is theirs when their Memory has just returned a
  * memory in it. All others stay where they are, out of sight.
+ *
+ * Versions 0.3.1 to 0.3.4 did not note which places came from a file, so Memory must return all the memories in their
+ * drafts. That leaves one rare case: a draft with no memory of its writer's own, only places from a journey that
+ * somebody else exported, opens for that person when they approve on this device.
  */
 import type { Story } from '@companion-atlas/story';
 import type { MemorySource } from '../memory/client.js';

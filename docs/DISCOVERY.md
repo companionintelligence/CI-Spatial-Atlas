@@ -44,7 +44,9 @@ It needs Companion Memory v2026.12.15 or later and an account on that Memory; ot
 
 The query leaves out descriptions and the ids of people.
 
-Version 1.0.0 and earlier kept a scrapbook under the random id of one approval, so the next approval could not open it. After an approval, Atlas looks for those scrapbooks ([`lostDrafts.ts`](../viewer-react/src/scrapbook/lostDrafts.ts)). When this person's Memory has just returned a memory that is in one, that one is theirs, and Atlas adds it to the scrapbook they have now. All others stay on the device, out of sight, until **Delete everything on this device**.
+Version 1.0.0 and earlier kept a scrapbook under the random id of one approval, so the next approval could not open it. After an approval, Atlas looks for those scrapbooks ([`lostDrafts.ts`](../viewer-react/src/scrapbook/lostDrafts.ts)). When this person's Memory has just returned a memory that is in one, Atlas takes that one as theirs and adds it to the scrapbook they have now. All others stay on the device, out of sight, until **Delete everything on this device**.
+
+Versions 0.3.1 to 0.3.4 did not note which places in a scrapbook came from a file, so there the Memory must have returned all the memories in it. In one rare case such a scrapbook still opens for the wrong person: when it has no memory of its writer's own, only places from a journey that somebody else exported, and that person approves on the same device. They then see its title and texts.
 
 A browser keeps the approval in the tab's `sessionStorage`. Its refresh token works once, so a duplicated tab asks the others for newer tokens before it renews. The phone apps also keep it in secure storage, with a code that still waits for approval, so closing the app during the approval loses nothing.
 
