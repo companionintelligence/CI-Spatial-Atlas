@@ -9,7 +9,7 @@ store forms stay in [`viewer-react/mobile/STORE_SUBMISSION.md`](../viewer-react/
 | Where | What people get | Route | What stands in the way |
 |---|---|---|---|
 | Web, and the installable web app | The full viewer at `atlas.ci.computer` | `deploy-cloudflare.yml` | Nothing |
-| Companion Hub | The viewer, with offline maps | Images, then `CI-Marketplace` | Listing still names the earlier version, and promises a connection to the Hub's Memory that does not work yet |
+| Companion Hub | The viewer, with offline maps | Images, then `CI-Marketplace` | Nothing for 1.0.0, which the listing names. A later version needs its new image there. The viewer on a Hub cannot open that Hub's Memory yet, and the listing says so |
 | iPhone and iPad | The Capacitor app | App Store, record already open | Privacy and support pages, listing, review |
 | Android phones, tablets, foldables, Chromebooks | The Capacitor app | Google Play | Declarations for precise location and trader status, due on 27 January and 1 February 2027 ([dates](../viewer-react/mobile/STORE_SUBMISSION.md#9-rules-with-a-date)). Build 13 is there, and the next one needs a higher number |
 | Samsung Galaxy phones | The same Android app | Galaxy Store, after Play | Seller account. Use the Play-signed file |
