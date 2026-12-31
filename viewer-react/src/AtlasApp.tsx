@@ -88,7 +88,7 @@ import { watchCreditHeight } from './ui/creditHeight.js';
 import { byMouse, FIELD, keepKeyboardPlace } from './ui/keyboardPlace.js';
 import { PHONE } from './ui/touch.js';
 import { useMediaQuery } from './ui/useMediaQuery.js';
-import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
+import { atlasChrome, restoredView, SharePanel, EmbedBar, withoutCredentials } from './embed/index.js';
 import { readItems } from './authoring/persist.js';
 import { isUniqueId } from './authoring/store.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
@@ -123,6 +123,7 @@ function safeShareUrl(): string {
     u.searchParams.delete('token');
     u.searchParams.delete('memory');
     u.searchParams.delete('apiKey');
+    u.hash = withoutCredentials(u.hash);
     return u.toString();
   } catch {
     return publicHref(window.location.origin);

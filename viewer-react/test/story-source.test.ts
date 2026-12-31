@@ -90,6 +90,26 @@ describe('credentials in the address', () => {
     expect([storedMemoryToken(MEMORY), storedMemoryApiKey(MEMORY)]).toEqual(['newer', 'url-key']);
   });
 
+  it('are read after the #, which no server gets to see', async () => {
+    const address = `https://atlas.example/?memory=${MEMORY}#token=after-token&apiKey=after-key`;
+    open(address + '&map');
+    takeUrlCredentials();
+    const left = new URL(href);
+    expect([[...left.searchParams.keys()], left.hash]).toEqual([['memory'], '#map']);
+    expect([storedMemoryToken(MEMORY), storedMemoryApiKey(MEMORY)]).toEqual(['after-token', 'after-key']);
+
+    // Also in a tab that cannot keep them, for as long as the page is open.
+    open(address, false);
+    const request = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: { search: { totalCount: 0, edges: [] } } }));
+    vi.stubGlobal('fetch', request);
+    let now!: ReturnType<typeof useStory>;
+    const { unmount } = mount(createElement(() => { now = useStory(); return null; }));
+    await vi.waitFor(() => expect(now.loading).toBe(false));
+    unmount();
+    expect(href).toBe(address);
+    expect(request.mock.calls[0]![1]!.headers).toMatchObject({ authorization: 'Bearer after-token', 'x-api-key': 'after-key' });
+  });
+
   it('stay where a reload can find them when this tab cannot keep them', () => {
     const address = `https://atlas.example/?memory=${MEMORY}&token=url-token`;
     open(address, false);

@@ -26,7 +26,7 @@ Build credentials (`VITE_MEMORY_TOKEN`, `VITE_MEMORY_API_KEY`) go only to the Me
 | **Connect with Companion** | Read the photos and places of one Memory | As long as the person opens Atlas at least once a week, until they disconnect or remove it in Companion. A browser keeps it for the tab |
 | A Memory address, email and password | Read and save | In the phone apps until the person disconnects. In a browser, a few minutes |
 | **Sign in with Companion** on the load screen, if the build sets `VITE_OIDC_*` and `VITE_MEMORY_URL` | Nothing yet: a Memory takes this token only for captures, and Atlas sends none | The tab |
-| `?memory=<url>&token=<jwt>` or `&apiKey=<key>` | What the token or key allows | The tab. The token or key leaves the address bar once read, and never goes into a share link or embed code |
+| `?memory=<url>#token=<jwt>` or `#apiKey=<key>` | What the token or key allows | The tab. The token or key leaves the address bar once read, and never goes into a share link or embed code. Older links with `&token=` or `&apiKey=` still work, but the server that Atlas comes from can log those |
 
 **Disconnect** ends the approval or the device's key on the server and removes it from the device. If the server cannot be reached, it is still removed here, and Atlas says where to end it. A new connection ends the one it replaces in the same way. **Delete everything on this device**, in About Atlas, also deletes maps, drafts and settings.
 

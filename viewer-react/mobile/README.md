@@ -211,8 +211,8 @@ and Connect to Companion Memory is the only way to reach somebody's memories.
 
 ## Configuration is baked in at build time
 
-The app has no address bar, so the `?memory=`, `?story=` and `?token=` URL
-parameters the browser build accepts do not exist inside it. Everything comes
+The app has no address bar, so the `?memory=`, `?story=` and `#token=` that
+the browser build accepts in the address do not exist inside it. Everything comes
 from the `VITE_*` variables present when the **web bundle** is built
 (`viewer-react/.env.example`):
 

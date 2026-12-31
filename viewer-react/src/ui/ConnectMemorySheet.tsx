@@ -7,6 +7,7 @@ import { DisconnectMemory } from './DisconnectMemory.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
 import { MemorySelection } from './MemorySelection.js';
 import { MemoryDialog } from './MemoryDialog.js';
+import { withoutCredentials } from '../embed/embedMode.js';
 import { clearMemoryTokenForUrl, nativeMemoryUrl } from '../memory/auth.js';
 import { companionApprovalAvailable } from '../memory/available.js';
 import { forgetMemoryUrl, memoryAddress, pendingMemoryUrl, rememberedMemoryUrl } from '../story/rememberedMemory.js';
@@ -60,6 +61,7 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false, la
     void clearLocalHandoff();
     const next = new URL(window.location.href);
     for (const key of ['memory', 'token', 'apiKey', 'xrReturn']) next.searchParams.delete(key);
+    next.hash = withoutCredentials(next.hash);
     window.location.replace(next.href);
   };
 

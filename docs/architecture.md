@@ -142,13 +142,14 @@ buildings and Street View.
 
 | Source | Trigger | Notes |
 |---|---|---|
-| **Companion Memory** | `?memory=<ci-server-url>` (+ `&token=` or `&apiKey=`), `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN`, a connection the person made, or the Memory server the Companion Hub names via `VITE_COMPANION_HUB_URL` | Real data. Queries CI-Server's located `search()` and maps it with `mediaItemsFromMemory` |
+| **Companion Memory** | `?memory=<ci-server-url>` (+ `#token=` or `#apiKey=`), `VITE_MEMORY_URL` / `VITE_MEMORY_TOKEN`, a connection the person made, or the Memory server the Companion Hub names via `VITE_COMPANION_HUB_URL` | Real data. Queries CI-Server's located `search()` and maps it with `mediaItemsFromMemory` |
 | **A published story** | `?story=<url>` | Accepts legacy Atlas *and* CI-Earth-2 documents via `loadStory` |
 | **The bundled sample** | nothing configured | So the viewer renders out of the box. The viewer labels it as a sample, so nobody takes made-up places for real ones |
 
 URL params override env vars at runtime, so one built image can point at
-different Companion Memory servers per page load. `?token=` and `?apiKey=` move to the
-tab's own store once read and leave the address bar. An embed, or a page that another
+different Companion Memory servers per page load. A token or API key goes after the `#`, which
+a browser sends to no server. Older links have it in the query. Either way it moves to the
+tab's own store once read and leaves the address bar. An embed, or a page that another
 site frames, ignores all three.
 
 ## 5. The 4D `Story` data model

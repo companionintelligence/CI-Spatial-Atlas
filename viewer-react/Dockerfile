@@ -37,7 +37,7 @@ COPY . .
 RUN npm run build -w packages/story-schema
 # Vite inlines import.meta.env.VITE_* at build time (see src/story/useStory.ts,
 # src/renderers/CesiumStoryViewer.tsx). These are optional build-time
-# defaults — `?memory=`/`?token=`/`?apiKey=` URL params still override at runtime,
+# defaults — `?memory=` with `#token=` or `#apiKey=` in the address still overrides at runtime,
 # so a single built image can point at different Companion Memory servers per load.
 ARG VITE_CESIUM_ION_TOKEN=""
 # Optional trusted origin for private room comparisons. No token or path.
@@ -98,8 +98,14 @@ COPY --from=build /app/viewer-react/dist /usr/share/nginx/html
 # when no extension matches, which is why this is a location rule and not a `types { }` block:
 # that would replace the whole inherited table and every other file would lose its type. The
 # licence texts have the same rule for their .md file.
+#
+# No visit is logged. A link can have a token for somebody's Memory in its query, and the page
+# asks for its first files with that address as the Referer. A file that is missing would put
+# both into the error log, hence log_not_found.
 RUN printf 'server {\n\
   listen 8080;\n\
+  access_log off;\n\
+  log_not_found off;\n\
   root /usr/share/nginx/html;\n\
   absolute_redirect off;\n\
   error_page 404 /404.html;\n\

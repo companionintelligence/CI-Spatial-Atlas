@@ -228,10 +228,12 @@ geocoder, OIDC and alternative imagery providers.
 | `VITE_COMPANION_HUB_URL` | Your Companion Hub, which names the Memory server when `VITE_MEMORY_URL` is not set ([`docs/DISCOVERY.md`](docs/DISCOVERY.md)) |
 | `VITE_ATLAS_API` | The processing server's API (e.g. `http://localhost:8787/api`), for uploads. `ATLAS_CORS_ORIGINS` on the API must name this viewer's origin. |
 
-URL parameters override them per load: `?memory=<url>&token=<jwt>` for live
+URL parameters override them per load: `?memory=<url>#token=<jwt>` for live
 Memory, `?story=<url>` for a published story, `?renderer=cesium|xr` to force a
-renderer. A token leaves the address bar once Atlas has read it, and is never
-part of a share link or embed code.
+renderer. The token goes after the `#`, because a browser sends that part to no
+server. It leaves the address bar once Atlas has read it, and is never part of a
+share link or embed code. Older links with `&token=` still work, but the server
+that Atlas comes from can see and log the token in them.
 
 `VITE_*` values are baked into the public bundle. A production build therefore
 **fails** if `VITE_MEMORY_TOKEN` or `VITE_MEMORY_API_KEY` is set, unless
