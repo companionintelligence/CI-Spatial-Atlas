@@ -80,6 +80,11 @@ jobs:
         run: npm run test:native --prefix viewer-react/desktop
       - name: Build installer
         run: npm run build --prefix viewer-react/desktop -- ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+      # On macOS alone, because one of the tests is about macOS and the others say the same everywhere.
+      - name: Rust tests
+        if: runner.os == 'macOS'
+        working-directory: viewer-react/desktop/src-tauri
+        run: cargo test --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: atlas-desktop-${{ matrix.name }}

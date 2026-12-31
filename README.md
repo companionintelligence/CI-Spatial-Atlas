@@ -490,8 +490,8 @@ publishes unless asked.
 | [`build.yml`](.github/workflows/build.yml) | Manual | Full test suites, viewer build, and both container images (built and booted, not pushed) |
 | [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker and starts the site in Chrome; with `deploy=true`, which works only from `main`, applies D1 migrations and deploys to atlas.ci.computer. To go back, choose [Rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) for the Worker `ci-atlas-prod` in the Cloudflare dashboard. The database stays as it is |
 | [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; with `publish=true`, which works only from `main`, pushes them. `:latest` moves only for the newest `vX.Y.Z` |
-| [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux, on x64 and ARM64 |
-| [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build. No later build can update the APK |
+| [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux, on x64 and ARM64, and the Rust tests |
+| [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build, and the Android tests on an emulator. No later build can update the APK |
 | [`mobile-release.yml`](.github/workflows/mobile-release.yml) | Manual | App Store IPA and Play app bundle; `mode=sign` signs and `mode=upload` sends to TestFlight and Play internal testing, both only from `main` |
 | [`native-release.yml`](.github/workflows/native-release.yml) | Manual | Desktop installers and APK. `mac_app_store=true` and `microsoft_store=true` also make the packages for those stores. `sign=true` signs, `publish=true` tags and creates the GitHub pre-release, and `mac_app_store_upload=true` sends the Mac package to App Store Connect, all three only from `main` |
 

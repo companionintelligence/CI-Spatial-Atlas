@@ -73,7 +73,12 @@ project supply them: `AtlasShellPlugin` and `AtlasKeychainPlugin`, in Swift in `
 Java in `android/app/src/main/java/com/companionintelligence/atlas`. The page's half is
 `atlasShell.ts` and `keptData.ts` in `viewer-react/src/native`, and
 `viewer-react/src/memory/nativeKeychain.ts`. `npm run test:native` checks that both apps offer every
-method and event those use.
+method and event those use. The tests in `android/app/src/androidTest` run the Java itself, in CI on an
+emulator. By hand it is `ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest` in `android`, or
+`$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat connectedDebugAndroidTest` in PowerShell, with the name
+that `adb devices` shows for your emulator. Never name a phone or headset that you use: afterwards Gradle
+removes the app there, with everything that was made in it. Without a name the build stops, because Gradle
+would take every device that is attached.
 
 | | iOS | Android |
 |---|---|---|

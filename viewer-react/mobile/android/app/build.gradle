@@ -26,6 +26,13 @@ gradle.taskGraph.whenReady { graph ->
     }
 }
 
+// Without a name Gradle takes every phone and headset that is attached. Android Studio names the one chosen there.
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(':app:connectedDebugAndroidTest') && !System.getenv('ANDROID_SERIAL')) {
+        throw new GradleException('Name an emulator for the Android tests, for example ANDROID_SERIAL=emulator-5554. Afterwards Gradle removes the app there, with everything that was made in it.')
+    }
+}
+
 android {
     namespace = "com.companionintelligence.atlas"
     compileSdk = rootProject.ext.compileSdkVersion
