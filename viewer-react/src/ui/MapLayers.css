@@ -52,7 +52,7 @@
   background: var(--secondary);
   border: 1px solid var(--border);
 }
-.atlas-app .atlas-layers-pop .laym-tab svg { flex: none; width: var(--atlas-icon); height: var(--atlas-icon); }
+.atlas-app .atlas-layers-pop .laym-tab svg { flex: none; width: var(--ci-icon-size); height: var(--ci-icon-size); }
 .atlas-app .atlas-layers-pop .laym-tab:has(.laym-count) svg { display: none; }
 .atlas-app .atlas-layers-pop .lay-opt:hover { border-color: var(--primary); }
 @media (max-width: 420px) {

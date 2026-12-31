@@ -8,11 +8,11 @@
 }
 .atlas-globe-controls button {
   display: inline-flex; align-items: center; justify-content: center;
-  gap: var(--atlas-icon-gap); min-width: 40px; height: 40px; padding: 0 10px;
+  gap: var(--ci-icon-gap); min-width: 40px; height: 40px; padding: 0 10px;
   border: none; border-radius: var(--radius-md); background: transparent; color: var(--atlas-fg);
   font: 600 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
 }
-.atlas-globe-controls svg { width: var(--atlas-icon-lg); height: var(--atlas-icon-lg); }
+.atlas-globe-controls svg { width: var(--ci-icon-size-lg); height: var(--ci-icon-size-lg); }
 .atlas-globe-controls .globe-control-north { color: var(--primary); }
 .atlas-globe-controls button:hover, .atlas-globe-controls button[aria-pressed=true] { background: var(--tint); color: var(--atlas-amber); }
 .atlas-globe-controls button:disabled { opacity: .45; cursor: default; }

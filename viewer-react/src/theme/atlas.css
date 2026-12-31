@@ -469,10 +469,10 @@ body { background: var(--atlas-bg); overflow: hidden; }
   background: var(--atlas-bg-2); color: var(--atlas-fg);
   font: inherit; text-align: left; cursor: pointer;
 }
-.lay-opt { grid-template-columns: var(--atlas-icon-lg) minmax(0, 1fr); grid-template-areas: "symbol label" "symbol hint"; }
+.lay-opt { grid-template-columns: var(--ci-icon-size-lg) minmax(0, 1fr); grid-template-areas: "symbol label" "symbol hint"; }
 .lay-row { grid-template-columns: 18px 1fr; grid-template-areas: 'ic label' 'ic hint'; }
 .lay-row svg { grid-area: ic; width: 16px; height: 16px; }
-.lay-symbol { grid-area: symbol; width: var(--atlas-icon-lg); height: var(--atlas-icon-lg); color: var(--muted-foreground); }
+.lay-symbol { grid-area: symbol; width: var(--ci-icon-size-lg); height: var(--ci-icon-size-lg); color: var(--muted-foreground); }
 .lay-opt.active .lay-symbol { color: var(--primary); }
 .lay-label { grid-area: label; font-size: 12px; font-weight: 600; }
 .lay-hint { grid-area: hint; font-size: 11px; color: var(--atlas-fg-dim); line-height: 1.35; }
