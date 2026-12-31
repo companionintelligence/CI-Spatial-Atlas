@@ -8,11 +8,23 @@ def atlasVersionCode = Integer.parseInt((atlasVersionConfig =~ /(?m)^CURRENT_PRO
 
 // Upload signing. Each value comes from a Gradle property (-P, gradle.properties, or
 // ORG_GRADLE_PROJECT_<name> in the environment) or from an environment variable of the same name.
-// Nothing is committed. Without ATLAS_UPLOAD_STORE_FILE the release build is produced unsigned,
-// and that is what the CI debug job and the local checks use.
+// Nothing is committed. Without ATLAS_UPLOAD_STORE_FILE the release build is produced unsigned and
+// says so, and that is what the CI debug job and the local checks use. With it, a release build stops
+// when one of the other three is missing.
 def atlasSigning = { String name -> findProperty(name) ?: System.getenv(name) }
-def atlasUploadStore = atlasSigning('ATLAS_UPLOAD_STORE_FILE')
-def atlasUploadSigned = atlasUploadStore != null && atlasUploadStore.toString().trim() != ''
+def atlasUploadUnset = ['ATLAS_UPLOAD_STORE_FILE', 'ATLAS_UPLOAD_STORE_PASSWORD', 'ATLAS_UPLOAD_KEY_ALIAS', 'ATLAS_UPLOAD_KEY_PASSWORD']
+    .findAll { !atlasSigning(it)?.toString()?.trim() }
+def atlasUploadSigned = !atlasUploadUnset.contains('ATLAS_UPLOAD_STORE_FILE')
+gradle.taskGraph.whenReady { graph ->
+    if (![':app:packageRelease', ':app:signReleaseBundle'].any { graph.hasTask(it) }) return
+    // "Generate Signed App Bundle or APK" in Android Studio sets these four. Gradle then signs with the key chosen there.
+    if (['store.file', 'store.password', 'key.alias', 'key.password'].every { findProperty("android.injected.signing.$it") }) return
+    if (!atlasUploadSigned) {
+        logger.lifecycle('Gradle leaves the release files unsigned, because ATLAS_UPLOAD_STORE_FILE is not set.')
+    } else if (atlasUploadUnset) {
+        throw new GradleException("ATLAS_UPLOAD_STORE_FILE is set, so a release build needs the whole upload key. Not set: ${atlasUploadUnset.join(', ')}.")
+    }
+}
 
 android {
     namespace = "com.companionintelligence.atlas"
@@ -33,7 +45,7 @@ android {
     signingConfigs {
         release {
             if (atlasUploadSigned) {
-                storeFile file(atlasUploadStore)
+                storeFile file(atlasSigning('ATLAS_UPLOAD_STORE_FILE'))
                 storePassword atlasSigning('ATLAS_UPLOAD_STORE_PASSWORD')
                 keyAlias atlasSigning('ATLAS_UPLOAD_KEY_ALIAS')
                 keyPassword atlasSigning('ATLAS_UPLOAD_KEY_PASSWORD')

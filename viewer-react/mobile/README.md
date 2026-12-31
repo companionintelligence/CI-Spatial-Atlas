@@ -183,7 +183,8 @@ build ([Build and run](#build-and-run)), and then:
 - **Android:** set `ATLAS_UPLOAD_STORE_FILE` (the path of the upload keystore), `ATLAS_UPLOAD_STORE_PASSWORD`,
   `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD` as Gradle properties or environment variables, run
   `./gradlew bundleRelease`, and upload the `.aab` in the Play Console. The first bundle of a new app has to
-  go in this way; the workflow can send the ones after it.
+  go in this way; the workflow can send the ones after it. With the path but not the rest, the build stops
+  and names what is missing. Without the path, it says that the bundle is unsigned.
 
 ## GitHub pre-releases (Android)
 
