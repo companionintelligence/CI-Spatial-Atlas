@@ -38,7 +38,7 @@ describe('a touch screen', () => {
 
   it('is asked for nowhere else', () => {
     const scripts = globSync('**/*.{ts,tsx}', { cwd: src }).filter((name) => readFileSync(src + name, 'utf8').includes('pointer: coarse'));
-    expect(scripts).toEqual(['ui/touch.ts']);
+    expect(scripts.map((name) => name.replaceAll('\\', '/'))).toEqual(['ui/touch.ts']);
     expect(TOUCH).toBe('(pointer: coarse), (hover: none)');
   });
 });

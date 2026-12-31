@@ -28,7 +28,7 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 
 | | |
 |---|---|
-| **Try it** | [atlas.ci.computer](https://atlas.ci.computer), or a [desktop / Android pre-release](#desktop-and-android-pre-releases) |
+| **Try it** | [atlas.ci.computer](https://atlas.ci.computer), the [Android app](https://play.google.com/store/apps/details?id=com.companionintelligence.atlas), or a [desktop pre-release](#desktop-pre-releases) |
 | **Version** | 1.0.0 — see [`CHANGELOG.md`](CHANGELOG.md) |
 | **Stack** | TypeScript · React + **Resium/CesiumJS** (desktop + mobile) · React-Three-Fiber + `@react-three/xr` (WebXR) · Fastify / Hono + MCP SDK (server) · Tauri 2 (desktop) · Capacitor 8 (iOS + Android) · Docker Compose |
 | **License** | [PolyForm Noncommercial 1.0.0](LICENSE.md) — free for personal, research and nonprofit use; see [§ License](#license) |
@@ -185,6 +185,8 @@ Diagrams of the system, the viewer module map and the processing server are in
   export NODE_AUTH_TOKEN=$(gh auth token)
   ```
 
+  In PowerShell, the last one is `$env:NODE_AUTH_TOKEN = gh auth token`.
+
 - A browser with WebGL. WebXR needs a headset browser (or the IWER emulator in
   development).
 
@@ -226,10 +228,12 @@ geocoder, OIDC and alternative imagery providers.
 | `VITE_COMPANION_HUB_URL` | Your Companion Hub, which names the Memory server when `VITE_MEMORY_URL` is not set ([`docs/DISCOVERY.md`](docs/DISCOVERY.md)) |
 | `VITE_ATLAS_API` | The processing server's API (e.g. `http://localhost:8787/api`), for uploads. `ATLAS_CORS_ORIGINS` on the API must name this viewer's origin. |
 
-URL parameters override them per load: `?memory=<url>&token=<jwt>` for live
+URL parameters override them per load: `?memory=<url>#token=<jwt>` for live
 Memory, `?story=<url>` for a published story, `?renderer=cesium|xr` to force a
-renderer. A token leaves the address bar once Atlas has read it, and is never
-part of a share link or embed code.
+renderer. The token goes after the `#`, because a browser sends that part to no
+server. It leaves the address bar once Atlas has read it, and is never part of a
+share link or embed code. Older links with `&token=` still work, but the server
+that Atlas comes from can see and log the token in them.
 
 `VITE_*` values are baked into the public bundle. A production build therefore
 **fails** if `VITE_MEMORY_TOKEN` or `VITE_MEMORY_API_KEY` is set, unless
@@ -314,9 +318,9 @@ Stories and jobs persist on the `atlas-data` volume.
 
 ## Apps
 
-### Desktop and Android pre-releases
+### Desktop pre-releases
 
-Pre-release builds for Windows, macOS, Linux and Android are on the
+Pre-release builds for Windows, macOS and Linux are on the
 [Releases](https://github.com/companionintelligence/CI-Spatial-Atlas/releases)
 page. They bundle the viewer and need no server, account or map key: they open
 a sample journey, labelled as one, and the files you import.
@@ -326,7 +330,6 @@ a sample journey, labelled as one, and the files you import.
 | Windows 10 and 11 (x64), Windows 11 on ARM | `.exe` installer; `.msi` for administrators | If unsigned: in SmartScreen, click More info, then Run anyway. |
 | macOS 13.3 or later | universal `.dmg` (Apple silicon and Intel) | If not notarized: open the app once and close the message, then go to System Settings > Privacy & Security and click Open Anyway. |
 | Linux, x86_64 and ARM64 | `.deb` (Ubuntu 22.04, Debian 12 and later) or `.rpm` (Fedora, openSUSE) | Installs WebKitGTK 4.1 as a dependency. |
-| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. The ones up to 0.3.4 have throwaway keys, so uninstall them first. That deletes what you made in them. |
 
 Windows and macOS files are signed only when the release is run with signing;
 unsigned ones end in `_unsigned`, and each release's notes say what is signed.
@@ -334,10 +337,8 @@ Each release includes `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` and
 `SHA256SUMS.txt`.
 
 The desktop app opens the sample journey, a map of your own, and your KML, KMZ,
-GPX, GeoJSON and story files. It does not connect to Companion Memory yet. On
-Android, **Connect to Companion Memory** takes an approval in Companion, or the
-address of a Memory server you run, over HTTPS; it is experimental. These are
-pre-releases, not store builds. Details:
+GPX, GeoJSON and story files. It does not connect to Companion Memory yet.
+These are pre-releases, not store builds. Details:
 [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md).
 
 **If you used 0.3.4 or earlier on a computer,** the new app replaces it and
@@ -348,6 +349,14 @@ version cannot save a file. Rename it in Applications before you copy the new
 app there, and keep it as long as you need the map you made in it.
 
 ### iOS and Android (Capacitor)
+
+The Android app is on [Google Play](https://play.google.com/store/apps/details?id=com.companionintelligence.atlas),
+for Android 7.0 or later with Android System WebView 111 or later. In the app,
+**Connect to Companion Memory** takes an approval in Companion, or the address
+of a Memory server you run, over HTTPS; it is experimental. The `.apk` files of
+some releases up to 0.3.4 are test builds, each signed with a throwaway key, so
+no other version installs over them. If you have one, uninstall it before you
+install the app from Google Play. That deletes what you made in it.
 
 [`viewer-react/mobile/`](viewer-react/mobile) wraps the viewer's production
 build in a [Capacitor](https://capacitorjs.com) shell
@@ -393,7 +402,7 @@ tailnet certificate first.
 |---|---|
 | `viewer-react/public/manifest.webmanifest` | the app at `/`: name, colours, icons, and the map files it opens |
 | `viewer-react/public/headset/manifest.webmanifest` | the app at `/headset/`, which the Quest app wraps and PICO can open straight in VR |
-| `viewer-react/public/.well-known/assetlinks.json` | the Android apps that may open the site as their own; empty until the Quest app has a signing key |
+| `viewer-react/public/.well-known/assetlinks.json` | the Android apps that may open the site as their own: the Quest app, by the certificate it is signed with |
 | `viewer-react/public/icons/` | the globe mark, as SVG and PNG |
 | `viewer-react/public/sw.js` | the service worker |
 | `viewer-react/public/offline/` | the pages shown when a page load cannot reach the network: `/offline/`, and `/offline/headset/`, which says it inside VR (folders, because Cloudflare redirects `.html` URLs and a navigation cannot use the redirect) |
@@ -481,8 +490,8 @@ publishes unless asked.
 | [`build.yml`](.github/workflows/build.yml) | Manual | Full test suites, viewer build, and both container images (built and booted, not pushed) |
 | [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker and starts the site in Chrome; with `deploy=true`, which works only from `main`, applies D1 migrations and deploys to atlas.ci.computer. To go back, choose [Rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) for the Worker `ci-atlas-prod` in the Cloudflare dashboard. The database stays as it is |
 | [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; with `publish=true`, which works only from `main`, pushes them. `:latest` moves only for the newest `vX.Y.Z` |
-| [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux, on x64 and ARM64 |
-| [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build. No later build can update the APK |
+| [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux, on x64 and ARM64, and the Rust tests |
+| [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build, and the Android tests on an emulator. No later build can update the APK |
 | [`mobile-release.yml`](.github/workflows/mobile-release.yml) | Manual | App Store IPA and Play app bundle; `mode=sign` signs and `mode=upload` sends to TestFlight and Play internal testing, both only from `main` |
 | [`native-release.yml`](.github/workflows/native-release.yml) | Manual | Desktop installers and APK. `mac_app_store=true` and `microsoft_store=true` also make the packages for those stores. `sign=true` signs, `publish=true` tags and creates the GitHub pre-release, and `mac_app_store_upload=true` sends the Mac package to App Store Connect, all three only from `main` |
 

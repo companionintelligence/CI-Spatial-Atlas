@@ -5,16 +5,19 @@ import { loadStory, timelineBounds, type Story } from '@companion-atlas/story';
 import { fetchMemoryStory, type MemorySource, type PartialMemory } from '../memory/client.js';
 import { keepMediaFresh } from '../memory/freshMedia.js';
 import { hasMemorySelection, MEMORY_CONNECTION_REQUIRED, memoryScopeFromSearch } from '../memory/scope.js';
+import { takeLostDrafts } from '../scrapbook/lostDrafts.js';
 import {
   nativeConnectionUnanswered, nativeMemoryUrl, restoreNativeMemoryConnection, storedMemoryApiKey, storedMemoryToken,
   storeMemoryCredentials,
 } from '../memory/auth.js';
-import { memoryCredentialsAllowed } from '../embed/embedMode.js';
+import { restoreKeptData } from '../native/keptData.js';
+import { memoryCredentialsAllowed, withoutCredentials } from '../embed/embedMode.js';
 import { companionHubFromEnv, discoverCompanionResources, type CompanionLlm, type CompanionResources } from '../discovery/companion.js';
 import { finishPortalSignIn } from '../auth/portalReturn.js';
 import { approvedHistoryMemory, hasHistoryGrant, historyGrantUnanswered, restoreHistoryGrant } from '../auth/historyGrant.js';
 import { exactTimes } from './exactTimes.js';
 import { dropExpiredHandoffs } from './localHandoff.js';
+import { takeApprovedDraft } from './ownWork.js';
 import { confirmMemoryUrl, rememberedMemoryUrl, selectedBrowserMemory, type BrowserMemoryChoice } from './rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -59,6 +62,16 @@ export function canUseApprovedHistoryGrant(input: {
 }
 
 /**
+ * The token and API key in an address. They belong after the #, which a browser sends to no server,
+ * so none can log them. Links from before that have them in the query.
+ */
+function credentialsIn({ hash, searchParams }: URL) {
+  const after = new URLSearchParams(hash.slice(1));
+  const read = (name: string) => after.get(name) || searchParams.get(name);
+  return { token: read('token'), apiKey: read('apiKey') };
+}
+
+/**
  * Take a token or API key out of the address, so that it does not stay in the
  * address bar, in the history or in a screenshot. This tab keeps it for the
  * Memory named beside it. If the tab cannot, the address stays as it was,
@@ -67,14 +80,14 @@ export function canUseApprovedHistoryGrant(input: {
 export function takeUrlCredentials(): void {
   const url = new URL(window.location.href);
   const memoryUrl = url.searchParams.get('memory');
-  const token = url.searchParams.get('token');
-  const apiKey = url.searchParams.get('apiKey');
+  const { token, apiKey } = credentialsIn(url);
   if (!memoryUrl || !(token || apiKey) || !memoryCredentialsAllowed(url.search)) return;
   if (!storeMemoryCredentials(memoryUrl, {
     accessToken: token || storedMemoryToken(memoryUrl), apiKey: apiKey || storedMemoryApiKey(memoryUrl),
   })) return;
   url.searchParams.delete('token');
   url.searchParams.delete('apiKey');
+  url.hash = withoutCredentials(url.hash);
   window.history.replaceState(window.history.state, '', url);
 }
 
@@ -112,7 +125,7 @@ export interface CompanionState {
 /**
  * Load the 4D unit the globe renders. Two sources:
  *  - **Companion Memory** (real data): `?memory=<ci-server-url>` (optionally
- *    `&token=<jwt>` or `&apiKey=<key>`, which leave the address once read) or the
+ *    `#token=<jwt>` or `#apiKey=<key>`, which leave the address once read) or the
  *    `VITE_MEMORY_URL`, `VITE_MEMORY_TOKEN` / `VITE_MEMORY_API_KEY` env vars, or the short-lived
  *    token from the in-viewer sign-in, or the connection a native shell saved
  *    at its last sign-in — queries CI-Server's located `search()` and maps it
@@ -174,6 +187,7 @@ export function useStory(): {
   // Environment variables are unaffected: those are the deployment's own
   // choice, not something a third-party page can write.
   const urlCredentials = memoryCredentialsAllowed(window.location.search);
+  const { token: urlToken, apiKey: urlApiKey } = urlCredentials ? credentialsIn(new URL(window.location.href)) : { token: null, apiKey: null };
   const memoryParam = urlCredentials ? params.get('memory') : null;
   // The installed PWA launches at `/`, without the `?memory=` the connect
   // sheet used in the previous tab. Only the sheet saves a Memory address;
@@ -203,8 +217,8 @@ export function useStory(): {
   // credential is the same-origin CI-Server session cookie. URL credentials
   // apply only when `?memory=` explicitly selects their server.
   const { token: memoryToken, apiKey: memoryApiKey } = credentialsForMemory(browserChoice.source, {
-    urlToken: urlCredentials ? params.get('token') : null,
-    urlApiKey: urlCredentials ? params.get('apiKey') : null,
+    urlToken,
+    urlApiKey,
     storedToken: memoryUrl ? storedMemoryToken(memoryUrl) : undefined,
     storedApiKey: memoryUrl ? storedMemoryApiKey(memoryUrl) : undefined,
     buildToken: env.VITE_MEMORY_TOKEN,
@@ -225,6 +239,10 @@ export function useStory(): {
           await new Promise((resolve) => setTimeout(resolve, 1000));
           await Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]);
         }
+        // As at the start: what was kept for this Memory goes back once the sign-in is there, before Atlas reads it.
+        await restoreKeptData().catch((error: unknown) => {
+          console.warn('[atlas] could not put back what was kept on this device', error);
+        });
         if (cancelled) return;
         setError(null);
         setLoading(true);
@@ -252,10 +270,16 @@ export function useStory(): {
         // URL/build/native/embedded sources never enter this branch.
         if (useHistoryGrant) {
           const approved = await approvedHistoryMemory();
+          void takeApprovedDraft(approved); // Before the scrapbook is read.
           const scoped = { ...approved, ...memoryScopeFromSearch(window.location.search) };
           if (!cancelled) setResolved({ source: 'memory', memory: scoped });
           keepMediaFresh(approved);
-          show(await fetchMemoryStory(scoped, { onPartial }));
+          const approval = historyDraftScope();
+          const found = await fetchMemoryStory(scoped, { onPartial });
+          // Before the scrapbook is open. It would write over what comes later. And only while the approval that Memory
+          // answered is still there: without it, or with the next one, another person's scrapbook could open.
+          if (!cancelled && !shown.current && historyDraftScope() === approval) takeLostDrafts(found, scoped);
+          show(found);
           return;
         }
         // Nothing configured: ask the Companion Hub where the Memory server is. Only when
@@ -275,8 +299,8 @@ export function useStory(): {
           // user-saved Memory gets only the token this tab signed in with for
           // that exact server, never the build's token or API key.
           const { token, apiKey } = credentialsForMemory(configuredMemoryUrl ? browserChoice.source : null, {
-            urlToken: urlCredentials ? params.get('token') : null,
-            urlApiKey: urlCredentials ? params.get('apiKey') : null,
+            urlToken,
+            urlApiKey,
             storedToken: storedMemoryToken(target),
             storedApiKey: storedMemoryApiKey(target),
             buildToken: env.VITE_MEMORY_TOKEN,

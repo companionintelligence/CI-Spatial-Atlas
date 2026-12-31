@@ -114,6 +114,17 @@ export function readBook(scope: string | null): Book {
   };
 }
 
+/** A draft of version 0.3.4 and earlier as it is, without a map to find its memories on. */
+export function readOlder(scope: string): Book {
+  const { title, memoryIds, captions, travel, curated } = parse(oldKeyFor(scope));
+  const ids = [...new Set(list(memoryIds).filter((id) => typeof id === 'string'))];
+  const words = new Map(readCaptions(captions, ids).map((caption) => [caption.id, caption.text]));
+  return {
+    ...EMPTY, title: text(title), entries: ids.map((id) => ({ id, caption: words.get(id) })),
+    travel: list(travel).filter(isTravelEdit), curated: curated === true,
+  };
+}
+
 const lookOf = ({ title, lat, lon, timeMs, undated }: OnMap['memories'][number]): Look =>
   // A memory without a name is called after its number on the map.
   ({ title: title && !/^Memory \d+$/.test(title) ? title : undefined, lat, lon, ms: undated ? undefined : timeMs });
@@ -270,6 +281,23 @@ export const entriesOf = (book: Book, on: ReadonlyMap<string, string>, id: strin
 function together(a = '', b = ''): string {
   const has = (one: string, other: string) => `\n${one}\n`.includes(`\n${other}\n`);
   return !b || has(a, b) ? a : !a || has(b, a) ? b : `${a}\n${b}`;
+}
+
+/** The book with all that is in another draft. A memory in both has the words of both. */
+export function withDraft(book: Book, draft: Book): Book {
+  const entries = new Map(book.entries.map((entry) => [entry.id, entry]));
+  for (const entry of draft.entries) {
+    const mine = entries.get(entry.id);
+    entries.set(entry.id, mine ? { ...mine, caption: together(mine.caption, entry.caption) || undefined } : entry);
+  }
+  const chosen = new Set(book.travel.map(({ fromId, toId }) => `${fromId} > ${toId}`));
+  return {
+    title: book.title.includes(draft.title) ? book.title : [book.title, draft.title].filter(Boolean).join(', '),
+    entries: [...entries.values()],
+    travel: [...book.travel, ...draft.travel.filter(({ fromId, toId }) => !chosen.has(`${fromId} > ${toId}`))],
+    curated: !book.entries.length && draft.curated,
+    joined: book.joined,
+  };
 }
 
 export function shown(book: Book, on: ReadonlyMap<string, string>): ScrapbookDraft {

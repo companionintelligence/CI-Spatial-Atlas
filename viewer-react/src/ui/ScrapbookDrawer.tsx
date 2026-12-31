@@ -108,7 +108,7 @@ function NotOnTheMap({ away, more, onRemove }: { away: readonly Away[]; more: bo
 }
 
 export function ScrapbookDrawer({
-  open, loading = false, entries, away = [], notKept = false, title, canSave, canConnect = true, canClear, saveState, undo,
+  open, loading = false, entries, away = [], notKept = false, title, canSave, canConnect = true, canClear, saveState, undo, leftOutNote,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
   onClose, onTitle, onRemove, onRemoveAway, onClear, onCurate, onPlay, onSave, onDownload,
@@ -137,6 +137,8 @@ export function ScrapbookDrawer({
   /** Brings back what was removed last. */
   undo?: { what: keyof typeof TAKEN_OUT; run: () => void };
   saveState: SaveState;
+  /** Which layers of the map the downloaded file goes without, and why. */
+  leftOutNote?: string | null;
   onClose: () => void;
   onTitle: (t: string) => void;
   onRemove: (id: string) => void;
@@ -274,6 +276,7 @@ export function ScrapbookDrawer({
         {canClear && <button className="atlas-btn ghost" title="Clear" aria-label="Clear" onClick={onClear}><TrashIcon /><span className="sb-action-full">Clear</span><span className="sb-action-short" aria-hidden="true">Clear</span></button>}
       </div>}
 
+      {leftOutNote && !nothingToSave && <p className="sb-status">{leftOutNote}</p>}
       {saveState.s === 'done' && (
         <p className="sb-status ok" role="status">{saveState.withoutPhotos
           ? 'Saved to Companion Memory without its photos, which are too large to send. The downloaded story has them.'

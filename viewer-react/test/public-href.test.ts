@@ -2,10 +2,11 @@
  * Links made inside a native shell. The page's own address there opens nothing
  * on another device, so a copied link and an embed snippet must not carry it.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SharePanel } from '../src/embed/SharePanel.js';
+import { InteropPanel, type InteropPanelProps } from '../src/interop/InteropPanel.js';
 import { ownPageHref, publicHref } from '../src/native/publicHref.js';
 
 describe('publicHref', () => {
@@ -55,5 +56,24 @@ describe('the share panel inside a native shell', () => {
     expect(html).not.toContain('capacitor:');
     expect(html).not.toContain('localhost');
     expect(html).toContain('https://atlas.ci.computer/?story=%2Fstories%2Fsample.json');
+  });
+});
+
+describe('the way to the room visits from the import panel', () => {
+  const href = (page: string) => {
+    vi.stubGlobal('location', new URL(page));
+    const html = renderToStaticMarkup(createElement(InteropPanel, { open: true, files: [], story: null } as unknown as InteropPanelProps));
+    return /href="([^"]*)"[^>]*>Explore two room visits/.exec(html)![1];
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([
+    'capacitor://localhost/', 'https://localhost/', 'tauri://localhost', 'http://tauri.localhost/',
+  ])('opens from hosted Atlas when the app is at %s', (page) => {
+    expect(href(page)).toBe('https://atlas.ci.computer/?roomReplay=1');
+  });
+
+  it.each(['https://atlas.ci.computer/?t=1', 'http://localhost:4174/'])('stays on this site at %s', (page) => {
+    expect(href(page)).toBe('?roomReplay=1');
   });
 });

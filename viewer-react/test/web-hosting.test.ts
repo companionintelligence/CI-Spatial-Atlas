@@ -38,7 +38,7 @@ describe('response headers', () => {
     // https://developers.cloudflare.com/web-analytics/faq/: it leaves a page with no-transform as it is.
     const unchanged = [...rest!.matchAll(/^(\/\S*)\n  Cache-Control: public, [^\n]*no-transform$/gm)].map(([, path]) => path);
     const inPublic = readdirSync(new URL('../public', import.meta.url), { recursive: true, encoding: 'utf8' })
-      .filter((file) => file.endsWith('.html')).map((file) => `/${file.replace(/(index)?\.html$/, '')}`);
+      .filter((file) => file.endsWith('.html')).map((file) => `/${file.replaceAll('\\', '/').replace(/(index)?\.html$/, '')}`);
     expect(unchanged.sort()).toEqual(['/', '/headset/', ...inPublic].sort());
   });
 });

@@ -3,6 +3,7 @@ import type { AtlasMemory } from '../model/atlasModel.js';
 import { byTime, happensAt } from '../model/storyClock.js';
 import { decodeView, encodeView } from '../embed/embedUrl.js';
 import { haversineMetres, validLatLon, type LatLon } from '../location/logic.js';
+import { fingerprint } from './fingerprint.js';
 
 export interface ResumePoint {
   camera: Camera;
@@ -25,16 +26,7 @@ export function latestLocated(memories: AtlasMemory[]) {
 export const linkedMoment = (memories: readonly AtlasMemory[], ms: number): number =>
   (ms % 86_400_000 || happensAt(memories, ms) ? undefined : memories.find((m) => m.timeEstimated && dayOnly(m.day)?.ms === ms)?.timeMs) ?? ms;
 
-// Use a non-identifying lookup key instead of storing a server address or a
-// story URL (which might itself contain credentials). Never use it for auth.
-export function fingerprint(value: string) {
-  let a = 0x811c9dc5, b = 5381;
-  for (const ch of value) {
-    a = Math.imul(a ^ ch.charCodeAt(0), 16777619);
-    b = Math.imul(b, 33) ^ ch.charCodeAt(0);
-  }
-  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
-}
+export { fingerprint };
 export function resumeKey(source: string, storyId: string) {
   return 'atlas.position.v1.' + fingerprint(JSON.stringify([source, storyId]));
 }

@@ -15,7 +15,8 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: '../node_modules/.bin/vite --port 4174 --host 127.0.0.1',
+    // Through node, because cmd.exe cannot start a path that begins with "..".
+    command: 'node ../node_modules/vite/bin/vite.js --port 4174 --host 127.0.0.1',
     url: 'http://127.0.0.1:4174',
     reuseExistingServer: true,
     timeout: 120_000,

@@ -73,7 +73,12 @@ project supply them: `AtlasShellPlugin` and `AtlasKeychainPlugin`, in Swift in `
 Java in `android/app/src/main/java/com/companionintelligence/atlas`. The page's half is
 `atlasShell.ts` and `keptData.ts` in `viewer-react/src/native`, and
 `viewer-react/src/memory/nativeKeychain.ts`. `npm run test:native` checks that both apps offer every
-method and event those use.
+method and event those use. The tests in `android/app/src/androidTest` run the Java itself, in CI on an
+emulator. By hand it is `ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest` in `android`, or
+`$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat connectedDebugAndroidTest` in PowerShell, with the name
+that `adb devices` shows for your emulator. Never name a phone or headset that you use: afterwards Gradle
+removes the app there, with everything that was made in it. Without a name the build stops, because Gradle
+would take every device that is attached.
 
 | | iOS | Android |
 |---|---|---|
@@ -118,7 +123,7 @@ npm run build                    # root `npm run build` (schema + tsc + vite), t
 ```sh
 # Android: unsigned debug APK
 cd android
-JAVA_HOME=<jdk21> ./gradlew assembleDebug
+JAVA_HOME=<jdk21> ./gradlew assembleDebug   # in PowerShell: $env:JAVA_HOME = '<jdk21>'; .\gradlew.bat assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 # Android: release AAB (signed when the ATLAS_UPLOAD_* inputs are set; see "Store builds")
@@ -145,6 +150,10 @@ its own, so make the fuller notices first and name their folder. For iOS, put `i
 npm run notices:android          # Gradle lists the Android libraries, so sync once before
 ATLAS_NOTICES_DIR="$PWD/notices/android" npm run build
 ```
+
+In PowerShell, write `npm.cmd` instead of `npm` where scripts are disabled, which is the default. The last line is
+`$env:ATLAS_NOTICES_DIR = "$PWD\notices\android"; npm.cmd run build`, and the variable stays set until you close the
+window.
 
 CI makes the debug APK and the Simulator app in
 [`.github/workflows/mobile-build.yml`](../../.github/workflows/mobile-build.yml)
@@ -183,7 +192,8 @@ build ([Build and run](#build-and-run)), and then:
 - **Android:** set `ATLAS_UPLOAD_STORE_FILE` (the path of the upload keystore), `ATLAS_UPLOAD_STORE_PASSWORD`,
   `ATLAS_UPLOAD_KEY_ALIAS` and `ATLAS_UPLOAD_KEY_PASSWORD` as Gradle properties or environment variables, run
   `./gradlew bundleRelease`, and upload the `.aab` in the Play Console. The first bundle of a new app has to
-  go in this way; the workflow can send the ones after it.
+  go in this way; the workflow can send the ones after it. With the path but not the rest, the build stops
+  and names what is missing. Without the path, it says that the bundle is unsigned.
 
 ## GitHub pre-releases (Android)
 
@@ -211,8 +221,8 @@ and Connect to Companion Memory is the only way to reach somebody's memories.
 
 ## Configuration is baked in at build time
 
-The app has no address bar, so the `?memory=`, `?story=` and `?token=` URL
-parameters the browser build accepts do not exist inside it. Everything comes
+The app has no address bar, so the `?memory=`, `?story=` and `#token=` that
+the browser build accepts in the address do not exist inside it. Everything comes
 from the `VITE_*` variables present when the **web bundle** is built
 (`viewer-react/.env.example`):
 

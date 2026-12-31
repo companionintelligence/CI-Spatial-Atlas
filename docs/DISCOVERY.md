@@ -26,9 +26,13 @@ Build credentials (`VITE_MEMORY_TOKEN`, `VITE_MEMORY_API_KEY`) go only to the Me
 | **Connect with Companion** | Read the photos and places of one Memory | As long as the person opens Atlas at least once a week, until they disconnect or remove it in Companion. A browser keeps it for the tab |
 | A Memory address, email and password | Read and save | In the phone apps until the person disconnects. In a browser, a few minutes |
 | **Sign in with Companion** on the load screen, if the build sets `VITE_OIDC_*` and `VITE_MEMORY_URL` | Nothing yet: a Memory takes this token only for captures, and Atlas sends none | The tab |
-| `?memory=<url>&token=<jwt>` or `&apiKey=<key>` | What the token or key allows | The tab. The token or key leaves the address bar once read, and never goes into a share link or embed code |
+| `?memory=<url>#token=<jwt>` or `#apiKey=<key>` | What the token or key allows | The tab. The token or key leaves the address bar once read, and never goes into a share link or embed code. Older links with `&token=` or `&apiKey=` still work, but the server that Atlas comes from can log those |
 
-**Disconnect** ends the approval or the device's key on the server and removes it from the device. If the server cannot be reached, it is still removed here, and Atlas says where to end it. A new connection ends the one it replaces in the same way. **Delete everything on this device**, in About Atlas, also deletes maps, drafts and settings.
+**Disconnect** ends the approval or the device's key on the server and removes it from the device. If the server cannot be reached, it is still removed here, and Atlas says where to end it. A new connection ends the one it replaces in the same way. An approval in the review of room visits replaces nothing: the app keeps its own sign-in, and the review reads with the approval. **Delete everything on this device**, in About Atlas, also deletes maps, drafts and settings.
+
+The drawings, scenes, map layers and scrapbook draft that a person makes here for a Memory belong to their account on it ([`account.ts`](../viewer-react/src/memory/account.ts)). Another account on the same Memory sees none of them in Atlas. Disconnect asks whether they stay on the device or are deleted. While Atlas does not know the account, it asks nothing and the work stays on the device: in a browser tab without a sign-in, and in the phone apps until the Memory has answered once. An API key and a browser session name no account, so all who connect with one to the same address share one set. A person who signs in with a password and also has a Companion approval has two accounts here, because the two sign-ins name them differently.
+
+Version 1.0.0 and earlier kept this work under the address alone, so nothing says whose it is. It stays where it was, out of sight, until somebody who connects answers "Yes, it's mine" ([`EarlierWork.tsx`](../viewer-react/src/ui/EarlierWork.tsx)). The page `/headset/` cannot ask.
 
 A build with `VITE_ATLAS_CONNECT=off` offers no connection at all, and neither does the desktop app.
 
@@ -40,11 +44,15 @@ It needs Companion Memory v2026.12.15 or later and an account on that Memory; ot
 
 The query leaves out descriptions and the ids of people.
 
+Version 1.0.0 and earlier kept a scrapbook under the random id of one approval, so the next approval could not open it. After an approval, Atlas looks for those scrapbooks ([`lostDrafts.ts`](../viewer-react/src/scrapbook/lostDrafts.ts)). When this person's Memory has just returned a memory that is in one, Atlas takes that one as theirs and adds it to the scrapbook they have now. All others stay on the device, out of sight, until **Delete everything on this device**.
+
+Versions 0.3.1 to 0.3.4 did not note which places in a scrapbook came from a file, so there the Memory must have returned all the memories in it. In one rare case such a scrapbook still opens for the wrong person: when it has no memory of its writer's own, only places from a journey that somebody else exported, and that person approves on the same device. They then see its title and texts.
+
 A browser keeps the approval in the tab's `sessionStorage`. Its refresh token works once, so a duplicated tab asks the others for newer tokens before it renews. The phone apps also keep it in secure storage, with a code that still waits for approval, so closing the app during the approval loses nothing.
 
 ### An address, an email and a password
 
-The password goes to that Memory and is never kept. In the phone apps the Memory then makes a key for the device, which [`deviceKey.ts`](../viewer-react/src/auth/deviceKey.ts) keeps in secure storage and trades for tokens that last five minutes. It is listed in Memory under API keys as "Companion Atlas (iOS)" or "Companion Atlas (Android)". This needs Companion Memory v2026.12.1. An older one gives only the short login token, and the app says that it will ask again.
+The password goes to that Memory and is never kept. In the phone apps the Memory then makes a key for the device, which [`deviceKey.ts`](../viewer-react/src/auth/deviceKey.ts) keeps in secure storage and trades for tokens that last five minutes. Beside its other settings the app notes a fingerprint of the account, so that it knows whose work is here when the Memory is out of reach. The key is listed in Memory under API keys as "Companion Atlas (iOS)" or "Companion Atlas (Android)". This needs Companion Memory v2026.12.1. An older one gives only the short login token, and the app says that it will ask again.
 
 Atlas accepts the address of a Memory page (`/memory?view=list`) or of its API (`/api`, or port 3030 directly) and refuses one with a password or token in it.
 

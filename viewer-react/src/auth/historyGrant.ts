@@ -136,6 +136,12 @@ export function historyDraftScope(): string | undefined { return readGrant()?.dr
 
 export function hasHistoryGrant(): boolean { return readGrant() !== null; }
 
+/** The Memory that was approved, as far as this device knows without asking. */
+export function approvedConnection(): MemorySource | null {
+  const { approvedMemoryUrl: url, accessToken: token } = readGrant() ?? {};
+  return url ? { url, token, historyScope: true } : null;
+}
+
 /** Forget this addressed grant only, on this device. Capture sign-in and saved addresses are untouched. */
 export function forgetHistoryGrant(expectedMemoryUrl?: string): boolean {
   const stored = readGrant();

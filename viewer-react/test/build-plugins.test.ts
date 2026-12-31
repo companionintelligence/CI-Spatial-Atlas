@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { preprocessCSS, resolveConfig, type Plugin } from 'vite';
+import { normalizePath, preprocessCSS, resolveConfig, type Plugin } from 'vite';
 import { controllerModelFiles, hoverForPointers, licenceNotices, withoutHeadsetEmulator } from '../scripts/build-plugins.js';
 
 const require = createRequire(import.meta.url);
@@ -23,10 +23,10 @@ describe('the emulated headset', () => {
   });
 
   it('is an empty module in a build, and nothing else is', () => {
-    const id = plugin.resolveId('./emulate.js', store);
+    const id = plugin.resolveId('./emulate.js', normalizePath(store));
     expect(id).toBeTruthy();
     expect(plugin.load(id!)).toContain('export const emulate');
-    expect(plugin.resolveId('./store.js', store)).toBeNull();
+    expect(plugin.resolveId('./store.js', normalizePath(store))).toBeNull();
     expect(plugin.resolveId('./emulate.js', '/project/src/emulate-something.js')).toBeNull();
     expect(plugin.load(store)).toBeNull();
     expect(plugin.apply).toBe('build');

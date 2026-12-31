@@ -122,7 +122,7 @@ export function StoryLoadError({ error, memoryUrl, historyScope = false }: {
             {portalError && <p role="alert">{portalError}</p>}
             <button className={authError && canConnect ? 'mc-secondary' : 'mc-primary'} type="button" onClick={retry}>Try again</button>
             {memoryUrl && canConnect && changeConnection}
-            {canDisconnect && <DisconnectMemory/>}
+            {canDisconnect && <DisconnectMemory url={memoryUrl}/>}
             {trySample}
             {authError && canConnect && <details>
               <summary>Account options</summary>

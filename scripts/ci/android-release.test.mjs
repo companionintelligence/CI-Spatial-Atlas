@@ -149,7 +149,8 @@ test("the permission list agrees with the app's manifest", () => {
 test('a helper started through a link still does its work, so nothing passes unchecked', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'atlas-ci-link-'));
   try {
-    symlinkSync(path.dirname(fileURLToPath(import.meta.url)), path.join(dir, 'ci'));
+    // A junction is the link to a folder that Windows lets everybody make. Elsewhere the word means nothing.
+    symlinkSync(path.dirname(fileURLToPath(import.meta.url)), path.join(dir, 'ci'), 'junction');
     for (const name of ['check-android-16kb.mjs', 'check-android-permissions.mjs', 'upload-play-internal.mjs']) {
       const { status } = spawnSync(process.execPath, [path.join(dir, 'ci', name)], { input: '', env: { PATH: process.env.PATH } });
       assert.ok(status > 0, `${name} got nothing to work on and answered ${status}`);

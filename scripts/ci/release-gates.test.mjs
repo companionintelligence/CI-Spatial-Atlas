@@ -159,13 +159,16 @@ function checkProfile({ xml, identity }, { team = 'ABCDE12345', signer = identit
   }
 }
 
-test('an App Store profile for the app, team and certificate is accepted', () => {
+// The helper runs on the macOS runner. Windows has no python3 of its own.
+const profiles = { skip: process.platform === 'win32' && 'needs python3' };
+
+test('an App Store profile for the app, team and certificate is accepted', profiles, () => {
   const result = checkProfile(profile());
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, '00000000-1111-2222-3333-444444444444\n');
 });
 
-test('a profile that cannot sign the store build is refused without naming it', () => {
+test('a profile that cannot sign the store build is refused without naming it', profiles, () => {
   const cases = [
     [profile({ appId: 'ABCDE12345.com.example.other' }), {}, /another app ID/],
     [profile({ team: 'ZZZZZ99999' }), {}, /a team other than APPLE_TEAM_ID/],

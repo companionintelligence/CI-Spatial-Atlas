@@ -60,6 +60,8 @@ import { TimeMachine } from './ui/TimeMachine.js';
 import { CommandPalette } from './ui/CommandPalette.js';
 import { NoLocatedMemories } from './ui/MemorySelection.js';
 import { MemoryConnection } from './ui/MemoryConnection.js';
+import { EarlierWork } from './ui/EarlierWork.js';
+import { workScope } from './memory/account.js';
 import { isNativeShell, nativePlatform } from './native/bridge.js';
 import { escapePageLayer, onBack, onFileOpened, watchBack } from './native/atlasShell.js';
 import { onDesktopFileOpened } from './native/desktopShell.js';
@@ -75,7 +77,7 @@ import { Presenter } from './ui/Presenter.js';
 import type { DeckSlide } from './ui/sceneDeck.js';
 import { InteropPanel, DropOverlay } from './interop/InteropPanel.js';
 import { atlasApiFromEnv } from './upload/index.js';
-import { downloadBlob, fileStem } from './interop/exportFile.js';
+import { downloadBlob, fileStem, leftOutNote, storyFileText } from './interop/exportFile.js';
 import type { ImportedFile } from './interop/importFile.js';
 import { idsOf, withOwnIds, withoutCopies } from './interop/ownIds.js';
 import { resolveImportedStory, useImported } from './interop/useImported.js';
@@ -88,7 +90,7 @@ import { watchCreditHeight } from './ui/creditHeight.js';
 import { byMouse, FIELD, keepKeyboardPlace } from './ui/keyboardPlace.js';
 import { PHONE } from './ui/touch.js';
 import { useMediaQuery } from './ui/useMediaQuery.js';
-import { atlasChrome, restoredView, SharePanel, EmbedBar } from './embed/index.js';
+import { atlasChrome, restoredView, SharePanel, EmbedBar, withoutCredentials } from './embed/index.js';
 import { readItems } from './authoring/persist.js';
 import { isUniqueId } from './authoring/store.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
@@ -123,6 +125,7 @@ function safeShareUrl(): string {
     u.searchParams.delete('token');
     u.searchParams.delete('memory');
     u.searchParams.delete('apiKey');
+    u.hash = withoutCredentials(u.hash);
     return u.toString();
   } catch {
     return publicHref(window.location.origin);
@@ -233,11 +236,13 @@ export function AtlasApp() {
   const files = useImported(isSample && chrome.interop);
   const imported = useMemo(() => isSample && !mine
     ? { ...files, items: [], layers: [], files: files.files.filter((file) => file.error) } : files, [files, isSample, mine]);
+  /** Where the work of whoever is signed in to the connected Memory is kept. */
+  const accountWork = workScope(memory);
   /** What came from their Memory. Their drawings are saved there too, and are on the globe already. */
   const memoryStory = useMemo(() => {
     const found = memImport?.story ?? (source === 'memory' ? loadedStory : null);
-    return found && withoutDrawn(found, readItems(memory?.url ?? null));
-  }, [memImport, source, loadedStory, memory?.url]);
+    return found && withoutDrawn(found, readItems(accountWork));
+  }, [memImport, source, loadedStory, accountWork]);
   const { baseStory, importedItems, names, stories, hasLocalFiles, unsavedFiles, usingLocalStory } = useMemo(
     () => resolveImportedStory(memoryStory ?? loadedStory, isSample && !memImport, imported.files, onMyMap),
     [memoryStory, loadedStory, isSample, memImport, imported, onMyMap],
@@ -249,11 +254,11 @@ export function AtlasApp() {
   const told = displaySample || !!sharedStory;
   const sharedTitle = sharedStory ? loadedStory?.title : undefined;
   useEffect(() => { if (sharedTitle) document.title = `${sharedTitle} · Companion Atlas`; }, [sharedTitle]);
-  /** Where drawings and scenes are kept: with the connected Memory, or on this
-   *  device. A shared story has a place of its own, so that its author's work and
-   *  theirs stay apart. So has the sample, which stays empty: their work would
-   *  show there with no way to edit it. */
-  const ownWork = displaySample ? 'sample' : sharedStory ? `story:${fingerprint(sharedStory)}` : memory?.url ?? null;
+  /** Where drawings and scenes are kept: with their account on the connected Memory,
+   *  or on this device. A shared story has a place of its own, so that its author's
+   *  work and theirs stay apart. So has the sample, which stays empty: their work
+   *  would show there with no way to edit it. */
+  const ownWork = displaySample ? 'sample' : sharedStory ? `story:${fingerprint(sharedStory)}` : accountWork;
   // The scrapbook collects against the *base* story. If that stayed
   // `loadedStory` after an import, every collected id would resolve against a
   // story no longer on screen and the draft would silently empty.
@@ -1477,11 +1482,11 @@ export function AtlasApp() {
     cue('save');
   }, [sb, toBaseId, baseModel]);
 
-  // Layers the user has added, scoped per connected memory so two accounts on
-  // one browser don't inherit each other's stack. `timeMs` drives the
+  // Layers the user has added, scoped per account so two people on one browser
+  // don't inherit each other's stack. `timeMs` drives the
   // availability window — a layer that only applies to part of the timeline
   // hides itself as the clock leaves its range.
-  const layerControl = useLayers(memory?.url ?? null, {
+  const layerControl = useLayers(accountWork, {
     timeMs: Number.isFinite(currentMs) ? currentMs : null, lon: currentPlace?.lon,
   });
   /** The layers that an opened journey brought are its own. */
@@ -1621,8 +1626,8 @@ export function AtlasApp() {
     enabled: drawing,
     allowGeocoding: !buildings,
     // Drawn shapes now survive a reload. Same bucket rule as the layer stack —
-    // per connected memory, so two accounts on one browser never inherit each
-    // other's annotations.
+    // per account, so two people on one browser never inherit each other's
+    // annotations.
     scope: ownWork,
     // The top-nav visibility popover's "off" checkboxes. `hiddenCategories`
     // also carries 'photo' (the Images checkbox), which no drawn item is ever
@@ -1773,7 +1778,7 @@ export function AtlasApp() {
   const downloadScrapbook = useCallback(() => {
     const s = draftStory(sb.draft.curated);
     if (!s) return;
-    const blob = new Blob([JSON.stringify(withPhotos(s), null, 2)], { type: 'application/json' });
+    const blob = new Blob([storyFileText(withPhotos(s))], { type: 'application/json' });
     downloadBlob(blob, `${fileStem(s.title, 'journey')}.story.json`);
   }, [draftStory, withPhotos, sb.draft.curated]);
 
@@ -2644,6 +2649,7 @@ export function AtlasApp() {
           },
         }}
         saveState={saveState}
+        leftOutNote={leftOutNote(layerControl.storyLayers)}
         onClose={closeScrapbook}
         onTitle={sb.setTitle}
         onRemove={sb.remove}
@@ -2672,6 +2678,7 @@ export function AtlasApp() {
           loading={!complete} sample={displaySample} onSelect={inspectFromList} onPlay={() => startPresent(true)}
           onMedia={(m, group) => { setGallery(group); setLightbox(m); }} />}
       {connectOpen && <ConnectMemorySheet connectedUrl={memory?.url} onClose={() => setConnectOpen(false)} />}
+      {memory && source === 'memory' && !chrome.embedded && <EarlierWork memory={memory} />}
       {aboutOpen && <AboutAtlas onClose={() => setAboutOpen(false)} />}
       {memoryOpen && memory && (
         <MemoryConnection url={memory.url} historyScope={memory.historyScope} onClose={() => setMemoryOpen(false)} />

@@ -1,6 +1,7 @@
 /** Run against a local dev server with `node scripts/xr-simulator.mjs 4297 [output] [--record] [--world | --headset] [--headless]`.
  * IWER's Quest 3 controller profile drives the actual WebXR input sources.
  * This never connects to a headset or opens a signed-in browser profile.
+ * ATLAS_BROWSER_CHANNEL=msedge uses Edge instead of Chrome.
  */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -17,7 +18,7 @@ const sample = vacation ? 'world-postcards' : 'sample-pacific-journey';
 const story = JSON.parse(await readFile(new URL('../public/stories/' + sample + '.json', import.meta.url), 'utf8'));
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
-  channel: 'chrome', headless: process.argv.includes('--headless'),
+  channel: process.env.ATLAS_BROWSER_CHANNEL || 'chrome', headless: process.argv.includes('--headless'),
   args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
 });
 const record = process.argv.includes('--record');

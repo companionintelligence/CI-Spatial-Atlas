@@ -3,11 +3,12 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { historyConnectHref, memoryAddressFromInput, memoryConnectHref, memoryHost } from './memoryConnectHref.js';
 import { ConnectToMemory } from './ConnectToMemory.js';
 import { DeleteMemoryAccount } from './DeleteMemoryAccount.js';
-import { DisconnectMemory } from './DisconnectMemory.js';
+import { DisconnectMemory, LeaveMemory } from './DisconnectMemory.js';
 import { HistoryGrantConnect } from './HistoryGrantConnect.js';
 import { MemorySelection } from './MemorySelection.js';
 import { MemoryDialog } from './MemoryDialog.js';
-import { clearMemoryTokenForUrl, nativeMemoryUrl } from '../memory/auth.js';
+import { withoutCredentials } from '../embed/embedMode.js';
+import { clearMemoryTokenForUrl, nativeMemoryUrl, storedMemoryApiKey, storedMemoryToken } from '../memory/auth.js';
 import { companionApprovalAvailable } from '../memory/available.js';
 import { forgetMemoryUrl, memoryAddress, pendingMemoryUrl, rememberedMemoryUrl } from '../story/rememberedMemory.js';
 import { clearLocalHandoff } from '../story/localHandoff.js';
@@ -49,8 +50,8 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false, la
     window.location.assign(next);
   };
 
+  const target = current ?? saved;
   const forget = () => {
-    const target = current ?? saved;
     if (saved && target === saved && !forgetMemoryUrl()) {
       setError('This browser did not let Atlas forget the address. Check the storage settings for this site.');
       return;
@@ -60,6 +61,7 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false, la
     void clearLocalHandoff();
     const next = new URL(window.location.href);
     for (const key of ['memory', 'token', 'apiKey', 'xrReturn']) next.searchParams.delete(key);
+    next.hash = withoutCredentials(next.hash);
     window.location.replace(next.href);
   };
 
@@ -93,9 +95,10 @@ export function ConnectMemorySheet({ onClose, connectedUrl, changing = false, la
           <p className="mc-muted" id="mc-address-hint">Paste the link from your Memory page. Sign in if prompted. Atlas remembers the address after it connects.</p>
           {error && <p id="mc-address-error" role="alert">{error}</p>}
           <button type="submit" className="mc-primary">Connect directly</button>
-          {(saved || current) && <button className="mc-secondary" type="button" onClick={forget}>
+          {target && <LeaveMemory onLeave={forget}
+            memories={() => [{ url: target, token: storedMemoryToken(target), apiKey: storedMemoryApiKey(target) }]}>
             {current ? 'Disconnect from this server' : 'Forget saved address'}
-          </button>}
+          </LeaveMemory>}
           {connectedUrl && <button className="mc-alternative" type="button" onClick={() => setView('deleting')}>Delete my account</button>}
         </form>
       ))}

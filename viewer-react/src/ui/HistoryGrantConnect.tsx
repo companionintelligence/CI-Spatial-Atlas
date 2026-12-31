@@ -24,9 +24,11 @@ const loadApproved = () => window.location.assign(historyConnectHref(window.loca
  * Portal issues one short-lived code per explicit request. Closing this view keeps the code, and
  * opening it again carries on with it. Cancel drops it: no timer, opener or navigation may keep
  * using it after that.
+ *
+ * With `keepSignIn` the approval is only for the view that asks, and Atlas stays signed in as it was.
  */
-export function HistoryGrantConnect({ renewal = false, onClose, focused = false, onApproved = loadApproved }: {
-  renewal?: boolean; onClose?: () => void; focused?: boolean; onApproved?: () => void;
+export function HistoryGrantConnect({ renewal = false, onClose, focused = false, keepSignIn = false, onApproved = loadApproved }: {
+  renewal?: boolean; onClose?: () => void; focused?: boolean; keepSignIn?: boolean; onApproved?: () => void;
 }) {
   const [code, setCode] = useState<HistoryDeviceCode | null>(pendingHistoryApproval);
   const [step, setStep] = useState<Step>(code ? 'approval' : 'ready');
@@ -92,7 +94,7 @@ export function HistoryGrantConnect({ renewal = false, onClose, focused = false,
     setStep('loading');
     pendingMemoryUrl(null);
     // On a phone a saved password sign-in opens first, so the approval takes its place.
-    const replaced = nativeMemoryUrl();
+    const replaced = keepSignIn ? undefined : nativeMemoryUrl();
     const ended = !replaced || await endMemoryConnection();
     await clearLocalHandoff();
     if (ended) onApproved();

@@ -15,11 +15,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { storyEntities, type Story } from '@companion-atlas/story';
 import { INTEROP_ACCEPT } from './detectFormat.js';
 import { importFiles, type ImportedFile } from './importFile.js';
-import { downloadKml, downloadStoryJson } from './exportFile.js';
+import { downloadKml, downloadStoryJson, leftOutNote } from './exportFile.js';
 import { summarise } from './useImported.js';
 import type { MemorySource } from '../memory/client.js';
 import type { MemoryImport } from '../memory/import.js';
 import { nativePlatform } from '../native/bridge.js';
+import { ownPageHref } from '../native/publicHref.js';
 import { ShareIcon, UploadIcon, DownloadIcon } from '../ui/icons.js';
 import { MemoryExportSection, MemoryImportSection } from './MemorySections.js';
 import { MediaUploadSection } from './MediaUploadSection.js';
@@ -168,6 +169,7 @@ export function InteropPanel({
   const failed = files.filter((f) => f.error);
   // A journey, or a story written as scenes. Its KML would be a file without a single place.
   const onlyScenes = !!story?.scenes.length && storyEntities(story).length === 0;
+  const without = leftOutNote(story?.layers);
 
   return (
     <aside
@@ -215,7 +217,7 @@ export function InteropPanel({
 
       <section className="io-section">
         <h3>Bring data in</h3>
-        <a className="atlas-btn" href="?roomReplay=1" target="_blank" rel="noopener noreferrer">Explore two room visits from Memory ↗</a>
+        <a className="atlas-btn" href={ownPageHref('?roomReplay=1')} target="_blank" rel="noopener noreferrer">Explore two room visits from Memory ↗</a>
         <p className="io-hint">
           KML, KMZ, GPX, GeoJSON or an Atlas story.{kept && ' Files stay on this device until you remove them.'}
         </p>
@@ -301,8 +303,8 @@ export function InteropPanel({
         <p className="io-hint">
           {kept && 'This map is only on this device. Export it to share it or keep a copy. '}
           {kept && !story ? 'Loading your files…'
-            : onlyScenes ? 'This story is made of scenes, which KML can’t hold. Story JSON has all of it.'
-              : 'KML for Google Earth, without scenes; story JSON for the full Atlas story.'}
+            : onlyScenes ? `This story is made of scenes, which KML can’t hold.${without ? '' : ' Story JSON has all of it.'}`
+              : `KML for Google Earth, without scenes; story JSON for the ${without ? '' : 'full '}Atlas story.`}
         </p>
         <div className="io-actions">
           <button className="atlas-btn" disabled={!story || onlyScenes} onClick={() => story && downloadKml(story)}>
@@ -312,6 +314,7 @@ export function InteropPanel({
             <DownloadIcon />Export story JSON
           </button>
         </div>
+        {without && <p className="io-note">{without}</p>}
       </section>
 
       {!memory?.historyScope && <MemoryExportSection transfer={transfer} story={story} />}

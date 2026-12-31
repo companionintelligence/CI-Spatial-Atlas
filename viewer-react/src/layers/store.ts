@@ -25,7 +25,8 @@ import { defaultOptionsFor, nameFromUrl } from './sniff.js';
  * own working set — the sources they keep going back to — and it should follow
  * them from story to story. It must *not* follow them across accounts: a shared
  * browser would otherwise show one person's saved layers to the next, and a
- * layer URL can be a private endpoint. Hence the account id as the scope.
+ * layer URL can be a private endpoint. Hence the account on the connected memory
+ * as the scope (`memory/account.ts`).
  *
  * **It persists when signed out, too.** `useScrapbook` refuses to write against
  * the unscoped key because an unscoped memory-id draft is meaningless; a layer

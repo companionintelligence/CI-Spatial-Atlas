@@ -149,6 +149,15 @@ describe('the share link', () => {
     }
   });
 
+  it('keeps what comes after the # out as well, apart from other things there', () => {
+    const href = 'https://atlas.example/?story=/s.json&memory=https://m.example#token=jwt&apiKey=EXAMPLE_KEY&spatial';
+    const share = shareLink({ href }) as { url: string };
+    for (const link of [share.url, appLink(href)]) {
+      expect(link).toMatch(/#spatial$/);
+      expect(link).not.toMatch(/memory|token|apiKey|EXAMPLE_KEY/);
+    }
+  });
+
   it('never hands back an embed URL', () => {
     // Copying the plain link while looking at an embed must give the full app,
     // not another embed.

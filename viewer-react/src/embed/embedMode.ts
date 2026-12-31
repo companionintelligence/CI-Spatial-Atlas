@@ -265,7 +265,22 @@ export function memoryCredentialsAllowed(
 export function stripForSharing(url: URL): URL {
   for (const p of CREDENTIAL_PARAMS) url.searchParams.delete(p);
   for (const p of TRANSIENT_PARAMS) url.searchParams.delete(p);
+  url.hash = withoutCredentials(url.hash);
   return url;
+}
+
+/** What comes after the # of an address, without the token and the API key that can be there. */
+export const withoutCredentials = (hash: string): string =>
+  hash.slice(1).split('&').filter((part) => !/^(token|apiKey)=/.test(part)).join('&');
+
+/**
+ * For each page that reads the address when it opens. A browser does not load a page again for a link that differs
+ * from it only after the #, so a new token in that link would go unread and stay in the address bar.
+ */
+export function reloadForNewCredentials(): void {
+  window.addEventListener('hashchange', () => {
+    if (withoutCredentials(window.location.hash) !== window.location.hash.slice(1)) window.location.reload();
+  });
 }
 
 /**
@@ -293,10 +308,4 @@ export function hiddenInEmbed(): string[] {
   return (Object.keys(SURFACE_LABELS) as ChromeSurface[])
     .filter((k) => APP_CHROME[k] && !EMBED_CHROME[k])
     .map((k) => SURFACE_LABELS[k]!);
-}
-
-/** True when any credential is present — the reason a view cannot be embedded as-is. */
-export function carriesCredentials(search: string | URLSearchParams | null | undefined): boolean {
-  const params = toParams(search);
-  return CREDENTIAL_PARAMS.some((p) => params.get(p) !== null);
 }

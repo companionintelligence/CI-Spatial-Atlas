@@ -10,6 +10,8 @@ import { loadStory, type Story } from '@companion-atlas/story';
 import { historyDraftScope } from '../auth/historyGrant.js';
 import type { ImportedFile } from '../interop/importFile.js';
 import { resumeKey } from './resume.js';
+import { UNNAMED } from '../auth/tokenAccount.js';
+import { accountOf, memoryKey } from '../memory/account.js';
 import type { MemorySource } from '../memory/client.js';
 import type { StorySource } from './useStory.js';
 
@@ -32,11 +34,17 @@ export function localHandoffScope(baseStory: Story, source: StorySource, memory?
   if (source === 'memory' && memory) {
     // All connected histories use the same story id. Never key a draft by
     // that literal alone or include an access token in a storage key.
-    const scope = memory.historyScope ? historyDraftScope() : undefined;
-    return 'memory:' + resumeKey(memory.url, JSON.stringify([baseStory.id, scope]));
+    const account = accountOf(memory);
+    // An approval that names nobody has a draft of its own.
+    const approval = memory.historyScope && account === UNNAMED ? historyDraftScope() : undefined;
+    return 'memory:' + resumeKey(memoryKey(memory.url), JSON.stringify([baseStory.id, approval, account]));
   }
   return `${source}:${baseStory.id}`;
 }
+
+/** The same in version 1.0.0 and earlier: an approval by itself, and everybody else at an address together. */
+export const earlierHandoffScope = (url: string, approval?: string): string =>
+  'memory:' + resumeKey(url, JSON.stringify(['companion-memory', approval]));
 
 function marker(): Marker | null {
   try {

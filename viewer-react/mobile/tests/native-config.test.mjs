@@ -265,6 +265,14 @@ test('Android keeps the page through a new window, text size or input', () => {
     'touchscreen', 'uiMode']) assert.ok(kept.includes(change), change);
 });
 
+// Gradle takes every device that is attached when none is named, and afterwards removes the app there with its data.
+test('The Android tests run only on a device that was named', async () => {
+  assert.match(appGradle, /hasTask\(':app:connectedDebugAndroidTest'\) && !System\.getenv\('ANDROID_SERIAL'\)\) \{\s+throw /);
+  const commands = (await read('README.md')).match(/`[^`\n]*\bconnected\w*Test\b[^`\n]*`/g) ?? [];
+  assert.ok(commands.length > 0);
+  for (const command of commands) assert.match(command, /ANDROID_SERIAL ?= ?'?emulator-/);
+});
+
 // The web view starts with the phone's text size, however little room there is, and hears of no change.
 test('Android fits the text size to the window, at the start and after every change', () => {
   assert.match(activity, /super\.onCreate\(savedInstanceState\);\s+matchTextSize\(getResources\(\)\.getConfiguration\(\)\);/);

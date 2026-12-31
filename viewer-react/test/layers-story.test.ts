@@ -24,6 +24,7 @@ import {
   withStoryLayers,
 } from '../src/layers/story.js';
 import { normaliseOrder, type AtlasLayer } from '../src/layers/model.js';
+import { leftOutNote, storyFileText } from '../src/interop/exportFile.js';
 
 const OSM_CREDIT = {
   text: '© OpenStreetMap contributors',
@@ -285,5 +286,60 @@ describe('inbound: story → stack', () => {
     expect(foreign.kind).toBe('geojson');
     expect(foreign.format).toBe('kml');
     expect(fromStoryLayer(LayerSchema.parse(foreign))?.format).toBe('kml');
+  });
+});
+
+describe('a layer with an access key in its address', () => {
+  const at = (url: string, id = 'sat'): AtlasLayer => ({ ...stack[0]!, id, name: 'Satellite', url });
+  const story = (...layers: AtlasLayer[]): Story =>
+    withStoryLayers(StorySchema.parse({ schema: 'companion.atlas/story@1', id: 'trip', title: 'Trip', scenes: [], items: [] }), layers)!;
+
+  it.each([
+    'https://tiles.example/{z}/{x}/{y}.png?key=SECRET',
+    'https://tiles.example/{z}/{x}/{y}@2x.png?style=dark&access_token=SECRET',
+    'https://tiles.example/wmts?SERVICE=WMTS&apiKey=SECRET',
+    'https://tiles.example/map/{z}/{x}/{y}.png?appid=SECRET',
+    'https://tiles.example/services;key=SECRET/tiles/v4/{z}/{x}/{y}.png',
+    'https://store.example/fires.geojson?se=2030-01-01&sig=SECRET',
+    'https://store.example/fires.geojson?X-Amz-Date=20300101T000000Z&X-Amz-Signature=SECRET',
+    'https://me:SECRET@maps.example/wms',
+    'https://proxy.example/{z}/{x}/{y}?url=https%3A%2F%2Fstore.example%2Fcog.tif%3Fsig%3DSECRET',
+    // Tianditu, Baidu, Kartverket, Maxar, Backblaze B2, Lantmäteriet and Azure Functions, then plain names for the same thing.
+    'https://tiles.example/img_w/wmts?SERVICE=WMTS&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=SECRET',
+    'https://tiles.example/tile/?x={x}&y={y}&z={z}&ak=SECRET',
+    'https://tiles.example/wms?layers=topo&gkt=SECRET',
+    'https://tiles.example/earthservice/wmtsaccess?connectId=SECRET&SERVICE=WMTS',
+    'https://store.example/file/my-maps/fires.geojson?Authorization=SECRET',
+    'https://tiles.example/open/topo/v1/wmts/token/SECRET-1f0c-4c1b/?layer=topo',
+    'https://tiles.example/api/tile/{z}/{x}/{y}?code=SECRET-Lk3hq0vJx7mZs2b9Yt5w%3D%3D',
+    'https://maps.example/wms?user=me&pwd=SECRET',
+    'https://maps.example/wms?user=me&PASS=SECRET',
+    'https://maps.example/wms?layer=topo&ticket=SECRET',
+    'https://maps.example/wms?jwt=SECRET',
+    'https://maps.example/wms?credentials=SECRET',
+  ])('stays out of a story file, which says so: %s', (url) => {
+    const whole = story(...stack, at(url));
+    const file = storyFileText(whole);
+    expect(file).not.toContain('SECRET');
+    // The rest of the file is what it was.
+    expect(JSON.parse(file)).toEqual({ ...whole, layers: toStoryLayers(stack) });
+    expect(leftOutNote(whole.layers)).toBe('The story file goes without the layer “Satellite”. Its address has an access key, which anybody with the file could use.');
+    // The person's own Memory gets this story, with the layer as it is.
+    expect(whole.layers!.at(-1)!.uri).toBe(url);
+  });
+
+  it.each([
+    'https://tiles.example/{z}/{x}/{y}@2x.png?style=key-map&lang=en&token=',
+    'https://tiles.example/wms?SERVICE=WMS&VERSION=1.3.0&LAYERS=topo&STYLES=&CRS=EPSG:3857&BBOX={bbox}&FORMAT=image/png&TIME=2026-12-30',
+    'https://api.tiles.example/collections/lakes/items?f=json&limit=1000&code=DE-BY&author=me&bypass=1&break=2&task=3',
+    'https://tiles.example/token/{z}/{x}/{y}.png',
+  ])('is told from an address that only says what to draw: %s', (url) => {
+    const open = story(...stack, at(url));
+    expect(storyFileText(open)).toBe(JSON.stringify(open, null, 2));
+    expect(leftOutNote(open.layers)).toBeNull();
+  });
+
+  it('has nothing to say about a story without layers', () => {
+    expect(leftOutNote(undefined)).toBeNull();
   });
 });

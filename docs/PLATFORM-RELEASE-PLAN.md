@@ -8,10 +8,10 @@ store forms stay in [`viewer-react/mobile/STORE_SUBMISSION.md`](../viewer-react/
 
 | Where | What people get | Route | What stands in the way |
 |---|---|---|---|
-| Web, and the installable web app | The full viewer at `atlas.ci.computer` | `deploy-cloudflare.yml` | Nothing. Production still runs an earlier version |
-| Companion Hub | The viewer, with offline maps | Images, then `CI-Marketplace` | Listing still names the earlier version, and promises a connection to the Hub's Memory that does not work yet |
+| Web, and the installable web app | The full viewer at `atlas.ci.computer` | `deploy-cloudflare.yml` | Nothing |
+| Companion Hub | The viewer, with offline maps | Images, then `CI-Marketplace` | Nothing for 1.0.0, which the listing names. A later version needs its new image there. The viewer on a Hub cannot open that Hub's Memory yet, and the listing says so |
 | iPhone and iPad | The Capacitor app | App Store, record already open | Privacy and support pages, listing, review |
-| Android phones, tablets, foldables, Chromebooks | The Capacitor app | Google Play | App record, upload key, screenshots |
+| Android phones, tablets, foldables, Chromebooks | The Capacitor app | Google Play | Declarations for precise location and trader status, due on 27 January and 1 February 2027 ([dates](../viewer-react/mobile/STORE_SUBMISSION.md#9-rules-with-a-date)). Build 13 is there, and the next one needs a higher number |
 | Samsung Galaxy phones | The same Android app | Galaxy Store, after Play | Seller account. Use the Play-signed file |
 | Meta Quest 3 and 3S | The headset view | Horizon Store, packaged from `/headset/` | App record, a test on a real headset |
 | PICO | The headset view | PICO's web app entry, same page | Ask PICO about OS 6 |
@@ -64,7 +64,7 @@ These are the defaults the work follows. Each can still be changed by the owner.
 ## What only the owner can do
 
 - Accept each store's agreements, and state the trader status for the EU.
-- Open the Partner Center account, and the app records on Google Play and the Horizon dashboard.
+- Open the Partner Center account, and the app record on the Horizon dashboard.
 - Create and keep the signing keys, and put them in the protected `production` environment. Limit that
   environment to `main` with a required reviewer before the first secret goes in.
 - Approve the privacy policy, the support page and the store terms.

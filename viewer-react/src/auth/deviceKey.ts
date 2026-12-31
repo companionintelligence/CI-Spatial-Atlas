@@ -7,8 +7,11 @@
  */
 import { nativePlatform } from '../native/bridge.js';
 import { forgetSaved, readSaved, save } from './savedSecrets.js';
+import { accountIn } from './tokenAccount.js';
 
 const STORAGE_KEY = 'atlas.memory.key';
+/** In localStorage: "<address> <account>" of the key, for a start at which Memory is out of reach. */
+const HOLDER_KEY = 'atlas.memory.account.v1';
 /** A token that is about to run out could be refused on the way. */
 const RENEW_EARLY_MS = 60_000;
 const GIVE_BACK_LIMIT_MS = 5000;
@@ -20,7 +23,11 @@ interface ShortToken { memoryUrl: string; token: string; renewAt: number }
 /** The Memory this device has a key for. */
 let keyedUrl: string | undefined;
 let current: ShortToken | null = null;
+/** Whom this page got its last token for. Their memories are on the map until it loads again, also without the key. */
+let last: { memoryUrl: string; account: string } | null = null;
 let renewing: Promise<string> | null = null;
+/** Counts the keys that this page has saved. */
+let saves = 0;
 
 const routes = (memoryUrl: string) => memoryUrl.replace(/\/graphql$/, '');
 
@@ -109,11 +116,12 @@ export async function createDeviceKey(memoryUrl: string, loginToken: string): Pr
 export async function saveDeviceKey(memoryUrl: string, key: string): Promise<{ saved: boolean; left?: string }> {
   const next = { memoryUrl, key };
   const earlier = await readKey();
+  // The new key can be somebody else's, so nothing that Memory still says about the earlier one counts.
+  saves += 1;
+  stopUsingKey();
   const saved = await save(STORAGE_KEY, JSON.stringify(next)) !== false;
-  if (saved) {
-    keyedUrl = memoryUrl;
-    current = null;
-  } else await giveBack(next);
+  if (saved) keyedUrl = memoryUrl;
+  else await giveBack(next);
   const left = earlier && earlier.key !== key && !await giveBack(earlier) ? earlier.memoryUrl : undefined;
   return { saved, left };
 }
@@ -126,14 +134,31 @@ export async function restoreDeviceKey(): Promise<string | null | undefined> {
 }
 
 async function renew(url: string): Promise<string> {
+  const before = saves;
   const saved = await readKey();
   if (saved === undefined) throw new Error('This device has not opened your saved sign-in yet. Try again in a moment.');
   if (saved?.memoryUrl !== url) throw new Error(ENDED);
   const fresh = await trade(saved);
-  // Disconnecting while the network was slow wins over a late answer.
-  if (keyedUrl !== url) throw new Error('Your Memory connection changed. Reload Atlas to continue.');
+  // Disconnecting or signing in again while the network was slow wins over a late answer.
+  if (keyedUrl !== url || saves !== before) throw new Error('Your Memory connection changed. Reload Atlas to continue.');
   current = fresh;
+  last = { memoryUrl: url, account: accountIn(fresh.token) };
+  try { localStorage.setItem(HOLDER_KEY, `${url} ${last.account}`); }
+  catch { /* No room, so the next start has to wait for Memory. */ }
   return fresh.token;
+}
+
+/** Whose key this device has for that Memory. Null until Memory has said so once, undefined without a key. */
+export function keyHolder(memoryUrl: string): string | null | undefined {
+  const url = memoryUrl.trim().replace(/\/+$/, '');
+  if (last?.memoryUrl === url) return last.account;
+  if (keyedUrl !== url) return undefined;
+  try {
+    const noted = localStorage.getItem(HOLDER_KEY);
+    return noted?.startsWith(`${url} `) ? noted.slice(url.length + 1) : null;
+  } catch {
+    return null; // The storage is blocked.
+  }
 }
 
 /**
@@ -154,9 +179,15 @@ export async function revokeDeviceKey(): Promise<boolean> {
   return saved ? giveBack(saved) : saved === null && !keyedUrl;
 }
 
-/** Forget the key on this device only. */
-export async function forgetDeviceKey(): Promise<void> {
+function stopUsingKey(): void {
   keyedUrl = undefined;
   current = null;
+  try { localStorage.removeItem(HOLDER_KEY); }
+  catch { /* The storage is blocked, so there is no note in it. */ }
+}
+
+/** Forget the key on this device only. */
+export async function forgetDeviceKey(): Promise<void> {
+  stopUsingKey();
   await forgetSaved(STORAGE_KEY);
 }

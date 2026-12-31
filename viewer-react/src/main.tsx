@@ -5,6 +5,7 @@ import './theme/atlas.css';
 import { StartupError } from './StartupError.js';
 import { restoreHistoryGrant } from './auth/historyGrant.js';
 import { loadCesium } from './cesiumRuntime.js';
+import { reloadForNewCredentials } from './embed/embedMode.js';
 import { restoreNativeMemoryConnection } from './memory/auth.js';
 import { keepData, restoreKeptData } from './native/keptData.js';
 import { hideSplash } from './native/splash.js';
@@ -24,6 +25,7 @@ registerServiceWorker();
 // index.html has its own loading screen, so the phone apps' launch picture can go.
 hideSplash();
 closeKeyboardWhenSent();
+reloadForNewCredentials();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root not found');

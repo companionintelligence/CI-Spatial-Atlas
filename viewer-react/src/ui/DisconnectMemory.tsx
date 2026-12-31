@@ -1,10 +1,70 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { UNNAMED } from '../auth/tokenAccount.js';
+import { accountOf } from '../memory/account.js';
+import type { MemorySource } from '../memory/client.js';
+import { isInstalledApp } from '../native/bridge.js';
 import { disconnectMemory, openWithoutMemory, type StillListed } from '../story/disconnectMemory.js';
+import { connections, deleteWork, forgetAnswers, inWords, workFor, type Work } from '../story/ownWork.js';
 import { MemoryDialog } from './MemoryDialog.js';
 
-/** The button that ends a connection. */
-export function DisconnectMemory() {
+/**
+ * The button that leaves `memories`. What somebody made for them stays here unless they say otherwise, so it asks
+ * first when there is anything: others may use this device too.
+ */
+export function LeaveMemory({ memories, busy = false, onLeave, children }: {
+  memories: () => MemorySource[]; busy?: boolean; onLeave: () => void; children: ReactNode;
+}) {
+  const [work, setWork] = useState<Work | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+
+  const leave = () => {
+    setWork(null);
+    forgetAnswers(memories());
+    onLeave();
+  };
+  const press = () => {
+    const here = workFor(memories());
+    if (!here) return leave();
+    setError('');
+    setWork(here);
+  };
+  const remove = async () => {
+    setDeleting(true);
+    setError('');
+    try {
+      await deleteWork(memories());
+      leave();
+    } catch {
+      setError('Atlas could not delete all of it. Try again.');
+    }
+    setDeleting(false);
+  };
+
+  return (
+    <>
+      <button className="mc-secondary" type="button" disabled={busy} onClick={press}>{children}</button>
+      {work && <MemoryDialog title="Keep your work here?" busy={deleting} onClose={() => setWork(null)}>
+        <div className="mc-flow">
+          <p>{isInstalledApp() ? 'This device' : 'This browser'} has {inWords(work)} that you made for this Memory.</p>
+          <p>{memories().some((memory) => accountOf(memory) === UNNAMED)
+            ? 'This connection has no account. If you keep your work, everyone who connects here the same way sees it.'
+            : 'If you keep it, Atlas shows it when you connect the same way with the same account again. Other accounts don’t see it in Atlas.'}</p>
+          {error && <p role="alert">{error}</p>}
+          <button className="mc-primary" type="button" disabled={deleting} onClick={leave}>Keep it and disconnect</button>
+          <button className="mc-secondary mc-danger" type="button" disabled={deleting} onClick={() => void remove()}>
+            {deleting ? 'Deleting…' : 'Delete it and disconnect'}
+          </button>
+          <p className="mc-muted">What you saved to a Companion Memory stays there.</p>
+        </div>
+      </MemoryDialog>}
+    </>
+  );
+}
+
+/** The button that ends a connection. `url` names the Memory on a page that may have no sign-in for it. */
+export function DisconnectMemory({ url }: { url?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [left, setLeft] = useState<StillListed | null>(null);
@@ -31,9 +91,9 @@ export function DisconnectMemory() {
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      <button className="mc-secondary" type="button" disabled={busy} onClick={() => void disconnect()}>
+      <LeaveMemory memories={() => connections(url)} busy={busy} onLeave={() => void disconnect()}>
         {busy ? 'Disconnecting…' : 'Disconnect'}
-      </button>
+      </LeaveMemory>
       {left && <StillListedDialog title="Disconnected here" left={left} onDone={openWithoutMemory}/>}
     </>
   );

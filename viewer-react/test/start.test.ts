@@ -1,9 +1,11 @@
-/** The start of the page (src/main.tsx), with stand-ins for the map and for what is read before it. */
+/** The start of the page (src/main.tsx) and of /headset/, with stand-ins for the map and for what is read before it. */
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const start = vi.hoisted(() => ({
   render: vi.fn(), loadCesium: vi.fn(async () => {}), restore: vi.fn(async () => {}), keep: vi.fn(),
+  /** Whether anything in this file has loaded the story package. */
+  storyPackage: false,
 }));
 vi.mock('react-dom/client', () => ({ createRoot: () => ({ render: start.render }) }));
 vi.mock('../src/cesiumRuntime.js', () => ({ loadCesium: start.loadCesium }));
@@ -12,6 +14,8 @@ vi.mock('../src/room-replay/AtlasReplay.js', () => ({ AtlasReplay: function Atla
 vi.mock('../src/spatial/SpatialVisits.js', () => ({ SpatialVisits: function SpatialVisits() { return null; } }));
 vi.mock('../src/native/keptData.js', () => ({ restoreKeptData: start.restore, keepData: start.keep }));
 vi.mock('../src/renderers/rendererForDevice.js', () => ({ rendererForDevice: async () => 'cesium' }));
+vi.mock('../src/renderers/xr/HeadsetApp.js', () => ({ HeadsetApp: function HeadsetApp() { return null; } }));
+vi.mock('@companion-atlas/story', async (original) => { start.storyPackage = true; return original<object>(); });
 
 const tab = new Map<string, string>();
 beforeEach(() => {
@@ -19,7 +23,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   tab.clear();
   vi.stubGlobal('document', { getElementById: () => ({}), addEventListener: () => {} });
-  vi.stubGlobal('window', { location: { search: '' } });
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { search: '', reload: vi.fn() } }));
   vi.stubGlobal('sessionStorage', { getItem: (key: string) => tab.get(key) ?? null });
 });
 afterEach(() => {
@@ -56,6 +60,25 @@ it('keeps a shared review isolated from saved history and workspaces', async () 
   expect(start.loadCesium).not.toHaveBeenCalled();
   expect(start.restore).not.toHaveBeenCalled();
   expect(start.keep).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['the page', () => import('../src/main.js')],
+  ['the headset page', () => import('../src/renderers/xr/headsetMain.js')],
+])('loads %s again for a link that brings a new token to the same tab', async (_, open) => {
+  await open();
+  const follow = (hash: string) => { window.location.hash = hash; window.dispatchEvent(new Event('hashchange')); };
+  follow('#map');
+  expect(window.location.reload).not.toHaveBeenCalled();
+  follow('#token=newer');
+  expect(window.location.reload).toHaveBeenCalledOnce();
+});
+
+it('starts without the story package, which comes with the map', async () => {
+  // Otherwise the first page load would have to wait for all of it.
+  await import('../src/main.js');
+  await vi.waitFor(() => expect(shown()).toBe('MapApp'));
+  expect(start.storyPackage).toBe(false);
 });
 
 it('opens the map when the text is back, however long the app takes', async () => {

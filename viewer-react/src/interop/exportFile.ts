@@ -7,7 +7,8 @@
  * so the server and any agent can produce the same bytes without a browser;
  * this module is only the browser's save-to-disk plumbing.
  */
-import { storyToKml, type Story } from '@companion-atlas/story';
+import { storyToKml, type Layer, type Story } from '@companion-atlas/story';
+import { keyedLayers } from '../layers/story.js';
 import { saveFromShell } from '../native/atlasShell.js';
 
 /** A title as the name of a file: the letters and numbers of any language, and no accents on Latin
@@ -55,7 +56,22 @@ export function downloadKml(story: Story): void {
   downloadBlob(blob, `${fileStem(story.title, 'atlas-story')}.kml`);
 }
 
+/** What a story file says. The layers of `keyedLayers` are not in it. */
+export function storyFileText(story: Story): string {
+  const keyed = keyedLayers(story.layers);
+  return JSON.stringify(keyed.length ? { ...story, layers: story.layers!.filter((layer) => !keyed.includes(layer)) } : story, null, 2);
+}
+
+/** Which layers a story file goes without, in words. */
+export function leftOutNote(layers: readonly Layer[] | undefined): string | null {
+  const names = keyedLayers(layers).map(({ name, id }) => `“${name ?? id}”`);
+  if (!names.length) return null;
+  return names.length === 1
+    ? `The story file goes without the layer ${names[0]}. Its address has an access key, which anybody with the file could use.`
+    : `The story file goes without the layers ${names.join(', ')}. Their addresses have access keys, which anybody with the file could use.`;
+}
+
 export function downloadStoryJson(story: Story): void {
-  const blob = new Blob([JSON.stringify(story, null, 2)], { type: 'application/json' });
+  const blob = new Blob([storyFileText(story)], { type: 'application/json' });
   downloadBlob(blob, `${fileStem(story.title, 'atlas-story')}.story.json`);
 }
