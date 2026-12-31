@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const bash = process.env.TEST_BASH || 'bash';
 const workflow = (name) => readFileSync(path.join(ROOT, '.github/workflows', name), 'utf8');
+// Windows cannot start the stand-in tools below, which are shell scripts, and has no jq.
+const unix = { skip: process.platform === 'win32' && 'needs /bin/sh and jq' };
 
 const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -162,7 +164,7 @@ const KEYCHAIN = {
 
 const identity = (kind) => `printf '%s\\n' '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "${kind}: Example Holder (ABCDE12345)"' '     1 valid identities found'`;
 
-test('the macOS keychain step starts no tool with an Apple secret in its environment', () => {
+test('the macOS keychain step starts no tool with an Apple secret in its environment', unix, () => {
   const stepText = step(workflow('native-release.yml'), 'Set up the signing keychain');
   assert.deepEqual(envNames(stepText), Object.keys(KEYCHAIN), 'the step has the secrets this test covers');
   const dir = scratch();
@@ -196,7 +198,7 @@ esac`,
   assert.match(readFileSync(env.GITHUB_ENV, 'utf8'), /^SIGNING_IDENTITY=0123456789ABCDEF0123456789ABCDEF01234567$/m);
 });
 
-test('the macOS keychain step still refuses a certificate from another team', () => {
+test('the macOS keychain step still refuses a certificate from another team', unix, () => {
   const stepText = step(workflow('native-release.yml'), 'Set up the signing keychain');
   const dir = scratch();
   const stub = tools(dir, {
@@ -223,7 +225,7 @@ const IOS = {
   PROFILE_BASE64: 'secret-profile-base64',
 };
 
-test('the iOS import step gives the team ID to the profile check alone and no secret to any other tool', () => {
+test('the iOS import step gives the team ID to the profile check alone and no secret to any other tool', unix, () => {
   const stepText = step(workflow('mobile-release.yml'), 'Import the distribution certificate and profile');
   assert.deepEqual(envNames(stepText), Object.keys(IOS), 'the step has the secrets this test covers');
   const dir = scratch();
@@ -266,7 +268,7 @@ const ANDROID = {
   KEY_PASSWORD: 'secret-key-password',
 };
 
-test('the bundle-signing step gives the key passwords to jarsigner alone', () => {
+test('the bundle-signing step gives the key passwords to jarsigner alone', unix, () => {
   const stepText = step(workflow('mobile-release.yml'), 'Sign the app bundle with the upload key');
   assert.deepEqual(envNames(stepText), Object.keys(ANDROID), 'the step has the secrets this test covers');
   const dir = scratch();
@@ -521,7 +523,7 @@ function repository() {
   return { dir, origin, clone, old, release, side };
 }
 
-test('an image run given a commit refuses anything that could mislabel the release', () => {
+test('an image run given a commit refuses anything that could mislabel the release', unix, () => {
   const check = script(step(workflow('publish-image.yml'), 'Check the commit and the tag'));
   const repo = repository();
   const tryIt = (COMMIT, TAG = 'v0.4.0') => {

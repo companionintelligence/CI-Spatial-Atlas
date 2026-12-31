@@ -1,0 +1,4 @@
+# Git for Windows writes CRLF by default, and then /bin/sh in the images refuses the start scripts.
+* text=auto eol=lf
+# Stored with CRLF, which cmd.exe needs.
+*.bat -text

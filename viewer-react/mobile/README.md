@@ -118,7 +118,7 @@ npm run build                    # root `npm run build` (schema + tsc + vite), t
 ```sh
 # Android: unsigned debug APK
 cd android
-JAVA_HOME=<jdk21> ./gradlew assembleDebug
+JAVA_HOME=<jdk21> ./gradlew assembleDebug   # in PowerShell: $env:JAVA_HOME = '<jdk21>'; .\gradlew.bat assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 # Android: release AAB (signed when the ATLAS_UPLOAD_* inputs are set; see "Store builds")

@@ -2,6 +2,7 @@
  * use no browser, so they can pass for a site that never gets that far.
  *
  * Run it after `npm run build`: `node viewer-react/scripts/check-start.mjs [folder of the built site]`.
+ * ATLAS_BROWSER_CHANNEL=msedge uses Edge, which every Windows PC has.
  * Nothing reaches the network. One picture of the site stands in for all of the satellite map, and other
  * addresses do not answer, so a site that was built with keys has to start without the maps behind them.
  */
@@ -25,7 +26,7 @@ const home = `http://127.0.0.1:${site.httpServer.address().port}`;
 const satellite = /^https:\/\/(tiles\.maps\.eox\.at|ibasemaps-api\.arcgis\.com)\//;
 const elsewhere = /^https?:\/\/(?!127\.0\.0\.1)/;
 const browser = await chromium.launch({
-  channel: 'chrome',
+  channel: process.env.ATLAS_BROWSER_CHANNEL || 'chrome',
   // A machine without a graphics card draws the globe in software.
   args: ['--enable-unsafe-swiftshader', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'],
 });

@@ -600,9 +600,12 @@ function collectNpm(notices, scope, lockPath, rootKey, options) {
 
 // ---- cargo --------------------------------------------------------------------------------
 
+/** Cargo starts beside rust-toolchain.toml, because rustup looks for the version it names from there on up. */
+const CARGO = { cwd: path.dirname(DESKTOP_MANIFEST), encoding: 'utf8' };
+
 function cargoMetadata(target) {
   const args = ['metadata', '--format-version', '1', '--locked', '--manifest-path', DESKTOP_MANIFEST, '--filter-platform', target];
-  const run = spawnSync('cargo', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const run = spawnSync('cargo', args, { ...CARGO, maxBuffer: 256 * 1024 * 1024 });
   if (run.error) throw new Error(`cargo metadata could not start (${run.error.message}); install Rust or leave "desktop" out of --scope`);
   if (run.status !== 0) throw new Error(`cargo ${args.join(' ')} failed:\n${run.stderr}`);
   return JSON.parse(run.stdout);
@@ -619,7 +622,7 @@ function cargoMetadata(target) {
  */
 function cargoTree(target) {
   const args = ['tree', '--locked', '--manifest-path', DESKTOP_MANIFEST, '--target', target, '-e', 'normal,no-proc-macro', '--prefix', 'none', '--format', '{p}'];
-  const run = spawnSync('cargo', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const run = spawnSync('cargo', args, { ...CARGO, maxBuffer: 64 * 1024 * 1024 });
   if (run.error) throw new Error(`cargo tree could not start (${run.error.message}); install Rust or leave "desktop" out of --scope`);
   if (run.status !== 0) throw new Error(`cargo ${args.join(' ')} failed:\n${run.stderr}`);
   // One "name vX.Y.Z" per line, then a path or git source for such crates, and "(*)" for a

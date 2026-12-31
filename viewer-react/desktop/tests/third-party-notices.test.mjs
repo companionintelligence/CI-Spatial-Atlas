@@ -47,7 +47,8 @@ test('the notices list a development package only when the build copies its file
   assert.ok(!names.includes('vite') && !names.includes('vitest'), 'the build tools do not');
 });
 
-const noCargo = Boolean(spawnSync('cargo', ['--version']).error);
+// With rustup, cargo can be there without a Rust version to run it.
+const noCargo = spawnSync('cargo', ['--version'], { cwd: path.join(root, 'viewer-react/desktop/src-tauri') }).status !== 0;
 let desktopData;
 /** The desktop scope, collected once: it runs cargo metadata and cargo tree for each target. */
 function desktop() {

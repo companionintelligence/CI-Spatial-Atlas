@@ -185,6 +185,8 @@ Diagrams of the system, the viewer module map and the processing server are in
   export NODE_AUTH_TOKEN=$(gh auth token)
   ```
 
+  In PowerShell, the last one is `$env:NODE_AUTH_TOKEN = gh auth token`.
+
 - A browser with WebGL. WebXR needs a headset browser (or the IWER emulator in
   development).
 
