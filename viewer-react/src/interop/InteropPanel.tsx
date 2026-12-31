@@ -20,6 +20,7 @@ import { summarise } from './useImported.js';
 import type { MemorySource } from '../memory/client.js';
 import type { MemoryImport } from '../memory/import.js';
 import { nativePlatform } from '../native/bridge.js';
+import { ownPageHref } from '../native/publicHref.js';
 import { ShareIcon, UploadIcon, DownloadIcon } from '../ui/icons.js';
 import { MemoryExportSection, MemoryImportSection } from './MemorySections.js';
 import { MediaUploadSection } from './MediaUploadSection.js';
@@ -216,7 +217,7 @@ export function InteropPanel({
 
       <section className="io-section">
         <h3>Bring data in</h3>
-        <a className="atlas-btn" href="?roomReplay=1" target="_blank" rel="noopener noreferrer">Explore two room visits from Memory ↗</a>
+        <a className="atlas-btn" href={ownPageHref('?roomReplay=1')} target="_blank" rel="noopener noreferrer">Explore two room visits from Memory ↗</a>
         <p className="io-hint">
           KML, KMZ, GPX, GeoJSON or an Atlas story.{kept && ' Files stay on this device until you remove them.'}
         </p>

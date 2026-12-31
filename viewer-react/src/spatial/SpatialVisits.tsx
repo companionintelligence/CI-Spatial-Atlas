@@ -12,7 +12,8 @@ import { readPair, type Identity, type Pair } from './review.js';
 
 async function selectedMemory(): Promise<Identity | null> {
   const configured = (import.meta as unknown as { env: Record<string, string | undefined> }).env.VITE_MEMORY_URL;
-  if (!configured && !nativeMemoryUrl() && hasHistoryGrant()) {
+  // Beside the phone apps' own sign-in there is an approval only when it was given here.
+  if (!configured && hasHistoryGrant()) {
     const memory = await approvedHistoryMemory();
     const scope = historyDraftScope();
     if (!memory.token || !scope) return null;
@@ -92,7 +93,7 @@ export function SpatialVisits({ hash }: { hash: string }) {
       {linked === undefined ? <p role="alert">Open a valid visit link in a standalone Atlas browser with Memory access enabled.</p>
         : linked === 'file' || linked === 'shared' ? <div ref={root}/>
         : switching ? <div className="mc-body">
-          {companionApprovalAvailable() && <HistoryGrantConnect focused onApproved={() => {
+          {companionApprovalAvailable() && <HistoryGrantConnect focused keepSignIn onApproved={() => {
             setApproval(true);
             setSwitching(false);
           }}/>}

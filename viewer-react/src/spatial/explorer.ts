@@ -4,6 +4,7 @@ import { listenForReview, sourceOrigin, type Selection } from './handoff.js';
 import { byteLimit, layerPause, layerPeriod, readPublicLayer, type PublicLayer } from './publicLayer.js';
 import { orbitView } from '../room-replay/orbit.js';
 import type { AlignedPoint, Alignment } from './visitAlignment.js';
+import { watchLeaving } from './leaving.js';
 import { reviewGeometry, reviewPoints } from './reviewPoints.js';
 import './explorer.css';
 
@@ -483,7 +484,7 @@ export function mountSharedReview(root: HTMLElement, hash: string, accountGuard:
 
 /** Open only a file chosen in this view. No history request, receiver, peer URL or account storage. */
 export function mountFileReview(root: HTMLElement, opts: Omit<DisplayOptions, 'peer'>, accountGuard: () => () => boolean) {
-  const note = element('p', 'Choose the private JSON file from Review for Memory in Scan. The two visits stay in this tab. Hiding or closing this view clears them.');
+  const note = element('p', 'Choose the private JSON file from Review for Memory in Scan. The two visits stay in this tab. Leaving or closing this view clears them.');
   const file = element('input');
   file.type = 'file';
   file.accept = '.json,application/json';
@@ -495,6 +496,8 @@ export function mountFileReview(root: HTMLElement, opts: Omit<DisplayOptions, 'p
   const body = element('div');
   root.replaceChildren(note, picker, status, body);
   let review: AbortController | undefined;
+  const hide = () => reset('File cleared. Choose a file to review it again.');
+  const leaving = watchLeaving(root, () => { if (review) hide(); });
   const reset = (message = '') => {
     review?.abort();
     review = undefined;
@@ -506,12 +509,13 @@ export function mountFileReview(root: HTMLElement, opts: Omit<DisplayOptions, 'p
   file.onchange = async () => {
     const source = file.files?.[0];
     reset();
-    if (!source || document.hidden) return;
+    if (!source || leaving.left()) return;
     const { signal } = review = new AbortController();
     const unchanged = accountGuard();
-    const active = () => !signal.aborted && !document.hidden && unchanged();
+    const active = () => !signal.aborted && !leaving.left() && unchanged();
     const watch = setInterval(() => {
-      if (!active()) reset('Your account changed. Choose a file again.');
+      if (leaving.left()) hide();
+      else if (!active()) reset('Your account changed. Choose a file again.');
     }, 500);
     signal.addEventListener('abort', () => clearInterval(watch), { once: true });
     status.textContent = 'Checking both visits…';
@@ -525,13 +529,10 @@ export function mountFileReview(root: HTMLElement, opts: Omit<DisplayOptions, 'p
       if (!signal.aborted) reset('Choose a valid companion.visits.v1 file up to 1 MB with two visits to one room.');
     }
   };
-  const hide = () => reset('File cleared. Choose a file to review it again.');
-  const visibility = () => { if (document.hidden && review) hide(); };
-  document.addEventListener('visibilitychange', visibility);
   window.addEventListener('pagehide', hide);
   window.addEventListener('hashchange', hide);
   return () => {
-    document.removeEventListener('visibilitychange', visibility);
+    leaving.stop();
     window.removeEventListener('pagehide', hide);
     window.removeEventListener('hashchange', hide);
     file.onchange = null;
@@ -563,7 +564,7 @@ export function mountExplorer(root: HTMLElement, opts: ExplorerOptions) {
     const { signal } = controller = new AbortController();
     root.append(element('p', 'Opening reviewed visits…'));
     let user: Identity | null = null;
-    const active = () => !signal.aborted && !document.hidden && !!user?.current();
+    const active = () => !signal.aborted && !leaving.left() && !!user?.current();
     const fail = (error: unknown) => {
       if (signal.aborted) return;
       if (error instanceof StaleSelection) {
@@ -583,7 +584,8 @@ export function mountExplorer(root: HTMLElement, opts: ExplorerOptions) {
       const body = element('div');
       root.replaceChildren(element('small', 'Private · ' + client.host), body);
       const watch = setInterval(() => {
-        if (!active()) retry('Your Memory connection changed. Sign in to review visits again.');
+        if (leaving.left()) clear();
+        else if (!active()) retry('Your Memory connection changed. Sign in to review visits again.');
       }, 1000);
       signal.addEventListener('abort', () => clearInterval(watch), { once: true });
       deadline = setTimeout(() => retry('Refresh to check access and see the latest revisions.'), 120000);
@@ -596,13 +598,12 @@ export function mountExplorer(root: HTMLElement, opts: ExplorerOptions) {
       display(body, comparison, opts, () => void start(null), signal, active);
     } catch (error) { fail(error); }
   }
-  const visibility = () => document.hidden ? clear() : void start();
-  document.addEventListener('visibilitychange', visibility);
+  const leaving = watchLeaving(root, clear, () => { if (!root.childNodes.length) void start(); });
   window.addEventListener('pagehide', clear);
   void start();
   return () => {
     clear();
-    document.removeEventListener('visibilitychange', visibility);
+    leaving.stop();
     window.removeEventListener('pagehide', clear);
   };
 }

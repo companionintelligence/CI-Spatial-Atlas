@@ -1,6 +1,7 @@
 import { loadLandmarks, type LandmarkPair } from './landmarks.js'
 import { LandmarkView } from './LandmarkView.js'
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { downloadBlob } from '../interop/exportFile.js'
 import {
   answerQuestion,
   compareVisits,
@@ -34,13 +35,8 @@ const stamp = (iso: string) =>
   })
 const statuses = { 'earlier-only': 'Earlier only', 'later-only': 'Later only', stable: 'Within 15 cm', moved: 'Moved' }
 
-function download(pair: RoomReplay) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(pair, null, 2)], { type: 'application/json' }))
-  a.download = 'visits.room.json'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
-}
+const download = (pair: RoomReplay) =>
+  downloadBlob(new Blob([JSON.stringify(pair, null, 2)], { type: 'application/json' }), 'visits.room.json')
 
 function Inspection({ pair, Guide, Globe, Spatial, narration }: { pair: RoomReplay } & Options) {
   const changes = useMemo(() => compareVisits(pair), [pair])
