@@ -8,7 +8,7 @@
 export {
   EMBED_PARAM, CREDENTIAL_PARAMS, TRANSIENT_PARAMS,
   atlasChrome, isEmbedded, isFramed, flagIsOn, hiddenInEmbed,
-  memoryCredentialsAllowed, stripForSharing, withoutCredentials, carriesCredentials,
+  memoryCredentialsAllowed, stripForSharing, withoutCredentials,
   type ChromeDecision, type ChromeSurface,
 } from './embedMode.js';
 export {

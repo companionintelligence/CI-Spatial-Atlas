@@ -309,9 +309,3 @@ export function hiddenInEmbed(): string[] {
     .filter((k) => APP_CHROME[k] && !EMBED_CHROME[k])
     .map((k) => SURFACE_LABELS[k]!);
 }
-
-/** True when any credential is present — the reason a view cannot be embedded as-is. */
-export function carriesCredentials(search: string | URLSearchParams | null | undefined): boolean {
-  const params = toParams(search);
-  return CREDENTIAL_PARAMS.some((p) => params.get(p) !== null);
-}

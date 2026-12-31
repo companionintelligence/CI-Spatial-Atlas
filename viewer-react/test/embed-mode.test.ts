@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CREDENTIAL_PARAMS, TRANSIENT_PARAMS,
-  atlasChrome, carriesCredentials, flagIsOn, hiddenInEmbed, isEmbedded, isFramed,
+  atlasChrome, flagIsOn, hiddenInEmbed, isEmbedded, isFramed,
   memoryCredentialsAllowed, stripForSharing, type ChromeSurface,
 } from '../src/embed/embedMode.js';
 
@@ -169,7 +169,6 @@ describe('credentials', () => {
     const url = new URL('https://atlas.example/?memory=https://m&apiKey=synthetic-key&view=1,2');
     stripForSharing(url);
     expect(url.search).not.toContain('synthetic-key');
-    expect(carriesCredentials('?apiKey=synthetic-key')).toBe(true);
   });
 
   it('strips a failed sign-in’s error parameters too', () => {
@@ -177,12 +176,5 @@ describe('credentials', () => {
     stripForSharing(url);
     for (const p of TRANSIENT_PARAMS) expect(url.searchParams.get(p), p).toBeNull();
     expect(url.searchParams.get('story')).toBe('/s.json');
-  });
-
-  it('can say whether the current view carries any', () => {
-    expect(carriesCredentials('?story=/s.json')).toBe(false);
-    expect(carriesCredentials('?token=jwt')).toBe(true);
-    expect(carriesCredentials('?apiKey=k')).toBe(true);
-    expect(carriesCredentials('?code=abc')).toBe(true);
   });
 });
