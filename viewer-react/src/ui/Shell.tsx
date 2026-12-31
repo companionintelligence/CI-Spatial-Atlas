@@ -1,3 +1,4 @@
+import { Ellipsis, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { InstallAtlas } from './InstallAtlas.js';
 import { byMouse } from './keyboardPlace.js';
@@ -105,9 +106,7 @@ export function Rail({
     </button>
     <details className="atlas-more" ref={menu}>
       <summary aria-label="More tools" title="More tools">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/>
-        </svg>
+        <Ellipsis aria-hidden="true"/>
       </summary>
       <nav aria-label="More tools">
         {items.map(({ label, Icon, onClick, active, badge }) =>
@@ -190,10 +189,7 @@ export function TopBar({
       <div className="atlas-account">
         {onSound && <button className="atlas-icon-btn atlas-sound" type="button" aria-pressed={sound}
           aria-label="Sound effects" title={sound ? 'Mute sound effects' : 'Enable sound effects'} onClick={onSound}>
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3 9h4l5-4v14l-5-4H3z"/>
-            <path d={sound ? 'M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14' : 'm16 9 6 6m0-6-6 6'}/>
-          </svg>
+          {sound ? <Volume2 aria-hidden="true"/> : <VolumeX aria-hidden="true"/>}
         </button>}
         {localData && <span className="atlas-origin" title={`${kept ? 'Kept on this device only' : 'Not saved: these files go when you close Atlas'}. Export the map in Import & export.`}>Local</span>}
         {live && <span className="atlas-origin connected" title="Connected to Companion Memory">Connected</span>}

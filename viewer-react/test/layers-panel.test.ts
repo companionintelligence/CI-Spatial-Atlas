@@ -28,6 +28,20 @@ function open(layers: AtlasLayer[], failed: string[] = [], clock: Partial<LayerC
 }
 const field = (page: Node, label: string) => all(page, 'input').find((input) => input.props['aria-label'] === label)!;
 
+it('keeps text labels and selection available independently of the map icons', () => {
+  const { page } = open([]);
+  const buttons = all(page, 'button');
+  const tabs = buttons.filter(b => b.props.role === 'tab');
+  expect(tabs.map(words)).toEqual(['Basemap', 'Layers', 'Catalog']);
+  const selected = buttons.find(b => words(b).startsWith('Satellite'));
+  expect(selected?.props['aria-pressed']).toBe(true);
+  const offline = buttons.find(b => words(b).startsWith('Offline globe'));
+  expect(offline?.props['aria-pressed']).toBe(false);
+  for (const button of [...tabs, selected!, offline!]) {
+    expect(all(button, 'svg')[0]?.props['aria-hidden']).toBe('true');
+  }
+});
+
 it('says why a layer that is switched on shows nothing', async () => {
   const quiet = open([walks]);
   await quiet.show();

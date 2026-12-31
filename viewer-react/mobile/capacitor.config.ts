@@ -30,9 +30,9 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
     // No errorPath: Capacitor would show that page after any failed or cancelled load, on iOS too.
   },
-  // Atlas night-space background (--teal-950 in CI-Common tokens) behind the web view,
+  // Atlas night-space background (--background in CI-Common tokens) behind the web view,
   // so the safe-area strips and any overscroll are the app colour, not white.
-  backgroundColor: '#041620',
+  backgroundColor: '#020f18',
   ios: {
     // The web view runs edge to edge, and the CSS pads the top bar and the tab bar with
     // env(safe-area-inset-*). 'always' also insets the web view natively: the layout viewport
@@ -62,8 +62,8 @@ const config: CapacitorConfig = {
   },
   plugins: {
     SplashScreen: {
-      // Atlas night-space background (--teal-950 in CI-Common tokens).
-      backgroundColor: '#041620',
+      // Atlas night-space background (--background in CI-Common tokens).
+      backgroundColor: '#020f18',
       // The longest it stays, for a slow phone. The page takes it away as soon as its own loading
       // screen is there (viewer-react/src/native/splash.ts).
       launchShowDuration: 3000,

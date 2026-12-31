@@ -217,14 +217,16 @@ describe('index.html', () => {
 describe('the colours', () => {
   const require = createRequire(import.meta.url);
   const tokens = read(require.resolve('@companionintelligence/tokens/tokens.css'));
-  const tealDeepest = /--teal-950:\s*(#[0-9a-f]{6})/i.exec(tokens)?.[1];
+  const dark = /\.dark\s*\{([^}]*)\}/.exec(tokens)?.[1] ?? '';
+  const token = (name: string) => new RegExp(`(?<![\\w-])${name}:\\s*(#[0-9a-f]{6})`, 'i').exec(dark)?.[1];
+  const darkBackground = token('--background');
 
   it('are the canon dark background the app paints, taken from the token, not retyped', () => {
-    // src/theme/atlas.css: --atlas-bg is --teal-950, and body paints --atlas-bg.
-    expect(read(here('../src/theme/atlas.css'))).toMatch(/--atlas-bg:\s*var\(--teal-950\)/);
-    expect(tealDeepest).toBeTruthy();
-    expect(manifest.theme_color).toBe(tealDeepest);
-    expect(manifest.background_color).toBe(tealDeepest);
+    // src/theme/atlas.css: --atlas-bg is --background, and body paints --atlas-bg.
+    expect(read(here('../src/theme/atlas.css'))).toMatch(/--atlas-bg:\s*var\(--background\)/);
+    expect(darkBackground).toBeTruthy();
+    expect(manifest.theme_color).toBe(darkBackground);
+    expect(manifest.background_color).toBe(darkBackground);
   });
 
   it('are the same in the page head, so the title bar does not change colour when the manifest loads', () => {
@@ -243,11 +245,9 @@ describe('the colours', () => {
   it.skipIf(RETIRED)('are the canon dark values in the offline stylesheet too, which is copied to dist/ as it is and cannot import tokens', () => {
     // offline.css has the dark theme written out, so read the same four values back from the
     // token layer: a token change then fails here instead of leaving the offline page behind.
-    const dark = /\.dark\s*\{([^}]*)\}/.exec(tokens)?.[1] ?? '';
-    const token = (name: string) => new RegExp(`(?<![\\w-])${name}:\\s*(#[0-9a-f]{6})`, 'i').exec(dark)?.[1];
     const offline = rules(read(publicFile('offline/offline.css')));
 
-    expect(token('--background')).toBe(tealDeepest);
+    expect(offline.get('body')?.get('background')).toBe(manifest.background_color);
     expect(offline.get('body')?.get('background')).toBe(token('--background'));
     expect(offline.get('body')?.get('color')).toBe(token('--foreground'));
     expect(offline.get('.retry')?.get('background')).toBe(token('--primary'));

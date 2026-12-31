@@ -10,10 +10,7 @@
 @import '@fontsource/manrope/600.css';
 @import '@fontsource/manrope/700.css';
 @import '@companionintelligence/tokens/tokens.css';
-
-:root {
-  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
-}
+@import '@companionintelligence/tokens/colorways.css';
 
 html,
 body,

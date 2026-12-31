@@ -74,7 +74,7 @@
     canvas.width = WIDTH;
     canvas.height = HEIGHT;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#041620';
+    ctx.fillStyle = '#020f18';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
     ctx.fillStyle = '#e8f2f4';
     ctx.textAlign = 'center';
