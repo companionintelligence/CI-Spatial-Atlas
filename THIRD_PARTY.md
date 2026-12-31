@@ -146,7 +146,7 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`is-unsafe`](https://www.npmjs.com/package/is-unsafe/v/2.0.3) | 2.0.3 | MIT |
 | [`isexe`](https://www.npmjs.com/package/isexe/v/2.0.0) | 2.0.0 | ISC |
 | [`its-fine`](https://www.npmjs.com/package/its-fine/v/1.2.5) | 1.2.5 | MIT |
-| [`iwer`](https://www.npmjs.com/package/iwer/v/2.9.2) | 2.9.2 | MIT |
+| [`iwer`](https://www.npmjs.com/package/iwer/v/2.10.0) | 2.10.0 | MIT |
 | [`js-tokens`](https://www.npmjs.com/package/js-tokens/v/4.0.0) | 4.0.0 | MIT |
 | [`jsep`](https://www.npmjs.com/package/jsep/v/1.6.0) | 1.6.0 | MIT |
 | [`kdbush`](https://www.npmjs.com/package/kdbush/v/4.1.0) | 4.1.0 | ISC |
@@ -474,11 +474,11 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | --- | --- | --- |
 | [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
 | [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.7.2) | 8.7.2 | MIT |
-| [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.4) | 8.2.4 | MIT |
+| [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.7) | 8.2.7 | MIT |
 | [`@capacitor/ios`](https://www.npmjs.com/package/@capacitor/ios/v/8.7.2) | 8.7.2 | MIT |
-| [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.1) | 8.3.1 | MIT |
-| [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.2) | 8.0.2 | MIT |
-| [`@capacitor/status-bar`](https://www.npmjs.com/package/@capacitor/status-bar/v/8.0.4) | 8.0.4 | MIT |
+| [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.2) | 8.3.2 | MIT |
+| [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.3) | 8.0.3 | MIT |
+| [`@capacitor/status-bar`](https://www.npmjs.com/package/@capacitor/status-bar/v/8.0.5) | 8.0.5 | MIT |
 | [`@capacitor/synapse`](https://www.npmjs.com/package/@capacitor/synapse/v/1.0.4) | 1.0.4 | ISC |
 | [`tslib`](https://www.npmjs.com/package/tslib/v/2.9.1) | 2.9.1 | 0BSD |
 
@@ -498,10 +498,10 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`@capacitor/android`](https://www.npmjs.com/package/@capacitor/android/v/8.7.2) | 8.7.2 | MIT |
 | [`@capacitor/browser`](https://www.npmjs.com/package/@capacitor/browser/v/8.0.6) | 8.0.6 | MIT |
 | [`@capacitor/core`](https://www.npmjs.com/package/@capacitor/core/v/8.7.2) | 8.7.2 | MIT |
-| [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.4) | 8.2.4 | MIT |
-| [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.1) | 8.3.1 | MIT |
-| [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.2) | 8.0.2 | MIT |
-| [`@capacitor/status-bar`](https://www.npmjs.com/package/@capacitor/status-bar/v/8.0.4) | 8.0.4 | MIT |
+| [`@capacitor/geolocation`](https://www.npmjs.com/package/@capacitor/geolocation/v/8.2.7) | 8.2.7 | MIT |
+| [`@capacitor/local-notifications`](https://www.npmjs.com/package/@capacitor/local-notifications/v/8.3.2) | 8.3.2 | MIT |
+| [`@capacitor/splash-screen`](https://www.npmjs.com/package/@capacitor/splash-screen/v/8.0.3) | 8.0.3 | MIT |
+| [`@capacitor/status-bar`](https://www.npmjs.com/package/@capacitor/status-bar/v/8.0.5) | 8.0.5 | MIT |
 | [`@capacitor/synapse`](https://www.npmjs.com/package/@capacitor/synapse/v/1.0.4) | 1.0.4 | ISC |
 | [`tslib`](https://www.npmjs.com/package/tslib/v/2.9.1) | 2.9.1 | 0BSD |
 
@@ -562,10 +562,10 @@ Counts per part. The desktop, iOS and Android apps also carry the web viewer.
 | [`com.google.code.gson:gson`](https://github.com/google/gson) | 2.13.2 | Apache-2.0 |
 | [`com.google.errorprone:error_prone_annotations`](https://github.com/google/error-prone) | 2.41.0 | Apache-2.0 |
 | [`com.google.guava:listenablefuture`](https://github.com/google/guava) | 1.0 | Apache-2.0 |
-| [`io.ionic.libs:iongeolocation-android`](https://github.com/ionic-team/ion-android-geolocation) | 2.2.2 | MIT |
+| [`io.ionic.libs:iongeolocation-android`](https://github.com/ionic-team/ion-android-geolocation) | 3.0.0 | MIT |
 | [`org.apache.cordova:framework`](https://cordova.apache.org) | 14.0.1 | Apache-2.0 |
 | [`org.jetbrains:annotations`](https://github.com/JetBrains/java-annotations) | 23.0.0 | Apache-2.0 |
-| [`org.jetbrains.kotlin:kotlin-stdlib`](https://kotlinlang.org) | 2.2.20 | Apache-2.0 |
+| [`org.jetbrains.kotlin:kotlin-stdlib`](https://kotlinlang.org) | 2.2.10 | Apache-2.0 |
 | [`org.jetbrains.kotlinx:kotlinx-coroutines-android`](https://github.com/Kotlin) | 1.10.2 | Apache-2.0 |
 | [`org.jetbrains.kotlinx:kotlinx-coroutines-bom`](https://github.com/Kotlin) | 1.10.2 | Apache-2.0 |
 | [`org.jetbrains.kotlinx:kotlinx-coroutines-core`](https://github.com/Kotlin) | 1.10.2 | Apache-2.0 |

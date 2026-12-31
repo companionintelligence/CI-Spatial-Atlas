@@ -397,7 +397,7 @@ tailnet certificate first.
 |---|---|
 | `viewer-react/public/manifest.webmanifest` | the app at `/`: name, colours, icons, and the map files it opens |
 | `viewer-react/public/headset/manifest.webmanifest` | the app at `/headset/`, which the Quest app wraps and PICO can open straight in VR |
-| `viewer-react/public/.well-known/assetlinks.json` | the Android apps that may open the site as their own; empty until the Quest app has a signing key |
+| `viewer-react/public/.well-known/assetlinks.json` | the Android apps that may open the site as their own: the Quest app, by the certificate it is signed with |
 | `viewer-react/public/icons/` | the globe mark, as SVG and PNG |
 | `viewer-react/public/sw.js` | the service worker |
 | `viewer-react/public/offline/` | the pages shown when a page load cannot reach the network: `/offline/`, and `/offline/headset/`, which says it inside VR (folders, because Cloudflare redirects `.html` URLs and a navigation cannot use the redirect) |

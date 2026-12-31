@@ -171,20 +171,24 @@ test('NOTICE.md and THIRD_PARTY.md are not rewritten from only some of the apps'
   }
 });
 
-test('NOTICE.md names the versions the lockfiles pin', () => {
+test('NOTICE.md and THIRD_PARTY.md name the versions the lockfiles pin', () => {
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
   const pinned = new Map();
   const pin = (name, version) => pinned.set(name, [...(pinned.get(name) ?? []), version]);
-  for (const [key, { version }] of Object.entries(JSON.parse(read('package-lock.json')).packages)) pin(key.split('node_modules/').pop(), version);
+  for (const lock of ['package-lock.json', 'viewer-react/mobile/package-lock.json']) {
+    for (const [key, { version }] of Object.entries(JSON.parse(read(lock)).packages)) pin(key.split('node_modules/').pop(), version);
+  }
   for (const [, name, version] of read('viewer-react/desktop/src-tauri/Cargo.lock').matchAll(/^name = "([^"]+)"\r?\nversion = "([^"]+)"$/gm)) pin(name, version);
   for (const { location, state } of JSON.parse(read(packageResolved)).pins) pin(path.basename(location, '.git'), state.version);
 
-  // `name` 1.2.3 in the text, `name` | 1.2.3 in the table. The Android libraries have no lockfile.
-  const named = [...read('NOTICE.md').matchAll(/`([^`\s]+)`(?: \| | )(\d[\w.+-]*)/g)].filter(([, name]) => pinned.has(name));
-  for (const [, name, version] of named) {
-    assert.ok(pinned.get(name).includes(version), `NOTICE.md has ${name} ${version}, the lockfile ${pinned.get(name)}. The last lines of NOTICE.md say how to write it again.`);
-  }
-  for (const name of ['cesium', 'dompurify', 'webview2-com-sys', 'capacitor-swift-pm']) {
-    assert.ok(named.some((match) => match[1] === name), `NOTICE.md names ${name}`);
+  // `name` 1.2.3 in the text, `name` | 1.2.3 or [`name`](address) | 1.2.3 in a table. The Android libraries have no lockfile.
+  for (const [file, names] of [
+    ['NOTICE.md', ['cesium', 'dompurify', 'webview2-com-sys', 'capacitor-swift-pm']],
+    ['THIRD_PARTY.md', ['cesium', 'tauri', '@capacitor/geolocation', 'capacitor-swift-pm']],
+  ]) {
+    const named = [...read(file).matchAll(/`([^`\s]+)`(?:\]\([^)]*\))?(?: \| | )(\d[\w.+-]*)/g)].filter(([, name]) => pinned.has(name));
+    const old = named.filter(([, name, version]) => !pinned.get(name).includes(version)).map(([, name, version]) => `${name} ${version}, locked ${pinned.get(name)}`);
+    assert.deepEqual(old, [], `${file} is behind the lockfiles. Its last lines say how to write it again.`);
+    for (const name of names) assert.ok(named.some((match) => match[1] === name), `${file} names ${name}`);
   }
 });
