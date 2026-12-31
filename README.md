@@ -28,7 +28,7 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
 
 | | |
 |---|---|
-| **Try it** | [atlas.ci.computer](https://atlas.ci.computer), or a [desktop / Android pre-release](#desktop-and-android-pre-releases) |
+| **Try it** | [atlas.ci.computer](https://atlas.ci.computer), the [Android app](https://play.google.com/store/apps/details?id=com.companionintelligence.atlas), or a [desktop pre-release](#desktop-pre-releases) |
 | **Version** | 1.0.0 — see [`CHANGELOG.md`](CHANGELOG.md) |
 | **Stack** | TypeScript · React + **Resium/CesiumJS** (desktop + mobile) · React-Three-Fiber + `@react-three/xr` (WebXR) · Fastify / Hono + MCP SDK (server) · Tauri 2 (desktop) · Capacitor 8 (iOS + Android) · Docker Compose |
 | **License** | [PolyForm Noncommercial 1.0.0](LICENSE.md) — free for personal, research and nonprofit use; see [§ License](#license) |
@@ -318,9 +318,9 @@ Stories and jobs persist on the `atlas-data` volume.
 
 ## Apps
 
-### Desktop and Android pre-releases
+### Desktop pre-releases
 
-Pre-release builds for Windows, macOS, Linux and Android are on the
+Pre-release builds for Windows, macOS and Linux are on the
 [Releases](https://github.com/companionintelligence/CI-Spatial-Atlas/releases)
 page. They bundle the viewer and need no server, account or map key: they open
 a sample journey, labelled as one, and the files you import.
@@ -330,7 +330,6 @@ a sample journey, labelled as one, and the files you import.
 | Windows 10 and 11 (x64), Windows 11 on ARM | `.exe` installer; `.msi` for administrators | If unsigned: in SmartScreen, click More info, then Run anyway. |
 | macOS 13.3 or later | universal `.dmg` (Apple silicon and Intel) | If not notarized: open the app once and close the message, then go to System Settings > Privacy & Security and click Open Anyway. |
 | Linux, x86_64 and ARM64 | `.deb` (Ubuntu 22.04, Debian 12 and later) or `.rpm` (Fedora, openSUSE) | Installs WebKitGTK 4.1 as a dependency. |
-| Android 7.0 or later, with Android System WebView 111 or later | `.apk` | Sideloaded. The file name says which key signed it; an APK signed with another key will not install over it. The ones up to 0.3.4 have throwaway keys, so uninstall them first. That deletes what you made in them. |
 
 Windows and macOS files are signed only when the release is run with signing;
 unsigned ones end in `_unsigned`, and each release's notes say what is signed.
@@ -338,10 +337,8 @@ Each release includes `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` and
 `SHA256SUMS.txt`.
 
 The desktop app opens the sample journey, a map of your own, and your KML, KMZ,
-GPX, GeoJSON and story files. It does not connect to Companion Memory yet. On
-Android, **Connect to Companion Memory** takes an approval in Companion, or the
-address of a Memory server you run, over HTTPS; it is experimental. These are
-pre-releases, not store builds. Details:
+GPX, GeoJSON and story files. It does not connect to Companion Memory yet.
+These are pre-releases, not store builds. Details:
 [`viewer-react/desktop/README.md`](viewer-react/desktop/README.md).
 
 **If you used 0.3.4 or earlier on a computer,** the new app replaces it and
@@ -352,6 +349,14 @@ version cannot save a file. Rename it in Applications before you copy the new
 app there, and keep it as long as you need the map you made in it.
 
 ### iOS and Android (Capacitor)
+
+The Android app is on [Google Play](https://play.google.com/store/apps/details?id=com.companionintelligence.atlas),
+for Android 7.0 or later with Android System WebView 111 or later. In the app,
+**Connect to Companion Memory** takes an approval in Companion, or the address
+of a Memory server you run, over HTTPS; it is experimental. The `.apk` files of
+some releases up to 0.3.4 are test builds, each signed with a throwaway key, so
+no other version installs over them. If you have one, uninstall it before you
+install the app from Google Play. That deletes what you made in it.
 
 [`viewer-react/mobile/`](viewer-react/mobile) wraps the viewer's production
 build in a [Capacitor](https://capacitorjs.com) shell
