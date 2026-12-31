@@ -400,6 +400,25 @@ it('shows in their scenes what is in the file by now, and takes that along in a 
   unmount();
 }, 120_000);
 
+it('leaves a layer with an access key out of both story files, and says so beside the buttons', async () => {
+  const layer = (name: string, query = '') => ({ id: name, name, url: `https://tiles.example/{z}/{x}/{y}.png${query}`, format: 'xyz' });
+  kept.set('atlas.layers.v1', JSON.stringify({ v: 1, layers: [layer('Streets'), layer('Satellite', '?key=SECRET')] }));
+  kept.set('atlas.scenes.v1', JSON.stringify({ v: 1, adoptedFrom: null, scenes: [{ id: 'atlas-scene-1', title: 'The fog' }] }));
+  const app = await start([{ fileName: 'walk.gpx', text: WALK }]);
+  await until(() => expect(app.says()).not.toContain(LOADING));
+  const told = 'The story file goes without the layer “Satellite”. Its address has an access key';
+  await app.press('Scrapbook');
+  expect(app.says()).toContain(told);
+  await app.press('Download story file');
+  const files = [await saved.text(), JSON.stringify(await exportedStory(app))];
+  expect(app.says()).toContain(told);
+  for (const file of files) {
+    expect(file).not.toContain('SECRET');
+    expect((JSON.parse(file) as Story).layers!.map(({ name }) => name)).toEqual(['Streets']);
+  }
+  app.unmount();
+}, 120_000);
+
 it('leaves open what somebody taps while Atlas is drawing the files', async () => {
   const { says, button, unmount } = await ownMap();
   globeOff();

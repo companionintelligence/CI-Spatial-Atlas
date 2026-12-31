@@ -201,6 +201,29 @@ export function withStoryLayers(story: Story | null, layers: readonly AtlasLayer
   return { ...story, layers: merged };
 }
 
+/** How a name ends in an address whose value lets somebody in: `?key=`, `&access_token=`, `;key=` in a path. */
+const ENDINGS = 'key|token|sig|signature|auth|authorization|secret|password|passwd|pwd|credentials?|jwt|ticket|connectid|api|appid|app_code';
+const ACCESS = [
+  // Tianditu, Baidu and Kartverket have the short ones. As endings they would fit harmless names, such as `bypass`.
+  new RegExp(`[?&;#/](?:[^?&;#/=]*(?:${ENDINGS})|tk|ak|gkt|pass)=[^?&;#/]`, 'i'),
+  // Azure Functions have a long code. A short one can be that of a country.
+  /[?&]code=[\w%+/=.-]{20}/i,
+  // Lantmäteriet has it in the path. The place of a tile can come there too.
+  /\/token\/[^/?#{}]{8}/i,
+];
+
+/**
+ * The layers with an access key, a token or a password in their address. A story file goes
+ * without them (`storyFileText`), because anybody with the file could go on using somebody's key.
+ * A save to the person's own Memory has them.
+ */
+export const keyedLayers = (layers: readonly Layer[] | undefined): Layer[] => (layers ?? []).filter(({ uri = '' }) => {
+  let address = uri;
+  // A tile server that passes another address on has that one encoded in its own.
+  try { address = decodeURIComponent(uri); } catch { /* It is read as it stands. */ }
+  return /^[^/?#]*\/\/[^/?#]*@/.test(address) || ACCESS.some((rule) => rule.test(address));
+});
+
 /** Reference-equal, element for element. Enough to answer "did the merge change
  *  anything?", because every layer this function keeps is either the caller's
  *  own object or a freshly built one. */

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { storyEntities, type Story } from '@companion-atlas/story';
 import { INTEROP_ACCEPT } from './detectFormat.js';
 import { importFiles, type ImportedFile } from './importFile.js';
-import { downloadKml, downloadStoryJson } from './exportFile.js';
+import { downloadKml, downloadStoryJson, leftOutNote } from './exportFile.js';
 import { summarise } from './useImported.js';
 import type { MemorySource } from '../memory/client.js';
 import type { MemoryImport } from '../memory/import.js';
@@ -168,6 +168,7 @@ export function InteropPanel({
   const failed = files.filter((f) => f.error);
   // A journey, or a story written as scenes. Its KML would be a file without a single place.
   const onlyScenes = !!story?.scenes.length && storyEntities(story).length === 0;
+  const without = leftOutNote(story?.layers);
 
   return (
     <aside
@@ -301,8 +302,8 @@ export function InteropPanel({
         <p className="io-hint">
           {kept && 'This map is only on this device. Export it to share it or keep a copy. '}
           {kept && !story ? 'Loading your files…'
-            : onlyScenes ? 'This story is made of scenes, which KML can’t hold. Story JSON has all of it.'
-              : 'KML for Google Earth, without scenes; story JSON for the full Atlas story.'}
+            : onlyScenes ? `This story is made of scenes, which KML can’t hold.${without ? '' : ' Story JSON has all of it.'}`
+              : `KML for Google Earth, without scenes; story JSON for the ${without ? '' : 'full '}Atlas story.`}
         </p>
         <div className="io-actions">
           <button className="atlas-btn" disabled={!story || onlyScenes} onClick={() => story && downloadKml(story)}>
@@ -312,6 +313,7 @@ export function InteropPanel({
             <DownloadIcon />Export story JSON
           </button>
         </div>
+        {without && <p className="io-note">{without}</p>}
       </section>
 
       {!memory?.historyScope && <MemoryExportSection transfer={transfer} story={story} />}

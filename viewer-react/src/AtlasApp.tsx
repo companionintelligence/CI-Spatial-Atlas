@@ -77,7 +77,7 @@ import { Presenter } from './ui/Presenter.js';
 import type { DeckSlide } from './ui/sceneDeck.js';
 import { InteropPanel, DropOverlay } from './interop/InteropPanel.js';
 import { atlasApiFromEnv } from './upload/index.js';
-import { downloadBlob, fileStem } from './interop/exportFile.js';
+import { downloadBlob, fileStem, leftOutNote, storyFileText } from './interop/exportFile.js';
 import type { ImportedFile } from './interop/importFile.js';
 import { idsOf, withOwnIds, withoutCopies } from './interop/ownIds.js';
 import { resolveImportedStory, useImported } from './interop/useImported.js';
@@ -1778,7 +1778,7 @@ export function AtlasApp() {
   const downloadScrapbook = useCallback(() => {
     const s = draftStory(sb.draft.curated);
     if (!s) return;
-    const blob = new Blob([JSON.stringify(withPhotos(s), null, 2)], { type: 'application/json' });
+    const blob = new Blob([storyFileText(withPhotos(s))], { type: 'application/json' });
     downloadBlob(blob, `${fileStem(s.title, 'journey')}.story.json`);
   }, [draftStory, withPhotos, sb.draft.curated]);
 
@@ -2649,6 +2649,7 @@ export function AtlasApp() {
           },
         }}
         saveState={saveState}
+        leftOutNote={leftOutNote(layerControl.storyLayers)}
         onClose={closeScrapbook}
         onTitle={sb.setTitle}
         onRemove={sb.remove}
