@@ -5,6 +5,7 @@ import { loadStory, timelineBounds, type Story } from '@companion-atlas/story';
 import { fetchMemoryStory, type MemorySource, type PartialMemory } from '../memory/client.js';
 import { keepMediaFresh } from '../memory/freshMedia.js';
 import { hasMemorySelection, MEMORY_CONNECTION_REQUIRED, memoryScopeFromSearch } from '../memory/scope.js';
+import { takeLostDrafts } from '../scrapbook/lostDrafts.js';
 import {
   nativeConnectionUnanswered, nativeMemoryUrl, restoreNativeMemoryConnection, storedMemoryApiKey, storedMemoryToken,
   storeMemoryCredentials,
@@ -273,7 +274,12 @@ export function useStory(): {
           const scoped = { ...approved, ...memoryScopeFromSearch(window.location.search) };
           if (!cancelled) setResolved({ source: 'memory', memory: scoped });
           keepMediaFresh(approved);
-          show(await fetchMemoryStory(scoped, { onPartial }));
+          const approval = historyDraftScope();
+          const found = await fetchMemoryStory(scoped, { onPartial });
+          // Before the scrapbook is open. It would write over what comes later. And only while the approval that Memory
+          // answered is still there: without it, or with the next one, another person's scrapbook could open.
+          if (!cancelled && !shown.current && historyDraftScope() === approval) takeLostDrafts(found, scoped);
+          show(found);
           return;
         }
         // Nothing configured: ask the Companion Hub where the Memory server is. Only when
