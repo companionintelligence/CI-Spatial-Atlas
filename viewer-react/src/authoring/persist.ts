@@ -24,8 +24,8 @@ import { authoredItems, upsertItem } from './store.js';
  * shapes are the user's own work-in-progress and should still be there after
  * they open a different story — but they must not follow them across accounts,
  * because a shared browser would otherwise show one person's annotations to the
- * next. So the scope is the connected memory (the account), matching
- * `useLayers`.
+ * next. So the scope is the account on the connected memory
+ * (`memory/account.ts`), matching `useLayers`.
  *
  * **No inheritance from the signed-out bucket** — and this is where it parts
  * company with `layers/store.ts`, which deliberately hands the anonymous stack

@@ -108,11 +108,13 @@ flowchart TD
 | `src/story/useStory.ts` | Resolves the `Story` from Memory, a published URL, or the bundled sample |
 | `src/model/atlasModel.ts` | `Story` → the view-model the UI renders (`AtlasMemory`, place summaries, time-of-day) |
 | `src/memory/client.ts` | CI-Server GraphQL: located `search()` in, stories out with `createEvent`, `updateEvent` and, for a deleted one, `restoreEvent` |
+| `src/memory/account.ts` | Whose work it is. What somebody makes here for a Memory is kept under `<address> <account>`, with a fingerprint of the account that the sign-in names, or `unnamed` for an API key or a browser session |
+| `src/story/ownWork.ts` | All that one account made here for a Memory: what version 1.0.0 and earlier kept under the address alone, which `ui/EarlierWork.tsx` asks about, and what a disconnect leaves or deletes |
 | `src/renderers/CesiumStoryViewer.tsx` | Resium `<Viewer>` + `<CzmlDataSource>` from `storyToCzml`, one `<Cesium3DTileset>` per tileset |
 | `src/renderers/xr/` | The WebXR globe: locomotion, sky shell, memory pins, wrist menu, Street View plates |
 | `src/ui/` | Shell, rail, inspector, place card, time machine, command palette, lightbox |
 | `src/scrapbook/book.ts` | The local scrapbook draft, kept in `localStorage` as `atlas.scrapbook.v2:<story or account>`, and how a memory from an opened file is found again. The drafts of version 0.3.4 and earlier, under `atlas.scrapbook.v1:`, are only read. `useScrapbook.ts` is its hook |
-| `src/scenes/` | The scenes that somebody writes themselves, kept in `localStorage` as `atlas.scenes.v1[:<account>]`. `pictures.ts` finds what they show again, with the scrapbook's rules |
+| `src/scenes/` | The scenes that somebody writes themselves, kept in `localStorage` as `atlas.scenes.v1[:<address> <account>]`. `pictures.ts` finds what they show again, with the scrapbook's rules |
 | `src/interop/fileNames.ts` | The names by which things from opened files are found again when a file changes, or when another one uses the same ids |
 | `src/theme/` | `theme.css` (imports the canonical `tokens.css`) + the Atlas surface CSS. CSS only — the WebGL layers carry their own hex literals mirroring `atlas.css` |
 

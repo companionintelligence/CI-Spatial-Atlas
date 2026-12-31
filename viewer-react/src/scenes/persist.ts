@@ -17,8 +17,8 @@
  * drawing tools. A deck in progress is the user's own work and should still be
  * there when they come back, but it must not follow them across accounts: a
  * shared browser would otherwise show one person's half-written narration to
- * the next. `adoptedFrom` (below) is what keeps that scope from quietly
- * grafting one document's scenes onto another's export.
+ * the next (`memory/account.ts`). `adoptedFrom` (below) is what keeps that scope
+ * from quietly grafting one document's scenes onto another's export.
  *
  * **Nothing is inherited from the signed-out bucket.** `layers/store.ts`
  * deliberately hands the anonymous stack to the first account that reads it,

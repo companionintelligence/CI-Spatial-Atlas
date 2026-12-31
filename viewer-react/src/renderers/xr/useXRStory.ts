@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { restoredView } from '../../embed/embedUrl.js';
+import type { MemorySource } from '../../memory/client.js';
 import { linkPhotoWeather } from '../../memory/stationWeather.js';
 import { deriveModel, nameUnplacedMemories } from '../../model/atlasModel.js';
 import { localHandoffScope, readLocalHandoff } from '../../story/localHandoff.js';
@@ -20,7 +21,8 @@ export type XRStory =
   | { status: 'failed'; error: string | null; memoryUrl?: string; historyScope: boolean }
   /** Nothing that VR can show: no memory has a place, or the map has notes only. */
   | { status: 'empty'; memory: boolean }
-  | { status: 'ready'; story: StoryGlobeProps };
+  /** The Memory is there when the story came from one, and not with a map that was taken along. */
+  | { status: 'ready'; story: StoryGlobeProps; memory: MemorySource | null };
 
 export function useXRStory(): XRStory {
   const { story: loadedStory, error, loading, source, isSample, memory, historyGrantActive } = useStory();
@@ -76,6 +78,7 @@ export function useXRStory(): XRStory {
   }
   return {
     status: 'ready',
+    memory: source === 'memory' && !localStory ? memory : null,
     story: {
       story,
       memories: named,

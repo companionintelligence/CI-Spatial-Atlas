@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { onFileLaunched } from '../../interop/launchedFiles.js';
 import { XRStoryScene, type XREntry } from '../XRStoryScene.js';
 import { mapFromXR } from '../rendererChoice.js';
+import { EarlierWork } from '../../ui/EarlierWork.js';
 import { StoryLoadError } from '../../ui/StoryLoadError.js';
 import { useXRStory } from './useXRStory.js';
 
@@ -51,5 +52,10 @@ export function XRAtlasApp({ entry = 'vr' }: { entry?: XREntry } = {}) {
     );
   }
 
-  return <XRStoryScene {...view.story} entry={entry} />;
+  return (
+    <>
+      <XRStoryScene {...view.story} entry={entry} />
+      {view.memory && <EarlierWork memory={view.memory} />}
+    </>
+  );
 }

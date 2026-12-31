@@ -148,7 +148,9 @@ If the sample's photographs change, look at every new one before answering again
   waiting period, 30 days unless the operator changed it. The only administrator of a Memory that others use is
   asked who takes over.
 - **Disconnect** ends the sign-in on the server and removes it from the device. If the server cannot be reached, it is
-  still removed here, and Atlas shows where to end it.
+  still removed here, and Atlas shows where to end it. When the person made drawings, scenes, map layers or a scrapbook
+  draft for that Memory, it first asks whether to keep them on the device, for the same account only, or to delete them.
+  While Atlas does not know the account, it asks nothing and the work stays on the device.
 - **Delete everything on this device**, in About Atlas, removes maps, drafts, settings and sign-ins. What was saved to a
   Memory stays there.
 - The phone apps keep a second copy of what people make, and of added files up to 5 MB, in their own files, because a

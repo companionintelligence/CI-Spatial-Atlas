@@ -15,6 +15,9 @@ export interface Node {
   querySelector(type: string): Node | null;
   getBoundingClientRect(): { left: number; width: number; height: number };
   focus(): void;
+  /** Of a dialog. */
+  showModal(): void;
+  close(): void;
 }
 
 /** What a test's page answers in place of the plain objects, for each type of node. */
@@ -28,6 +31,8 @@ function create(type: string, props: Record<string, unknown>): Node {
     querySelector: (wanted) => all(node, wanted)[0] ?? null,
     getBoundingClientRect: () => ({ left: 0, width: 0, height: 0 }),
     focus() { if (typeof document !== 'undefined') Object.assign(document, { activeElement: node }); },
+    showModal() {},
+    close() {},
   };
   return node;
 }

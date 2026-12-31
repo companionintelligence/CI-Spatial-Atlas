@@ -18,6 +18,7 @@ import {
   createDeviceKey, deviceToken, forgetDeviceKey, restoreDeviceKey, revokeDeviceKey, saveDeviceKey,
 } from '../auth/deviceKey.js';
 import { forgetSaved, readSaved, save } from '../auth/savedSecrets.js';
+import type { MemorySource } from './client.js';
 
 const SESSION_KEY = 'atlas.memory.auth';
 const KEYCHAIN_URL = 'atlas.memory.url';
@@ -89,6 +90,13 @@ export function signedMemoryToken(memoryUrl: string): string | undefined {
   return auth.signedIn ? auth.accessToken : undefined;
 }
 export const storedMemoryApiKey = (memoryUrl: string): string | undefined => storedFor(memoryUrl).apiKey;
+
+/** The Memory that this tab or the phone app is signed in to without an approval. */
+export function directConnection(): MemorySource | null {
+  const { memoryUrl, accessToken: token, apiKey } = readStoredAuth() ?? {};
+  const url = memoryUrl ?? nativeMemoryUrl();
+  return url ? { url, token, apiKey } : null;
+}
 
 /** File credentials for this tab under their Memory. False when the tab cannot keep them. */
 export function storeMemoryCredentials(memoryUrl: string, credentials: TabCredentials): boolean {

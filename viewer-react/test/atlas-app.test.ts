@@ -1377,7 +1377,8 @@ it('exports one story after another that calls its stops the same, and changes n
 
 const note = (id: string, text: string, lat: number) => ({ id, type: 'note', text, position: { lat, lon: -8 }, source: { kind: 'manual' } });
 /** What somebody drew on the map of their Memory. */
-const drew = (memory: FakeMemoryServer, ...items: object[]) => kept.set(`atlas.drawn.v1:${memory.url}`, JSON.stringify({ v: 1, items }));
+/** What Atlas keeps here for this Memory when they connect to it without an account. */
+const drew = (memory: FakeMemoryServer, ...items: object[]) => kept.set(`atlas.drawn.v1:${memory.url} unnamed`, JSON.stringify({ v: 1, items }));
 
 it('exports the first note of a file and the first one that they drew, which version 0.3 called the same', () => {
   return withMemory(async (_, memory) => { drew(memory, note('draw-note-1', 'Our camp.', 40)); }, async (app, memory) => {
@@ -1427,6 +1428,52 @@ it('saves a note as they wrote it last, and gives it away once, while older copi
   const notes = (await exportedStory(app)).items!.flatMap((item) => (item.type === 'note' ? item.text : []));
   expect(notes.sort()).toEqual(['Our camp, first night.', 'Our camp, second night.', 'Our camp.']);
   app.unmount();
+}, 120_000);
+
+/** What a link carries as somebody's sign-in. Their Memory names the account in it. */
+const signInOf = (account: string) => ['e30', btoa(JSON.stringify({ sub: account })), 'x'].join('.');
+
+it('asks whose work it is before anybody sees or exports what earlier versions kept for a Memory', async () => {
+  const memory = await startFakeMemory({ events: [markerEvent(1)] });
+  kept.set(`atlas.drawn.v1:${memory.url}`, JSON.stringify({ v: 1, items: [note('draw-note-1', 'Our camp.', 40)] }));
+  kept.set(`atlas.scenes.v1:${memory.url}`, JSON.stringify({ v: 1, adoptedFrom: null, scenes: [{ id: 'atlas-scene-1', title: 'The fog' }] }));
+  kept.set(`atlas.layers.v1:${memory.url}`, JSON.stringify({ v: 1, layers: [{ id: 'l1', name: 'My tiles', url: 'https://tiles.example/{z}/{x}/{y}.png', format: 'xyz' }] }));
+  const connect = (account: string) => {
+    at(`/?memory=${encodeURIComponent(memory.url)}&token=${signInOf(account)}`);
+    return start();
+  };
+  const answer = async (app: Awaited<ReturnType<typeof start>>, name: string) => {
+    click(all(app.page, 'button').find((button) => words(button).trim() === name)!);
+    await settle();
+  };
+  const work = async (app: Awaited<ReturnType<typeof start>>) => {
+    const story = JSON.stringify(await exportedStory(app));
+    return ['Our camp.', 'The fog', 'tiles.example'].filter((one) => story.includes(one));
+  };
+  try {
+    let app = await connect('bea');
+    expect(await work(app)).toEqual([]);
+    expect(app.says()).toMatch(/Is this your work\?[^]*1 drawing, 1 scene and 1 map layer/);
+    await answer(app, 'No');
+    app.unmount();
+    app = await connect('bea');
+    expect(app.says()).not.toContain('Is this your work?');
+    app.unmount();
+
+    app = await connect('ana');
+    const reload = vi.fn();
+    Object.assign(location, { reload });
+    await answer(app, 'Yes, it’s mine');
+    expect(reload).toHaveBeenCalledOnce();
+    app.unmount();
+    app = await connect('ana');
+    expect(app.says()).not.toContain('Is this your work?');
+    expect(await work(app)).toEqual(['Our camp.', 'The fog', 'tiles.example']);
+    app.unmount();
+    app = await connect('bea');
+    expect(await work(app)).toEqual([]);
+    app.unmount();
+  } finally { await memory.close(); }
 }, 120_000);
 
 it('gives a story from a link away with what its author drew as they changed it, and only once', async () => {
@@ -1545,7 +1592,7 @@ const journeys = (memory: FakeMemoryServer) => saves(memory, true).map((row) => 
   return [scenes.map(({ title }) => title), items.map(({ media }) => media?.url.length)];
 });
 /** A scene that they made over this Memory, with a photo from a file. */
-const madeScene = (memory: FakeMemoryServer) => kept.set(`atlas.scenes.v1:${memory.url}`,
+const madeScene = (memory: FakeMemoryServer) => kept.set(`atlas.scenes.v1:${memory.url} unnamed`,
   JSON.stringify({ v: 1, adoptedFrom: null, scenes: [{ id: 'atlas-scene-1', title: 'The fog', itemIds: ['fog'] }] }));
 
 it('keeps the photo of a scene in a journey that is saved again: while it plays, and without the file', () => {

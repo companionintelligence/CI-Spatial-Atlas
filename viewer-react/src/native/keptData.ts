@@ -5,8 +5,8 @@
  * Android may clear when the phone runs low on space. Outside the phone apps these do nothing.
  *
  * The copies never say who is signed in, or where. Web storage files the drawings and scenes of a
- * connected Memory under its address. Their copy only has a fingerprint of that, so it goes back
- * while this device is connected to that Memory.
+ * connected Memory under its address and the account there. Their copy only has a fingerprint of
+ * each, so it goes back while this device is connected to that Memory, to the account that made them.
  */
 import { nativeMemoryUrl } from '../memory/auth.js';
 import type { KeptFile } from '../story/myMap.js';
@@ -37,8 +37,11 @@ const LONGEST_FILE = 5_000_000;
 
 /** What people make, among the keys of localStorage. The others are settings and connections. */
 const MADE = /^atlas\.((scrapbook\.v[12]|drawn\.v1|scenes\.v1)(:|$)|my-map$)/;
-/** The ones filed under the address of a Memory. A shared story has a fingerprint for its address already. */
-const ADDRESSED = /^atlas\.(drawn|scenes)\.v1:(?!sample$|story:)/;
+/**
+ * The ones filed under the address of a Memory, and the account there (memory/account.ts), which version 1.0.0 and
+ * earlier left out. A shared story has a fingerprint for its address already.
+ */
+const ADDRESSED = /^atlas\.(?:drawn|scenes)\.v1:(?!sample$|story:).*?(?: (?<account>\w+))?$/;
 
 /**
  * In localStorage after a start that could not read every copy of text: the names of those that are
@@ -71,13 +74,18 @@ export async function restoreKeptData(): Promise<void> {
 
 /** @param names Undefined when the app could not say which copies it has. */
 async function restoreText(app: Copies, names: string[] | undefined): Promise<void> {
-  const addressed = connectedMemories().flatMap((url) => [`atlas.drawn.v1:${url}`, `atlas.scenes.v1:${url}`]);
+  const connected = connectedMemories();
+  /** The key that has this name, among those of the Memories that this device is connected to. */
+  const addressed = (name: string, account?: string) => connected
+    .map((url) => (account ? `${url} ${account}` : url))
+    .flatMap((scope) => [`atlas.drawn.v1:${scope}`, `atlas.scenes.v1:${scope}`])
+    .find((key) => nameOf(key) === name);
   const unfinished = localStorage.getItem(IN_ORDER);
   const fine = new Set(unfinished === null ? storedKeys().map(nameOf) : JSON.parse(unfinished) as string[]);
   let all = names !== undefined;
   for (const name of (names ?? []).filter((n) => n.startsWith('text-') && !fine.has(n))) {
     try {
-      const { key = addressed.find((k) => nameOf(k) === name), text } = await read<{ key?: string; text: string }>(app, name);
+      const { account, text, key = addressed(name, account) } = await read<{ key?: string; account?: string; text: string }>(app, name);
       if (!key) continue; // It belongs to a Memory that this device is not connected to.
       const since = localStorage.getItem(key);
       localStorage.setItem(key, since ? JSON.stringify(together(JSON.parse(text), JSON.parse(since))) : text);
@@ -93,7 +101,7 @@ async function restoreText(app: Copies, names: string[] | undefined): Promise<vo
 }
 
 /** What was made before the phone cleared the storage, and what was made while the copy could not be read. */
-function together(before: unknown, since: unknown): unknown {
+export function together(before: unknown, since: unknown): unknown {
   if (Array.isArray(before) && Array.isArray(since)) {
     const idOf = (one: { id?: unknown } | null) => one?.id ?? JSON.stringify(one);
     const were = new Map(before.map((one) => [idOf(one), one]));
@@ -158,6 +166,14 @@ export function forgetCopy(number: number): void {
   });
 }
 
+/** Delete the copies of what was stored under these keys, because it is deleted there or has another key now. */
+export async function forgetText(keys: readonly string[]): Promise<void> {
+  // After the round that may be copying it.
+  const gone = copying.then(() => Promise.all(keys.map((key) => copies()?.forget({ name: nameOf(key) }))));
+  copying = gone.catch(() => undefined);
+  await gone;
+}
+
 /** Delete the copy, and make no more until Atlas starts again. For "Delete everything on this device". */
 export async function forgetKeptData(): Promise<void> {
   keeping = false;
@@ -172,7 +188,8 @@ async function copyText(app: Copies, copied: Map<string, string>): Promise<void>
   for (const key of storedKeys()) {
     const text = localStorage.getItem(key);
     if (text === null || copied.get(key) === text || inOrder?.has(nameOf(key)) === false) continue;
-    await app.keep({ name: nameOf(key), text: JSON.stringify(ADDRESSED.test(key) ? { text } : { key, text }) });
+    const addressed = ADDRESSED.exec(key);
+    await app.keep({ name: nameOf(key), text: JSON.stringify(addressed ? { account: addressed.groups!.account, text } : { key, text }) });
     copied.set(key, text);
   }
 }

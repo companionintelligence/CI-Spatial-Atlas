@@ -78,7 +78,7 @@ export function DeleteMemoryAccount({ memoryUrl, onClose }: { memoryUrl: string;
         <div className="mc-flow" role="status">
           <p><b>Your account has been deleted.</b></p>
           <p className="mc-muted">Nobody can sign in to it any more. The server erases its data after its waiting period, 30 days unless its owner changed that.</p>
-          <p className="mc-muted">Drafts and drawings you made here stay until you delete them too.</p>
+          <p className="mc-muted">Drafts and drawings you made here for this Memory stay on this device, out of sight, until you delete them too.</p>
         </div>
         <button className="mc-primary" type="button" onClick={openWithoutMemory}>Done</button>
         <ClearDeviceData/>

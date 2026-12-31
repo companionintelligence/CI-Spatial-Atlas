@@ -4,14 +4,22 @@
  */
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileKey } from '../src/interop/importFile.js';
 import type { KeptFile } from '../src/story/myMap.js';
 import { fingerprint } from '../src/story/resume.js';
+import { mount } from './mount.js';
 import { storeAsBefore } from './stored-files.js';
 
-const connection = vi.hoisted(() => ({ url: undefined as string | undefined }));
-vi.mock('../src/memory/auth.js', () => ({ nativeMemoryUrl: () => connection.url }));
+/** The Memory of the saved sign-in, and the one of a sign-in that secure storage has not handed over yet. */
+const connection = vi.hoisted(() => ({ url: undefined as string | undefined, late: undefined as string | undefined }));
+vi.mock('../src/memory/auth.js', async (original) => ({
+  ...await original<object>(),
+  nativeMemoryUrl: () => connection.url,
+  nativeConnectionUnanswered: () => connection.late !== undefined,
+  restoreNativeMemoryConnection: async () => { Object.assign(connection, { url: connection.late, late: undefined }); },
+}));
 
 const MEMORY = 'https://memory.example.com/graphql?token=secret-token';
 const DRAFT = 'atlas.scrapbook.v2:atlas-sample';
@@ -101,9 +109,11 @@ async function lose() {
 beforeEach(() => {
   files.clear();
   hold = undefined;
-  connection.url = undefined;
+  Object.assign(connection, { url: undefined, late: undefined });
   clearWebStorage();
   vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios', Plugins: { AtlasShell: app } });
+  // Atlas also makes copies every half minute. On a slow computer, those of an earlier test would come in the middle of this one.
+  vi.stubGlobal('setInterval', () => 0);
 });
 
 afterEach(() => {
@@ -187,6 +197,46 @@ describe('when the phone clears the web view’s storage', () => {
     expect(localStorage.getItem(`${DRAWN}:${MEMORY}`)).toBe('{"items":["theirs"]}');
   });
 
+  it('gives each account on a Memory its own drawings back', async () => {
+    connection.url = MEMORY;
+    const theirs = ['1k3x9', 'unnamed'].map((account) => [`${DRAWN}:${MEMORY} ${account}`, `{"items":["of ${account}"]}`] as const);
+    for (const [key, text] of theirs) localStorage.setItem(key, text);
+    await (await launch()).leave();
+    expect(JSON.stringify([...files])).not.toMatch(/memory\.example|secret-token/);
+
+    clearWebStorage();
+    await launch();
+    expect(theirs.map(([key]) => localStorage.getItem(key))).toEqual(theirs.map(([, text]) => text));
+    expect(localStorage.length).toBe(2);
+  });
+
+  it('gives a Memory’s drawings back when the phone hands over the sign-in late, before the map opens', async () => {
+    connection.url = MEMORY;
+    localStorage.setItem(`${DRAWN}:${MEMORY}`, '{"items":[{"id":"old"}]}');
+    await (await launch()).leave();
+    clearWebStorage();
+
+    Object.assign(connection, { url: undefined, late: MEMORY });
+    const atlas = await launch();
+    expect(localStorage.length).toBe(0);
+    const location = new URL('capacitor://localhost/');
+    vi.stubGlobal('location', location);
+    vi.stubGlobal('window', { location });
+    const drawings = () => localStorage.getItem(`${DRAWN}:${MEMORY}`);
+    const opening = vi.fn(async () => { throw new TypeError(`${drawings()}`); });
+    vi.stubGlobal('fetch', opening);
+    const { useStory } = await import('../src/story/useStory.js');
+    const { unmount } = mount(createElement(() => { useStory(); return null; }));
+    await vi.waitFor(() => expect(opening).toHaveBeenCalled(), 10_000);
+    unmount();
+    await expect(opening.mock.results[0]!.value).rejects.toThrow('old');
+    expect(drawings()).toBe('{"items":[{"id":"old"}]}');
+
+    localStorage.setItem(`${DRAWN}:${MEMORY}`, '{"items":[{"id":"old"},{"id":"new"}]}');
+    await atlas.leave();
+    expect([...files.values()].join()).toMatch(/old.*new/);
+  });
+
   it('knows a Memory that was approved in Companion too', async () => {
     localStorage.setItem(`${SCENES}:${MEMORY}`, '{"scenes":["theirs"]}');
     await (await launch()).leave();
@@ -220,6 +270,30 @@ describe('what is copied', () => {
     localStorage.setItem(DRAFT, '{"title":"Japan, again"}');
     await atlas.leave();
     expect(JSON.stringify([...files.values()])).toContain('Japan, again');
+  });
+
+  it('goes on beside the copy of a Memory that this device is not connected to', async () => {
+    connection.url = MEMORY;
+    localStorage.setItem(`${DRAWN}:${MEMORY}`, '{"items":["theirs"]}');
+    await (await launch()).leave();
+    clearWebStorage();
+    connection.url = 'https://other-memory.example.com/api';
+    const atlas = await launch();
+    localStorage.setItem(`${DRAWN}:${connection.url}`, '{"items":["mine"]}');
+    await atlas.leave();
+    expect([...files.values()].join()).toMatch(/theirs.*mine/);
+  });
+
+  it('does not bring back what was deleted, or is filed under another key now', async () => {
+    const atlas = await launch();
+    localStorage.setItem(DRAFT, '{"title":"Japan"}');
+    localStorage.setItem(DRAWN, '{"items":[1]}');
+    await atlas.leave();
+    localStorage.removeItem(DRAWN);
+    await atlas.forgetText([DRAWN, SCENES]);
+    clearWebStorage();
+    await launch();
+    expect([localStorage.getItem(DRAFT), localStorage.getItem(DRAWN)]).toEqual(['{"title":"Japan"}', null]);
   });
 
   it('does not bring back a file somebody removed', async () => {

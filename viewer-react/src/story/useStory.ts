@@ -9,12 +9,14 @@ import {
   nativeConnectionUnanswered, nativeMemoryUrl, restoreNativeMemoryConnection, storedMemoryApiKey, storedMemoryToken,
   storeMemoryCredentials,
 } from '../memory/auth.js';
+import { restoreKeptData } from '../native/keptData.js';
 import { memoryCredentialsAllowed, withoutCredentials } from '../embed/embedMode.js';
 import { companionHubFromEnv, discoverCompanionResources, type CompanionLlm, type CompanionResources } from '../discovery/companion.js';
 import { finishPortalSignIn } from '../auth/portalReturn.js';
 import { approvedHistoryMemory, hasHistoryGrant, historyGrantUnanswered, restoreHistoryGrant } from '../auth/historyGrant.js';
 import { exactTimes } from './exactTimes.js';
 import { dropExpiredHandoffs } from './localHandoff.js';
+import { takeApprovedDraft } from './ownWork.js';
 import { confirmMemoryUrl, rememberedMemoryUrl, selectedBrowserMemory, type BrowserMemoryChoice } from './rememberedMemory.js';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
@@ -236,6 +238,10 @@ export function useStory(): {
           await new Promise((resolve) => setTimeout(resolve, 1000));
           await Promise.all([restoreNativeMemoryConnection(), restoreHistoryGrant()]);
         }
+        // As at the start: what was kept for this Memory goes back once the sign-in is there, before Atlas reads it.
+        await restoreKeptData().catch((error: unknown) => {
+          console.warn('[atlas] could not put back what was kept on this device', error);
+        });
         if (cancelled) return;
         setError(null);
         setLoading(true);
@@ -263,6 +269,7 @@ export function useStory(): {
         // URL/build/native/embedded sources never enter this branch.
         if (useHistoryGrant) {
           const approved = await approvedHistoryMemory();
+          void takeApprovedDraft(approved); // Before the scrapbook is read.
           const scoped = { ...approved, ...memoryScopeFromSearch(window.location.search) };
           if (!cancelled) setResolved({ source: 'memory', memory: scoped });
           keepMediaFresh(approved);

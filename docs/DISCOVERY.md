@@ -30,6 +30,10 @@ Build credentials (`VITE_MEMORY_TOKEN`, `VITE_MEMORY_API_KEY`) go only to the Me
 
 **Disconnect** ends the approval or the device's key on the server and removes it from the device. If the server cannot be reached, it is still removed here, and Atlas says where to end it. A new connection ends the one it replaces in the same way. **Delete everything on this device**, in About Atlas, also deletes maps, drafts and settings.
 
+The drawings, scenes, map layers and scrapbook draft that a person makes here for a Memory belong to their account on it ([`account.ts`](../viewer-react/src/memory/account.ts)). Another account on the same Memory sees none of them in Atlas. Disconnect asks whether they stay on the device or are deleted. While Atlas does not know the account, it asks nothing and the work stays on the device: in a browser tab without a sign-in, and in the phone apps until the Memory has answered once. An API key and a browser session name no account, so all who connect with one to the same address share one set. A person who signs in with a password and also has a Companion approval has two accounts here, because the two sign-ins name them differently.
+
+Version 1.0.0 and earlier kept this work under the address alone, so nothing says whose it is. It stays where it was, out of sight, until somebody who connects answers "Yes, it's mine" ([`EarlierWork.tsx`](../viewer-react/src/ui/EarlierWork.tsx)). The page `/headset/` cannot ask.
+
 A build with `VITE_ATLAS_CONNECT=off` offers no connection at all, and neither does the desktop app.
 
 ### Connect with Companion
@@ -44,7 +48,7 @@ A browser keeps the approval in the tab's `sessionStorage`. Its refresh token wo
 
 ### An address, an email and a password
 
-The password goes to that Memory and is never kept. In the phone apps the Memory then makes a key for the device, which [`deviceKey.ts`](../viewer-react/src/auth/deviceKey.ts) keeps in secure storage and trades for tokens that last five minutes. It is listed in Memory under API keys as "Companion Atlas (iOS)" or "Companion Atlas (Android)". This needs Companion Memory v2026.12.1. An older one gives only the short login token, and the app says that it will ask again.
+The password goes to that Memory and is never kept. In the phone apps the Memory then makes a key for the device, which [`deviceKey.ts`](../viewer-react/src/auth/deviceKey.ts) keeps in secure storage and trades for tokens that last five minutes. Beside its other settings the app notes a fingerprint of the account, so that it knows whose work is here when the Memory is out of reach. The key is listed in Memory under API keys as "Companion Atlas (iOS)" or "Companion Atlas (Android)". This needs Companion Memory v2026.12.1. An older one gives only the short login token, and the app says that it will ask again.
 
 Atlas accepts the address of a Memory page (`/memory?view=list`) or of its API (`/api`, or port 3030 directly) and refuses one with a password or token in it.
 
