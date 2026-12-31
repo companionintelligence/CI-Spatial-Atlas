@@ -1,0 +1,120 @@
+# One-time release of the viewer changes in #190 on the code serving atlas.ci.computer.
+# A dry run never opens the production environment. See docs/atlas-ui-release.md.
+name: Release Atlas viewer on the existing Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Replace the live UI only if the exact production version and backend still match
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+# Serialize with the existing production deploy workflow.
+concurrency:
+  group: ${{ inputs.deploy && 'deploy-cloudflare' || 'atlas-ui-dry-run' }}
+  cancel-in-progress: ${{ !inputs.deploy }}
+
+jobs:
+  viewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: ${{ inputs.deploy && github.ref == 'refs/heads/main' && 'production' || 'dry-run' }}
+    steps:
+      - name: Deploy only from main
+        env:
+          DEPLOY: ${{ inputs.deploy }}
+        run: |
+          if [ "$DEPLOY" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::The production UI can only ship from main."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: controls
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Test release safeguards
+        run: node --test controls/scripts/ci/atlas-ui-release.test.mjs
+
+      - name: Check out the reviewed merge and its ancestors
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 52e72fa150917dbfb08e1ed718dfd228febe7f92
+          fetch-depth: 4
+          path: atlas
+          persist-credentials: false
+
+      - name: Apply only the reviewed UI changes to the production commit
+        working-directory: atlas
+        run: |
+          set -euo pipefail
+          git diff --binary HEAD^1 HEAD -- package.json package-lock.json viewer-react > "$RUNNER_TEMP/ui.patch"
+          git switch --detach 0814c092b90619ea4aa1b8a59a6772c82fd385bb
+          git apply --index "$RUNNER_TEMP/ui.patch"
+          test "$(git write-tree)" = 502796727c07008cc71707ec965e08b6c3fcb85b
+          git diff --exit-code HEAD -- server packages
+
+      - name: Install the pinned dependencies
+        working-directory: atlas
+        run: npm ci --no-audit --no-fund
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the viewer and include the licence notices
+        working-directory: atlas
+        env:
+          DEPLOY: ${{ inputs.deploy }}
+          ATLAS_NOTICES_DIR: ${{ runner.temp }}/notices
+          VITE_ROOM_MEMORY_ORIGIN: ${{ vars.VITE_ROOM_MEMORY_ORIGIN }}
+          VITE_CESIUM_ION_TOKEN: ${{ inputs.deploy && secrets.VITE_CESIUM_ION_TOKEN || '' }}
+          VITE_ARCGIS_API_KEY: ${{ inputs.deploy && secrets.VITE_ARCGIS_API_KEY || '' }}
+          VITE_GOOGLE_MAPS_API_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_MAPS_DIRECT_KEY || '' }}
+          VITE_GOOGLE_STREET_TILES_KEY: ${{ inputs.deploy && secrets.VITE_GOOGLE_STREET_TILES_KEY || '' }}
+          VITE_GOOGLE_MAPS_EMBED_KEY: ${{ inputs.deploy && (secrets.VITE_GOOGLE_MAPS_EMBED_KEY || secrets.VITE_GOOGLE_MAPS_API_KEY) || '' }}
+        run: |
+          set -euo pipefail
+          if [ "$DEPLOY" = true ]; then
+            : "${VITE_ROOM_MEMORY_ORIGIN:?Room Memory origin required}"
+            : "${VITE_CESIUM_ION_TOKEN:?Cesium imagery required}"
+            : "${VITE_GOOGLE_STREET_TILES_KEY:?Street imagery required}"
+            : "${VITE_GOOGLE_MAPS_EMBED_KEY:?Google Maps Embed required}"
+          fi
+          node scripts/third-party-notices.mjs --scope web,quest --strict --out "$ATLAS_NOTICES_DIR"
+          npm run build
+          test -s viewer-react/dist/licenses/LICENSE.md
+          notices=viewer-react/dist/licenses/THIRD-PARTY-NOTICES.txt
+          grep -q '^Web viewer (npm packages):' "$notices"
+          grep -q '^Quest app: Android libraries (Maven):' "$notices"
+
+      - name: Open the map and the VR page in Chrome
+        working-directory: atlas
+        run: node viewer-react/scripts/check-start.mjs
+
+      # The Worker must match the bytes from the Cloudflare content API before any upload.
+      - name: Verify the local Worker bundle
+        working-directory: atlas/server
+        run: |
+          set -euo pipefail
+          ../node_modules/.bin/wrangler versions upload --dry-run --outdir "$RUNNER_TEMP/worker"
+          echo "6fbbd26ef8e5810e76d47e9963fcf0c9dd55f007148e3c264d27c4b99cf2f4c1  $RUNNER_TEMP/worker/worker.js" | sha256sum --check
+          git diff --exit-code HEAD -- . ../packages
+
+      - name: Verify the live version, stage the UI and activate only a matching Worker
+        if: inputs.deploy && github.ref == 'refs/heads/main'
+        working-directory: atlas/server
+        env:
+          DEPLOY: ${{ inputs.deploy }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node ../../controls/scripts/ci/atlas-ui-release.mjs
