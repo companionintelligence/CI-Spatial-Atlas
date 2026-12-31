@@ -3,6 +3,7 @@ import { approvedHistoryMemory, hasHistoryGrant, historyDraftScope } from '../au
 import { companionApprovalAvailable, memoryConnectAvailable } from '../memory/available.js';
 import { nativeMemoryUrl, signedMemoryToken, unchangedTabAuth } from '../memory/auth.js';
 import { rememberedMemoryUrl } from '../story/rememberedMemory.js';
+import { escapePageLayer, onBack, watchBack } from '../native/atlasShell.js';
 import { ConnectToMemory } from '../ui/ConnectToMemory.js';
 import { HistoryGrantConnect } from '../ui/HistoryGrantConnect.js';
 import { DisconnectMemory } from '../ui/DisconnectMemory.js';
@@ -52,6 +53,12 @@ function accountGuard() {
 const localGlobe = { showMap, mapLabel: 'Show on globe',
   mapNote: 'Built-in NASA imagery. The marker shows position only, without elevation.' };
 
+/** Goes to the map. */
+function exit() {
+  history.replaceState(null, '', location.pathname);
+  location.reload();
+}
+
 /** Launch with opaque visit IDs only. Never attach the selection to a shareable story or an XR handoff. */
 export function SpatialVisits({ hash }: { hash: string }) {
   const [linked] = useState(() => readIntent(hash));
@@ -80,10 +87,18 @@ export function SpatialVisits({ hash }: { hash: string }) {
     });
   }, [linked, direct, approval, switching, hash]);
 
-  const exit = () => {
-    history.replaceState(null, '', location.pathname);
-    location.reload();
-  };
+  // Android's Back closes a dialog, and otherwise the visits. The app itself closes from the map.
+  useEffect(() => {
+    const stops = [
+      onBack(() => {
+        if (!escapePageLayer('dialog[open]')) exit();
+        return true;
+      }),
+      watchBack(() => true),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, []);
+
   return <main className="mc-recovery">
     <section className="sr-review" aria-label="Room visits">
       <div className="sr-actions">
