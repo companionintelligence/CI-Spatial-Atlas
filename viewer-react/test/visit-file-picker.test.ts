@@ -174,3 +174,26 @@ it('leaves no visits on a page that does not show again after the choice', async
   expect(root.textContent).not.toContain('Position gap');
   close();
 });
+
+/** The fields for a visits file and for a map layer beside the two visits. */
+async function accepted() {
+  const close = mountFileReview(root as never, map, () => () => true);
+  const visits = field('Reviewed visits file').accept;
+  choose('Reviewed visits file', 'visits.json', VISITS);
+  await says('Position gap');
+  const layer = field('Local GeoJSON file').accept;
+  close();
+  return { visits, layer };
+}
+
+it('offers every file on Android, which greys out a .geojson file when the field names types', async () => {
+  vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'android' });
+  expect(await accepted()).toEqual({ visits: undefined, layer: undefined });
+});
+
+it('offers only the files that fit everywhere else', async () => {
+  const list = { visits: '.json,application/json', layer: '.geojson,.json,application/geo+json,application/json' };
+  expect(await accepted()).toEqual(list);
+  vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios' });
+  expect(await accepted()).toEqual(list);
+});
