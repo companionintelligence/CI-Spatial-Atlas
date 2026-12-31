@@ -41,7 +41,7 @@
     "fake-indexeddb": "^6.2.9",
     "iwer": "^2.10.0",
     "react-reconciler": "^0.27.0",
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "vite": "^7.3.8",
     "vite-plugin-cesium": "^1.2.23",
     "vitest": "^5.1.2"
