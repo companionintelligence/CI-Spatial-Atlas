@@ -17,7 +17,7 @@
   "dependencies": {
     "@companion-atlas/story": "*",
     "@companionintelligence/tokens": "^1.9.0",
-    "@fontsource/manrope": "^5.3.2",
+    "@fontsource/manrope": "^6.0.0",
     "@photostructure/tz-lookup": "11.8.0",
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.17.10",
