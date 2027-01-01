@@ -40,13 +40,17 @@ import {
   PLACE_EVENT,
   readGeoJsonPoint,
   STORY_SCHEMA_ID,
+  TIMELINE_EVENT_TYPES,
+  lacksExcludeEventTypes,
   Item,
   type MediaItem,
   type Place,
   type Story,
 } from '@companion-atlas/story';
 import { exactTimes } from '../story/exactTimes.js';
-import { MAX_PAGE_SIZE, fetchPlaces, isSchemaGap, memoryGraphQL, memoryOrigin, type MemorySource } from './client.js';
+import {
+  MAX_PAGE_SIZE, fetchPlaces, forgetTimelineFilter, isSchemaGap, memoryGraphQL, memoryOrigin, withoutTimeline, type MemorySource,
+} from './client.js';
 import { asCorrected, sourceIdOf } from './export.js';
 
 // ---------------------------------------------------------------------------
@@ -93,18 +97,18 @@ const EVENT_FIELDS = `
  * field would otherwise take the whole import down — so the caller falls back
  * to the metadata-free selection on exactly that error and carries on.
  */
-function searchQuery(withMetadata: boolean): string {
+function searchQuery(withMetadata: boolean, exclude = false): string {
   return /* GraphQL */ `
   query AtlasMemoryImport(
     $first: Int = 100, $after: String,
     $startTime: String, $endTime: String, $bbox: [Float!],
-    $eventTypes: [String!], $hasLocation: Boolean
+    $eventTypes: [String!], $hasLocation: Boolean${exclude ? ', $excludeEventTypes: [String!]' : ''}
   ) {
     search(
       input: {
         query: ""
         includeTypes: ["event"]
-        eventTypes: $eventTypes
+        eventTypes: $eventTypes${exclude ? '\n        excludeEventTypes: $excludeEventTypes' : ''}
         # null == no filter (verified against a live server). Only the saved-story
         # pass leaves this null, because a story with no located entity has no
         # coordinates and hasLocation:true would hide it from its own author.
@@ -144,6 +148,7 @@ const metadataCapability = new Map<string, boolean>();
 /** Test seam: forget what we learned about every server. */
 export function resetMemoryCapabilities(): void {
   metadataCapability.clear();
+  forgetTimelineFilter();
 }
 
 // ---------------------------------------------------------------------------
@@ -356,6 +361,9 @@ async function collectPages(
  * The retry costs one wasted round-trip on an older server, once per endpoint
  * (see `metadataCapability`) — cheaper than either giving up the round-trip or
  * requiring an operator to configure which fields their server has.
+ *
+ * With `leaveOutTimeline` it also leaves Google Timeline's visits, travel and journeys out, as the
+ * globe's own load does. When Memory has no `excludeEventTypes` yet it asks as before.
  */
 async function searchPhase(
   src: MemorySource,
@@ -363,17 +371,34 @@ async function searchPhase(
   ctl: { maxPages: number; maxItems: number; signal?: AbortSignal },
   report: (p: Omit<MemoryImportProgress, 'phase'>) => void,
   warnings: string[],
+  leaveOutTimeline = false,
+): Promise<PageResult & { hasMetadata: boolean }> {
+  if (!leaveOutTimeline) return probedPhase(src, variables, ctl, report, warnings, false);
+  return withoutTimeline(src, (exclude) => probedPhase(
+    src, exclude ? { ...variables, excludeEventTypes: [...TIMELINE_EVENT_TYPES] } : variables, ctl, report, warnings, exclude,
+  ));
+}
+
+async function probedPhase(
+  src: MemorySource,
+  variables: Record<string, unknown>,
+  ctl: { maxPages: number; maxItems: number; signal?: AbortSignal },
+  report: (p: Omit<MemoryImportProgress, 'phase'>) => void,
+  warnings: string[],
+  exclude: boolean,
 ): Promise<PageResult & { hasMetadata: boolean }> {
   const key = memoryOrigin(src);
   const believed = metadataCapability.get(key);
   if (believed !== false) {
     try {
-      const out = await collectPages(src, searchQuery(true), variables, ctl, report);
+      const out = await collectPages(src, searchQuery(true, exclude), variables, ctl, report);
       metadataCapability.set(key, true);
       return { ...out, hasMetadata: true };
     } catch (e) {
       if (ctl.signal?.aborted) throw e;
       if (!isSchemaGap(e)) throw e; // a real failure — don't mask it as a capability gap
+      // Memory has the metadata and not the filter: `searchPhase` asks again without the filter.
+      if (lacksExcludeEventTypes(e)) throw e;
       metadataCapability.set(key, false);
       warnings.push(
         'This Companion Memory does not give Atlas the metadata of its events, ' +
@@ -381,7 +406,7 @@ async function searchPhase(
       );
     }
   }
-  const out = await collectPages(src, searchQuery(false), variables, ctl, report);
+  const out = await collectPages(src, searchQuery(false, exclude), variables, ctl, report);
   return { ...out, hasMetadata: false };
 }
 
@@ -599,6 +624,8 @@ export async function importFromMemory(
       ctl,
       report('memories'),
       warnings,
+      // Kinds that somebody asked for by name are theirs to have, visits too.
+      !opts.eventTypes?.length,
     );
   } catch (e) {
     if (ctl.signal?.aborted) return aborted(title, places, warnings);

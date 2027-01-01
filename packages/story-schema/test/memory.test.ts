@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY, gatewayMediaPath, mediaItemsFromMemory, memoryToStory, readGeoJsonPoint,
+  LEGACY_LOCATED_HISTORY_QUERY, LEGACY_LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY, TIMELINE_EVENT_TYPES,
+  lacksExcludeEventTypes, gatewayMediaPath, mediaItemsFromMemory, memoryToStory, readGeoJsonPoint,
   createEventInputFromStory, loadStory, storyEntities, timelineBounds, TooLargeForMemory, writeMemoryEvent,
 } from '../src/index.js';
 import atlas from './fixtures/atlas-story.json';
@@ -145,6 +146,34 @@ describe('memoryToStory (read path)', () => {
     expect(LOCATED_MEDIA_QUERY).toMatch(/\$query: String = ""[\s\S]*\n\s+query: \$query\n/);
     // Memory refuses a search for words with such a token.
     expect(LOCATED_HISTORY_QUERY).not.toMatch(/\bquery:/);
+  });
+
+  it('leaves the Timeline kinds out when asked and keeps the older query for a Memory that cannot', () => {
+    expect(TIMELINE_EVENT_TYPES).toEqual(['visit', 'travel', 'journey']);
+    for (const query of [LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY]) {
+      expect(query).toContain('$eventTypes: [String!], $excludeEventTypes: [String!])');
+      expect(query).toMatch(/\n\s+excludeEventTypes: \$excludeEventTypes\n/);
+    }
+    const pairs = [[LEGACY_LOCATED_MEDIA_QUERY, LOCATED_MEDIA_QUERY], [LEGACY_LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY]];
+    for (const [older, query] of pairs) {
+      expect(older).not.toContain('excludeEventTypes');
+      // Nothing else differs: the same variables, filters and fields.
+      const without = query!.split('\n')
+        .filter((line) => !/^\s*excludeEventTypes: /.test(line))
+        .map((line) => line.replace(', $excludeEventTypes: [String!]', ''));
+      expect(older!.split('\n')).toEqual(without);
+    }
+    expect(LEGACY_LOCATED_HISTORY_QUERY).not.toMatch(/\bquery:|\bdescription\b|\bparticipantEntityIds\b/);
+  });
+
+  it('tells a Memory without excludeEventTypes from any other refusal', () => {
+    // What a Memory from before the filter answers (graphql-js 16), word for word.
+    const older = 'Field "excludeEventTypes" is not defined by type "SearchInput". Did you mean "excludeTypes", "eventTypes", or "includeTypes"?';
+    expect(lacksExcludeEventTypes(new Error(older))).toBe(true);
+    expect(lacksExcludeEventTypes(`Companion Memory: ${older}`)).toBe(true);
+    expect(lacksExcludeEventTypes(new Error('Unknown argument "bbox" on field "search".'))).toBe(false);
+    expect(lacksExcludeEventTypes(new Error('Field "excludeTypes" is not defined by type "SearchInput".'))).toBe(false);
+    expect(lacksExcludeEventTypes(undefined)).toBe(false);
   });
 
   it('produces an empty (but valid) Story from a shapeless result', () => {

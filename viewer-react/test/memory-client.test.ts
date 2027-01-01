@@ -1,11 +1,14 @@
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TooLargeForMemory, type Story } from '@companion-atlas/story';
-import { fetchMemoryStory, memoryOrigin, saveStoryToMemory } from '../src/memory/client.js';
+import { fetchMemoryStory, leavesOutTimeline, memoryOrigin, saveStoryToMemory } from '../src/memory/client.js';
+import { OLDER_MEMORY } from './memory-server.js';
 
 const PORT = 4611;
 const N = 250; // deliberately more than one server page
-let mode: 'ok' | 'gqlerror' | 'unauth' | 'save' = 'ok';
+let mode: 'ok' | 'gqlerror' | 'unauth' | 'save' | 'older' = 'ok';
+/** Every query the server was sent, in order. */
+let queries: string[] = [];
 let lastHeaders: http.IncomingHttpHeaders = {};
 let lastQuery = '';
 let lastVariables: Record<string, unknown> = {};
@@ -30,8 +33,13 @@ const server = http.createServer(async (req, res) => {
   let b = ''; for await (const c of req) b += c;
   const body = JSON.parse(b || '{}') as { query?: string; variables?: { first?: number; after?: string; startTime?: string; endTime?: string; bbox?: number[] } };
   lastQuery = body.query ?? '';
+  queries.push(lastQuery);
   const { variables = {} } = body;
   lastVariables = variables;
+  if (mode === 'older' && /\bexcludeEventTypes\b/.test(lastQuery)) { // a Memory from before the filter
+    res.writeHead(400, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ errors: [{ message: OLDER_MEMORY, extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } }] }));
+  }
   if (mode === 'gqlerror') { // Apollo/Nest return 400 WITH a valid errors body
     res.writeHead(400, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ errors: [{ message: 'Unknown argument "bbox" on field "search".' }] }));
@@ -121,6 +129,37 @@ describe('Companion Memory client', () => {
     expect(lastQuery).toContain('hasLocation: true');
     expect(lastQuery).not.toMatch(/\bdescription\b|\bparticipantEntityIds\b|\bquery\s*:/);
     expect(story.media?.[0]?.uri).toContain('/media/');
+  });
+
+  it('leaves the Google Timeline kinds out, so thousands of visits cannot take the place of photos', async () => {
+    mode = 'ok';
+    for (const historyScope of [false, true]) {
+      await fetchMemoryStory({ ...src, historyScope, maxItems: 1 });
+      expect(lastVariables).toMatchObject({ excludeEventTypes: ['visit', 'travel', 'journey'] });
+      expect(lastQuery).toMatch(/\$excludeEventTypes: \[String!\][\s\S]*\n\s+excludeEventTypes: \$excludeEventTypes\n/);
+    }
+    expect(leavesOutTimeline(src)).toBe(true);
+  });
+
+  it('asks a Memory from before that filter once and then as it did before', async () => {
+    mode = 'older';
+    for (const historyScope of [false, true]) {
+      // An address of its own, so that nothing this suite learnt about the others counts.
+      const older = { url: `${src.url}/older-${historyScope}`, historyScope };
+      queries = [];
+      const story = await fetchMemoryStory(older);
+      expect(story.media).toHaveLength(N);
+      // One refused request, then the three pages.
+      expect(queries).toHaveLength(4);
+      expect(queries[0]).toContain('excludeEventTypes');
+      expect(queries.slice(1).some((query) => query.includes('excludeEventTypes'))).toBe(false);
+      expect(lastVariables).not.toHaveProperty('excludeEventTypes');
+      expect(leavesOutTimeline(older)).toBe(false);
+
+      queries = [];
+      expect((await fetchMemoryStory(older)).media).toHaveLength(N);
+      expect(queries).toHaveLength(3);
+    }
   });
 
   it('surfaces a GraphQL error returned with HTTP 400', async () => {

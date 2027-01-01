@@ -20,14 +20,23 @@ import { STORY_SCHEMA_ID, type GeoPoint, type Item, type MediaItem, type Story }
 import { pointAt } from './mapFile.js';
 import { instantMs, loadStory, storyEntities, timelineBounds, withPictures } from './normalize.js';
 
+/**
+ * The kinds of event a Google Timeline import writes: a stay at a place, the way between two and a
+ * whole trip. There can be thousands of them, so the globe loads memories without them
+ * (`excludeEventTypes`) and shows the visits only as a layer of their own.
+ */
+export const TIMELINE_EVENT_TYPES: readonly string[] = ['visit', 'travel', 'journey'];
+
 /** Located media memories, paginated newest-first for CI-Server's stable
  *  keyset cursor. `$query` searches for words, and without them the server
  *  takes its "timed" path;
  *  `includeTypes:["event"]` + `hasLocation:true` restricts to located events
  *  (the MapView surface). Full-story callers reverse the collected pages after
- *  paging so the canonical Story remains chronological. */
+ *  paging so the canonical Story remains chronological.
+ *  `$excludeEventTypes` leaves kinds out (`TIMELINE_EVENT_TYPES`). A Memory from before it refuses
+ *  the whole query. `LEGACY_LOCATED_MEDIA_QUERY` is the one to send it then. */
 export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
-  query AtlasLocatedMedia($query: String = "", $first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
+  query AtlasLocatedMedia($query: String = "", $first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!], $excludeEventTypes: [String!]) {
     search(
       input: {
         query: $query
@@ -43,6 +52,7 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
         # located event is a memory worth placing. Callers that genuinely want
         # only photos/videos can pass $eventTypes.
         eventTypes: $eventTypes
+        excludeEventTypes: $excludeEventTypes
         hasLocation: true
         startTime: $startTime
         endTime: $endTime
@@ -100,10 +110,11 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
  * never relax the Memory server guard to make an Atlas query pass.
  */
 export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
-  query AtlasLocatedHistory($first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
+  query AtlasLocatedHistory($first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!], $excludeEventTypes: [String!]) {
     search(input: {
       includeTypes: ["event"]
       eventTypes: $eventTypes
+      excludeEventTypes: $excludeEventTypes
       hasLocation: true
       startTime: $startTime
       endTime: $endTime
@@ -143,6 +154,28 @@ export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
     }
   }
 `;
+
+/** The same query without `excludeEventTypes`, for a Memory that does not have it yet. */
+function withoutExclusion(query: string): string {
+  const older = query.replace(', $excludeEventTypes: [String!]', '').replace(/\n\s*excludeEventTypes: \$excludeEventTypes/, '');
+  if (older === query || older.includes('excludeEventTypes')) throw new Error('This located query has no exclusion to take out.');
+  return older;
+}
+
+/** `LOCATED_MEDIA_QUERY` as a Memory from before `excludeEventTypes` takes it. Its answer has the
+ *  Timeline visits in it, so on such a Memory they fill the globe as they did before. */
+export const LEGACY_LOCATED_MEDIA_QUERY = withoutExclusion(LOCATED_MEDIA_QUERY);
+/** `LOCATED_HISTORY_QUERY` for a Memory from before `excludeEventTypes`. */
+export const LEGACY_LOCATED_HISTORY_QUERY = withoutExclusion(LOCATED_HISTORY_QUERY);
+
+/**
+ * Whether Memory refused a query because it has no `SearchInput.excludeEventTypes`. It then says
+ * `Field "excludeEventTypes" is not defined by type "SearchInput"`. That query is worth sending again
+ * without it. Any other is not.
+ */
+export function lacksExcludeEventTypes(error: unknown): boolean {
+  return /\bexcludeEventTypes\b/.test(error instanceof Error ? error.message : String(error));
+}
 
 /** Sign media links again, at most 100 at a time, in the same order. Null for one that is not the
  *  caller's file. A `history` token may ask too. */
