@@ -12,6 +12,10 @@ export interface Started {
   /** All stops of the span. */
   stops: number;
   partial?: PartialMemory;
+  /** The selection of the link left part of the span out. */
+  clipped?: boolean;
+  /** All of it. */
+  outside?: boolean;
 }
 
 type Status = { s: 'idle' } | { s: 'busy' } | { s: 'done'; text: string } | { s: 'error'; text: string };
@@ -40,16 +44,23 @@ export function tripDays(trip: Pick<MemoryTrip, 'start' | 'end' | 'location'>, z
   return a.day === b.day ? `${a.month} ${a.day}, ${a.year}` : `${a.month} ${a.day}–${b.day}, ${a.year}`;
 }
 
+/** The title that a trip gives a scrapbook: its own name, or its place and days. */
+export function tripTitle(trip: Pick<MemoryTrip, 'title' | 'unnamed' | 'start' | 'end' | 'location'>, zone: string): string {
+  return trip.unnamed ? `${trip.title}, ${tripDays(trip, zone)}` : trip.title;
+}
+
 /** What the scrapbook says once the stops are in. */
-export function startedText({ added, stops, partial }: Started): string {
+export function startedText({ added, stops, partial, clipped, outside }: Started): string {
+  if (outside) return 'That time is outside the selection that this link opened, so Atlas read nothing.';
   const count = (n: number) => `${n} stop${n === 1 ? '' : 's'}`;
   const what = !stops ? 'Memory has nothing with a place and a date in that time.'
     : added === stops ? `Added ${count(added)}.`
     : !added ? `All ${count(stops)} were in the scrapbook already.`
     : `Added ${count(added)}. The other ${stops - added} were in the scrapbook already.`;
+  const cut = clipped ? ' Only the days inside the selection that this link opened are in it.' : '';
   return partial
-    ? `${what} Memory has ${partial.total.toLocaleString('en-US')} memories with a place in that time. Atlas read the newest ${partial.shown.toLocaleString('en-US')}. Pick fewer days for the earlier ones.`
-    : what;
+    ? `${what}${cut} Memory has ${partial.total.toLocaleString('en-US')} memories with a place in that time. Atlas read the newest ${partial.shown.toLocaleString('en-US')}. Pick fewer days for the earlier ones.`
+    : what + cut;
 }
 
 /**
@@ -105,7 +116,7 @@ export function JourneyStarter({ trips, open, zone = deviceZone(), onStart }: {
           type="button"
           className="sb-browse"
           disabled={!trip || busy}
-          onClick={() => trip && void run(() => ({ start: trip.start, end: trip.end }), trip.title)}
+          onClick={() => trip && void run(() => ({ start: trip.start, end: trip.end }), tripTitle(trip, zone))}
         >
           Add trip
         </button>

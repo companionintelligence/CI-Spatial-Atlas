@@ -38,11 +38,11 @@ export interface Book {
   /** The Companion has written the texts of this set. Any change to the set ends that. */
   curated: boolean;
   /**
-   * The trips and days that stops came from, all at once (see `useJourneys.ts`). Their memories are read again each
-   * time the Memory opens, because the globe need not have them: it loads only the newest. Only when there are any, so
-   * that a scrapbook without them is kept as it was before.
+   * The trips and days that stops came from, all at once (see `useJourneys.ts`), with those stops. Their memories are
+   * read again each time the Memory opens, because the globe need not have them: it loads only the newest. Only when
+   * there are any, so that a scrapbook without them is kept as it was before.
    */
-  spans?: readonly MemorySpan[];
+  spans?: readonly BookSpan[];
   /**
    * What came from the drafts of version 0.3.4 and earlier, with a mark of what was written there. Each comes
    * once, so what was taken out stays out, and once more after somebody wrote something else there.
@@ -110,28 +110,83 @@ function readEntry(value: unknown): Entry[] {
 
 export const readEntries = (value: unknown): Entry[] => [...new Map(list(value).flatMap(readEntry).map((entry) => [entry.id, entry])).values()];
 
-/** The spans that can be read, each once. */
-export function readSpans(value: unknown): MemorySpan[] {
-  const spans = new Map<string, MemorySpan>();
+/** A stop that came into the scrapbook from a trip or from some days. */
+export interface SpanStop {
+  /** The memory that stands for it: the entry. */
+  id: string;
+  /** Every memory in it, `id` too. One of them in another stop makes that the same stop. */
+  members: readonly string[];
+  /** The photo that a visit shows, taken during it. */
+  picture?: string;
+}
+
+/** A trip or some days, with the stops that came from them and are in the scrapbook still. */
+export interface BookSpan extends MemorySpan {
+  stops: readonly SpanStop[];
+}
+
+const ids = (value: unknown): string[] => [...new Set(list(value).filter((id): id is string => typeof id === 'string' && !!id))];
+
+function readStop(value: unknown): SpanStop[] {
+  const { id, members, picture } = (value ?? {}) as Record<string, unknown>;
+  if (typeof id !== 'string' || !id) return [];
+  return [{ id, members: [...new Set([id, ...ids(members)])], ...(typeof picture === 'string' && picture ? { picture } : {}) }];
+}
+
+/** The spans that can be read, each once, with the stops that can be read. One without a stop is none. */
+export function readSpans(value: unknown): BookSpan[] {
+  let spans: readonly BookSpan[] = [];
   for (const one of list(value)) {
-    const { start, end } = (one ?? {}) as Record<string, unknown>;
+    const { start, end, stops } = (one ?? {}) as Record<string, unknown>;
     try {
       const span = { start: text(start), end: text(end) };
-      const key = spanKey(span);
-      if (!spans.has(key)) spans.set(key, span);
+      spanKey(span);
+      spans = withSpans(spans, [{ ...span, stops: list(stops).flatMap(readStop) }]);
     } catch { /* Not a span. */ }
   }
-  return [...spans.values()];
+  return spans.filter(({ stops }) => stops.length);
 }
 
 /** The spans of a book: none are not written down. */
-export const spansField = (spans: readonly MemorySpan[] | undefined): Pick<Book, 'spans'> => (spans?.length ? { spans } : {});
+export const spansField = (spans: readonly BookSpan[] | undefined): Pick<Book, 'spans'> => (spans?.length ? { spans } : {});
 
-/** Both sets of spans, each once. The first one's when there is nothing to add. */
-export function withSpans(spans: readonly MemorySpan[], more: readonly MemorySpan[]): readonly MemorySpan[] {
-  const known = new Set(spans.map(spanKey));
-  const added = more.filter((span) => !known.has(spanKey(span)));
-  return added.length ? [...spans, ...added] : spans;
+/** Both sets of spans, each once, with the stops of both. The first one's when there is nothing to add. */
+export function withSpans(spans: readonly BookSpan[], more: readonly BookSpan[]): readonly BookSpan[] {
+  let all = spans;
+  for (const span of more) {
+    const at = all.findIndex((one) => spanKey(one) === spanKey(span));
+    const was = all[at];
+    if (!was) { all = [...all, span]; continue; }
+    const known = new Set(was.stops.map(({ id }) => id));
+    const added = span.stops.filter(({ id }) => !known.has(id));
+    if (added.length) all = all.map((one, i) => (i === at ? { ...one, stops: [...one.stops, ...added] } : one));
+  }
+  return all;
+}
+
+/** Only the stops that are still entries, in only the spans that have any. The same array when all are. */
+export function liveSpans(spans: readonly BookSpan[] | undefined, entries: readonly Entry[]): readonly BookSpan[] {
+  if (!spans?.length) return [];
+  const kept = new Set(entries.map(({ id }) => id));
+  const live = spans.map((span) => {
+    const stops = span.stops.filter(({ id }) => kept.has(id));
+    return stops.length === span.stops.length ? span : { ...span, stops };
+  }).filter(({ stops }) => stops.length);
+  return live.length === spans.length && live.every((span, i) => span === spans[i]) ? spans : live;
+}
+
+/**
+ * The stops of a journey that are not in the scrapbook yet. One is there when any memory in it is an entry, or in a
+ * stop that an earlier trip or range brought: a read over other days can make another of its memories stand for it.
+ */
+export function freshStops<Stop extends { id: string; memberIds: readonly string[] }>(book: Book, stops: readonly Stop[]): Stop[] {
+  const known = new Set(book.entries.map(({ id }) => id));
+  for (const span of liveSpans(book.spans, book.entries)) for (const stop of span.stops) for (const id of stop.members) known.add(id);
+  return stops.filter(({ memberIds }) => {
+    if (memberIds.some((id) => known.has(id))) return false;
+    for (const id of memberIds) known.add(id);
+    return true;
+  });
 }
 
 export function readBook(scope: string | null): Book {

@@ -3,17 +3,25 @@
  * src/scrapbook/useJourneys.ts, src/ui/JourneyStarter.tsx): from a trip that Google Timeline recognized, or from a
  * range of days. The trip is a made-up week in Lisbon.
  */
-import { createElement } from 'react';
-import type { Story } from '@companion-atlas/story';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createElement, type ComponentProps } from 'react';
+import type { JourneyStop, Story } from '@companion-atlas/story';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchSpanStops, fetchTrips } from '../src/memory/client.js';
+import type { AtlasMemory } from '../src/model/atlasModel.js';
+import type { PhotoClock } from '../src/model/photoClock.js';
 import { daysSpan } from '../src/memory/scope.js';
-import { readSpans, withSpans } from '../src/scrapbook/book.js';
-import { useJourneys, withMemories } from '../src/scrapbook/useJourneys.js';
+import { freshStops, liveSpans, readSpans, withSpans, type Book, type BookSpan } from '../src/scrapbook/book.js';
+import { useJourneys, withMemories, type PhotoClocks } from '../src/scrapbook/useJourneys.js';
 import { useScrapbook } from '../src/scrapbook/useScrapbook.js';
-import { JourneyStarter, startedText, tripDays, type Started } from '../src/ui/JourneyStarter.js';
+import { JourneyStarter, startedText, tripDays, tripTitle, type Started } from '../src/ui/JourneyStarter.js';
+import { ScrapbookDrawer } from '../src/ui/ScrapbookDrawer.js';
 import { all, click, mount, settle, use, words } from './mount.js';
 import { startFakeMemory, type FakeEvent, type FakeMemoryServer } from './memory-server.js';
+
+const approved = vi.hoisted(() => vi.fn());
+vi.mock('../src/auth/historyGrant.js', async (original) => ({ ...await original<object>(), approvedHistoryMemory: approved }));
 
 const HOTEL: [number, number] = [-9.1285, 38.711];
 const MUSEUM: [number, number] = [-9.1136, 38.7246];
@@ -54,6 +62,17 @@ const LISBON: FakeEvent[] = newestFirst([
 ]);
 
 const TRIP = { start: '2026-06-01T08:00:00.000Z', end: '2026-06-09T19:00:00.000Z' };
+/** The museum visit is cut off after ten: its photos come on their own. */
+const MORNING = { start: '2026-06-02T10:10:00.000Z', end: '2026-06-02T12:00:00.000Z' };
+/** Around the museum only. */
+const NEAR_MUSEUM: [number, number, number, number] = [-9.12, 38.72, -9.11, 38.73];
+
+const stop = (id: string, members: string[] = [id], picture?: string): JourneyStop =>
+  ({ id, memberIds: members, ...(picture ? { pictureId: picture } : {}), start: '2026-06-02T10:00:00.000Z', lat: 0, lon: 0 });
+const HOTEL_STOP = stop('mem:hotel-1', ['mem:hotel-1', 'mem:hotel-2']);
+const MUSEUM_STOP = stop('mem:museum', ['mem:museum', 'mem:tiles-1', 'mem:tiles-2'], 'mem:tiles-1');
+/** The trip as the scrapbook keeps it, with the museum only. */
+const KEPT: BookSpan = { ...TRIP, stops: [{ id: 'mem:museum', members: MUSEUM_STOP.memberIds, picture: 'mem:tiles-1' }] };
 
 let mem: FakeMemoryServer | undefined;
 afterEach(async () => { await mem?.close(); mem = undefined; });
@@ -74,6 +93,46 @@ describe('the trips that Memory has', () => {
   it('asks with the question that a history sign-in may send', async () => {
     mem = await startFakeMemory({ events: LISBON });
     await expect(fetchTrips({ url: mem.url, token: 'approved', historyScope: true })).resolves.toHaveLength(2);
+  });
+
+  it('keeps to the dates, the area and the number of memories of the selection that a link opened', async () => {
+    mem = await startFakeMemory({ events: LISBON });
+    const within = { startTime: '2026-05-01T00:00:00Z', endTime: '2026-06-30T00:00:00Z', bbox: [-10, 38, -9, 39] as [number, number, number, number], maxItems: 1 };
+    const trips = await fetchTrips({ url: mem.url }, { within });
+    expect(mem.searches).toEqual([expect.objectContaining({ eventTypes: ['journey'], startTime: within.startTime, endTime: within.endTime, bbox: within.bbox, first: 1 })]);
+    expect(trips.map(({ id }) => id)).toEqual(['mem:trip-lisbon']);
+  });
+
+  it('calls a trip that the import titled Trip after its place', async () => {
+    mem = await startFakeMemory({ events: LISBON.map((one) => (one.id === 'trip-lisbon' ? { ...one, title: 'Trip', location: { id: 'place-casa', name: 'Casa do Rio' } } : one)) });
+    const [lisbon, porto] = await fetchTrips({ url: mem.url });
+    expect(lisbon).toMatchObject({ title: 'Casa do Rio', unnamed: true });
+    expect(porto).toMatchObject({ title: 'Porto', unnamed: true });
+    expect(tripTitle(lisbon!, 'UTC')).toBe('Casa do Rio, Jun 1–9, 2026');
+    expect(tripTitle({ ...lisbon!, title: 'Trip to Lisbon', unnamed: undefined }, 'UTC')).toBe('Trip to Lisbon');
+  });
+
+  it('calls a trip without a name or a place after the visit that placed it', async () => {
+    const trip = (title: string) => (one: FakeEvent) => (one.id === 'trip-lisbon' ? { ...one, title } : one);
+    mem = await startFakeMemory({ events: LISBON.map(trip('Trip')) });
+    const [lisbon] = await fetchTrips({ url: mem.url });
+    expect(lisbon).toMatchObject({ title: 'Casa do Rio', place: 'Casa do Rio', unnamed: true });
+    expect(mem.searches.at(-1)).toMatchObject({ eventTypes: ['visit'], endTime: TRIP.end, first: 1 });
+    const [west, south, east, north] = mem.searches.at(-1)!.bbox as number[];
+    expect(west! < HOTEL[0] && HOTEL[0] < east! && south! < HOTEL[1] && HOTEL[1] < north!).toBe(true);
+    expect(tripTitle(lisbon!, 'UTC')).toBe('Casa do Rio, Jun 1–9, 2026');
+    await mem.close();
+
+    // A visit that Google did not name either is called after its place.
+    mem = await startFakeMemory({ events: LISBON.map(trip('Trip')).map((one) => (one.id === 'hotel-2' ? { ...one, title: 'Visit', locationName: undefined, location: { id: 'place-casa', name: 'Rua do Rio 5' } } : one)) });
+    await expect(fetchTrips({ url: mem.url })).resolves.toMatchObject([{ title: 'Rua do Rio 5' }, { title: 'Porto' }]);
+    await mem.close();
+
+    // With no visit there, the trip goes by its days.
+    mem = await startFakeMemory({ events: LISBON.map(trip('Trip')).filter(({ eventType }) => eventType !== 'visit') });
+    const [alone] = await fetchTrips({ url: mem.url });
+    expect(alone).toMatchObject({ title: 'Trip', unnamed: true });
+    expect(tripTitle(alone!, 'UTC')).toBe('Trip, Jun 1–9, 2026');
   });
 
   it('is an empty list for a Memory without trips', async () => {
@@ -104,6 +163,18 @@ describe('the stops of a span', () => {
       expect.objectContaining({ id: 'mem:museum', memberIds: ['mem:museum', 'mem:tiles-1', 'mem:tiles-2'], pictureId: 'mem:tiles-1' }),
       expect.objectContaining({ id: 'mem:station', title: 'Santa Apolónia', start: '2026-06-09T17:00:00.000Z' }),
     ]);
+  });
+
+  it('keeps to the area and the number of memories of the selection that a link opened', async () => {
+    mem = await startFakeMemory({ events: LISBON });
+    const { stops } = await fetchSpanStops({ url: mem.url }, TRIP, { within: { bbox: NEAR_MUSEUM } });
+    expect(mem.searches.at(-1)).toMatchObject({ startTime: TRIP.start, endTime: TRIP.end, bbox: NEAR_MUSEUM });
+    expect(stops.map(({ id, memberIds }) => [id, memberIds])).toEqual([['mem:museum', ['mem:museum', 'mem:tiles-1', 'mem:tiles-2']]]);
+
+    const few = await fetchSpanStops({ url: mem.url }, TRIP, { within: { bbox: NEAR_MUSEUM, maxItems: 2 } });
+    expect(mem.searches.at(-1)).toMatchObject({ first: 2 });
+    // Memory counts the walk to the museum as well, which is no stop.
+    expect(few.partial).toEqual({ shown: 2, total: 4 });
   });
 
   it('works with a history sign-in', async () => {
@@ -138,6 +209,10 @@ describe('the days that somebody picks', () => {
 
   it('say what came of them', () => {
     expect(startedText({ added: 3, stops: 3 })).toBe('Added 3 stops.');
+    expect(startedText({ added: 2, stops: 2, clipped: true }))
+      .toBe('Added 2 stops. Only the days inside the selection that this link opened are in it.');
+    expect(startedText({ added: 0, stops: 0, clipped: true, outside: true }))
+      .toBe('That time is outside the selection that this link opened, so Atlas read nothing.');
     expect(startedText({ added: 0, stops: 1 })).toBe('All 1 stop were in the scrapbook already.');
     expect(startedText({ added: 1, stops: 3 })).toBe('Added 1 stop. The other 2 were in the scrapbook already.');
     expect(startedText({ added: 0, stops: 0 })).toBe('Memory has nothing with a place and a date in that time.');
@@ -170,7 +245,9 @@ describe('the memories of the spans on the map', () => {
 });
 
 describe('the journeys of a connected Memory', () => {
-  it('lists the trips when asked and keeps the memories of the spans that the scrapbook has on the map', async () => {
+  afterEach(() => { vi.unstubAllGlobals(); approved.mockReset(); });
+
+  it('lists the trips when asked and keeps the memories of the stops that the scrapbook has on the map', async () => {
     mem = await startFakeMemory({ events: LISBON });
     const src = { url: mem.url };
     const journeys = use(() => useJourneys(src));
@@ -182,25 +259,126 @@ describe('the journeys of a connected Memory', () => {
     await vi.waitFor(() => expect(journeys.current().trips).toMatchObject({ state: 'ready', trips: [{ title: 'Trip to Lisbon' }, { title: 'Porto' }] }));
 
     const found = await journeys.current().start(TRIP);
-    expect(found.stops).toHaveLength(3);
-    await vi.waitFor(() => expect(journeys.current().memories).toEqual([found.story]));
+    expect(found).toMatchObject({ clipped: false });
+    expect(found.stops.map(({ id }) => id)).toEqual(['mem:hotel-1', 'mem:museum', 'mem:station']);
+    // Only what the scrapbook kept goes on the map.
+    await settle();
+    expect(journeys.current().memories).toEqual([]);
+    journeys.current().want([KEPT]);
+    await vi.waitFor(() => expect(journeys.current().memories).toHaveLength(1));
+    const [shown] = journeys.current().memories;
+    expect([...shown!.media ?? [], ...shown!.items ?? []].map(({ id }) => id).sort()).toEqual(['mem:museum', 'mem:tiles-1', 'mem:tiles-2']);
     expect(journeys.current().pictures.get('mem:museum')).toBe('mem:tiles-1');
-    expect(journeys.current().pending).toBe(false);
+    expect(journeys.current()).toMatchObject({ pending: false, clipped: false });
+    expect(mem.searches).toHaveLength(2);
 
     // The next start: the scrapbook says which spans it has. They are read again.
     journeys.unmount();
     const later = use(() => useJourneys(src));
-    later.current().want([TRIP]);
+    later.current().want([KEPT]);
     await vi.waitFor(() => expect(later.current().memories).toHaveLength(1));
     later.current().want([]);
     await vi.waitFor(() => expect(later.current().memories).toEqual([]));
     later.unmount();
   });
 
+  it('keeps to the dates of the selection that a link opened and reads nothing outside them', async () => {
+    mem = await startFakeMemory({ events: LISBON });
+    const within = { startTime: '2026-06-02T00:00:00Z', endTime: '2026-06-05T00:00:00Z' };
+    const journeys = use(() => useJourneys({ url: mem!.url }, { within }));
+    const found = await journeys.current().start(TRIP);
+    expect(mem.searches.at(-1)).toMatchObject({ startTime: '2026-06-02T00:00:00.000Z', endTime: '2026-06-05T00:00:00.000Z' });
+    expect(found).toMatchObject({ clipped: true });
+    expect(found.stops.map(({ id }) => id)).toEqual(['mem:hotel-2', 'mem:museum']);
+
+    const july = await journeys.current().start({ start: '2026-07-01T00:00:00Z', end: '2026-07-02T00:00:00Z' });
+    expect(july).toEqual({ stops: [], clipped: true, outside: true });
+    expect(mem.searches).toHaveLength(1);
+
+    journeys.current().want([KEPT]);
+    await vi.waitFor(() => expect(journeys.current().clipped).toBe(true));
+    journeys.unmount();
+  });
+
+  it('gives up on a read that takes too long and reads again when asked', async () => {
+    const held: http.ServerResponse[] = [];
+    let asked = 0;
+    const server = http.createServer((_req, res) => { asked += 1; held.push(res); });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const journeys = use(() => useJourneys({ url }, { timeoutMs: 50 }));
+      journeys.current().want([KEPT]);
+      await vi.waitFor(() => expect(journeys.current().error).toBe('Companion Memory did not answer within 1 second.'));
+      expect(journeys.current().pending).toBe(false);
+      journeys.current().retry();
+      await vi.waitFor(() => expect(asked).toBe(2));
+      expect(journeys.current().error).toBeUndefined();
+      await vi.waitFor(() => expect(journeys.current().error).toMatch(/did not answer/));
+      journeys.unmount();
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => { server.close(() => resolve()); });
+    }
+  });
+
+  it('asks Portal once for the current token when the approval outlasted the first', async () => {
+    mem = await startFakeMemory({ events: LISBON });
+    const real = globalThis.fetch;
+    const tokens: string[] = [];
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const token = new Headers(init?.headers).get('authorization') ?? '';
+      tokens.push(token);
+      return token === 'Bearer opened-with' ? Promise.resolve(new Response('{"errors":[]}', { status: 401 })) : real(input, init);
+    });
+    approved.mockResolvedValue({ url: mem.url, token: 'current', historyScope: true });
+    const journeys = use(() => useJourneys({ url: mem!.url, token: 'opened-with', historyScope: true }));
+    journeys.current().wantTrips();
+    await vi.waitFor(() => expect(journeys.current().trips).toMatchObject({ state: 'ready', trips: [{}, {}] }));
+    expect(tokens).toEqual(['Bearer opened-with', 'Bearer current']);
+
+    await expect(journeys.current().start(TRIP)).resolves.toMatchObject({ stops: [{}, {}, {}] });
+    expect(tokens.slice(2)).toEqual(['Bearer current']);
+    expect(approved).toHaveBeenCalledOnce();
+    journeys.unmount();
+
+    // Not for another Memory than the one that opened.
+    approved.mockResolvedValue({ url: 'https://other-memory.example.test/api', token: 'current', historyScope: true });
+    const other = use(() => useJourneys({ url: mem!.url, token: 'opened-with', historyScope: true }));
+    other.current().wantTrips();
+    await vi.waitFor(() => expect(other.current().trips).toEqual({ state: 'error', message: 'Your Memory connection changed. Reload Atlas to continue.' }));
+    // Asked again once the scrapbook opens again.
+    approved.mockResolvedValue({ url: mem.url, token: 'current', historyScope: true });
+    other.current().wantTrips();
+    await vi.waitFor(() => expect(other.current().trips).toMatchObject({ state: 'ready' }));
+    other.unmount();
+  });
+
+  it('puts the photos in order by the camera clocks that somebody corrected', async () => {
+    mem = await startFakeMemory({ events: LISBON });
+    const later: PhotoClock = { key: 'camera', day: '2026-06-02', zone: 'Europe/Lisbon', saved: 0, local: 0, corrected: true };
+    const clock: PhotoClocks = (story) => ({
+      story: { ...story, media: story.media?.map((one) => (one.id === 'mem:tiles-2' ? { ...one, capturedAt: '2026-06-02T14:00:00Z' } : one)) },
+      clocks: new Map(story.media?.some(({ id }) => id === 'mem:tiles-2') ? [['mem:tiles-2', later]] : []),
+    });
+    const journeys = use(() => useJourneys({ url: mem!.url }, { clock }));
+    const { stops } = await journeys.current().start(TRIP);
+    expect(stops.map(({ id, memberIds }) => [id, memberIds])).toEqual([
+      ['mem:hotel-1', ['mem:hotel-1', 'mem:hotel-2']],
+      ['mem:museum', ['mem:museum', 'mem:tiles-1']],
+      ['mem:tiles-2', ['mem:tiles-2']],
+      ['mem:station', ['mem:station']],
+    ]);
+    journeys.current().want([{ ...TRIP, stops: [{ id: 'mem:tiles-2', members: ['mem:tiles-2'] }] }]);
+    await vi.waitFor(() => expect(journeys.current().clocks.get('mem:tiles-2')).toBe(later));
+    expect(journeys.current().memories[0]!.media).toMatchObject([{ id: 'mem:tiles-2', capturedAt: '2026-06-02T14:00:00Z' }]);
+    journeys.unmount();
+  });
+
   it('has nothing to read without a Memory', async () => {
     const journeys = use(() => useJourneys(null));
     journeys.current().wantTrips();
-    journeys.current().want([TRIP]);
+    journeys.current().want([KEPT]);
     await settle();
     expect(journeys.current()).toMatchObject({ trips: null, memories: [], pending: false });
     await expect(journeys.current().start(TRIP)).rejects.toThrow('Connect a Companion Memory');
@@ -222,37 +400,64 @@ describe('the spans in the scrapbook', () => {
   afterEach(() => vi.unstubAllGlobals());
   const saved = () => JSON.parse(stored.get('atlas.scrapbook.v2:memory') ?? 'null');
 
-  it('are read back each once, without what is no span', () => {
-    expect(readSpans([TRIP, { start: '2026-06-01T09:00:00+01:00', end: TRIP.end }, { start: 'x', end: TRIP.end }, { start: TRIP.end, end: TRIP.start }, 'junk', null]))
-      .toEqual([TRIP]);
+  it('are read back each once with their stops, without what is no span or has no stop', () => {
+    const museum = { id: 'mem:museum', members: ['mem:tiles-1', 7], picture: 'mem:tiles-1' };
+    expect(readSpans([
+      { ...TRIP, stops: [{ id: 'mem:hotel-1', members: ['mem:hotel-2'] }, 'junk', { members: ['mem:x'] }] },
+      { start: '2026-06-01T09:00:00+01:00', end: TRIP.end, stops: [museum, { id: 'mem:hotel-1' }] },
+      { ...MORNING }, { start: 'x', end: TRIP.end, stops: [museum] }, { start: TRIP.end, end: TRIP.start, stops: [museum] }, 'junk', null,
+    ])).toEqual([{ ...TRIP, stops: [
+      { id: 'mem:hotel-1', members: ['mem:hotel-1', 'mem:hotel-2'] },
+      { id: 'mem:museum', members: ['mem:museum', 'mem:tiles-1'], picture: 'mem:tiles-1' },
+    ] }]);
     expect(readSpans(undefined)).toEqual([]);
-    const spans = [TRIP];
-    expect(withSpans(spans, [{ ...TRIP }])).toBe(spans);
+    const spans = [KEPT];
+    expect(withSpans(spans, [{ ...KEPT }])).toBe(spans);
+    expect(liveSpans(spans, [{ id: 'mem:museum' }] as Book['entries'])).toBe(spans);
+    expect(liveSpans(spans, [])).toEqual([]);
   });
 
-  it('come with their stops, stay after a start and go with the last stop', async () => {
+  it('count a stop as there when any of its memories is, in the scrapbook or in a stop that came before', () => {
+    const book = { title: '', entries: [{ id: 'mem:pier' }, { id: 'mem:museum' }], travel: [], curated: false, spans: [KEPT] } as unknown as Book;
+    const pier = stop('mem:pier-walk', ['mem:pier-walk', 'mem:pier']);
+    // A narrower read cut the visit off: a photo of it stands for the stop now.
+    const tiles = stop('mem:tiles-2');
+    expect(freshStops(book, [pier, tiles, HOTEL_STOP, HOTEL_STOP]).map(({ id }) => id)).toEqual(['mem:hotel-1']);
+    // A stop that is no entry any more counts for nothing.
+    expect(freshStops({ ...book, entries: [{ id: 'mem:pier' }] } as unknown as Book, [tiles]).map(({ id }) => id)).toEqual(['mem:tiles-2']);
+  });
+
+  it('come with their stops, stay while one of those is there and go with the last', async () => {
     let book = use(() => useScrapbook('memory'));
     book.current().add('mem:pier');
-    book.current().addSpan(TRIP, ['mem:hotel-1', 'mem:museum', 'mem:pier', 'mem:museum'], 'Trip to Lisbon');
+    await settle();
+    expect(book.current().addSpan(TRIP, [HOTEL_STOP, MUSEUM_STOP, stop('mem:pier')], 'Trip to Lisbon')).toBe(2);
     await vi.waitFor(() => expect(saved()).toMatchObject({
-      title: 'Trip to Lisbon', spans: [TRIP], entries: [{ id: 'mem:pier' }, { id: 'mem:hotel-1' }, { id: 'mem:museum' }],
+      title: 'Trip to Lisbon', entries: [{ id: 'mem:pier' }, { id: 'mem:hotel-1' }, { id: 'mem:museum' }],
+      spans: [{ ...TRIP, stops: [
+        { id: 'mem:hotel-1', members: ['mem:hotel-1', 'mem:hotel-2'] },
+        { id: 'mem:museum', members: ['mem:museum', 'mem:tiles-1', 'mem:tiles-2'], picture: 'mem:tiles-1' },
+      ] }],
     }));
 
-    // Nothing new: the scrapbook stays as it was, its title too.
+    // Nothing new: the scrapbook stays as it was, its title too. Not even from a narrower read.
     book.current().setTitle('Lisbon in June');
-    book.current().addSpan(TRIP, ['mem:museum'], 'Another title');
+    await settle();
+    expect(book.current().addSpan(TRIP, [MUSEUM_STOP], 'Another title')).toBe(0);
+    expect(book.current().addSpan(MORNING, [stop('mem:tiles-1'), stop('mem:tiles-2')], 'Another title')).toBe(0);
     await settle();
     expect(book.current().draft.title).toBe('Lisbon in June');
+    expect(book.current().spans).toHaveLength(1);
     book.unmount();
 
     book = use(() => useScrapbook('memory'));
-    expect(book.current().spans).toEqual([TRIP]);
+    expect(book.current().spans.map(({ stops }) => stops.map(({ id }) => id))).toEqual([['mem:hotel-1', 'mem:museum']]);
     expect(book.current().draft.memoryIds).toEqual(['mem:pier', 'mem:hotel-1', 'mem:museum']);
-    for (const id of ['mem:pier', 'mem:hotel-1']) {
-      book.current().remove(id);
-      await settle();
-    }
-    expect(book.current().spans).toEqual([TRIP]);
+    book.current().remove('mem:pier');
+    await settle();
+    expect(book.current().spans.map(({ stops }) => stops.map(({ id }) => id))).toEqual([['mem:hotel-1', 'mem:museum']]);
+    book.current().remove('mem:hotel-1');
+    await vi.waitFor(() => expect(saved().spans).toEqual([{ ...TRIP, stops: [expect.objectContaining({ id: 'mem:museum' })] }]));
     book.current().remove('mem:museum');
     await vi.waitFor(() => expect(saved()).toMatchObject({ entries: [] }));
     expect(saved()).not.toHaveProperty('spans');
@@ -279,6 +484,20 @@ describe('the starter', () => {
     await settle();
     expect(onStart).toHaveBeenCalledWith(TRIP, 'Trip to Lisbon');
     expect(words(page)).toContain('Added 3 stops.');
+    unmount();
+  });
+
+  it('names the scrapbook after the place and the days of a trip without a name', async () => {
+    const onStart = vi.fn(async () => started);
+    const porto = { id: 'mem:trip-porto', title: 'Porto', unnamed: true, start: '2026-03-14T08:00:00.000Z', end: '2026-03-16T20:00:00.000Z' };
+    const { page, unmount } = mount(createElement(JourneyStarter, { trips: { state: 'ready', trips: [porto] }, open: true, zone: 'UTC', onStart }));
+    const select = all(page, 'select')[0]!;
+    expect(all(select, 'option').map(words)).toEqual(['Choose a trip', 'Mar 14–16, 2026 · Porto']);
+    select.props.onChange({ target: { value: porto.id } });
+    await settle();
+    click(button(page, 'Add trip'));
+    await settle();
+    expect(onStart).toHaveBeenCalledWith({ start: porto.start, end: porto.end }, 'Porto, Mar 14–16, 2026');
     unmount();
   });
 
@@ -309,6 +528,37 @@ describe('the starter', () => {
     click(button(page, 'Add days'));
     await settle();
     expect(words(page)).toContain('Memory is not answering.');
+    unmount();
+  });
+});
+
+describe('the drawer while stops are read', () => {
+  const none = () => {};
+  const drawer = (more: Partial<ComponentProps<typeof ScrapbookDrawer>>) => mount(createElement(ScrapbookDrawer, {
+    open: true, entries: [], title: '', canSave: true, canClear: true, saveState: { s: 'idle' }, onClose: none, onTitle: none,
+    onRemove: none, onClear: none, onCurate: none, onPlay: none, onSave: none, onDownload: none, ...more,
+  }));
+  const pier = { id: 'mem:pier', title: 'Pier', timeMs: 0, whenDate: '', whenTime: '', tod: 'day', gradient: '' } as AtlasMemory;
+
+  it('keeps what it has with its actions and says that more is on its way', () => {
+    const { page, unmount } = drawer({ entries: [pier], readingStops: true });
+    expect(words(page)).toContain('Pier');
+    expect(words(page)).toContain('Reading more stops from Companion Memory…');
+    expect(all(page, 'button').map(words)).toEqual(expect.arrayContaining([expect.stringContaining('Save'), expect.stringContaining('Download')]));
+    unmount();
+    const empty = drawer({ readingStops: true });
+    expect(words(empty.page)).toContain('Reading stops from Companion Memory…');
+    expect(words(empty.page)).not.toContain('Select a moment on the globe');
+    empty.unmount();
+  });
+
+  it('reads again when asked after a failure and says what the selection of a link left out', () => {
+    const retry = vi.fn();
+    const { page, unmount } = drawer({ entries: [pier], spanError: 'Companion Memory did not answer within 60 seconds.', onRetryStops: retry, spanNote: 'Part of a trip is outside.' });
+    expect(words(page)).toContain('Some stops could not be read from Companion Memory. Companion Memory did not answer within 60 seconds.');
+    expect(words(page)).toContain('Part of a trip is outside.');
+    click(all(page, 'button').find((one) => words(one) === 'Try again')!);
+    expect(retry).toHaveBeenCalledOnce();
     unmount();
   });
 });

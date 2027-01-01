@@ -106,6 +106,7 @@ import { importFiles } from './interop/importFile.js';
 import { ScrapbookDrawer, type SaveState } from './ui/ScrapbookDrawer.js';
 import { PeoplePanel, groupByPerson, type PersonGroup } from './ui/PeoplePanel.js';
 import { saveStoryToMemory } from './memory/client.js';
+import { memoryScopeFromSearch } from './memory/scope.js';
 import { withoutStoredPictures } from './memory/export.js';
 import { StoryLoadError } from './ui/StoryLoadError.js';
 import { locationAvailable, nearbyAlertsAvailable } from './location/platform.js';
@@ -152,6 +153,8 @@ const toEntry = (m: AtlasMemory): ScrapbookEntry => ({
 });
 
 const NOT_KEPT = 'Not everything could be kept on this device. Export your map before you close Atlas.';
+const SPAN_CLIPPED = 'Part of a trip or of the days in this scrapbook is outside the selection that this link opened. '
+  + 'Only what is inside it is here.';
 
 /** The set from before for as long as it holds the same ids, so that nothing is built again for it. */
 function useSameSet(ids: ReadonlySet<string>): ReadonlySet<string> {
@@ -180,7 +183,7 @@ function expectXRReturn(): void {
  * back into Companion Memory. See docs/REDESIGN.md.
  */
 export function AtlasApp() {
-  const { story: loadedStory, photoClocks, setPhotoClock, error, loading, source, isSample, memory, partial, historyGrantActive, reload } = useStory();
+  const { story: loadedStory, photoClocks: storyClocks, setPhotoClock, clockPhotos, error, loading, source, isSample, memory, partial, historyGrantActive, reload } = useStory();
   // Reading mode. One decision for the whole shell rather than a `&&` per
   // surface — the surface list is an exhaustive union, so adding a panel forces
   // a decision about whether an embed shows it. See embed/embedMode.ts.
@@ -219,8 +222,18 @@ export function AtlasApp() {
   // The importer's roster beats a second places() query — it also covers
   // places the events reference but that query never returned.
   const { places } = usePlaces(memory, memImport?.places ?? null);
+  /**
+   * The selection of Memory that the link opened (`memoryStart`, `memoryEnd`, `memoryBbox`, `memoryLimit`). A new
+   * selection opens the page again, so it stays one for the page. Null when the link has a selection that is none.
+   */
+  const selection = useMemo(() => {
+    try { return memoryScopeFromSearch(window.location.search); } catch { return null; }
+  }, []);
   /** The stops of trips and days that the scrapbook has, which the globe need not have loaded. */
-  const journeys = useJourneys(source === 'memory' ? memory : null);
+  const journeys = useJourneys(source === 'memory' ? memory : null, { clock: clockPhotos, within: selection ?? undefined });
+  /** The camera clocks of the globe's photos and of those that the scrapbook's stops brought in. */
+  const photoClocks = useMemo(() => (journeys.clocks.size ? new Map([...journeys.clocks, ...storyClocks]) : storyClocks),
+    [journeys.clocks, storyClocks]);
 
   // A curated scrapbook journey temporarily takes over the globe; the loaded
   // story stays the base the scrapbook collects against.
@@ -1895,15 +1908,17 @@ export function AtlasApp() {
   const closeLightbox = useCallback(() => { setLightbox(null); setGallery([]); }, []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeScrapbook = useCallback(() => closeDrawer('scrapbook'), [closeDrawer]);
-  const canStartJourney = chrome.collect && source === 'memory' && !!memory;
+  const canStartJourney = chrome.collect && source === 'memory' && !!memory && selection !== null;
   useEffect(() => { if (sbOpen && canStartJourney) journeys.wantTrips(); }, [sbOpen, canStartJourney, journeys.wantTrips]);
   /** A trip or some days that somebody picked: every stop in it goes into the scrapbook, after what is there. */
   const startJourney = useCallback(async (span: MemorySpan, title?: string): Promise<Started> => {
-    const { stops, partial } = await journeys.start(span);
-    const added = stops.filter(({ id }) => !sb.has(id)).length;
-    sb.addSpan(span, stops.map(({ id }) => id), title);
-    return { added, stops: stops.length, ...(partial ? { partial } : {}) };
-  }, [journeys.start, sb.has, sb.addSpan]);
+    const { stops, partial, clipped, outside } = await journeys.start(span);
+    const added = sb.addSpan(span, stops, title);
+    return {
+      added, stops: stops.length,
+      ...(partial ? { partial } : {}), ...(clipped ? { clipped } : {}), ...(outside ? { outside } : {}),
+    };
+  }, [journeys.start, sb.addSpan]);
   const closePeople = useCallback(() => closeDrawer('people'), [closeDrawer]);
   const closeInterop = useCallback(() => closeDrawer('interop'), [closeDrawer]);
 
@@ -2577,7 +2592,7 @@ export function AtlasApp() {
             onClockChange={(day) => {
               if (!focused) return false;
               const option = photoClocks.get(focused.id);
-              if (!option || !setPhotoClock(focused.id, day)) return false;
+              if (!option || !setPhotoClock(focused.id, day, photoClocks)) return false;
               pause();
               scrub(option.corrected ? option.saved : option.local);
               setFocusedId(focused.id);
@@ -2644,9 +2659,12 @@ export function AtlasApp() {
       {chrome.scrapbook && (
       <ScrapbookDrawer
         open={sbOpen}
-        loading={!complete || (journeys.pending && 'stops')}
+        loading={!complete}
+        readingStops={journeys.pending}
         starter={canStartJourney ? <JourneyStarter trips={journeys.trips} open={sbEntries.length === 0} onStart={startJourney} /> : undefined}
         spanError={journeys.error}
+        onRetryStops={journeys.retry}
+        spanNote={journeys.clipped ? SPAN_CLIPPED : undefined}
         entries={sbEntries}
         away={sb.away}
         notKept={sb.notKept}

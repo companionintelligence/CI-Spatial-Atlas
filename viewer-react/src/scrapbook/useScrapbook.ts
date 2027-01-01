@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MemorySpan } from '@companion-atlas/story';
+import type { JourneyStop, MemorySpan } from '@companion-atlas/story';
 import { useOtherWindows } from '../story/otherWindows.js';
 import type { TravelChoice } from '../story/travelDisplay.js';
 import {
   away, cleared, entriesOf, entryFor, keyFor, oldKeyFor, placed, readBook, shown, upToDate, waiting, withCaption, withOlder, withoutAway,
-  spansField, withSpans, type Book, type OnMap, type ScrapbookDraft,
+  freshStops, liveSpans, spansField, withSpans, type Book, type BookSpan, type OnMap, type ScrapbookDraft,
 } from './book.js';
 
 /** The same empty list each time, so that nothing runs again for a scrapbook without spans. */
-const NO_SPANS: readonly MemorySpan[] = [];
+const NO_SPANS: readonly BookSpan[] = [];
 
 /**
  * The user's scrapbook draft — which memories they've collected, what the
@@ -31,6 +31,9 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
   const stored = useRef(kept);
   const [notKept, setNotKept] = useState(false);
   const book = useMemo(() => withOlder(kept, scope, map), [kept, scope, map]);
+  /** The book as it is now, for a change that comes after an answer from elsewhere. */
+  const latest = useRef(book);
+  latest.current = book;
   const on = useMemo(() => placed(book, map), [book, map]);
   const last = useRef<ScrapbookDraft>();
   /** The same object while it says the same, also when the map changes. */
@@ -79,25 +82,30 @@ export function useScrapbook(scope: string | null, map?: OnMap) {
   const add = useCallback((id: string) => change((b) =>
     entriesOf(b, placed(b, map), id).length ? b : { ...b, entries: [...b.entries, entryFor(id, map)], curated: false }), [change, map]);
   /**
-   * The stops of a trip or of some days, all at once, after those already here. Their memories need not be on the map
-   * yet: the span says where to find them, also after the next start. A title is only for a scrapbook without one.
+   * The stops of a trip or of some days, all at once, after those already here. Returns how many of them were new (see
+   * `freshStops`). Their memories need not be on the map yet: the span says where to find them, also after the next
+   * start. A title is only for a scrapbook without one.
    */
-  const addSpan = useCallback((span: MemorySpan, ids: readonly string[], title?: string) => change((b) => {
-    const kept = new Set(b.entries.map(({ id }) => id));
-    const fresh = [...new Set(ids)].filter((id) => !kept.has(id));
-    if (!fresh.length) return b;
-    return {
-      ...b, title: b.title || title || '', entries: [...b.entries, ...fresh.map((id) => entryFor(id, map))],
-      spans: withSpans(b.spans ?? [], [span]), curated: false,
+  const addSpan = useCallback((span: MemorySpan, stops: readonly JourneyStop[], title?: string): number => {
+    const add = (b: Book): Book => {
+      const fresh = freshStops(b, stops);
+      if (!fresh.length) return b;
+      const kept = fresh.map(({ id, memberIds, pictureId }) => ({ id, members: memberIds, ...(pictureId ? { picture: pictureId } : {}) }));
+      return {
+        ...b, title: b.title || title || '', entries: [...b.entries, ...fresh.map(({ id }) => entryFor(id, map))],
+        spans: withSpans(liveSpans(b.spans, b.entries), [{ start: span.start, end: span.end, stops: kept }]), curated: false,
+      };
     };
-  }), [change, map]);
+    change(add);
+    return freshStops(latest.current, stops).length;
+  }, [change, map]);
   const takeOut = useCallback((rest: Book, what: 'all' | 'one' | 'several' = 'one') => {
     // What is listed as not on the map must not come to a place that is free now.
     const { spans, ...others } = rest;
     const left = { ...others, entries: rest.entries.map((entry) =>
       entry.from?.guessed && !on.has(entry.id) ? { ...entry, from: { ...entry.from, guessed: undefined } } : entry),
-      // With no stop left, no trip needs reading again.
-      ...(rest.entries.length ? spansField(spans) : {}) };
+      // A trip whose stops are all gone needs no reading again.
+      ...spansField(liveSpans(spans, rest.entries)) };
     setTaken({ what, from: book, left });
     setKept(left);
   }, [book, on]);
