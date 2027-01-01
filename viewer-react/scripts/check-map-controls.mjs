@@ -23,6 +23,13 @@ try {
       viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600,
       locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block',
     });
+    // Slow GPUs may use the bundled Natural Earth tiles. offlineImagery switches
+    // to them if Blue Marble takes more than 1.8 seconds to decode.
+    const naturalEarth = Promise.withResolvers();
+    page.on('response', response => {
+      if (response.ok() && response.url().startsWith(origin + '/cesium/Assets/Textures/NaturalEarthII/')
+        && response.headers()['content-type'] === 'image/jpeg') naturalEarth.resolve('Natural Earth');
+    });
     page.on('pageerror', error => errors.push([width, error.message]));
     await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     await page.goto(origin + '/?renderer=cesium');
@@ -30,9 +37,14 @@ try {
     await button('Map layers').click();
     await page.getByText('Offline globe', { exact: true }).click();
     if (await button('Close map menu').isVisible()) await button('Close map menu').click();
-    await page.getByText(/Blue Marble · Reto/).first().waitFor({ state: 'attached' });
+    const imagery = await Promise.race([
+      page.getByText(/Blue Marble · Reto/).first().waitFor({ state: 'attached', timeout: 120_000 }).then(() => 'Blue Marble'),
+      naturalEarth.promise,
+    ]);
+    console.log(width, 'offline provider:', imagery);
+    await page.locator('.cesium-widget-credits a:visible').first().waitFor();
     const marker = page.locator('.geo-print').first();
-    await marker.waitFor();
+    await marker.waitFor({ timeout: 120_000 });
     await page.mouse.move(0, 0);
     await page.evaluate(async () => {
       await document.fonts.ready;
@@ -61,8 +73,13 @@ try {
         const start = selector === '.atlas-globe-controls'
           ? document.querySelector('.globe-control-north').getBoundingClientRect().left
           : x;
-        const pixels = ctx => ctx.getImageData(start, y, x + width - start, height).data;
-        const a = pixels(actual), b = pixels(expected);
+        // The bottom controls follow the credit block. The reference globe's
+        // credits are two 24px rows on phones and one 26px row on desktop.
+        const referenceCredits = innerWidth < 600 ? 48 : 26;
+        const credits = parseFloat(getComputedStyle(document.querySelector('.atlas-app')).getPropertyValue('--atlas-credit-height')) || 26;
+        const referenceY = selector === '.atlas-tools' ? y : y + credits - referenceCredits;
+        const pixels = (ctx, top) => ctx.getImageData(start, top, x + width - start, height).data;
+        const a = pixels(actual, y), b = pixels(expected, referenceY);
         let different = 0;
         for (let i = 0; i < a.length; i += 4) {
           if (Math.abs(a[i] - b[i]) + Math.abs(a[i+1] - b[i+1]) + Math.abs(a[i+2] - b[i+2]) > 160) different++;
