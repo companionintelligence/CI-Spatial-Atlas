@@ -16,6 +16,7 @@
  * Timeline visit there.
  */
 import type { Item, Scene, Story } from './schema.js';
+import { RECORDED_ROUTE_ID } from './scrapbook.js';
 import { readGeoJsonPoint } from './memory.js';
 import { instantMs } from './normalize.js';
 
@@ -180,21 +181,11 @@ const POSITIONED: Record<string, LeftOutKind> = {
   photo: 'photo', video: 'video', marker: 'pin', note: 'note', model: 'pin', splat: 'pin', tileset: 'pin',
 };
 
-/**
- * The ID of the way a journey recorded between two stops. It goes whole rather than cut: its pieces would no
- * longer fit the leg between the two stops, a moving dot would cross the gap and a journey made again from
- * the copy would keep one piece. The leg shows its estimate instead.
- *
- * This is `RECORDED_ROUTE_ID` from the scrapbook's recorded routes (CI-Spatial-Atlas#194), which is not on
- * this branch yet. Use that constant here once it is.
- */
-const RECORDED_WAY = 'sb-route:';
-
 /** The stop that a recorded way leads to: `sb-route:<entry>` ends at the stop `sb-<entry>`. */
-const wayTo = (id: string) => `sb-${id.slice(RECORDED_WAY.length)}`;
+const wayTo = (id: string) => `sb-${id.slice(RECORDED_ROUTE_ID.length)}`;
 
 /** Whether a leg's mode came with the recorded way (`source: 'recorded'`), not from the person. */
-const recordedMode = (travel: Scene['travelFromPrevious']) => (travel as { source?: string } | undefined)?.source === 'recorded';
+const recordedMode = (travel: Scene['travelFromPrevious']) => travel?.source === 'recorded';
 
 function cameraPoint(camera: Scene['camera']): LatLon | undefined {
   const point = camera?.location ?? (camera ? { lat: camera.lat, lon: camera.lon } : undefined);
@@ -403,7 +394,7 @@ export function sharedCopy<S extends Story>(
       continue;
     }
     const path = item.type === 'track' ? item.path : item.positions;
-    const way = item.type === 'track' && item.id.startsWith(RECORDED_WAY);
+    const way = item.type === 'track' && item.id.startsWith(RECORDED_ROUTE_ID);
     const title = titled(item.title ?? item.placeName);
     if (!covered(alongPath(path), itemTimes(item))) {
       goneThings.add(item.id);

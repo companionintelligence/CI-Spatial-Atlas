@@ -328,6 +328,12 @@
                       },
                       "importedAt": {
                         "type": "string"
+                      },
+                      "drawnAt": {
+                        "type": "string"
+                      },
+                      "sourceId": {
+                        "type": "string"
                       }
                     },
                     "additionalProperties": true
@@ -1084,6 +1090,12 @@
                       "flight",
                       "skip"
                     ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "recorded"
+                    ]
                   }
                 },
                 "required": [
@@ -1192,6 +1204,12 @@
             },
             "importedAt": {
               "$ref": "#/definitions/CompanionAtlasStory/properties/items/items/anyOf/0/properties/source/properties/importedAt"
+            },
+            "drawnAt": {
+              "$ref": "#/definitions/CompanionAtlasStory/properties/items/items/anyOf/0/properties/source/properties/drawnAt"
+            },
+            "sourceId": {
+              "$ref": "#/definitions/CompanionAtlasStory/properties/items/items/anyOf/0/properties/source/properties/sourceId"
             },
             "source": {
               "type": "string"

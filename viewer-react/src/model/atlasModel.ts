@@ -22,6 +22,8 @@ export interface AtlasMedia {
   url?: string;
   thumbnailUrl?: string;
   kind?: 'image' | 'video' | 'image-set';
+  /** Original capture point when the picture illustrates a different stop. */
+  location?: GeoPoint;
 }
 
 export interface AtlasMemory {
@@ -181,6 +183,12 @@ export function mediaFull(m: AtlasMemory): string | undefined {
   return undefined;
 }
 
+/** Keep the capture point when a visit borrows its picture, including on a later export. */
+export function visitPicture(photo: AtlasMemory | undefined): AtlasMedia | undefined {
+  if (!photo?.media || photo.media.location || photo.lat == null || photo.lon == null) return photo?.media;
+  return { ...photo.media, location: { lat: photo.lat, lon: photo.lon } };
+}
+
 /** A copy of a journey with the photos stored inside an opened file, for a download, the headset and
  * Memory. The original stays as it is: Memory gets that one when the copy is too large.
  * The map is keyed by the generated scene id, so only selected stops travel. */
@@ -200,7 +208,7 @@ export function withLocalScrapbookPhotos(
     if (!uri || used.has(id)) return scene;
     used.add(id);
     media.push({
-      id, kind: 'image', uri, location, caption: scene.title, locationName: scene.place,
+      id, kind: 'image', uri, location: photo.location ?? location, caption: scene.title, locationName: scene.place,
       capturedAt: typeof scene.time === 'string' && (!scene.timeEstimated || dayOnly(scene.time)) ? scene.time : undefined,
     });
     return { ...scene, mediaIds: [id] };
@@ -294,7 +302,8 @@ export function deriveModel(story: Story): AtlasModel {
       timeZone: undated ? undefined : photoZone(view?.lat, view?.lon),
       place: sc.place ?? extra?.place,
       gradient: GRADIENTS[i % GRADIENTS.length]!,
-      media: extra?.media,
+      media: extra?.media && media?.location && (media.location.lat !== loc?.lat || media.location.lon !== loc?.lon)
+        ? { ...extra.media, location: media.location } : extra?.media,
       tags: extra?.tags,
       people: extra?.people,
       weather: extra?.weather,

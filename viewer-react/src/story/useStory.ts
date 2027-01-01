@@ -140,7 +140,10 @@ export interface CompanionState {
 export function useStory(): {
   story: Story | null;
   photoClocks: Map<string, PhotoClock>;
-  setPhotoClock: (id: string, day: boolean) => boolean;
+  /** `clocks` holds those of photos from elsewhere too, such as the trips of the scrapbook (`clockPhotos`). */
+  setPhotoClock: (id: string, day: boolean, clocks?: ReadonlyMap<string, PhotoClock>) => boolean;
+  /** Corrects the camera clocks of other memories from the same Memory as this story's. */
+  clockPhotos: (story: Story) => { story: Story; clocks: ReadonlyMap<string, PhotoClock> };
   error: string | null;
   loading: boolean;
   source: StorySource;
@@ -349,11 +352,15 @@ export function useStory(): {
   const data = useMemo(() => story && deviceScope
     ? applyPhotoClocks(story, deviceScope, choices)
     : { story, clocks: new Map<string, PhotoClock>() }, [story, deviceScope, choices]);
+  const clockPhotos = useCallback((other: Story) => deviceScope
+    ? applyPhotoClocks(other, deviceScope, choices)
+    : { story: other, clocks: new Map<string, PhotoClock>() }, [deviceScope, choices]);
   return {
     story: data.story,
     photoClocks: data.clocks,
-    setPhotoClock: (id, day) => {
-      const next = changePhotoClocks(data.clocks, id, day, choices);
+    clockPhotos,
+    setPhotoClock: (id, day, clocks = data.clocks) => {
+      const next = changePhotoClocks(new Map(clocks), id, day, choices);
       if (!savePhotoChoices(next)) return false;
       setChoices(next);
       return true;

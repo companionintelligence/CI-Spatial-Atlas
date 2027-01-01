@@ -65,8 +65,8 @@ process is the trust boundary and tools run as the `*`-scoped dev subject. They
 may read and change every story in the file, and what they create belongs to
 `ATLAS_DEV_SUBJECT` (`dev-operator` unless you set it).
 
-- **Writes** (`atlas_create_story`, `atlas_ingest_media`, `atlas_add_scene`,
-  `atlas_set_timeline`, `atlas_add_layer`, `atlas_auto_compose`,
+- **Writes** (`atlas_create_story`, `atlas_ingest_media`, `atlas_add_journey`,
+  `atlas_add_scene`, `atlas_set_timeline`, `atlas_add_layer`, `atlas_auto_compose`,
   `atlas_publish_story`) need a verified subject, and the story must be one the
   caller owns — otherwise the tool returns an error result
   (`Unauthenticated: …` / `Forbidden: …`) rather than acting.
@@ -79,7 +79,7 @@ may read and change every story in the file, and what they create belongs to
 - `atlas_list_stories` gives the public stories and the caller's own, the latest
   change first, 100 at a time. An unlisted story opens by its id and is in nobody
   else's list.
-- `atlas_query_memory` and `atlas_get_job` need a verified subject; a job is
+- `atlas_query_memory`, `atlas_list_trips` and `atlas_get_job` need a verified subject; a job is
   readable by whoever may read its story.
 
 ## Tools
@@ -88,6 +88,8 @@ may read and change every story in the file, and what they create belongs to
 |---|---|---|
 | `atlas_create_story` | Create an empty story | `title`, `description?`, `author?` |
 | `atlas_query_memory` | Find photos and videos with a place in Companion Memory, the newest first | `text?`, `bbox?` (`[west, south, east, north]`), `timeRange?` (`{ start, stop }`), `limit?` (100 unless you say otherwise, at most 500) |
+| `atlas_list_trips` | The trips that Google Timeline recognized in Companion Memory, the newest first, each with its `timeRange` | none |
+| `atlas_add_journey` | Add a scene for each stop of a trip, or of any time range, in one step and in time order: visits, photos and other memories with a place. Travel and the trip itself are no stops. Memories at one place a few minutes apart are one stop. A stop that the story has already is not added again | `storyId`, `timeRange` (`{ start, stop }`) |
 | `atlas_ingest_media` | Add photos, image sets and videos to a story; optionally queue a 3D reconstruction | `storyId`, `sources[]`, `reconstruct?`, `defaultLocation?` |
 | `atlas_get_job` | The state of a reconstruction job. Nothing works on them yet, so it stays `queued` | `jobId` |
 | `atlas_add_scene` | Append a narrative scene (scrapbook page / keyframe). Without a `camera` it looks at the first of its media that has a place | `storyId`, `title`, `narrative?`, `time?`, `camera?`, `mediaIds?` |
@@ -140,6 +142,25 @@ Pass the memories on as they are, because they carry the place, the date and the
 through 2,000 places at most, with or without a picture. When older ones are missing, or there
 are as many as `limit`, ask again with the `capturedAt` of the oldest one as the `stop`. Leave
 out the ones you have, because a memory that you pass on twice is in the story twice.
+
+### From a trip that Google Timeline recognized
+```text
+atlas_list_trips          {}                                         -> trips[], each with its timeRange
+atlas_create_story        { "title": "Lisbon, June 2026" }           -> storyId
+atlas_add_journey         { "storyId", "timeRange": trip.timeRange } -> a scene for each stop
+atlas_publish_story       { "storyId", "visibility": "unlisted" }    -> viewerUrl
+```
+A Memory without Google Timeline has no trips. Give `atlas_add_journey` any `timeRange`
+then, such as `{ "start": "2026-06-01", "stop": "2026-06-09" }`. Each stop is one scene with
+the stop's place, time and title. A memory joins the stop before it when it began within 300 m
+during that stop's visit, or no more than 15 minutes after it at the same place in Memory
+(within 100 m for a memory without one). The visit's first photo keeps its own location. Asked
+again for the same range, it adds only the stops that are new. A stop is there already when one
+of its memories has a scene of its own or is the picture of one, or when an existing stop
+covers the same place and time. A later range that cuts a visit short does not add its photos
+again. When `partial` is `true`, Memory
+had more in that time than one search reads and the earliest stops are missing. Ask again with
+the start of the first stop as the `stop`.
 
 ### Manual — curate before publishing
 ```text
@@ -229,7 +250,8 @@ Most MCP tools have a REST equivalent on `atlas-api` (`server/src/api.ts`), e.g.
 `POST /api/stories`, `POST /api/stories/:id/media`, `POST /api/stories/:id/scenes`,
 `POST /api/stories/:id/compose`, `POST /api/stories/:id/publish`,
 `GET /api/public/stories/:id` (the viewer's fetch target), `GET /api/jobs/:id`.
-`atlas_query_memory`, `atlas_set_timeline` and `atlas_add_layer` have none. The `media` and
+`atlas_query_memory`, `atlas_list_trips`, `atlas_add_journey`, `atlas_set_timeline` and
+`atlas_add_layer` have none. The `media` and
 `publish` routes take the same inputs as the tools, and `publish` gives the same answer. A
 body that would make the story unreadable gets a 400 with `"error": "invalid_body"`. Names that
 a route does not know change nothing, and the answer lists them: `"ignored": ["lat", "date"]`.

@@ -1,5 +1,6 @@
-import type { Story, TrackSample } from '@companion-atlas/story';
+import { RECORDED_ROUTE_ID, type Story, type TrackSample } from '@companion-atlas/story';
 import { haversineMetres, type LatLon } from '../location/logic.js';
+import type { TravelLeg } from './travel.js';
 
 /** Metres. A stop lies a little off the path: a view from across the road, a bench in the park. */
 const NEAR = 1000;
@@ -63,4 +64,42 @@ export function recordedWays(story: Pick<Story, 'items'> | null | undefined): (f
     return !!there && haversineMetres(there, stop) <= NEAR;
   };
   return (from, to) => recordings.some((recording) => passed(recording, from) && passed(recording, to));
+}
+
+/** How far a recorded way may reach past the times of its leg: a clock rounds, a stop's time is to the minute. */
+const SLACK = 60_000;
+
+/** Whether a recorded way, in the order of time, lies in the time of a leg. */
+export function liesInLeg(leg: TravelLeg, path: readonly TrackSample[], slack = SLACK): boolean {
+  return path.length > 1 && leg.mode !== 'invalid'
+    && leg.startMs - slack <= Date.parse(path[0]!.time) && Date.parse(path.at(-1)!.time) <= leg.endMs + slack;
+}
+
+/**
+ * The legs of a journey, each with the recorded way that a journey saved for it (`RECORDED_ROUTE_ID`):
+ * Atlas draws that one and estimates the rest. Nothing when the story has any other track (an
+ * imported ride under the stops of a day, say), or a way that lies in no leg's time: then it shows
+ * the journey as it always has, as a whole. No leg gets an estimate then.
+ */
+export function withRecordedRoutes(legs: readonly TravelLeg[], story: Pick<Story, 'items'> | null | undefined): TravelLeg[] | undefined {
+  const tracks = (story?.items ?? []).filter((item) => item.type === 'track' && item.path.length > 1);
+  if (!tracks.length) return [...legs];
+  const ways = new Map<TravelLeg, TrackSample[]>();
+  const byDestination = new Map(legs.map(leg => [leg.to.id, leg]));
+  for (const track of tracks) {
+    if (track.type !== 'track' || !track.id.startsWith(RECORDED_ROUTE_ID)) return undefined;
+    const path = [...track.path].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+    // A short recording may fit the previous leg's rounding allowance too. Use its saved
+    // destination first. When a copy has new scene IDs, prefer an exact time match.
+    const destination = 'sb-' + track.id.slice(RECORDED_ROUTE_ID.length);
+    const leg = byDestination.get(destination)
+      ?? legs.find(one => liesInLeg(one, path, 0))
+      ?? legs.find(one => liesInLeg(one, path));
+    if (!leg || !liesInLeg(leg, path)) return undefined;
+    ways.set(leg, [...(ways.get(leg) ?? []), ...path]);
+  }
+  return legs.map((leg) => {
+    const path = ways.get(leg);
+    return path ? { ...leg, path: path.sort((a, b) => Date.parse(a.time) - Date.parse(b.time)) } : leg;
+  });
 }

@@ -53,7 +53,7 @@ export async function historyFile(
     }
     const id = 'sb-media-' + row.id;
     media.push({
-      id, kind: 'image', uri, location: scene.camera.location, caption: scene.title,
+      id, kind: 'image', uri, location: row.media.location ?? scene.camera.location, caption: scene.title,
       locationName: scene.place, description: scene.narrative,
       capturedAt: typeof scene.time === 'string' && !scene.timeEstimated ? scene.time : undefined,
     });

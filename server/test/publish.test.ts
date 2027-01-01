@@ -364,6 +364,27 @@ describe('the MCP tool', () => {
   const AT_THE_DOOR = { uri: 'https://example.test/door.jpg', location: { lat: 38.7212, lon: -9.1455 }, capturedAt: '2026-06-07T19:00:00Z' };
   const mediaUris = (story: Story) => story.media.map(({ uri }) => uri);
 
+  it('rechecks new journey stops when the owner adds days to an already shared story', async () => {
+    const memory = fakeMemory([
+      { id: '10', title: 'Front door', startTime: '2026-06-07T08:00:00Z', at: [HOME.lon, HOME.lat] },
+      { id: '11', title: 'Coffee', startTime: '2026-06-07T09:00:00Z', at: [-9.1334, 38.7139] },
+    ], { knownPlaces: [HOME_PLACE] });
+    const { call, publish, stored, close } = await assistant(memory, { title: 'Weekend', author: OWNER, access: AT_HOME.access });
+    try {
+      await publish();
+      const added = await call('atlas_add_journey', { timeRange: { start: '2026-06-07', stop: '2026-06-07' } });
+      expect(added).toMatchObject({ added: 2, shared: { leftOut: [{ kind: 'stop', place: 'home' }] } });
+      const owner = await stored();
+      expect(owner.scenes).toHaveLength(2);
+      const visible = storyFor(ANONYMOUS, owner);
+      expect(visible.scenes.map(scene => scene.title)).toEqual(['Coffee']);
+      expect(visible.media).toHaveLength(1);
+      expect(JSON.stringify(visible)).not.toContain('Front door');
+    } finally {
+      await close();
+    }
+  });
+
   it('checks what is added to a story that placed nothing when it was published and leaves the photo at home out', async () => {
     const memory = fakeMemory([], { knownPlaces: [HOME_PLACE] });
     const { call, publish, stored, close } = await assistant(memory, { title: 'Words first', author: OWNER, access: AT_HOME.access });

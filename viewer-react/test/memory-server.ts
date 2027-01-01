@@ -23,6 +23,7 @@
  *     answers null, and `restoreEvent` brings it back.
  *   - An unknown field fails the *whole* query, which is what the import's
  *     `metadata` probe has to survive.
+ *   - A Memory from before `excludeEventTypes` refuses any search that names it, in its own words.
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -95,8 +96,14 @@ export interface FakeMemoryServer {
   supportsPlaces: boolean;
   /** When false, `createPlace` fails validation (i.e. every known server). */
   supportsCreatePlace: boolean;
+  /** When false, a search with `excludeEventTypes` fails validation (a Memory from before it). */
+  supportsExcludeEventTypes: boolean;
   close: () => Promise<void>;
 }
+
+/** What a Memory from before `excludeEventTypes` answers a query that names it (graphql-js 16). */
+export const OLDER_MEMORY =
+  'Field "excludeEventTypes" is not defined by type "SearchInput". Did you mean "excludeTypes", "eventTypes", or "includeTypes"?';
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
@@ -110,6 +117,8 @@ function matches(e: FakeEvent, v: Record<string, unknown>): boolean {
 
   const types = v.eventTypes as string[] | null | undefined;
   if (Array.isArray(types) && types.length && !types.includes(e.eventType ?? 'event')) return false;
+  const leftOut = v.excludeEventTypes as string[] | null | undefined;
+  if (Array.isArray(leftOut) && leftOut.length && leftOut.includes(e.eventType ?? 'event')) return false;
 
   const start = v.startTime as string | undefined;
   const end = v.endTime as string | undefined;
@@ -158,6 +167,7 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
     supportsMetadata: init.supportsMetadata ?? true,
     supportsPlaces: init.supportsPlaces ?? true,
     supportsCreatePlace: init.supportsCreatePlace ?? false,
+    supportsExcludeEventTypes: init.supportsExcludeEventTypes ?? true,
     close: async () => {},
   };
 
@@ -277,6 +287,9 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
     if (!isSearch) return gqlError(`Unknown operation in: ${query.slice(0, 40)}`);
 
     state.searches.push(variables);
+    if (/\bexcludeEventTypes\b/.test(query) && !state.supportsExcludeEventTypes) {
+      return gqlError(OLDER_MEMORY);
+    }
     if (wantsMetadata && !state.supportsMetadata) {
       return gqlError('Cannot query field "metadata" on type "EventType". Did you mean "mediaUrl"?');
     }
@@ -348,6 +361,23 @@ export function photoEvent(i: number, over: Partial<FakeEvent> = {}): FakeEvent 
     mediaHeight: 3024,
     timeSource: 'source',
     eventType: 'photo',
+    ...over,
+  };
+}
+
+/** A Google Timeline visit as Memory's importer writes it: located, with a start and an end. */
+export function visitEvent(i: number, over: Partial<FakeEvent> = {}): FakeEvent {
+  const start = Date.parse('2019-06-01T00:00:00Z') + i * 1_800_000;
+  return {
+    id: `v${i}`,
+    title: i % 7 === 0 ? 'Home' : `Cafe ${i}`,
+    startTime: new Date(start).toISOString(),
+    endTime: new Date(start + 1_200_000).toISOString(),
+    // Made-up points in Lisbon.
+    locationCoordinates: { type: 'Point', coordinates: [-9.14 + (i % 40) * 0.001, 38.71 + (i % 25) * 0.001] },
+    sourceSystem: 'google_timeline',
+    timeSource: 'source',
+    eventType: 'visit',
     ...over,
   };
 }
