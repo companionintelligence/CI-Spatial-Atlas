@@ -101,6 +101,81 @@ function visitLabel(v: VisitHeading) {
   return roomLabel(v) + ' · ' + date(v) + ' · rev ' + v.revision;
 }
 
+// Explicit signed-in reads only. No coordinates, route, public layer, file or
+// opener receives this selection. Clearing the host also retires pending reads.
+function privateViewer(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>, active: () => boolean, signal: AbortSignal) {
+  const panel = element('details');
+  const name = element('label', 'Place ID from Companion Memory');
+  const input = element('input');
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.maxLength = 36;
+  name.append(input);
+  const status = element('p');
+  status.setAttribute('role', 'status');
+  const results = element('div');
+  let request = 0;
+  let expiry: ReturnType<typeof setTimeout>;
+  const clear = () => {
+    request++;
+    clearTimeout(expiry);
+    results.replaceChildren();
+    status.textContent = '';
+  };
+  const open = async () => {
+    clear();
+    const id = request;
+    status.textContent = 'Checking access…';
+    try {
+      const place = await read.viewer(input.value.trim());
+      if (!active() || id !== request) return;
+      status.textContent = place.name + ' · Revision ' + place.revision + (place.simulated ? ' · Simulation' : '');
+      const search = element('input');
+      search.type = 'search';
+      search.autocomplete = 'off';
+      const label = element('label', 'Exact label or alias');
+      label.append(search);
+      const list = element('div');
+      results.append(label, list);
+      const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+      const draw = (offset = 0) => {
+        const query = normalize(search.value);
+        const rows = place.objects.filter(o => !query || [o.label, ...o.aliases].some(alias => normalize(alias) === query));
+        list.replaceChildren(element('p', !rows.length ? 'No matching reviewed object.'
+          : query && rows.length > 1 ? 'Multiple objects match. Check their evidence in Memory.'
+          : rows.length === 1 ? '1 reviewed object' : rows.length + ' reviewed objects'));
+        for (const row of rows.slice(offset, offset + 20)) {
+          const item = element('p', row.label);
+          if (row.aliases.length) item.append(element('small', 'Also called · ' + row.aliases.join(', ')));
+          const last = row.lastSeenRoom;
+          item.append(element('small', last
+            ? 'Last seen in ' + last.room + ' · ' + new Date(last.capturedAt).toLocaleString()
+            : 'Last room unknown'));
+          list.append(item);
+        }
+        if (offset) list.append(button('Previous objects', () => draw(offset - 20)));
+        if (rows.length > offset + 20) list.append(button('Next objects', () => draw(offset + 20)));
+      };
+      search.oninput = () => draw();
+      draw();
+      expiry = setTimeout(() => {
+        clear();
+        status.textContent = 'Read again to check access and refresh this Place.';
+      }, 30000);
+    } catch {
+      if (active() && id === request)
+        status.textContent = 'Place unavailable. Check the ID, sign in directly and ask the owner for spatial access.';
+    }
+  };
+  input.oninput = clear;
+  panel.ontoggle = () => { if (!panel.open) clear(); };
+  signal.addEventListener('abort', clear, { once: true });
+  panel.append(element('summary', 'Private Place viewer'),
+    element('p', 'Paste the ID from Scanned Places. Labels and last-seen rooms clear after 30 seconds.'),
+    name, button('Read Place', () => void open()), status, results);
+  host.append(panel);
+}
+
 function picker(host: HTMLElement, read: Awaited<ReturnType<typeof openReview>>, compare: (pair: Pair) => void,
   fail: (e: unknown) => void, active: () => boolean) {
   const before = element('select');
@@ -598,6 +673,7 @@ export function mountExplorer(root: HTMLElement, opts: ExplorerOptions) {
       signal.addEventListener('abort', () => clearInterval(watch), { once: true });
       deadline = setTimeout(() => retry('Refresh to check access and see the latest revisions.'), 120000);
       if (!pair) {
+        privateViewer(body, client, active, signal);
         picker(body, client, selected => void start(selected), fail, active);
         return;
       }

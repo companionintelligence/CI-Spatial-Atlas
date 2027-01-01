@@ -178,13 +178,39 @@ export interface Identity {
 export class AccessError extends Error {}
 export class NotAvailable extends Error {}
 
+interface PrivatePlace {
+  name: string;
+  revision: number;
+  simulated: boolean;
+  objects: { label: string; aliases: string[]; lastSeenRoom?: { room: string; capturedAt: string } }[];
+}
+
+// Keep the Place contract distinct from the map projection. If a server sends
+// geometry, identifiers or a different shape, discard the entire response.
+function privatePlace(data: PrivatePlace) {
+  const fields = (value: object, keys: string[]) => Object.keys(value).every(key => keys.includes(key));
+  requireValid(data && fields(data, ['name', 'revision', 'simulated', 'objects']) &&
+    label(data.name) && Number.isSafeInteger(data.revision) && data.revision > 0 &&
+    typeof data.simulated === 'boolean' && Array.isArray(data.objects) && data.objects.length <= 5000);
+  for (const object of data.objects) {
+    requireValid(object && fields(object, ['label', 'aliases', 'lastSeenRoom']) &&
+      label(object.label) && Array.isArray(object.aliases) && object.aliases.length <= 200 && object.aliases.every(label));
+    const sighting = object.lastSeenRoom;
+    if (sighting === undefined) continue;
+    requireValid(sighting && fields(sighting, ['room', 'capturedAt']) && label(sighting.room) &&
+      typeof sighting.capturedAt === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(sighting.capturedAt) &&
+      Number.isFinite(Date.parse(sighting.capturedAt)));
+  }
+  return data;
+}
+
 /** Bind all requests in a view to one exact user and stop on any change. */
 export async function openReview(identity: Identity, signal: AbortSignal) {
   const url = new URL(identity.api);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   requireValid((url.protocol === 'https:' || (local && url.protocol === 'http:')) &&
     !url.search && !url.hash && !url.username && !url.password && !!identity.bearer);
-  const base = url.href.replace(/\/+$/, '').replace(/\/graphql$/, '') + '/v1/spatial';
+  const base = url.href.replace(/\/+$/, '').replace(/\/graphql$/, '');
   function guard() {
     if (signal.aborted || !identity.current()) throw new AccessError();
   }
@@ -195,7 +221,7 @@ export async function openReview(identity: Identity, signal: AbortSignal) {
     signal.addEventListener('abort', cancel, { once: true });
     const deadline = setTimeout(cancel, 15000);
     try {
-      const res = await fetch(base + route, {
+      const res = await fetch(base + (route.startsWith('/spaces/') ? '' : '/v1/spatial') + route, {
         signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
         headers: {
           Accept: 'application/json',
@@ -222,6 +248,10 @@ export async function openReview(identity: Identity, signal: AbortSignal) {
   const summary = session.canSummarize === true;
   return {
     host: url.host,
+    async viewer(place: string) {
+      requireValid(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(place));
+      return privatePlace(await get<PrivatePlace>('/spaces/' + place + '/viewer', session.accountId));
+    },
     async list(cursor?: string) {
       const query = new URLSearchParams({ limit: '10' });
       if (summary) query.set('summary', '1');
