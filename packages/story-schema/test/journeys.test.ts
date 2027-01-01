@@ -1,8 +1,8 @@
 /** A journey from a Google Timeline trip or a range of days (src/journeys.ts), on a made-up week in Lisbon. */
 import { describe, expect, it } from 'vitest';
 import {
-  journeyStops, memoryToStory, spanKey, spanSearchVariables, tripSearchVariables, tripsFromMemory, withoutMovement,
-  SAME_STOP_GAP_MINUTES,
+  journeyStops, mediaItemsFromMemory, memoryToStory, spanKey, spanSearchVariables, spanWithin, tripPlaceSearchVariables,
+  tripSearchVariables, tripsFromMemory, withTripPlace, withoutMovement, SAME_STOP_GAP_MINUTES,
 } from '../src/index.js';
 
 interface Row {
@@ -65,7 +65,7 @@ describe('the trips', () => {
     }));
     expect(trips).toEqual([
       {
-        id: 'mem:lisbon', title: 'Lisbon', place: 'Lisbon', start: '2026-06-01T08:10:00.000Z', end: '2026-06-09T18:40:00.000Z',
+        id: 'mem:lisbon', title: 'Lisbon', unnamed: true, place: 'Lisbon', start: '2026-06-01T08:10:00.000Z', end: '2026-06-09T18:40:00.000Z',
         location: { lat: 38.7246, lon: -9.1136 },
       },
       {
@@ -79,6 +79,14 @@ describe('the trips', () => {
     expect(tripsFromMemory(search({ a: { type: 'visit', start: '2026-06-01T15:00:00Z', at: HOTEL } }))).toEqual([]);
     expect(tripsFromMemory({ search: { edges: [] } })).toEqual([]);
     expect(tripsFromMemory(null)).toEqual([]);
+  });
+
+  it('are called after their place when the import titled them only "Trip"', () => {
+    const trips = tripsFromMemory(search({
+      lisbon: { type: 'journey', title: 'Trip', start: '2026-06-01T08:10:00Z', end: '2026-06-09T18:40:00Z', at: HOTEL, place: 'Casa do Rio', placeId: 'p1' },
+      nowhere: { type: 'journey', title: 'Trip', start: '2026-03-01T08:10:00Z', end: '2026-03-02T18:40:00Z', at: MUSEUM },
+    }));
+    expect(trips.map(({ title, unnamed }) => [title, unnamed])).toEqual([['Casa do Rio', true], ['Trip', true]]);
   });
 
   it('end where they start when Memory has no end', () => {
@@ -197,9 +205,88 @@ describe('the stops of a span', () => {
     expect(stops.map(({ pictureId }) => pictureId)).toEqual([undefined, undefined]);
   });
 
+  it('end when the last of them began, however long the memory that stands for them lasted', () => {
+    const [stop] = journeyStops(search({
+      booking: { title: 'Casa do Rio booking', start: '2026-06-01T14:00:00Z', end: '2026-06-09T10:00:00Z', at: HOTEL },
+      lobby: { photo: true, title: 'Lobby', start: '2026-06-01T14:05:00Z', at: HOTEL },
+    }));
+    expect(stop).toMatchObject({ id: 'mem:booking', start: '2026-06-01T14:00:00.000Z', end: '2026-06-01T14:05:00.000Z' });
+  });
+
+  it('are called after their place when the import titled a visit only "Visit"', () => {
+    const [stop] = journeyStops(search({
+      cafe: { type: 'visit', title: 'Visit', place: 'Rua das Flores 12', start: '2026-06-03T10:00:00Z', end: '2026-06-03T10:40:00Z', at: MUSEUM },
+    }));
+    expect(stop).toMatchObject({ title: 'Rua das Flores 12', place: 'Rua das Flores 12' });
+    const story = memoryToStory(search({ cafe: { type: 'visit', title: 'Visit', place: 'Rua das Flores 12', start: '2026-06-03T10:00:00Z', at: MUSEUM } }));
+    expect(story.items?.[0]).toMatchObject({ title: 'Rua das Flores 12' });
+    // Home keeps its name.
+    const home = memoryToStory(search({ home: { type: 'visit', title: 'Home', place: 'Rua Nova 1', start: '2026-06-03T20:00:00Z', at: HOTEL } }));
+    expect(home.items?.[0]).toMatchObject({ title: 'Home' });
+  });
+
+  it('take the time that somebody gave a camera clock', () => {
+    const rows = search({
+      museum: week.museum,
+      // The camera wrote Lisbon's wall clock with a UTC suffix: taken at 10:20 there, an hour before it says.
+      tiles: { photo: true, title: 'Blue tiles', start: '2026-06-02T11:50:00Z', at: MUSEUM },
+    });
+    expect(journeyStops(rows).map(({ memberIds }) => memberIds)).toEqual([['mem:museum'], ['mem:tiles']]);
+    const corrected = mediaItemsFromMemory(rows).map((media) => ({ ...media, capturedAt: '2026-06-02T10:50:00.000Z' }));
+    expect(journeyStops(rows, corrected).map(({ memberIds }) => memberIds)).toEqual([['mem:museum', 'mem:tiles']]);
+  });
+
   it('are none for a span with nothing in it, or only travel', () => {
     expect(journeyStops({ search: { edges: [] } })).toEqual([]);
     expect(journeyStops(undefined)).toEqual([]);
     expect(journeyStops(search({ train: week.train, trip: week.trip }))).toEqual([]);
+  });
+});
+
+describe('a span inside a selection', () => {
+  const span = { start: '2026-06-01T00:00:00Z', end: '2026-06-09T23:59:59Z' };
+
+  it('is the part of it that the selection has', () => {
+    expect(spanWithin(span, {})).toEqual({ span: { start: '2026-06-01T00:00:00.000Z', end: '2026-06-09T23:59:59.000Z' }, clipped: false });
+    expect(spanWithin(span, { startTime: '2026-06-03T00:00:00Z' }))
+      .toEqual({ span: { start: '2026-06-03T00:00:00.000Z', end: '2026-06-09T23:59:59.000Z' }, clipped: true });
+    expect(spanWithin(span, { startTime: '2026-05-01T00:00:00Z', endTime: '2026-06-05T00:00:00Z' }))
+      .toEqual({ span: { start: '2026-06-01T00:00:00.000Z', end: '2026-06-05T00:00:00.000Z' }, clipped: true });
+  });
+
+  it('is nothing outside the selection and refuses a span that is none', () => {
+    expect(spanWithin(span, { startTime: '2026-07-01T00:00:00Z' })).toBeNull();
+    expect(() => spanWithin({ start: span.end, end: span.start }, {})).toThrow(RangeError);
+  });
+});
+
+describe('the place of a trip without a name', () => {
+  const trip = { id: 'mem:trip', title: 'Trip', unnamed: true, start: '2026-06-01T08:00:00.000Z', end: '2026-06-09T19:00:00.000Z', location: { lat: HOTEL[1], lon: HOTEL[0] } };
+
+  it('is asked of the visits right there before the trip ended, within the selection', () => {
+    const asked = tripPlaceSearchVariables(trip)!;
+    expect(asked).toMatchObject({ eventTypes: ['visit'], endTime: trip.end });
+    expect(asked).not.toHaveProperty('startTime');
+    const [west, south, east, north] = asked.bbox;
+    expect(east - west).toBeCloseTo(0.001);
+    expect(north - south).toBeCloseTo(0.001);
+    expect(tripPlaceSearchVariables(trip, { startTime: '2026-05-01T00:00:00Z', endTime: '2026-06-05T00:00:00Z', bbox: [HOTEL[0], 38, -9, 39] }))
+      .toMatchObject({ startTime: '2026-05-01T00:00:00.000Z', endTime: '2026-06-05T00:00:00.000Z', bbox: [HOTEL[0], south, east, north] });
+    expect(tripPlaceSearchVariables(trip, { bbox: [0, 0, 1, 1] })).toBeUndefined();
+  });
+
+  it('is not asked for a trip with a name, a place or no position', () => {
+    expect(tripPlaceSearchVariables({ ...trip, title: 'Trip to Lisbon', unnamed: undefined })).toBeUndefined();
+    expect(tripPlaceSearchVariables({ ...trip, place: 'Lisbon' })).toBeUndefined();
+    expect(tripPlaceSearchVariables({ ...trip, location: undefined })).toBeUndefined();
+  });
+
+  it('is the name of the visit found, or its place when Google gave it none', () => {
+    expect(withTripPlace(trip, search({ h: { type: 'visit', title: 'Casa do Rio', start: '2026-06-02T08:40:00Z', at: HOTEL } })))
+      .toMatchObject({ title: 'Casa do Rio', place: 'Casa do Rio' });
+    expect(withTripPlace(trip, search({ h: { type: 'visit', title: 'Visit', start: '2026-06-02T08:40:00Z', at: HOTEL, place: 'Rua do Rio 5', placeId: 'p1' } })))
+      .toMatchObject({ title: 'Rua do Rio 5', place: 'Rua do Rio 5' });
+    expect(withTripPlace(trip, search({ h: { type: 'visit', title: 'Visit', start: '2026-06-02T08:40:00Z', at: HOTEL } }))).toBe(trip);
+    expect(withTripPlace(trip, search({}))).toBe(trip);
   });
 });

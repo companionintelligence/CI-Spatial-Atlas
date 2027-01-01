@@ -7,9 +7,9 @@
  * `history` sign-in), so nothing here asks Memory for a field or a filter that such a sign-in may not use. Kept free of
  * `fetch`, like `memory.ts`: the viewer and the server do the transport.
  */
-import { mediaItemsFromMemory, locatedMarkersFromMemory } from './memory.js';
+import { mediaItemsFromMemory, locatedMarkersFromMemory, memoryTitle } from './memory.js';
 import { instantMs } from './normalize.js';
-import type { GeoPoint } from './schema.js';
+import type { GeoPoint, MediaItem } from './schema.js';
 
 /** A stay at one place. */
 export const VISIT_EVENT = 'visit';
@@ -28,7 +28,10 @@ export interface MemorySpan {
 export interface MemoryTrip {
   /** As the globe has it: `mem:<event id>`. */
   id: string;
+  /** Its own name, else its place, else `Trip`. */
   title: string;
+  /** It has no name of its own: the import titles every trip summary `Trip`. Its days and its place name it then. */
+  unnamed?: boolean;
   start: string;
   end: string;
   place?: string;
@@ -75,6 +78,19 @@ export function spanSearchVariables(span: MemorySpan): { startTime: string; endT
   return { startTime: new Date(start!).toISOString(), endTime: new Date(end!).toISOString() };
 }
 
+/**
+ * The part of a span inside a selection, with whether some of the span is outside it. Null when none of it is inside.
+ * A selection without a start or an end is open on that side.
+ */
+export function spanWithin(span: MemorySpan, within: { startTime?: string; endTime?: string }): { span: MemorySpan; clipped: boolean } | null {
+  const { startTime, endTime } = spanSearchVariables(span);
+  const [start, end] = [instantMs(startTime), instantMs(endTime)];
+  const from = within.startTime ? Math.max(start, instantMs(within.startTime)) : start;
+  const to = within.endTime ? Math.min(end, instantMs(within.endTime)) : end;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) return null;
+  return { span: { start: new Date(from).toISOString(), end: new Date(to).toISOString() }, clipped: from > start || to < end };
+}
+
 /** The same span, whichever way its instants are written. */
 export const spanKey = (span: MemorySpan): string => {
   const { startTime, endTime } = spanSearchVariables(span);
@@ -113,9 +129,12 @@ export function tripsFromMemory(result: unknown): MemoryTrip[] {
     const endMs = node.endTime ? instantMs(node.endTime) : NaN;
     const id = `mem:${node.id}`;
     const place = node.location?.name ?? node.locationName ?? undefined;
+    const own = node.title?.trim();
+    const unnamed = !own || own.toLowerCase() === 'trip';
     trips.set(id, {
       id, ms,
-      title: node.title?.trim() || place || 'Trip',
+      title: (unnamed ? memoryTitle({ ...node, title: undefined }) : own) ?? 'Trip',
+      ...(unnamed ? { unnamed } : {}),
       start: new Date(ms).toISOString(),
       end: new Date(Number.isFinite(endMs) && endMs >= ms ? endMs : ms).toISOString(),
       ...(place ? { place } : {}),
@@ -123,6 +142,52 @@ export function tripsFromMemory(result: unknown): MemoryTrip[] {
     });
   }
   return [...trips.values()].sort((a, b) => b.ms - a.ms || (a.id < b.id ? -1 : 1)).map(({ ms: _ms, ...trip }) => trip);
+}
+
+/** About 50 m: the import places a trip at the coordinates of a visit, so the visit is right there. */
+const TRIP_PLACE_DEGREES = 0.0005;
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+/**
+ * The variables for the visit that placed a trip without a name of its own or a place: the import places a trip
+ * summary at the coordinates of a visit (its first destination, else its longest stay), and names neither. The
+ * newest visit there that began before the trip ended, within the selection of a link when there is one. Undefined
+ * for a trip that needs none.
+ */
+export function tripPlaceSearchVariables(trip: MemoryTrip, within: { startTime?: string; endTime?: string; bbox?: readonly number[] } = {}):
+  { eventTypes: string[]; endTime: string; startTime?: string; bbox: [number, number, number, number] } | undefined {
+  if (!trip.unnamed || trip.place || !trip.location) return undefined;
+  const { lat, lon } = trip.location;
+  const endMs = Math.min(instantMs(trip.end), within.endTime ? instantMs(within.endTime) : Infinity);
+  const startMs = within.startTime ? instantMs(within.startTime) : NaN;
+  if (!Number.isFinite(endMs)) return undefined;
+  let box: [number, number, number, number] = [
+    clamp(lon - TRIP_PLACE_DEGREES, -180, 180), clamp(lat - TRIP_PLACE_DEGREES, -90, 90),
+    clamp(lon + TRIP_PLACE_DEGREES, -180, 180), clamp(lat + TRIP_PLACE_DEGREES, -90, 90),
+  ];
+  // Never past the area of the selection.
+  const [w, s, e, n] = within.bbox ?? [];
+  if (within.bbox?.length === 4) {
+    box = [Math.max(box[0], w!), Math.max(box[1], s!), Math.min(box[2], e!), Math.min(box[3], n!)];
+    if (box[0] > box[2] || box[1] > box[3]) return undefined;
+  }
+  return {
+    eventTypes: [VISIT_EVENT], endTime: new Date(endMs).toISOString(),
+    ...(Number.isFinite(startMs) ? { startTime: new Date(startMs).toISOString() } : {}),
+    bbox: box,
+  };
+}
+
+/** The trip called after the place of the visit that placed it, from a search with `tripPlaceSearchVariables`. */
+export function withTripPlace(trip: MemoryTrip, result: unknown): MemoryTrip {
+  for (const node of edgesOf(result).map(nodeOf)) {
+    if (node?.eventType !== VISIT_EVENT) continue;
+    const name = memoryTitle(node)?.trim();
+    if (!name || name.toLowerCase() === 'visit') continue;
+    return { ...trip, title: name, place: node.location?.name ?? node.locationName ?? name };
+  }
+  return trip;
 }
 
 /** Whether an event is the way between stops or a summary over them, rather than a stop. */
@@ -173,14 +238,14 @@ function samePlace(a: Candidate, b: Candidate): boolean {
 }
 
 /** What the located memories of a search are, with the time and the place that put them in order. */
-function candidates(result: unknown): Candidate[] {
+function candidates(result: unknown, pictures?: readonly MediaItem[]): Candidate[] {
   const types = new Map<string, string | undefined>(edgesOf(result).flatMap((edge) => {
     const node = nodeOf(edge);
     return node?.id ? [[`mem:${node.id}`, node.eventType ?? undefined] as const] : [];
   }));
   const found: Candidate[] = [];
   const span = (startMs: number, minutes?: number) => ({ startMs, endMs: startMs + Math.max(0, minutes ?? 0) * 60_000 });
-  for (const media of mediaItemsFromMemory(result)) {
+  for (const media of pictures ?? mediaItemsFromMemory(result)) {
     // A date that is only when it was imported says nothing of where somebody was then.
     const ms = media.capturedAt ? instantMs(media.capturedAt) : NaN;
     if (media.timeEstimated || !Number.isFinite(ms) || !media.location || isMovement({ eventType: types.get(media.id) })) continue;
@@ -214,12 +279,15 @@ function candidates(result: unknown): Candidate[] {
  * Only a visit makes a stop last: a booking that spans the whole week at the hotel must not swallow the days in it.
  * A visit stands for its stop with its title and its place. The first photo in the stop is its picture. Without
  * a visit the first memory stands for it.
+ *
+ * @param pictures The photos and videos of the search as the viewer shows them, when they have other times: a
+ *   camera clock that somebody corrected (`applyPhotoClocks`). Else as `mediaItemsFromMemory` makes them.
  */
-export function journeyStops(result: unknown): JourneyStop[] {
+export function journeyStops(result: unknown, pictures?: readonly MediaItem[]): JourneyStop[] {
   interface Stop { lead: Candidate; members: Candidate[]; reachMs: number; visitEndMs?: number }
   const reach = (memory: Candidate) => (memory.visit ? memory.endMs : memory.startMs);
   const stops: Stop[] = [];
-  for (const memory of candidates(result)) {
+  for (const memory of candidates(result, pictures)) {
     const last = stops.at(-1);
     const during = last?.visitEndMs !== undefined && !memory.visit && memory.startMs <= last.visitEndMs;
     const next = !!last && memory.startMs - last.reachMs <= SAME_STOP_GAP_MINUTES * 60_000 && samePlace(last.lead, memory);
@@ -234,7 +302,8 @@ export function journeyStops(result: unknown): JourneyStop[] {
   }
   return stops.map(({ lead, members, reachMs }) => {
     const startMs = members[0]!.startMs;
-    const endMs = Math.max(reachMs, lead.endMs);
+    // Not the lead's own end: a booking for the week that stands for its stop would last the week.
+    const endMs = reachMs;
     const picture = lead.picture ? undefined : members.find((member) => member.picture)?.id;
     return {
       id: lead.id,

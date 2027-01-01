@@ -248,6 +248,22 @@ function eventDurationMinutes(node: MemoryEventNode): number | undefined {
   return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed / 60_000 : undefined;
 }
 
+/** What Google Timeline calls a visit or a trip that it gave no name of its own. Its place says more. */
+const UNNAMED: Readonly<Record<string, string>> = { visit: 'visit', journey: 'trip' };
+
+/**
+ * The title of a located event. A visit titled `Visit` or a trip titled `Trip`, as the Google Timeline import
+ * titles those it has no name for, is called after its place instead, when it has one.
+ */
+export function memoryTitle(node: {
+  eventType?: string | null; title?: string | null; locationName?: string | null; location?: { name?: string | null } | null;
+}): string | undefined {
+  const generic = node.eventType ? UNNAMED[node.eventType] : undefined;
+  const place = node.location?.name ?? node.locationName ?? undefined;
+  if (generic && place && (!node.title?.trim() || node.title.trim().toLowerCase() === generic)) return place;
+  return node.title ?? node.locationName ?? undefined;
+}
+
 /** Shared place/category fields both projections attach to their item. */
 function placeFields(node: MemoryEventNode) {
   return {
@@ -412,7 +428,7 @@ export function locatedMarkersFromMemory(result: unknown): Extract<Item, { type:
       ...(node.startTime && node.eventType !== PLACE_EVENT ? { time: { at: node.startTime } } : {}),
       // With the id that it has on the device it was saved from, which may still show it.
       source: { kind: 'ci-memory', memoryId: node.id, ...(node.sourceSystem === 'companion-atlas' && node.sourceId ? { sourceId: node.sourceId } : {}) },
-      title: node.title ?? node.locationName ?? undefined,
+      title: memoryTitle(node),
       description: node.description ?? undefined,
       ...placeFields(node),
     });
