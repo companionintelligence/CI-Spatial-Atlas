@@ -13,8 +13,16 @@ import {
   LOCATED_MEDIA_QUERY,
   mediaItemsFromMemory,
   createEventInputFromStory,
+  journeyStops,
+  spanSearchVariables,
+  tripSearchVariables,
+  tripsFromMemory,
+  withoutMovement,
   writeMemoryEvent,
+  type JourneyStop,
   type MediaItem,
+  type MemorySpan,
+  type MemoryTrip,
   type Story,
 } from '@companion-atlas/story';
 
@@ -85,7 +93,43 @@ async function graphql<T>(cfg: CiMemoryClientConfig, query: string, variables: R
 }
 
 interface SearchAnswer {
-  search?: { pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } };
+  search?: { totalCount?: number; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null }; edges?: unknown[] };
+}
+
+/** Every event of a located search, the newest first, over `MAX_PAGES` pages at most. */
+async function located(cfg: CiMemoryClientConfig, variables: Record<string, unknown>): Promise<{ edges: unknown[]; partial: boolean }> {
+  const edges: unknown[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const data = await graphql<SearchAnswer>(cfg, LOCATED_MEDIA_QUERY, { ...variables, first: 100, after });
+    edges.push(...(data.search?.edges ?? []));
+    const { hasNextPage, endCursor } = data.search?.pageInfo ?? {};
+    if (!hasNextPage || !endCursor) return { edges, partial: false };
+    after = endCursor;
+  }
+  return { edges, partial: true };
+}
+
+/** The trips that Google Timeline recognized, the newest first: Memory's `journey` events with a place. */
+export async function queryTrips(cfg: CiMemoryClientConfig): Promise<MemoryTrip[]> {
+  return tripsFromMemory({ search: { edges: (await located(cfg, tripSearchVariables())).edges } });
+}
+
+/** The stops of a journey over a span with the photos and videos in them. */
+export interface JourneyAnswer {
+  stops: JourneyStop[];
+  /** By id, as the stops name them. */
+  media: Map<string, MediaItem>;
+  /** Memory has more in the span than one search reads: the earliest are missing. */
+  partial: boolean;
+}
+
+/** Everything with a place in a span, as the stops of a journey (`journeyStops`). */
+export async function queryJourney(cfg: CiMemoryClientConfig, span: MemorySpan): Promise<JourneyAnswer> {
+  const { edges, partial } = await located(cfg, spanSearchVariables(span));
+  const result = withoutMovement({ search: { edges: edges.reverse() } });
+  const media = mediaItemsFromMemory(result, { origin: cfg.origin ?? originOf(cfg.endpoint) });
+  return { stops: journeyStops(result), media: new Map(media.map((item) => [item.id, item])), partial };
 }
 
 /** Query located photo/video memories → canonical `MediaItem[]`, the newest first. */

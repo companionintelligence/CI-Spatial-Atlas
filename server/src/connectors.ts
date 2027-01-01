@@ -17,8 +17,10 @@
  * `HERMES_URL`, and the OIDC settings come from env (.env.default).
  */
 
-import type { Story } from '@companion-atlas/story';
-import { queryLocatedMedia, saveStoryMemory, type CiMemoryClientConfig } from './ci-memory-client.js';
+import type { MemoryTrip, Story } from '@companion-atlas/story';
+import {
+  queryJourney, queryLocatedMedia, queryTrips, saveStoryMemory, type CiMemoryClientConfig, type JourneyAnswer,
+} from './ci-memory-client.js';
 import type { MediaItem } from './schema.js';
 
 /** A photo or video in Memory. It is a source for `ingest()` as it is. */
@@ -101,6 +103,18 @@ export class CiMemoryConnector {
     return media.map(({ id, uri, thumbnailUri, kind, caption, capturedAt, timeEstimated, location, sourceMemoryId }) => ({
       id, uri, thumbnailUri, kind, caption, capturedAt, timeEstimated, location, sourceMemoryId,
     }));
+  }
+
+  /** The trips that Google Timeline recognized, the newest first. None without a Memory. */
+  async trips(token?: string): Promise<MemoryTrip[]> {
+    if (!this.configured) return [];
+    return queryTrips(this.cfg(token));
+  }
+
+  /** The stops of a journey over a time range, as `query` reads one. Null without a Memory. */
+  async journey(timeRange: { start: string; stop: string }, token?: string): Promise<JourneyAnswer | null> {
+    if (!this.configured) return null;
+    return queryJourney(this.cfg(token), { start: timeRange.start, end: lastMoment(timeRange.stop) });
   }
 
   /** Resolve a `ci-memory://<id>` reference into a fetchable media URL. */

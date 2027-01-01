@@ -12,6 +12,11 @@ export interface FakeEvent {
   media?: 'image/jpeg' | 'video/mp4' | 'none';
   /** 'ingest' when `startTime` only says when it was imported. */
   timeSource?: string;
+  /** Such as 'visit', 'travel' or 'journey' from Google Timeline. 'event' when not given. */
+  eventType?: string;
+  endTime?: string;
+  /** The place that Memory linked it to. */
+  place?: { id: string; name: string };
 }
 
 interface Sent {
@@ -23,21 +28,23 @@ export function fakeMemory(events: FakeEvent[] = []) {
   const searches: Sent[] = [];
   const saved: Sent[] = [];
 
-  function search({ query = '', first, after, startTime, endTime }: Record<string, any>) {
+  function search({ query = '', first, after, startTime, endTime, eventTypes }: Record<string, any>) {
     const found = events
-      .filter(({ title, startTime: at }) =>
+      .filter(({ title, startTime: at, eventType = 'event' }) =>
         title.toLowerCase().includes(query.toLowerCase()) &&
-        !(startTime && new Date(at) < new Date(startTime)) && !(endTime && new Date(at) > new Date(endTime)))
+        !(startTime && new Date(at) < new Date(startTime)) && !(endTime && new Date(at) > new Date(endTime)) &&
+        !(eventTypes?.length && !eventTypes.includes(eventType)))
       .sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime));
     const from = Number(after ?? 0);
     const to = from + Math.min(first, 100);
     return {
       totalCount: found.length,
       pageInfo: { hasNextPage: to < found.length, endCursor: String(to) },
-      edges: found.slice(from, to).map(({ id, title, startTime: at, at: coordinates, media = 'image/jpeg', timeSource }) => {
+      edges: found.slice(from, to).map(({ id, title, startTime: at, at: coordinates, media = 'image/jpeg', timeSource, eventType, endTime: end, place }) => {
         const signed = (part: string) => `/companion/00000000-0000-4000-${part}-${id.padStart(12, '0')}?X-Amz-Expires=300&X-Amz-Signature=s1`;
         const file = media === 'none' ? {} : { mediaContentType: media, mediaUrl: signed('8000'), previewUrl: signed('9000') };
-        return { node: { __typename: 'EventType', id, title, startTime: at, timeSource, locationCoordinates: { type: 'Point', coordinates }, ...file } };
+        const more = { ...(eventType ? { eventType } : {}), ...(end ? { endTime: end } : {}), ...(place ? { location: place } : {}) };
+        return { node: { __typename: 'EventType', id, title, startTime: at, timeSource, locationCoordinates: { type: 'Point', coordinates }, ...file, ...more } };
       }),
     };
   }

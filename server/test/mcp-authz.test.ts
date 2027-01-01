@@ -75,6 +75,7 @@ const WRITE_TOOLS = [
   ['atlas_set_timeline', 'atlas_set_timeline', { start: '2024-01-01T00:00:00Z', stop: '2024-01-02T00:00:00Z' }],
   ['atlas_add_layer', 'atlas_add_layer', { kind: 'geojson', uri: 'https://example.test/a.geojson' }],
   ['atlas_publish_story', 'atlas_publish_story', { visibility: 'public' }],
+  ['atlas_add_journey', 'atlas_add_journey', { timeRange: { start: '2026-06-01', stop: '2026-06-09' } }],
 ] as const;
 
 describe('unauthenticated MCP callers cannot write', () => {
@@ -102,6 +103,12 @@ describe('unauthenticated MCP callers cannot write', () => {
   it('atlas_query_memory is refused — it reads the caller\'s own memory', async () => {
     const out = await call(ANONYMOUS, 'atlas_query_memory', { limit: 5 });
     expect(out.isError).toBe(true);
+  });
+
+  it('atlas_list_trips is refused: it reads the caller\'s own memory', async () => {
+    const out = await call(ANONYMOUS, 'atlas_list_trips');
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/Unauthenticated/);
   });
 
   it('atlas_get_job is refused', async () => {
