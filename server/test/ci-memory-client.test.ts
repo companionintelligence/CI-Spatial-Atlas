@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { queryLocatedMedia, queryRecordedLegs, saveStoryMemory, type CiMemoryClientConfig } from '../src/ci-memory-client.js';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { forgetTimelineFilter, queryLocatedMedia, queryRecordedLegs, saveStoryMemory, type CiMemoryClientConfig } from '../src/ci-memory-client.js';
 import { CiMemoryConnector } from '../src/connectors.js';
 import { loadStory } from '@companion-atlas/story';
 
@@ -78,6 +78,69 @@ describe('queryLocatedMedia', () => {
   it('throws on a non-2xx response', async () => {
     const cfg: CiMemoryClientConfig = { endpoint, fetchImpl: mockFetch({}, false, 401) };
     await expect(queryLocatedMedia(cfg)).rejects.toThrow(/HTTP 401/);
+  });
+
+  it('says why Memory refused a query it could not read', async () => {
+    const refused = { errors: [{ message: 'Unknown argument "bbox" on field "search".' }] };
+    await expect(queryLocatedMedia({ endpoint, fetchImpl: mockFetch(refused, false, 400) }))
+      .rejects.toThrow('Companion Memory: Unknown argument "bbox" on field "search".');
+  });
+});
+
+describe('queryLocatedMedia and Google Timeline', () => {
+  /** What a Memory from before `excludeEventTypes` answers a query that names it (graphql-js 16). */
+  const OLDER = 'Field "excludeEventTypes" is not defined by type "SearchInput". Did you mean "excludeTypes", "eventTypes", or "includeTypes"?';
+  const photo = { node: {
+    __typename: 'EventType', id: 'evt_1', title: 'Pin', startTime: '2026-05-09T09:14:00Z',
+    locationCoordinates: { type: 'Point', coordinates: [-9.1366, 38.7077] },
+    previewUrl: '/companion/t.jpg?sig=1', mediaUrl: '/companion/f.jpg?sig=1', mediaContentType: 'image/jpeg',
+  } };
+  /** A Memory with the filter or without it, with what it was sent. */
+  function memory(hasFilter: boolean) {
+    const sent: { query: string; variables: Record<string, unknown> }[] = [];
+    const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as (typeof sent)[number];
+      sent.push(body);
+      const refuse = !hasFilter && body.query.includes('excludeEventTypes');
+      return { ok: !refuse, status: refuse ? 400 : 200,
+        json: async () => (refuse ? { errors: [{ message: OLDER }] } : { data: { search: { edges: [photo] } } }) };
+    }) as unknown as typeof fetch;
+    return { sent, fetchImpl };
+  }
+
+  beforeEach(() => { forgetTimelineFilter(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('leaves out the visits, travel and journeys, which would fill the pages before a photo', async () => {
+    const { sent, fetchImpl } = memory(true);
+    expect(await queryLocatedMedia({ endpoint, fetchImpl })).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.variables.excludeEventTypes).toEqual(['visit', 'travel', 'journey']);
+    expect(sent[0]!.query).toMatch(/\n\s+excludeEventTypes: \$excludeEventTypes\n/);
+  });
+
+  it('asks only a Memory from before the filter as before', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { sent, fetchImpl } = memory(false);
+    expect(await queryLocatedMedia({ endpoint, fetchImpl })).toHaveLength(1);
+    expect(sent.map(({ query }) => query.includes('excludeEventTypes'))).toEqual([true, false]);
+    expect(sent[1]!.variables).not.toHaveProperty('excludeEventTypes');
+
+    // Learnt once: the next search is one request.
+    sent.length = 0;
+    await queryLocatedMedia({ endpoint, fetchImpl });
+    expect(sent.map(({ query }) => query.includes('excludeEventTypes'))).toEqual([false]);
+
+    // Another Memory is asked for itself.
+    const other = memory(true);
+    await queryLocatedMedia({ endpoint: 'http://other:3030/graphql', fetchImpl: other.fetchImpl });
+    expect(other.sent[0]!.variables.excludeEventTypes).toEqual(['visit', 'travel', 'journey']);
+
+    // A Memory can be updated while this server runs, so it is asked again after an hour.
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    sent.length = 0;
+    await queryLocatedMedia({ endpoint, fetchImpl });
+    expect(sent.map(({ query }) => query.includes('excludeEventTypes'))).toEqual([true, false]);
   });
 });
 
