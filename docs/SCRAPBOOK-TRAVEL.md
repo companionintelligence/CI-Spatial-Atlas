@@ -10,7 +10,11 @@ With a Companion Memory connected, the scrapbook has **Start from a trip or date
 
 So that a day does not turn into 80 stops, memories at one place make one stop. A memory joins the stop before it when it began during that stop's visit (a photo taken in the museum), or when it began no more than 15 minutes after the stop, at the same place (a stay that Timeline split in two, a burst of photos). The same place is the same place in Memory, or within 100 m of the stop's first memory for memories without one. Two visits with different names are different places however close they are. A visit shows the first photo taken during it.
 
-These stops are edited, curated, played and saved like any others. The scrapbook remembers the trip or the days they came from and reads those memories from Memory again at the next start, because the globe loads only the newest ones.
+These stops are edited, curated, played and saved like any others. The scrapbook remembers the trip or the days they came from with the memories in each stop. It reads them from Memory again at the next start, because the globe loads only the newest ones. While it reads, what the scrapbook has already stays in the list and can be saved. A read that fails, or that Memory leaves unanswered for a minute, says so with **Try again**. A stop that has one of its memories in the scrapbook already is not added again, also when another trip or range makes a different memory stand for it. Once the last stop of a trip is taken out, the scrapbook forgets that trip.
+
+A trip that the import named only "Trip" is listed by its days and its place. A visit named only "Visit" is called after its place. Photos keep the camera clock that you chose for them.
+
+A link that opens Atlas with a selection of Memory (its dates, area and number of memories) is never gone past. Trips and days are read only within it. The scrapbook says when part of a trip or of the days is outside it.
 
 ## What an estimate means
 
