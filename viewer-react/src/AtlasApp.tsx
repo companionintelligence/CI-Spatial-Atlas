@@ -14,7 +14,7 @@ import { buildScrapbookStory, curateJourney, instantMs, scrapbookId, storyEntiti
 import { useStory } from './story/useStory.js';
 import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
-import { useTimelineVisits, visitsNote } from './story/useTimelineVisits.js';
+import { useTimelineVisitCount, useTimelineVisits, visitsNote } from './story/useTimelineVisits.js';
 import { drawnByTools, filePlaces, isFilePlace, isHidden, withoutDrawn } from './story/filePlaces.js';
 import { isPin } from './renderers/filePins.js';
 import { northUp, tiltView } from './renderers/turnView.js';
@@ -415,6 +415,8 @@ export function AtlasApp() {
   const [showVisits, setShowVisits] = useState(false);
   // An import from the Import drawer keeps the layer to its own dates and area.
   const timelineVisits = useTimelineVisits(memory, viewer, showVisits && !displaySample, memImport ? memImport.asked ?? {} : undefined);
+  // The globe's own load leaves Timeline visits out. Come back empty, it may be that they are all there is.
+  const visitsOnly = useTimelineVisitCount(memory, source === 'memory' && !loading && !memImport && model?.memories.length === 0);
   const [focusedPlace, setFocusedPlace] = useState<Place | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<GeoPlace | null>(null);
   // The camera can show the whole journey or a freely explored area while the
@@ -775,6 +777,18 @@ export function AtlasApp() {
   /** What to fit into the free part of the screen, or the whole map without points. The camera waits until
    *  the title or the card that belongs to it is on the screen, because the places go beside it. */
   const [framing, setFraming] = useState<{ points?: Cesium.Cartesian3[] } | null>(null);
+
+  // "Show Timeline visits" on a globe with nothing else: the camera goes to them once they are in.
+  // From far away a town's visits are one ring.
+  const frameVisits = useRef(false);
+  const showOnlyVisits = useCallback(() => { frameVisits.current = true; setShowVisits(true); }, []);
+  useEffect(() => {
+    if (!frameVisits.current || timelineVisits.loading) return;
+    if (timelineVisits.error || timelineVisits.unsupported) { frameVisits.current = false; return; }
+    if (!timelineVisits.visits.length) return;
+    frameVisits.current = false;
+    setFraming({ points: timelineVisits.visits.map((v) => Cesium.Cartesian3.fromDegrees(v.position.lon, v.position.lat)) });
+  }, [timelineVisits]);
 
   const flyToGeoPlace = useCallback((gp: GeoPlace) => {
     if (!viewer || viewer.isDestroyed()) return;
@@ -2434,7 +2448,8 @@ export function AtlasApp() {
           <section ref={setRouteIntro} className={`route-intro${displaySample ? " sample" : ""}`} aria-label="Current journey">
             <span>{displaySample ? 'Sample journey' : onMyMap ? 'On this device' : sharedStory ? 'Shared story' : 'My history'}</span>
             {source === 'memory' && !memImport && model.memories.length === 0 && <>
-              <NoLocatedMemories change={() => setMemoryOpen(true)}/>
+              <NoLocatedMemories change={() => setMemoryOpen(true)}
+                visits={visitsOnly === null ? null : { count: visitsOnly, shown: showVisits, show: showOnlyVisits }}/>
               {chrome.interop && <button className="start-journey" onClick={() => toggleDrawer('interop')}>Import memories</button>}
             </>}
             <h1>{story.title}</h1>

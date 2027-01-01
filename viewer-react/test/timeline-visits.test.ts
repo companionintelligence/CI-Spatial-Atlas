@@ -9,7 +9,9 @@ import { resetMemoryCapabilities } from '../src/memory/import.js';
 import {
   fetchTimelineVisits, NO_VISITS, TIMELINE_VISITS_CAP, viewBbox, visitsFromEdges,
 } from '../src/memory/timelineVisits.js';
-import { overlap, SETTLE_MS, useTimelineVisits, visitsNote, type TimelineVisitsState } from '../src/story/useTimelineVisits.js';
+import {
+  overlap, SETTLE_MS, useTimelineVisitCount, useTimelineVisits, visitsNote, type TimelineVisitsState,
+} from '../src/story/useTimelineVisits.js';
 import { use } from './mount.js';
 import { markerEvent, photoEvent, startFakeMemory, visitEvent, type FakeMemoryServer } from './memory-server.js';
 
@@ -213,5 +215,39 @@ describe('the layer as the globe uses it', () => {
     hooks.push(hook);
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     expect(hook.current()).toMatchObject({ visits: [], loading: false, error: null });
+  });
+});
+
+describe('a Memory whose only memories with a place are visits', () => {
+  it('counts them once the globe\'s own load came back empty', async () => {
+    mem = await startFakeMemory({ events: [visitEvent(1), visitEvent(2), visitEvent(3)] });
+    const story = await fetchMemoryStory({ url: mem.url });
+    expect(story.media ?? []).toEqual([]);
+    expect(story.items ?? []).toEqual([]);
+    mem.searches.length = 0;
+
+    const hook = use(() => useTimelineVisitCount({ url: mem.url }, true));
+    hooks.push(hook);
+
+    await vi.waitFor(() => expect(hook.current()).toBe(3));
+    // One visit is enough for the count.
+    expect(mem.searches).toEqual([expect.objectContaining({ eventTypes: ['visit'], first: 1 })]);
+  });
+
+  it('asks nothing of a Memory that has its visits among the memories, or before the load is in', async () => {
+    mem = await startFakeMemory({ supportsExcludeEventTypes: false, events: [visitEvent(1)] });
+    const waiting = use(() => useTimelineVisitCount({ url: mem.url }, true));
+    hooks.push(waiting);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(waiting.current()).toBeNull();
+    expect(mem.searches).toEqual([]);
+
+    await fetchMemoryStory({ url: mem.url });
+    mem.searches.length = 0;
+    const older = use(() => useTimelineVisitCount({ url: mem.url }, true));
+    hooks.push(older);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(older.current()).toBeNull();
+    expect(mem.searches).toEqual([]);
   });
 });

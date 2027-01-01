@@ -80,6 +80,23 @@ describe('a requested slice of personal history', () => {
     expect(choices(<NoLocatedMemories change={() => {}}/>)).toContain('June 18, 2019 · Choose a day');
   });
 
+  it('points to the Timeline visits when they are all a Memory has with a location', () => {
+    const show = vi.fn();
+    const hidden = <NoLocatedMemories change={() => {}} visits={{ count: 2500, shown: false, show }}/>;
+    expect(renderToStaticMarkup(hidden)).toContain(`Your only memories with a location are ${(2500).toLocaleString()} Timeline visits.`);
+    expect(choices(hidden)).toEqual(['Show Timeline visits']);
+    const shown = renderToStaticMarkup(<NoLocatedMemories change={() => {}} visits={{ count: 1, shown: true, show }}/>);
+    expect(shown).toContain('Your only memory with a location is a Timeline visit. They are the blue rings on the globe.');
+    expect(shown).not.toContain('<button');
+    // No visits, or a Memory that cannot tell: as before.
+    expect(renderToStaticMarkup(<NoLocatedMemories change={() => {}} visits={{ count: 0, shown: false, show }}/>)).toContain('No memories with a location yet.');
+    expect(renderToStaticMarkup(<NoLocatedMemories change={() => {}} visits={null}/>)).toContain('No memories with a location yet.');
+    openAt(dated);
+    const day = <NoLocatedMemories change={() => {}} visits={{ count: 3, shown: false, show }}/>;
+    expect(renderToStaticMarkup(day)).toContain('Your only memories with a location for this selection are 3 Timeline visits.');
+    expect(choices(day)).toEqual(['Show Timeline visits', 'June 18, 2019 · Choose a day']);
+  });
+
   it('keeps the date visible when an approval expires and offers a way to renew, leave or try another date', () => {
     openAt(dated + '&memoryZone=America/Los_Angeles');
     const expired = <StoryLoadError error="Companion history approval expired. Connect again." historyScope/>;

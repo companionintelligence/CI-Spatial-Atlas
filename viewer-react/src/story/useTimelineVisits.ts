@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type * as Cesium from 'cesium';
-import type { MemorySource } from '../memory/client.js';
+import { leavesOutTimeline, type MemorySource } from '../memory/client.js';
 import { memoryScopeFromSearch, type MemoryScope } from '../memory/scope.js';
 import { fetchTimelineVisits, NO_VISITS, viewBbox, type TimelineVisits, type VisitsWindow } from '../memory/timelineVisits.js';
 
@@ -109,6 +109,28 @@ export function useTimelineVisits(
     memory?.bbox?.join(','), !scope, scope?.startTime, scope?.endTime, scope?.bbox?.join(',')]);
 
   return state;
+}
+
+/**
+ * How many Timeline visits a Memory keeps apart in the chosen dates and area, while `asking`. Null
+ * until known, and for a Memory that cannot keep them apart: its visits are among the memories. One
+ * visit is asked for, for its count.
+ */
+export function useTimelineVisitCount(memory: MemorySource | null, asking: boolean): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    setCount(null);
+    if (!asking || !memory || leavesOutTimeline(memory) !== true) return;
+    const ctl = new AbortController();
+    const { startTime, endTime, bbox } = chosenScope(memory);
+    fetchTimelineVisits(memory, { startTime, endTime, bbox }, { cap: 1, signal: ctl.signal })
+      .then((found) => { if (!ctl.signal.aborted && !found.unsupported) setCount(found.total); })
+      .catch(() => { /* the intro then says what it says without visits */ });
+    return () => ctl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asking, memory?.url, memory?.token, memory?.apiKey, memory?.historyScope, memory?.startTime, memory?.endTime,
+    memory?.bbox?.join(',')]);
+  return count;
 }
 
 /** What the Display tab says under "Timeline visits". */

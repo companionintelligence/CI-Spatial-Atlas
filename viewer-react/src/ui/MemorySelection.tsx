@@ -105,11 +105,26 @@ export function MemorySelection({ connected = false }: { connected?: boolean }) 
   );
 }
 
-export function NoLocatedMemories({ change }: { change: () => void }) {
+/** A Memory whose only memories with a place are Google Timeline visits, which the globe keeps apart. */
+export interface OnlyTimelineVisits {
+  count: number;
+  shown: boolean;
+  show: () => void;
+}
+
+export function NoLocatedMemories({ change, visits }: { change: () => void; visits?: OnlyTimelineVisits | null }) {
   const selection = describe(window.location.search);
-  if (!selection) return <p>No memories with a location yet.</p>;
+  const here = selection ? ' for this selection' : '';
+  const only = visits && visits.count > 0 && <>
+    <p>{visits.count === 1
+      ? `Your only memory with a location${here} is a Timeline visit.`
+      : `Your only memories with a location${here} are ${visits.count.toLocaleString()} Timeline visits.`}
+    {visits.shown && ' They are the blue rings on the globe.'}</p>
+    {!visits.shown && <button className="start-journey" onClick={visits.show}>Show Timeline visits</button>}
+  </>;
+  if (!selection) return only || <p>No memories with a location yet.</p>;
   return <>
-    <p>No memories with a location for this selection.</p>
+    {only || <p>No memories with a location for this selection.</p>}
     <button className="browse-moments" onClick={change}>{selection.title} · Choose a day</button>
   </>;
 }
