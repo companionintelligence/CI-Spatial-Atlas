@@ -115,6 +115,14 @@ describe('the area on screen', () => {
     expect(viewBbox(rectOf([170, -10, -170, 10]))).toBeUndefined();
   });
 
+  it('holds all of a street seen from close by, to the thousandth of a degree', () => {
+    // 40 m by 30 m. Rounded to the nearest thousandth south and north were one line, which asked for everywhere.
+    expect(viewBbox(rectOf([-9.1391, 38.7101, -9.1387, 38.7104]))).toEqual([-9.14, 38.71, -9.138, 38.711]);
+    // Edges on a thousandth stay where they are, and the box never leaves the globe.
+    expect(viewBbox(rectOf([-9.2, 38.68, -9.08, 38.76]))).toEqual([-9.2, 38.68, -9.08, 38.76]);
+    expect(viewBbox(rectOf([-180, -89.9999, -170, 90]))).toEqual([-180, -90, -170, 90]);
+  });
+
   it('stays inside an area chosen for the Memory', () => {
     expect(overlap(LISBON, undefined)).toEqual(LISBON);
     expect(overlap(undefined, LISBON)).toEqual(LISBON);
