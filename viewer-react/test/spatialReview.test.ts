@@ -23,6 +23,47 @@ function sample(): Comparison {
 }
 
 describe('review from Memory', () => {
+  it('only reads a private Place from this session with explicit selection, and clears authority on account change', async () => {
+    const place = '12345678-1234-4123-8123-123456789012';
+    const calls: string[] = [];
+    let current = true;
+    let revoked = false;
+    let change = false;
+    let unexpected = false;
+    const object = { label:'Lamp', aliases:['Desk light'], lastSeenRoom:{room:'Study', capturedAt:'2026-12-21T12:00:00Z'} };
+    vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+      calls.push(url);
+      if (url.endsWith('/session')) return Response.json({version:1,accountId:'reader',canRead:true});
+      expect(options).toMatchObject({credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'});
+      expect(options.headers).toMatchObject({'X-Spatial-Account':'reader', Authorization:'Bearer signed'});
+      if (revoked) return new Response(null,{status:404});
+      if (change) current = false;
+      return Response.json({name:'Place',revision:1,simulated:true,
+        objects:[unexpected ? {...object,geometry:{coordinates:[11,12]}} : object]});
+    });
+    try {
+      const client=await openReview({ api:'https://hub.example/api/graphql', bearer:'signed',current:()=>current },new AbortController().signal);
+      for (const invalid of ['https://other.example/api', place + '/../other', 'space_key', '']) {
+        await expect(client.viewer(invalid)).rejects.toThrow();
+      }
+      expect(calls).toHaveLength(1);
+      expect(await client.viewer(place)).toEqual({name:'Place',revision:1,simulated:true,objects:[object]});
+      expect(calls[1]).toBe('https://hub.example/api/spaces/' + place + '/viewer');
+      revoked=true;
+      await expect(client.viewer(place)).rejects.toThrow();
+      revoked=false;
+      unexpected=true;
+      await expect(client.viewer(place)).rejects.toThrow();
+      unexpected=false;
+      change=true;
+      await expect(client.viewer(place)).rejects.toThrow();
+      const count=calls.length;
+      await expect(client.viewer(place)).rejects.toThrow();
+      expect(calls).toHaveLength(count);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('waits for a stable foreground before requesting visits, without extending the original deadline', async () => {
     vi.useFakeTimers();
     try {
