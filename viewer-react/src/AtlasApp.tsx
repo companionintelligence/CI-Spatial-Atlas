@@ -1642,7 +1642,8 @@ export function AtlasApp() {
   // where the person chose none. `legKey` leaves the mode out, so a choice asks nothing again.
   // Between two scenes of a saved journey the way is the one that journey kept.
   const chosenLegs = useMemo(() => travelLegs(chosenSources), [chosenSources]);
-  const askedRoutes = useRecordedRoutes(memory, chosenLegs);
+  const routeSource = useMemo(() => memory && selection ? { ...memory, ...selection } : null, [memory, selection]);
+  const askedRoutes = useRecordedRoutes(routeSource, chosenLegs);
   const recordedRoutes = useMemo(() => {
     const kept = savedRoutes(chosenLegs, baseStory);
     return kept.size ? new Map([...kept, ...askedRoutes]) : askedRoutes;

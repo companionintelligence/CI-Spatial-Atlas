@@ -14,7 +14,7 @@ These stops are edited, curated, played and saved like any others. The scrapbook
 
 A trip that the import named only "Trip" is listed by its days and its place. A visit named only "Visit" is called after its place. Photos keep the camera clock that you chose for them.
 
-A link that opens Atlas with a selection of Memory (its dates, area and number of memories) is never gone past. Trips and days are read only within it. The scrapbook says when part of a trip or of the days is outside it.
+A link that opens Atlas with a selection of Memory (its dates, area and number of memories) is never gone past. Trips and days are read only within it. The extra GPS fixes used to reconstruct a route also stay inside its date and area limits. If a recorded route cannot be used within those limits, Atlas shows an estimate. The scrapbook says when part of a trip or of the days is outside it.
 
 ## What an estimate means
 

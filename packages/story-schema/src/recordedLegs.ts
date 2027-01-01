@@ -169,6 +169,41 @@ export function recordedLeg(points: readonly RecordedPoint[], leg: LegWindow): R
   return mode ? { path, mode } : { path };
 }
 
+interface TrackSelection {
+  startTime?: string;
+  endTime?: string;
+  bbox?: [number, number, number, number];
+}
+
+function inArea(point: LegWindow['from'], [west, south, east, north]: NonNullable<TrackSelection['bbox']>): boolean {
+  return point.lon >= west && point.lon <= east && point.lat >= south && point.lat <= north;
+}
+
+/** Clamp the extra fixes around a stop to the selection that opened the scrapbook. */
+function selectedInput(leg: LegWindow, selection: TrackSelection) {
+  const input = positionTrackInput(leg);
+  if (selection.startTime) {
+    const start = Date.parse(selection.startTime);
+    if (!(leg.startMs >= start)) return;
+    if (Date.parse(input.startTime) < start) input.startTime = selection.startTime;
+  }
+  if (selection.endTime) {
+    const end = Date.parse(selection.endTime);
+    if (!(leg.endMs <= end)) return;
+    // PositionTrackInput has an exclusive end. A selection includes its final millisecond.
+    if (Date.parse(input.endTime) > end) input.endTime = new Date(end + 1).toISOString();
+  }
+  if (selection.bbox) {
+    if (!inArea(leg.from, selection.bbox) || !inArea(leg.to, selection.bbox)) return;
+    const [w, s, e, n] = selection.bbox;
+    const [west, south, east, north] = input.bbox;
+    input.bbox = [Math.max(w, west), Math.max(s, south), Math.min(e, east), Math.min(n, north)];
+    // Crossing the date line can put one endpoint outside a non-wrapping box.
+    if (!inArea(leg.from, input.bbox) || !inArea(leg.to, input.bbox)) return;
+  }
+  return input;
+}
+
 /**
  * Ask Memory for the recorded way of each leg, `POSITION_TRACK_BATCH` legs a request, one request
  * after another. For each leg: its `RecordedLeg`, null when Memory has nothing usable for it, or
@@ -180,22 +215,32 @@ export function recordedLeg(points: readonly RecordedPoint[], leg: LegWindow): R
 export async function readRecordedLegs(
   send: (query: string, variables: Record<string, unknown>) => Promise<unknown>,
   legs: readonly LegWindow[],
+  selection: TrackSelection = {},
 ): Promise<{ legs: (RecordedLeg | null | undefined)[]; error?: unknown }> {
   const found: (RecordedLeg | null | undefined)[] = legs.map(() => undefined);
+  const earliest = selection.startTime ? Date.parse(selection.startTime) : -Infinity;
+  const latest = selection.endTime ? Date.parse(selection.endTime) : Infinity;
   for (let first = 0; first < legs.length; first += POSITION_TRACK_BATCH) {
-    const batch = legs.slice(first, first + POSITION_TRACK_BATCH);
+    const batch = legs.slice(first, first + POSITION_TRACK_BATCH).flatMap((leg, i) => {
+      const input = selectedInput(leg, selection);
+      return input ? [{ leg, input, index: first + i }] : [];
+    });
+    if (!batch.length) continue;
     let answer: unknown;
     try {
       answer = await send(
         POSITION_TRACK_QUERIES[batch.length - 1]!,
-        Object.fromEntries(batch.map((leg, i) => [`leg${i}`, positionTrackInput(leg)])),
+        Object.fromEntries(batch.map(({ input }, i) => [`leg${i}`, input])),
       );
     } catch (error) {
       return { legs: found, error };
     }
-    batch.forEach((leg, i) => {
-      const points = recordedPointsFromMemory(answer, `leg${i}`);
-      found[first + i] = (points && recordedLeg(points, leg)) ?? null;
+    batch.forEach(({ leg, index }, i) => {
+      const points = recordedPointsFromMemory(answer, `leg${i}`)?.filter(p => p.ms >= earliest && p.ms <= latest);
+      const bbox = selection.bbox;
+      // Do not join across a missing stretch or expose an out-of-area fix from an older server.
+      found[index] = points && (!bbox || points.every(point => inArea(point, bbox)))
+        ? recordedLeg(points, leg) ?? null : null;
     });
   }
   return { legs: found };

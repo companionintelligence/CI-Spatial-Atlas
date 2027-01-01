@@ -159,6 +159,28 @@ describe('Companion Memory client', () => {
     expect(String(older.error)).toMatch(/Unknown argument/);
   });
 
+  it('keeps the padding and the returned journey inside the link selection', async () => {
+    mode = 'track';
+    const startTime = '2026-06-03T10:00:00.000Z';
+    const endTime = '2026-06-03T10:35:00.000Z';
+    const leg = {
+      from: { lat: 38.7061, lon: -9.1451 }, to: { lat: 38.7007, lon: -9.4186 },
+      startMs: Date.parse(startTime), endMs: Date.parse(endTime),
+    };
+    const bbox: [number, number, number, number] = [-9.44, 38.68, -9.14, 38.71];
+    const scope = { ...src, historyScope: true, startTime, endTime, bbox };
+    const { legs } = await fetchRecordedLegs(scope, [{ ...leg, startMs: leg.startMs - 1 }, leg]);
+    expect(legs[0]).toBeUndefined();
+    expect(legs[1]?.mode).toBe('train');
+    expect(lastVariables).toEqual({ leg0: { startTime, endTime: '2026-06-03T10:35:00.001Z', bbox, maxPoints: 200 } });
+    // Both stops are in this smaller area but the fake server returns a fix south of it.
+    const outside = await fetchRecordedLegs({ ...scope, bbox: [-9.44, 38.70, -9.14, 38.71] }, [leg]);
+    expect(outside.legs).toEqual([null]);
+    queries = [];
+    await fetchRecordedLegs({ ...scope, bbox: [-9.2, 38.68, -9.14, 38.71] }, [leg]);
+    expect(queries).toHaveLength(0);
+  });
+
   it('leaves the Google Timeline kinds out, so thousands of visits cannot take the place of photos', async () => {
     mode = 'ok';
     for (const historyScope of [false, true]) {

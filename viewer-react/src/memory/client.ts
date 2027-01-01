@@ -439,7 +439,7 @@ export function fetchRecordedLegs(
   legs: readonly LegWindow[],
   opts: { signal?: AbortSignal } = {},
 ): ReturnType<typeof readRecordedLegs> {
-  return readRecordedLegs((query, variables) => memoryGraphQL(src, query, variables, opts), legs);
+  return readRecordedLegs((query, variables) => memoryGraphQL(src, query, variables, opts), legs, src);
 }
 
 /** How long a save that gets no answer can hold up the next one. */
