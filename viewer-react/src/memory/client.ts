@@ -1,5 +1,6 @@
 import {
-  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, TooLargeForMemory, createEventInputFromStory, writeMemoryEvent,
+  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY_EXCLUDING, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY,
+  TIMELINE_EVENT_TYPES, TooLargeForMemory, createEventInputFromStory, lacksExcludeEventTypes, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
@@ -44,6 +45,10 @@ interface Answer<T> {
 const refused = ({ res, json }: Answer<unknown>): boolean =>
   res.status === 401 || !!json?.errors?.some((error) => error.extensions?.code === 'UNAUTHENTICATED');
 
+/** What a `history` token may send: the located history (also with `excludeEventTypes`, which a
+ *  Memory from before it refuses) and fresh media links. */
+const HISTORY_QUERIES = new Set([LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY]);
+
 /** A GraphQL *validation* failure — the server does not have that field/arg —
  *  as opposed to a runtime error, which retrying with fewer fields won't fix. */
 const UNKNOWN_FIELD = /cannot query field|unknown field|unknown type|unknown argument|has no field|is not defined by type|did you mean/i;
@@ -73,7 +78,7 @@ export async function memoryGraphQL<T>(
   // An addressed history grant is deliberately narrower than the ordinary
   // Memory connection. Keep every other query/mutation off this bearer even
   // when a future UI accidentally calls the generic transport with it.
-  if (src.historyScope && query !== LOCATED_HISTORY_QUERY && query !== REFRESH_MEDIA_QUERY) {
+  if (src.historyScope && !HISTORY_QUERIES.has(query)) {
     throw new Error('This Companion approval permits located history only.');
   }
   const { endpoint } = endpointOf(src.url);
@@ -145,6 +150,52 @@ export async function memoryGraphQL<T>(
   return json.data as T;
 }
 
+/**
+ * Per endpoint: does this Memory take `SearchInput.excludeEventTypes`? Learnt from its first answer
+ * and kept while the page is open, so an older Memory costs one refused request and no more.
+ */
+const timelineFilter = new Map<string, boolean>();
+
+/** Test seam: forget which Memories can leave the Timeline out. */
+export function forgetTimelineFilter(): void {
+  timelineFilter.clear();
+}
+
+/** Whether this Memory can leave kinds of event out: undefined until Atlas has asked it, then true
+ *  or false. */
+export function leavesOutTimeline(src: MemorySource): boolean | undefined {
+  return timelineFilter.get(endpointOf(src.url).endpoint);
+}
+
+/**
+ * Run a located search that leaves the Timeline kinds out (`run(true)`). A Memory from before
+ * `excludeEventTypes` refuses it. Then it runs once more as before (`run(false)`). That Memory gets
+ * the older query from then on. Any other error is thrown as it is.
+ */
+export async function withoutTimeline<T>(src: MemorySource, run: (exclude: boolean) => Promise<T>): Promise<T> {
+  const key = endpointOf(src.url).endpoint;
+  if (timelineFilter.get(key) !== false) {
+    try {
+      const out = await run(true);
+      timelineFilter.set(key, true);
+      return out;
+    } catch (e) {
+      if (!lacksExcludeEventTypes(e)) throw e;
+      timelineFilter.set(key, false);
+    }
+  }
+  return run(false);
+}
+
+/** The located query for this source with the variable that leaves the Timeline out of it. */
+function locatedQuery(src: MemorySource, exclude: boolean): { query: string; leaveOut: Record<string, unknown> } {
+  if (!exclude) return { query: src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY, leaveOut: {} };
+  return {
+    query: src.historyScope ? LOCATED_HISTORY_QUERY_EXCLUDING : LOCATED_MEDIA_QUERY_EXCLUDING,
+    leaveOut: { excludeEventTypes: [...TIMELINE_EVENT_TYPES] },
+  };
+}
+
 /** CI-Server clamps `first` to this; asking for more silently returns 100. */
 export const MAX_PAGE_SIZE = 100;
 /** Stop runaway paging on a very large memory. */
@@ -197,27 +248,33 @@ export async function fetchMemoryStory(
   // newest-first order is the reliable direction for collecting every page.
   const maxItems = Math.max(1, Math.min(src.maxItems ?? HARD_CAP, HARD_CAP));
   const first = Math.max(1, Math.min(src.first ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE, maxItems));
-  const edges: unknown[] = [];
-  let after: string | undefined;
-  let totalCount = 0;
-  let pages = 0;
-
-  do {
-    const data = await memoryGraphQL<SearchEnvelope>(src, src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY, {
-      first, after,
-      ...(src.startTime ? { startTime: src.startTime } : {}),
-      ...(src.endTime ? { endTime: src.endTime } : {}),
-      ...(src.bbox ? { bbox: src.bbox } : {}),
-    });
-    const search = data?.search;
-    if (typeof search?.totalCount === 'number') totalCount = Math.max(totalCount, search.totalCount);
-    const page = Array.isArray(search?.edges) ? search.edges : [];
-    edges.push(...page.slice(0, maxItems - edges.length));
-    const info = search?.pageInfo;
-    after = info?.hasNextPage && info.endCursor ? info.endCursor : undefined;
-    pages += 1;
-    if (page.length === 0) break; // defensive: a server that lies about hasNextPage
-  } while (after && edges.length < maxItems && pages < 50);
+  // A Google Timeline import brings thousands of visits. The newest of them would fill the whole
+  // cap before a single photo. They are left out here and shown by the Timeline layer.
+  const { edges, totalCount, after } = await withoutTimeline(src, async (exclude) => {
+    const { query, leaveOut } = locatedQuery(src, exclude);
+    const edges: unknown[] = [];
+    let after: string | undefined;
+    let totalCount = 0;
+    let pages = 0;
+    do {
+      const data = await memoryGraphQL<SearchEnvelope>(src, query, {
+        first, after,
+        ...(src.startTime ? { startTime: src.startTime } : {}),
+        ...(src.endTime ? { endTime: src.endTime } : {}),
+        ...(src.bbox ? { bbox: src.bbox } : {}),
+        ...leaveOut,
+      });
+      const search = data?.search;
+      if (typeof search?.totalCount === 'number') totalCount = Math.max(totalCount, search.totalCount);
+      const page = Array.isArray(search?.edges) ? search.edges : [];
+      edges.push(...page.slice(0, maxItems - edges.length));
+      const info = search?.pageInfo;
+      after = info?.hasNextPage && info.endCursor ? info.endCursor : undefined;
+      pages += 1;
+      if (page.length === 0) break; // defensive: a server that lies about hasNextPage
+    } while (after && edges.length < maxItems && pages < 50);
+    return { edges, totalCount, after };
+  });
 
   // A total alone proves nothing: Atlas has to have stopped before the last page.
   const partial = totalCount > edges.length && (!!after || edges.length === maxItems);

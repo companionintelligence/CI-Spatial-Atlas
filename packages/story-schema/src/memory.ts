@@ -20,6 +20,13 @@ import { STORY_SCHEMA_ID, type GeoPoint, type Item, type MediaItem, type Story }
 import { pointAt } from './mapFile.js';
 import { instantMs, loadStory, storyEntities, timelineBounds, withPictures } from './normalize.js';
 
+/**
+ * The kinds of event a Google Timeline import writes: a stay at a place, the way between two and a
+ * whole trip. There can be thousands of them, so the globe loads memories without them
+ * (`excludeEventTypes`) and shows the visits only as a layer of their own.
+ */
+export const TIMELINE_EVENT_TYPES: readonly string[] = ['visit', 'travel', 'journey'];
+
 /** Located media memories, paginated newest-first for CI-Server's stable
  *  keyset cursor. `$query` searches for words, and without them the server
  *  takes its "timed" path;
@@ -143,6 +150,37 @@ export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
     }
   }
 `;
+
+/**
+ * A located query that may leave kinds of event out as well (`$excludeEventTypes`, for
+ * `TIMELINE_EVENT_TYPES`). A Memory from before `SearchInput.excludeEventTypes` refuses the whole
+ * query, so only a caller that then sends the plain query uses one (see `lacksExcludeEventTypes`).
+ * The plain queries stay as they were: everything else sends them to any Memory.
+ */
+function withExclusion(query: string): string {
+  const out = query
+    .replace('$eventTypes: [String!])', '$eventTypes: [String!], $excludeEventTypes: [String!])')
+    .replace(/\n([ \t]*)eventTypes: \$eventTypes\n/, '\n$1eventTypes: $eventTypes\n$1excludeEventTypes: $excludeEventTypes\n');
+  if (!out.includes(', $excludeEventTypes: [String!])') || !/\n[ \t]*excludeEventTypes: \$excludeEventTypes\n/.test(out)) {
+    throw new Error('This located query has no eventTypes to put an exclusion beside.');
+  }
+  return out;
+}
+
+/** `LOCATED_MEDIA_QUERY` with `$excludeEventTypes`. For the globe's own load and the API server's
+ *  connector, which send `LOCATED_MEDIA_QUERY` to a Memory that refuses this one. */
+export const LOCATED_MEDIA_QUERY_EXCLUDING = withExclusion(LOCATED_MEDIA_QUERY);
+/** `LOCATED_HISTORY_QUERY` with `$excludeEventTypes`, for a `history` token. The same fallback. */
+export const LOCATED_HISTORY_QUERY_EXCLUDING = withExclusion(LOCATED_HISTORY_QUERY);
+
+/**
+ * Whether Memory refused a query because it has no `SearchInput.excludeEventTypes`. It then says
+ * `Field "excludeEventTypes" is not defined by type "SearchInput"`. That query is worth sending again
+ * without it. Any other is not.
+ */
+export function lacksExcludeEventTypes(error: unknown): boolean {
+  return /\bexcludeEventTypes\b/.test(error instanceof Error ? error.message : String(error));
+}
 
 /** Sign media links again, at most 100 at a time, in the same order. Null for one that is not the
  *  caller's file. A `history` token may ask too. */

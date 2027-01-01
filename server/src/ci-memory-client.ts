@@ -11,6 +11,9 @@
  */
 import {
   LOCATED_MEDIA_QUERY,
+  LOCATED_MEDIA_QUERY_EXCLUDING,
+  TIMELINE_EVENT_TYPES,
+  lacksExcludeEventTypes,
   mediaItemsFromMemory,
   createEventInputFromStory,
   writeMemoryEvent,
@@ -77,7 +80,15 @@ async function graphql<T>(cfg: CiMemoryClientConfig, query: string, variables: R
     },
     body: JSON.stringify({ query, variables }),
   }).catch(noAnswer);
-  if (!res.ok) throw new Error(`Companion Memory answered HTTP ${res.status}.`);
+  if (!res.ok) {
+    // Memory answers a query it cannot read with a 400 that says why, as one from before
+    // `excludeEventTypes` does. That reason is what `queryLocatedMedia` looks for.
+    const refused = res.status === 400
+      ? ((await res.json().catch(() => undefined)) as { errors?: Array<{ message: string }> } | undefined)
+      : undefined;
+    if (refused?.errors?.length) throw new Error(`Companion Memory: ${refused.errors.map((e) => e.message).join('; ')}`);
+    throw new Error(`Companion Memory answered HTTP ${res.status}.`);
+  }
   const json = (await res.json().catch(noAnswer)) as { data?: T; errors?: Array<{ message: string }> };
   if (json.errors?.length) throw new Error(`Companion Memory: ${json.errors.map((e) => e.message).join('; ')}`);
   if (!json.data) throw new Error('Companion Memory gave an empty answer.');
@@ -88,13 +99,46 @@ interface SearchAnswer {
   search?: { pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } };
 }
 
-/** Query located photo/video memories → canonical `MediaItem[]`, the newest first. */
+/** When each Memory without `excludeEventTypes` said so, by endpoint. This server runs for weeks and a
+ *  Memory can be updated meanwhile, so it is asked again after an hour. */
+const withoutTimelineFilter = new Map<string, number>();
+const ASK_AGAIN_MS = 60 * 60_000;
+
+/** Test seam: forget which Memories cannot leave the Timeline out. */
+export function forgetTimelineFilter(): void {
+  withoutTimelineFilter.clear();
+}
+
+/**
+ * Located photo and video memories as canonical `MediaItem[]`, the newest first.
+ *
+ * Google Timeline's visits, travel and journeys are left out. They have no picture. Thousands of
+ * them would fill every page this reads before it came to a photo. A Memory from before
+ * `excludeEventTypes` refuses that and is then asked as before.
+ */
 export async function queryLocatedMedia(cfg: CiMemoryClientConfig, params: LocatedMediaParams = {}): Promise<MediaItem[]> {
+  const said = withoutTimelineFilter.get(cfg.endpoint);
+  if (said === undefined || Date.now() - said >= ASK_AGAIN_MS) {
+    try {
+      const found = await locatedMedia(cfg, params, true);
+      withoutTimelineFilter.delete(cfg.endpoint);
+      return found;
+    } catch (e) {
+      if (!lacksExcludeEventTypes(e)) throw e;
+      withoutTimelineFilter.set(cfg.endpoint, Date.now());
+    }
+  }
+  return locatedMedia(cfg, params, false);
+}
+
+async function locatedMedia(cfg: CiMemoryClientConfig, params: LocatedMediaParams, exclude: boolean): Promise<MediaItem[]> {
   const { text, limit = 100, first = 100, startTime, endTime, bbox } = params;
+  const query = exclude ? LOCATED_MEDIA_QUERY_EXCLUDING : LOCATED_MEDIA_QUERY;
+  const leaveOut = exclude ? { excludeEventTypes: [...TIMELINE_EVENT_TYPES] } : {};
   const found: MediaItem[] = [];
   let after = params.after;
   for (let page = 0; page < MAX_PAGES && found.length < limit; page++) {
-    const data = await graphql<SearchAnswer>(cfg, LOCATED_MEDIA_QUERY, { query: text, first, after, startTime, endTime, bbox });
+    const data = await graphql<SearchAnswer>(cfg, query, { query: text, first, after, startTime, endTime, bbox, ...leaveOut });
     found.push(...mediaItemsFromMemory(data, { origin: cfg.origin ?? originOf(cfg.endpoint) }));
     const { hasNextPage, endCursor } = data.search?.pageInfo ?? {};
     if (!hasNextPage || !endCursor) break;

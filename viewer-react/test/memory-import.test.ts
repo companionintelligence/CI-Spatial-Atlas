@@ -21,6 +21,7 @@ import {
   photoEvent,
   signedPath,
   startFakeMemory,
+  visitEvent,
   type FakeMemoryServer,
 } from './memory-server.js';
 
@@ -147,6 +148,63 @@ describe('import: filters', () => {
 
     expect(mem.searches[0]!.bbox).toBeUndefined();
     expect(r.warnings.join(' ')).toMatch(/invalid bounding box/i);
+  });
+});
+
+describe('import: Google Timeline', () => {
+  it('leaves its visits, travel and journeys out of the memories but not out of the saved stories', async () => {
+    mem = await startFakeMemory({
+      events: [photoEvent(1), markerEvent(2), visitEvent(3), visitEvent(4, { eventType: 'travel' }), visitEvent(5, { eventType: 'journey' })],
+    });
+
+    const r = await importFromMemory({ url: mem.url });
+
+    expect(mem.searches[0]!.excludeEventTypes).toEqual(['visit', 'travel', 'journey']);
+    expect(r.story.media?.map((m) => m.sourceMemoryId)).toEqual(['e1']);
+    expect(r.story.items?.map((item) => item.id)).toEqual(['mem:m2']);
+    // Atlas's own rows are asked for by their kinds, which the Timeline has none of.
+    const saved = mem.searches.find((v) => Array.isArray(v.eventTypes) && v.eventTypes.includes('atlas-story'));
+    expect(saved).toBeDefined();
+    expect(saved).not.toHaveProperty('excludeEventTypes');
+  });
+
+  it('says which dates and area it asked for, so the visits layer keeps to them', async () => {
+    mem = await startFakeMemory({ events: [photoEvent(1)] });
+
+    const start = '2019-06-01T00:00:00.000Z';
+    const end = '2019-06-30T23:59:59.999Z';
+    const bbox: [number, number, number, number] = [-9.2, 38.68, -9.08, 38.76];
+    expect((await importFromMemory({ url: mem.url }, { start, end, bbox })).asked).toEqual({ startTime: start, endTime: end, bbox });
+    // A box the import could not send is not kept either.
+    expect((await importFromMemory({ url: mem.url }, { bbox: [-9, 39, -8, 38] })).asked).toEqual({});
+  });
+
+  it('gives somebody the kinds they ask for by name, visits too', async () => {
+    mem = await startFakeMemory({ events: [visitEvent(1), photoEvent(2)] });
+
+    const r = await importFromMemory({ url: mem.url }, { eventTypes: ['visit'] });
+
+    expect(mem.searches[0]).not.toHaveProperty('excludeEventTypes');
+    expect(r.story.items?.map((item) => item.id)).toEqual(['mem:v1']);
+  });
+
+  it('asks a Memory from before the filter as before and still reads the stories saved in it', async () => {
+    mem = await startFakeMemory({ supportsExcludeEventTypes: false, events: [photoEvent(1), visitEvent(2)] });
+
+    const r = await importFromMemory({ url: mem.url });
+
+    expect(r.connected).toBe(true);
+    // The refusal names the filter, so it is not taken for a Memory without metadata.
+    expect(r.warnings.join(' ')).not.toMatch(/metadata/i);
+    // Its visits are among the memories, as they always were there.
+    expect(r.story.items?.map((item) => item.id)).toEqual(['mem:v2']);
+    // Refused, then the memories, then the saved stories.
+    expect(mem.searches).toHaveLength(3);
+    expect(mem.searches.slice(1).some((v) => 'excludeEventTypes' in v)).toBe(false);
+
+    mem.searches.length = 0;
+    await importFromMemory({ url: mem.url });
+    expect(mem.searches).toHaveLength(2);
   });
 });
 
