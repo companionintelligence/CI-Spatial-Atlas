@@ -46,7 +46,7 @@ const AddScene = ViewerScene.pick({ narrative: true, camera: true }).extend({
 /** The keys of `leftOut` in a publish answer, for what the owner shares after all. */
 export const PutBack = z.array(z.string().max(300)).max(1000);
 
-const Publish = z.object({ visibility: Visibility.nullish(), putBack: PutBack.optional() });
+const Publish = z.object({ visibility: Visibility.nullish(), putBack: PutBack.optional(), homeAndWorkUnchecked: z.boolean().optional() });
 
 export interface CreateStoryBody {
   title: string;
@@ -66,6 +66,11 @@ export interface PublishBody {
   notify?: unknown;
   /** Replaces what was put back before. Without it, that stays. */
   putBack?: string[];
+  /**
+   * The owner publishes even when Memory cannot say where home and work are. Until Companion Memory accepts
+   * the token of an Atlas sign-in, that is the only way for such a caller to publish a story with places.
+   */
+  homeAndWorkUnchecked?: boolean;
 }
 
 const isObject = (body: unknown): body is Record<string, unknown> => typeof body === 'object' && body !== null;

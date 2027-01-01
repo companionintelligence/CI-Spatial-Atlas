@@ -67,7 +67,7 @@ import {
 import { r2Delete, r2Get, r2List, r2Put } from './object-store-r2.js';
 import { exchangeAuthorizationCode } from './oidc-exchange.js';
 import { ingest, reconstruct, type ReconstructBackend } from './pipeline.js';
-import { publishStory } from './publish.js';
+import { publishStory, REFUSED_STATUS, sharedAfterChange } from './publish.js';
 import {
   ignoredIn, isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, MAX_JSON_BYTES, parseText,
 } from './request-bodies.js';
@@ -509,7 +509,8 @@ app.post('/api/stories/:id/media', requireAuth, async (c) => {
     );
     job = j.id;
   }
-  return c.json({ mediaIds: media.map((m) => m.id), reconstructJob: job, ...ignoredIn('media', body) }, 201);
+  const shared = await sharedAfterChange({ store, connectors: connectorsFromEnv(c.env) }, story.id, c.get('auth'));
+  return c.json({ mediaIds: media.map((m) => m.id), reconstructJob: job, ...ignoredIn('media', body), ...shared }, 201);
 });
 
 app.post('/api/stories/:id/scenes', requireAuth, async (c) => {
@@ -529,7 +530,9 @@ app.post('/api/stories/:id/scenes', requireAuth, async (c) => {
     transition: body.transition ?? { kind: 'fly', durationMs: 1800 },
   };
   const added = await store.addScene(story.id, framed(scene, story.media));
-  return added ? c.json({ ...added, ...ignoredIn('scene', body) }, 201) : c.json({ error: 'not_found' }, 404);
+  if (!added) return c.json({ error: 'not_found' }, 404);
+  const shared = await sharedAfterChange({ store, connectors: connectorsFromEnv(c.env) }, story.id, c.get('auth'));
+  return c.json({ ...added, ...ignoredIn('scene', body), ...shared }, 201);
 });
 
 app.post('/api/stories/:id/compose', requireAuth, async (c) => {
@@ -538,7 +541,9 @@ app.post('/api/stories/:id/compose', requireAuth, async (c) => {
   if (!story) return refusal;
 
   const updated = await store.updateStory(story.id, composed);
-  return updated ? c.json(updated) : c.json({ error: 'not_found' }, 404);
+  if (!updated) return c.json({ error: 'not_found' }, 404);
+  const { shared } = await sharedAfterChange({ store, connectors: connectorsFromEnv(c.env) }, story.id, c.get('auth'));
+  return c.json(shared ? { ...((await store.getStory(story.id)) ?? updated), shared } : updated);
 });
 
 app.post('/api/stories/:id/publish', requireAuth, async (c) => {
@@ -557,8 +562,8 @@ app.post('/api/stories/:id/publish', requireAuth, async (c) => {
   };
   const published = await publishStory(deps, story, body, c.get('auth'));
   if (!published) return c.json({ error: 'not_found' }, 404);
-  // Memory is there and did not say where home and work are, so the story stays as it was.
-  return 'refused' in published ? c.json(published.refused, 502) : c.json(published);
+  // The story stays as it was. `refused.error` says why.
+  return 'refused' in published ? c.json(published.refused, REFUSED_STATUS[published.refused.error]) : c.json(published);
 });
 
 // Jobs carry a story's reconstruction state, so they are scoped to that

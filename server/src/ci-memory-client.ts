@@ -14,9 +14,9 @@ import {
   mediaItemsFromMemory,
   createEventInputFromStory,
   writeMemoryEvent,
-  privatePlacesFromMemory,
+  privatePlacesChecked,
   type MediaItem,
-  type PrivatePlace,
+  type PrivatePlacesAnswer,
   type Story,
 } from '@companion-atlas/story';
 
@@ -105,9 +105,12 @@ export async function queryLocatedMedia(cfg: CiMemoryClientConfig, params: Locat
   return found.slice(0, limit);
 }
 
-/** Where the person's home and work are, as far as Memory knows. Throws when Memory does not say. */
-export function queryPrivatePlaces(cfg: CiMemoryClientConfig, story: Story): Promise<PrivatePlace[]> {
-  return privatePlacesFromMemory((query, variables) => graphql(cfg, query, variables), story);
+/**
+ * Where the person's home and work are, as far as Memory knows. Throws when Memory does not say.
+ * `signal` gives each request a signal of its own, since the visits can take twenty pages and more.
+ */
+export function queryPrivatePlaces(cfg: CiMemoryClientConfig, story: Story, signal?: () => AbortSignal): Promise<PrivatePlacesAnswer> {
+  return privatePlacesChecked((query, variables) => graphql(signal ? { ...cfg, signal: signal() } : cfg, query, variables), story, { candidates: true });
 }
 
 /** Save a finished story back as a located memory. The same story again updates it. */

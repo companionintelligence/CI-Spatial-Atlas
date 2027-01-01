@@ -30,9 +30,20 @@ interface Sent {
   variables: Record<string, any>;
 }
 
+/** A home or workplace that Memory guessed from where somebody spends nights and weekdays. */
+export interface FakeCandidate {
+  kind: string;
+  lat: number;
+  lng: number;
+}
+
 /** `knownPlaces: null` is a Memory that does not answer with them. */
-export function fakeMemory(events: FakeEvent[] = [], { knownPlaces = [] as FakeKnownPlace[] | null } = {}) {
+export function fakeMemory(
+  events: FakeEvent[] = [],
+  { knownPlaces = [] as FakeKnownPlace[] | null, candidates = [] as FakeCandidate[] } = {},
+) {
   const searches: Sent[] = [];
+  const asked: string[] = [];
   const visitSearches: Sent[] = [];
   const saved: Sent[] = [];
 
@@ -75,6 +86,8 @@ export function fakeMemory(events: FakeEvent[] = [], { knownPlaces = [] as FakeK
   async function fetch(_url: string, init: RequestInit): Promise<Response> {
     const { query, variables } = JSON.parse(init.body as string);
     const sent = { headers: init.headers as Record<string, string>, variables };
+    asked.push(/query (\w+)/.exec(query)?.[1] ?? 'mutation');
+    if (query.includes('knownPlaceCandidates')) return Response.json({ data: { knownPlaceCandidates: candidates } });
     if (query.includes('knownPlaces')) return Response.json({ data: knownPlaces ? { knownPlaces } : {} });
     if (query.includes('AtlasPrivateVisits')) {
       visitSearches.push(sent);
@@ -90,5 +103,5 @@ export function fakeMemory(events: FakeEvent[] = [], { knownPlaces = [] as FakeK
     return Response.json({ data: { createEvent: event, updateEvent: event } });
   }
 
-  return { fetch, searches, visitSearches, saved };
+  return { fetch, searches, visitSearches, saved, asked };
 }

@@ -48,7 +48,7 @@ import { registerMediaRoutes } from './media.js';
 import { objectStoreConfigFromEnv, uploadLimitsFromEnv, type ObjectStore, type UploadLimits } from './object-store.js';
 import { exchangeAuthorizationCode, type TokenExchangeEnv } from './oidc-exchange.js';
 import { ingest, reconstruct } from './pipeline.js';
-import { publishStory, type PublishDeps } from './publish.js';
+import { publishStory, REFUSED_STATUS, sharedAfterChange, type PublishDeps } from './publish.js';
 import { ignoredIn, isAddMediaBody, isAddSceneBody, isCreateStoryBody, isPublishBody, parseText } from './request-bodies.js';
 import type { Scene } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
@@ -256,7 +256,9 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
         );
         job = j.id;
       }
-      return reply.code(201).send({ mediaIds: media.map((m) => m.id), reconstructJob: job, ...ignoredIn('media', body) });
+      return reply.code(201).send({
+        mediaIds: media.map((m) => m.id), reconstructJob: job, ...ignoredIn('media', body), ...(await sharedAfterChange(deps, req.params.id, req.auth)),
+      });
     }
   );
 
@@ -278,7 +280,8 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
         transition: body.transition ?? { kind: 'fly', durationMs: 1800 }
       };
       const added = await store.addScene(req.params.id, framed(scene, story.media));
-      return added ? reply.code(201).send({ ...added, ...ignoredIn('scene', body) }) : reply.code(404).send({ error: 'not_found' });
+      if (!added) return reply.code(404).send({ error: 'not_found' });
+      return reply.code(201).send({ ...added, ...ignoredIn('scene', body), ...(await sharedAfterChange(deps, req.params.id, req.auth)) });
     }
   );
 
@@ -288,7 +291,9 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     async (req, reply) => {
       if (!await writableStory(req.params.id, req, reply)) return reply;
       const updated = await store.updateStory(req.params.id, composed);
-      return updated ?? reply.code(404).send({ error: 'not_found' });
+      if (!updated) return reply.code(404).send({ error: 'not_found' });
+      const { shared } = await sharedAfterChange(deps, req.params.id, req.auth);
+      return shared ? { ...((await store.getStory(req.params.id)) ?? updated), shared } : updated;
     }
   );
 
@@ -302,8 +307,8 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
       if (!isPublishBody(body)) return reply.code(400).send({ error: 'invalid_body' });
       const published = await publishStory(deps, story, body, req.auth);
       if (!published) return reply.code(404).send({ error: 'not_found' });
-      // Memory is there and did not say where home and work are, so the story stays as it was.
-      return 'refused' in published ? reply.code(502).send(published.refused) : published;
+      // The story stays as it was. `refused.error` says why.
+      return 'refused' in published ? reply.code(REFUSED_STATUS[published.refused.error]).send(published.refused) : published;
     }
   );
 

@@ -151,8 +151,16 @@ export const Visibility = z.enum(['private', 'unlisted', 'public']);
  * gets to see it.
  */
 export const Sharing = z.object({
+  /** The homes and workplaces within 50 km of the story, when it was last checked. */
   places: z.array(z.object({ kind: z.enum(['home', 'work']), lat: z.number(), lon: z.number() })),
   putBack: z.array(z.string()),
+  /** Counts the times it was published or made private, so that a publish that waited cannot undo a later one. */
+  rev: z.number().int().optional(),
+  /** Where and when the story was checked. What it places elsewhere stays off the link until it is checked. */
+  checked: z.object({
+    areas: z.array(z.string()),
+    days: z.array(z.object({ startTime: z.string(), endTime: z.string() })).optional(),
+  }).optional(),
 });
 
 export const Story = z.object({
