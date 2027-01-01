@@ -167,6 +167,30 @@ describe.each([
     expect(copy).not.toMatch(/sofa|Packing|"sharing"|38\.721/);
   });
 
+  it('checks both the visit and picture when they straddle the sharing boundary', async () => {
+    const memory = fakeMemory([], { knownPlaces: [HOME_PLACE] });
+    vi.stubGlobal('fetch', memory.fetch);
+    const at = (metres: number) => ({ lat: HOME.lat + metres / 111195, lon: HOME.lon });
+    const story = {
+      ...AT_HOME,
+      media: [
+        { ...AT_HOME.media[0]!, id: 'capture-in', location: at(299) },
+        { ...AT_HOME.media[0]!, id: 'capture-out', location: at(301) },
+        AT_HOME.media[1]!,
+      ],
+      scenes: [
+        { id: 'scene_stop_a', title: 'Visit A', camera: { location: at(301) }, mediaIds: ['capture-in'] },
+        { id: 'scene_stop_b', title: 'Visit B', camera: { location: at(299) }, mediaIds: ['capture-out'] },
+      ],
+    };
+    const { stored } = await publish({}, { story });
+    const shared = storyFor(ANONYMOUS, stored);
+    expect(stored.media).toHaveLength(3);
+    expect(shared.scenes).toEqual([]);
+    expect(shared.media.map(({ id }) => id)).toEqual(['m-cafe']);
+    expect(JSON.stringify(memory.saved[0]!.variables.input)).not.toMatch(/sofa|Packing|Visit [AB]/);
+  });
+
   it.each([
     ['refuses', async () => Response.json({ errors: [{ message: 'Forbidden resource' }] }), 'Companion Memory: Forbidden resource.'],
     ['is not there', async () => { throw new TypeError('fetch failed'); }, 'Companion Memory did not answer.'],

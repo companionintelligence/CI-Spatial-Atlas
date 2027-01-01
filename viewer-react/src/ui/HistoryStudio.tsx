@@ -22,12 +22,17 @@ type Props = {
   onPlay: (rows: AtlasMemory[], title: string) => void;
 };
 
-/** The stops as a story, to find those near home and work. Each scene has the id of its memory. */
+const pictureId = (id: string) => `studio-picture:${id}`;
+
+/** The stops as a story, to check both visit and capture locations without copying any image URLs. */
 export function stopsStory(rows: readonly AtlasMemory[]): Story {
   return {
-    schema: STORY_SCHEMA_ID, id: 'history-studio', title: '', media: [],
+    schema: STORY_SCHEMA_ID, id: 'history-studio', title: '',
+    media: rows.flatMap((m) => m.media?.location
+      ? [{ id: pictureId(m.id), kind: 'image' as const, uri: 'about:blank', location: m.media.location }] : []),
     scenes: rows.map((m) => ({
       id: m.id,
+      ...(m.media?.location ? { mediaIds: [pictureId(m.id)] } : {}),
       ...(m.undated ? {} : { time: new Date(m.timeMs).toISOString() }),
       ...(m.lat != null && m.lon != null ? { camera: { location: { lat: m.lat, lon: m.lon } } } : {}),
     })),
@@ -38,7 +43,7 @@ export function stopsStory(rows: readonly AtlasMemory[]): Story {
 export function rowsThatLeave<T extends { id: string }>(rows: readonly T[], copy: LeavingCopy): T[] | null {
   if (!copy.story) return null;
   const gone = new Set(copy.leftOut.map(({ id }) => id));
-  return rows.filter((m) => !gone.has(m.id));
+  return rows.filter((m) => !gone.has(m.id) && !gone.has(pictureId(m.id)));
 }
 
 function spokenVoice() {

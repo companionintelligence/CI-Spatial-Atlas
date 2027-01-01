@@ -315,9 +315,24 @@ export function sharedCopy<S extends Story>(
     else return;
     thingWhat.set(id, what);
   };
+  // A Timeline visit and its picture can sit on opposite sides of the boundary. The
+  // picture may also carry the visit's title and address. Check both locations.
+  const visitLocations = new Map<string, LatLon[]>();
+  for (const scene of story.scenes) {
+    if (!scene.id.startsWith('sb-') && !scene.id.startsWith('scene_stop_')) continue;
+    const point = cameraPoint(scene.camera);
+    if (!point) continue;
+    for (const id of scene.mediaIds ?? []) {
+      const places = visitLocations.get(id);
+      if (places) places.push(point);
+      else visitLocations.set(id, [point]);
+    }
+  }
   for (const media of story.media ?? []) {
+    const points = visitLocations.get(media.id) ?? [];
+    if (located(media.location)) points.unshift(media.location);
     sort(media.id, { kind: media.kind === 'video' ? 'video' : 'photo', ...titled(media.caption ?? media.locationName) },
-      located(media.location) ? [media.location] : [], timesOf(media.capturedAt));
+      points, timesOf(media.capturedAt));
   }
   for (const item of story.items ?? []) {
     if (item.type === 'track' || item.type === 'line') continue;
@@ -327,7 +342,8 @@ export function sharedCopy<S extends Story>(
       points, itemTimes(item));
   }
 
-  // Stops. One that is put back keeps what it shows, all but what nobody checked.
+  // A restored stop keeps pictures checked for the same place. Restoring Home alone
+  // does not permit a picture taken at Work.
   const leftOut: LeftOut[] = [];
   const keptOnPurpose: LeftOut[] = [];
   const notChecked: NotChecked[] = [];
@@ -350,7 +366,7 @@ export function sharedCopy<S extends Story>(
     const entry: LeftOut = { key: stopKey(scene, camera), id: scene.id, kind: 'stop', place: at, ...title };
     if (chosen.has(entry.key)) {
       keptOnPurpose.push(entry);
-      refs.forEach((ref) => { if (!unchecked.has(ref)) keptWithStop.add(ref); });
+      refs.forEach((ref) => { if (thingPlace.get(ref) === at && !unchecked.has(ref)) keptWithStop.add(ref); });
     } else {
       leftOut.push(entry);
       goneScenes.add(scene.id);

@@ -199,6 +199,18 @@ describe('the copy that leaves', () => {
 });
 
 describe('the History Studio file and film', () => {
+  it('checks a photo inside the boundary even when its visit was just outside', () => {
+    const row = {
+      ...STOPS[1]!, lat: HOME.lat + 301 / 111195, lon: HOME.lon,
+      media: { url: 'https://photos.test/private.jpg', location: { lat: HOME.lat + 299 / 111195, lon: HOME.lon } },
+    } as AtlasMemory;
+    const known = { s: 'known' as const, places: [{ kind: 'home' as const, ...HOME }] };
+    const story = buildScrapbookStory([row]);
+    expect(leavingCopy(story, known, []).story?.media).toEqual([]);
+    const copy = leavingCopy(stopsStory([row]), known, []);
+    expect(rowsThatLeave([row], copy)).toEqual([]);
+  });
+
   it('discards an existing film when Home is left out again and rebuilds from the remaining stops', async () => {
     memory('home');
     vi.stubGlobal('window', {});

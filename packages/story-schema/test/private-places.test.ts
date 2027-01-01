@@ -139,6 +139,15 @@ describe('sharedCopy', () => {
     expect(putBack).toEqual([{ key: 'stop:sb-media-back', id: 'sb-back', kind: 'stop', place: 'home', title: 'Back home' }]);
   });
 
+  it('does not put back a picture at Work with a visit at Home', () => {
+    const story = journey();
+    story.media![0]!.location = at(WORK);
+    const copy = sharedCopy(story, [HOME, WORK], ['stop:sb-media-leave']);
+    expect(copy.story.scenes[0]).toMatchObject({ id: 'sb-leave', mediaIds: [] });
+    expect(copy.story.media?.map((m) => m.id)).not.toContain('sb-media-leave');
+    expect(keysAt(copy.leftOut, 'work')).toEqual(['sb-media-leave']);
+  });
+
   it('gives back the same story when everything near home was put back', () => {
     const story = journey();
     const copy = sharedCopy(story, [HOME], keysAt(sharedCopy(story, [HOME]).leftOut, 'home'));
