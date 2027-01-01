@@ -10,10 +10,11 @@ import {
 } from '@companion-atlas/story';
 
 import { memoryGraphQL, type MemorySource } from '../src/memory/client.js';
-import { askPrivatePlaces, forgetPrivatePlaces, leavingCopy, usePrivatePlaces, withJourneyTitle } from '../src/memory/privatePlaces.js';
+import { askPrivatePlaces, forgetPrivatePlaces, LeavingContext, leavingCopy, usePrivatePlaces, withJourneyTitle } from '../src/memory/privatePlaces.js';
+import * as film from '../src/scrapbook/film.js';
 import { putBackKeyFor, readPutBack, usePutBack } from '../src/scrapbook/putBack.js';
 import { ANYWAY_CONFIRM, PrivatePlacesNote } from '../src/ui/PrivatePlacesNote.js';
-import { rowsThatLeave, stopsStory } from '../src/ui/HistoryStudio.js';
+import { HistoryStudio, rowsThatLeave, stopsStory } from '../src/ui/HistoryStudio.js';
 import { ScrapbookDrawer } from '../src/ui/ScrapbookDrawer.js';
 import type { AtlasMemory } from '../src/model/atlasModel.js';
 import { all, click, mount, settle, use, words } from './mount.js';
@@ -198,6 +199,36 @@ describe('the copy that leaves', () => {
 });
 
 describe('the History Studio file and film', () => {
+  it('discards an existing film when Home is left out again and rebuilds from the remaining stops', async () => {
+    memory('home');
+    vi.stubGlobal('window', {});
+    vi.spyOn(film, 'recordingType').mockReturnValue('video/webm');
+    const make = vi.spyOn(film, 'makeFilm').mockResolvedValue(new Blob(['film'], { type: 'video/webm' }));
+    const rows = STOPS as unknown as AtlasMemory[];
+    function Studio() {
+      const choices = usePutBack('studio');
+      return createElement(LeavingContext.Provider, { value: { memory: MEMORY, ...choices } },
+        createElement(HistoryStudio, { memories: rows, sample: false, initial: '', onBack: vi.fn(), onPlay: vi.fn(), onVisit: vi.fn() }));
+    }
+    const { page, unmount } = mount(createElement(Studio));
+    const button = (text: string) => all(page, 'button').find((node) => words(node) === text);
+    try {
+      await vi.waitFor(() => expect(button('Put back')).toBeDefined());
+      click(button('Put back')!);
+      click(button('Make silent film')!);
+      await vi.waitFor(() => expect(button('Save film')).toBeDefined());
+      expect(make.mock.calls[0]![0].map(({ memory }) => memory.id)).toEqual(['leave', 'castle', 'belem', 'back']);
+      click(button('Leave out')!);
+      expect(button('Save film')).toBeUndefined();
+      expect(words(page)).not.toContain('film is ready');
+      click(button('Make silent film')!);
+      await vi.waitFor(() => expect(button('Save film')).toBeDefined());
+      expect(make.mock.calls[1]![0].map(({ memory }) => memory.id)).toEqual(['castle', 'belem']);
+    } finally {
+      unmount();
+    }
+  });
+
   it('go without the stop at home until it is put back', () => {
     const rows = STOPS.map(({ id, title, lat, lon, timeMs }) => ({ id, title, lat, lon, timeMs })) as unknown as AtlasMemory[];
     const known = { s: 'known' as const, places: [{ kind: 'home' as const, ...HOME }] };

@@ -189,6 +189,14 @@ describe('sharedCopy', () => {
     expect((story.items as Extract<Item, { type: 'track' }>[]).map((piece) => piece.path.length)).toEqual([2, 2]);
   });
 
+  it('still splits at Work when a single edge crosses Home and Work and Home was restored', () => {
+    const work: PrivatePlace = { kind: 'work', ...at(HOME, 1000) };
+    const sparse = [-1000, -500, 1500, 2000].map((distance) => at(HOME, distance));
+    const { story, leftOut } = sharedCopy({ ...journey(), items: [track('bus', sparse)] }, [HOME, work], ['bus@home']);
+    expect(story.items?.map((item) => item.id)).toEqual(['bus', 'bus~2']);
+    expect(keysAt(leftOut, 'work')).toEqual(['bus@work']);
+  });
+
   it('cuts a drawn line the same way and drops a route that is all near home', () => {
     const story: Story = {
       schema: 'companion.atlas/story@1', id: 's', title: 'Lines', scenes: [],
@@ -306,6 +314,19 @@ describe('sharedCopy: the recorded way between two stops', () => {
     const { story: copy, notChecked } = sharedCopy(story, [], [], { checked: checkedFor(journey()) });
     expect(notChecked).toEqual([{ id: 'sb-route:belem', kind: 'way', title: 'Recorded route' }]);
     expect(modeTo(copy, 'sb-belem')).toBeUndefined();
+  });
+
+  it('checks the edge next to a hidden endpoint in both directions before restoring a way and its mode', () => {
+    const work: PrivatePlace = { kind: 'work', ...at(HOME, 1000) };
+    for (const path of [[at(HOME), at(HOME, 2000)], [at(HOME, 2000), at(HOME)]]) {
+      const story = recorded({ ...journey(), items: [way(path)] }, 'sb-castle', 'sb-leave');
+      const home = keysAt(sharedCopy(story, [HOME, work]).leftOut, 'home');
+      const copy = sharedCopy(story, [HOME, work], home);
+      expect(copy.story.items).toEqual([]);
+      expect(modeTo(copy.story, 'sb-castle')).toBeUndefined();
+      expect(keysAt(copy.leftOut, 'work')).toEqual(['sb-route:castle@work']);
+      expect(copy.putBack).toContainEqual(expect.objectContaining({ key: 'sb-route:castle@home', stillOutFor: ['work'] }));
+    }
   });
 
   it('says that a way put back for home stays out while it also passes work', () => {

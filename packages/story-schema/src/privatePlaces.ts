@@ -150,23 +150,27 @@ function cut<T extends LatLon>(path: readonly T[], places: readonly PrivatePlace
     if (piece.length > 1) pieces.push(piece);
     piece = [];
   };
+  // Inspect every original edge, even when one end was removed. A single sparse edge can
+  // cross both Home and Work, and putting either one back must not reveal the other.
+  let last: T | undefined;
   for (const point of path) {
-    const at = located(point) ? placeNear(point, places, radius) : undefined;
-    if (at) {
-      kinds.add(at);
-      close();
-      continue;
+    let remove = false;
+    let split = false;
+    if (located(point)) {
+      for (const place of places) {
+        if (Math.abs(place.lat - point.lat) < FAR_DEG && metres(place, point) <= radius) {
+          kinds.add(place.kind);
+          remove = true;
+        } else if (last && place.lat > Math.min(last.lat, point.lat) - FAR_DEG
+          && place.lat < Math.max(last.lat, point.lat) + FAR_DEG && lineNear(last, point, place, radius)) {
+          kinds.add(place.kind);
+          split = true;
+        }
+      }
     }
-    const last = piece[piece.length - 1];
-    const passed = last && located(last) && located(point)
-      ? places.find((place) => place.lat > Math.min(last.lat, point.lat) - FAR_DEG && place.lat < Math.max(last.lat, point.lat) + FAR_DEG
-        && lineNear(last, point, place, radius))
-      : undefined;
-    if (passed) {
-      kinds.add(passed.kind);
-      close();
-    }
-    piece.push(point);
+    if (split || remove) close();
+    if (!remove) piece.push(point);
+    last = located(point) ? point : undefined;
   }
   close();
   return { kinds, pieces: kinds.size ? pieces : undefined };
