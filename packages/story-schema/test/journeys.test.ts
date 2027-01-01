@@ -161,6 +161,14 @@ describe('the stops of a span', () => {
     expect(stops.map(({ id }) => id)).toEqual(['mem:hotel', 'mem:cafe']);
   });
 
+  it('keeps a distant photo at its own stop even during a recorded visit', () => {
+    const stops = journeyStops(search({
+      visit: { type: 'visit', title: 'Cafe', start: '2026-06-04T09:00:00Z', end: '2026-06-04T10:00:00Z', at: MUSEUM },
+      photo: { photo: true, title: 'Front door', start: '2026-06-04T09:30:00Z', at: [MUSEUM[0], MUSEUM[1] + .0036] },
+    }));
+    expect(stops.map(({ id, pictureId }) => [id, pictureId])).toEqual([['mem:visit', undefined], ['mem:photo', undefined]]);
+  });
+
   it('go by the place that Memory linked, where it linked one', () => {
     const stops = journeyStops(search({
       a: { type: 'visit', start: '2026-06-04T09:00:00Z', end: '2026-06-04T10:00:00Z', at: MUSEUM, placeId: 'place_1', place: 'Museum' },

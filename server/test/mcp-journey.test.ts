@@ -133,6 +133,22 @@ it('adds a stop once when a later read over other days makes another memory stan
   expect(await call('atlas_add_journey', { storyId: other, timeRange: morning })).toMatchObject({ added: 0, stops: 2, sceneCount: 3 });
 });
 
+it('keeps the capture location of a visit photo and retains a distant photo on a later, narrower read', async () => {
+  const visits = fakeMemory([
+    visit('museum', 'Museum', MUSEUM, '2026-06-02T09:00:00.000Z', '2026-06-02T10:00:00.000Z'),
+    { id: '7', title: 'Entrance', startTime: '2026-06-02T09:05:00.000Z', at: [MUSEUM[0], MUSEUM[1] + .0001] },
+    { id: '8', title: 'Elsewhere', startTime: '2026-06-02T09:40:00.000Z', at: HOTEL },
+  ]);
+  vi.stubGlobal('fetch', visits.fetch);
+  const { storyId } = await call('atlas_create_story', { title: 'Morning' });
+  const add = (start: string, stop: string) => call('atlas_add_journey', { storyId, timeRange: { start, stop } });
+  expect(await add('2026-06-02T09:00:00Z', '2026-06-02T09:20:00Z')).toMatchObject({ added: 1 });
+  expect(await add('2026-06-02T09:30:00Z', '2026-06-02T10:00:00Z')).toMatchObject({ added: 1 });
+  const story = loadStory(await call('atlas_get_story', { storyId }));
+  expect(story.scenes.map((s) => s.id)).toEqual(['scene_stop_museum', 'scene_stop_8']);
+  expect(story.media![0]!.location).toMatchObject({ lat: MUSEUM[1] + .0001, lon: MUSEUM[0] });
+});
+
 it('keeps visits to other places when adding overlapping or adjacent ranges', async () => {
   const visits = fakeMemory([
     visit('hotel', 'Hotel', HOTEL, '2026-06-02T09:00:00.000Z', '2026-06-02T10:00:00.000Z'),

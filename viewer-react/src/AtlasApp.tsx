@@ -23,7 +23,7 @@ import { northUp, tiltView } from './renderers/turnView.js';
 import { CesiumStoryViewer, type GlobeStatus, type SceneModeName } from './renderers/CesiumStoryViewer.js';
 import { fitAllCamera, type WholeMap } from './renderers/fitAllCamera.js';
 import { clockMs } from './model/cesiumClock.js';
-import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
+import { mediaThumb, mediaVideo, activeMemoryAt, deriveModel, visitPicture, withLocalScrapbookPhotos, memoriesAround, type AtlasMemory } from './model/atlasModel.js';
 import { Rail, TopBar } from './ui/Shell.js';
 import { MapLayers } from './ui/MapLayers.js';
 import { VisibilityToggles, type AuthoredCategory } from './ui/VisibilityToggles.js';
@@ -621,7 +621,7 @@ export function AtlasApp() {
         const original = originals.get(id);
         const narrative = captions.get(id);
         // A visit has no picture of its own. The first photo taken during it is the picture of its stop.
-        const media = original && !original.media ? originals.get(journeys.pictures.get(id) ?? '')?.media : undefined;
+        const media = original && !original.media ? visitPicture(originals.get(journeys.pictures.get(id) ?? '')) : undefined;
         return original && (narrative || media) ? { ...original, ...(narrative ? { narrative } : {}), ...(media ? { media } : {}) } : original;
       })
       .filter((m): m is AtlasMemory => !!m);

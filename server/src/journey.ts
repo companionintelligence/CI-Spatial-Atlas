@@ -3,7 +3,7 @@
  * make a stop and which are folded into one is `journeyStops` in the story schema, the same as in the viewer.
  */
 
-import { sameJourneyPlace, type JourneyStop } from '@companion-atlas/story';
+import { nearJourneyVisit, sameJourneyPlace, type JourneyStop } from '@companion-atlas/story';
 
 import type { MediaItem, Scene, Story } from './schema.js';
 
@@ -46,8 +46,9 @@ function stopsThere(story: Pick<Story, 'scenes' | 'media'>): (stop: JourneyStop)
     const end = stop.end ? msOf(stop.end) : at;
     return lasting.some(({ start, stop: until, scene }) => {
       if (at < start || end > until) return false;
-      if (!stop.visit) return true;
-      return !!scene.camera && sameJourneyPlace({ ...scene.camera.location, title: scene.title, visit: true }, stop);
+      if (!scene.camera) return false;
+      const place = { ...scene.camera.location, title: scene.title, visit: true };
+      return stop.visit ? sameJourneyPlace(place, stop) : nearJourneyVisit(place, stop);
     });
   };
 }

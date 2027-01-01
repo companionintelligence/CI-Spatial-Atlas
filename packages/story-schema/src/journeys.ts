@@ -62,6 +62,8 @@ export interface JourneyStop {
  * street can be closer than this. Timeline gives each of them a place id of its own (see `sameJourneyPlace`).
  */
 export const SAME_PLACE_METRES = 100;
+/** Allow for indoor GPS drift, but do not move a distant photo to an overlapping visit. */
+const VISIT_METRES = 300;
 /** A stop goes on when the next memory at its place follows within this: Timeline splits a stay, a camera takes a burst. */
 export const SAME_STOP_GAP_MINUTES = 15;
 
@@ -231,6 +233,9 @@ function metresApart(a: Pick<Candidate, 'lat' | 'lon'>, b: Pick<Candidate, 'lat'
 
 type JourneyPlace = Pick<JourneyStop, 'visit' | 'title' | 'lat' | 'lon'> & { placeId?: string };
 
+/** A visit can include a nearby photo with an imprecise fix. Retain its own fix for sharing checks. */
+export const nearJourneyVisit = (a: JourneyPlace, b: JourneyPlace): boolean => metresApart(a, b) <= VISIT_METRES;
+
 /**
  * Whether two memories are at one place. The place that Memory linked both to decides. Without one, two visits that
  * have different names are two places, however close: a hotel and the cafe next door. Else they are close.
@@ -276,7 +281,7 @@ function candidates(result: unknown, pictures?: readonly MediaItem[]): Candidate
  * 80 stops, so a memory joins the stop before it when:
  *
  * - the stop has a visit, the memory is no visit and it began before that visit ended: a photo taken there, or
- *   anything else that happened during the stay, wherever the phone put it; or
+ *   anything else that happened within 300 m during the stay; or
  * - it began at most `SAME_STOP_GAP_MINUTES` after the stop ended, at the same place (`sameJourneyPlace`, measured from the
  *   memory that stands for the stop, so that a walk does not drift from one place to the next).
  *
@@ -293,7 +298,8 @@ export function journeyStops(result: unknown, pictures?: readonly MediaItem[]): 
   const stops: Stop[] = [];
   for (const memory of candidates(result, pictures)) {
     const last = stops.at(-1);
-    const during = last?.visitEndMs !== undefined && !memory.visit && memory.startMs <= last.visitEndMs;
+    const during = last?.visitEndMs !== undefined && !memory.visit && memory.startMs <= last.visitEndMs
+      && nearJourneyVisit(last.lead, memory);
     const next = !!last && memory.startMs - last.reachMs <= SAME_STOP_GAP_MINUTES * 60_000 && sameJourneyPlace(last.lead, memory);
     if (!last || !(during || next)) {
       stops.push({ lead: memory, members: [memory], reachMs: reach(memory), ...(memory.visit ? { visitEndMs: memory.endMs } : {}) });

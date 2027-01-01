@@ -185,7 +185,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Add a journey from Companion Memory',
       description:
-        'Add the stops of a trip or of some days to a story in one step, one scene each in time order: every Google Timeline visit, photo, video and other memory with a place that starts in timeRange. Travel between places and the trip itself are no stops. Memories at one place a few minutes apart are one stop. So are a visit and the photos taken during it. The visit shows the first of them. A stop that the story has already is not added again. Give the timeRange of a trip from atlas_list_trips, or any range.',
+        'Add the stops of a trip or of some days to a story in one step, one scene each in time order: every Google Timeline visit, photo, video and other memory with a place that starts in timeRange. Travel between places and the trip itself are no stops. Memories at one place a few minutes apart are one stop. A visit includes photos taken within 300 metres during that visit. The visit shows the first of them. A stop that the story has already is not added again. Give the timeRange of a trip from atlas_list_trips, or any range.',
       inputSchema: {
         storyId: z.string(),
         timeRange: TimeInterval.describe('A stop without a time of day includes all of that day, month or year (UTC)')

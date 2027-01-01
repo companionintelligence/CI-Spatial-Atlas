@@ -6,10 +6,10 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createElement, type ComponentProps } from 'react';
-import type { JourneyStop, Story } from '@companion-atlas/story';
+import { buildScrapbookStory, type JourneyStop, type Story } from '@companion-atlas/story';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchSpanStops, fetchTrips } from '../src/memory/client.js';
-import type { AtlasMemory } from '../src/model/atlasModel.js';
+import { deriveModel, visitPicture, type AtlasMemory } from '../src/model/atlasModel.js';
 import type { PhotoClock } from '../src/model/photoClock.js';
 import { daysSpan } from '../src/memory/scope.js';
 import { freshStops, liveSpans, readSpans, withSpans, type Book, type BookSpan } from '../src/scrapbook/book.js';
@@ -24,6 +24,20 @@ const approved = vi.hoisted(() => vi.fn());
 vi.mock('../src/auth/historyGrant.js', async (original) => ({ ...await original<object>(), approvedHistoryMemory: approved }));
 
 const HOTEL: [number, number] = [-9.1285, 38.711];
+
+it('keeps the capture location separate from the visit on export and when the story opens again', () => {
+  const photo = {
+    id: 'photo', title: 'Lobby', timeMs: Date.parse('2026-06-02T10:00:00Z'), lat: HOTEL[1], lon: HOTEL[0],
+    media: { kind: 'image', url: 'https://images.test/lobby.jpg' },
+  } as AtlasMemory;
+  const visit = { ...photo, id: 'visit', title: 'Hotel', lat: HOTEL[1] + .0001, media: visitPicture(photo) };
+  const story = buildScrapbookStory([visit]);
+  expect(story.scenes[0]!.camera?.location?.lat).toBe(visit.lat);
+  expect(story.media![0]!.location).toEqual({ lat: photo.lat, lon: photo.lon });
+  const reopened = deriveModel(story).memories[0]!;
+  expect(reopened.media?.location).toEqual(story.media![0]!.location);
+});
+
 const MUSEUM: [number, number] = [-9.1136, 38.7246];
 const STATION: [number, number] = [-9.1225, 38.7137];
 const at = (coordinates: [number, number]) => ({ type: 'Point' as const, coordinates });
