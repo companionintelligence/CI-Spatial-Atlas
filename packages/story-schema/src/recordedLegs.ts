@@ -146,11 +146,15 @@ export function recordedLeg(points: readonly RecordedPoint[], leg: LegWindow): R
   const inside = sorted.filter((p) => p.ms >= leg.startMs && p.ms <= leg.endMs);
   if (inside.length < LEG_MIN_POINTS) return undefined;
   const near = reach(leg);
-  const start = trailAt(sorted, leg.startMs);
-  const end = trailAt(sorted, leg.endMs);
-  const meets = (fix: RecordedPoint, then: RecordedPoint | undefined, stop: LegWindow['from']) =>
-    metresBetween(fix, stop) <= near || (!!then && metresBetween(then, stop) <= near);
-  if (!meets(inside[0]!, start, leg.from) || !meets(inside.at(-1)!, end, leg.to)) return undefined;
+  // A fix inside the leg may reach the stop even when interpolation would put us on a different trip.
+  const boundary = (ms: number, stop: LegWindow['from']) => {
+    const at = trailAt(sorted, ms);
+    return at && metresBetween(at, stop) <= near ? at : undefined;
+  };
+  const start = boundary(leg.startMs, leg.from);
+  const end = boundary(leg.endMs, leg.to);
+  if (!start && metresBetween(inside[0]!, leg.from) > near) return undefined;
+  if (!end && metresBetween(inside.at(-1)!, leg.to) > near) return undefined;
 
   const way = [...(start ? [start] : []), ...inside, ...(end ? [end] : [])];
   const time = new Map<RecordedMode, number>();

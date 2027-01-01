@@ -137,6 +137,26 @@ describe('a journey with recorded ways', () => {
     expect(traveler.getValue(date(at(70)))).toBeDefined();
   });
 
+  it('keeps a sub-minute recording on its own leg in both globe and XR playback', () => {
+    const shortPath = [2, 20, 40].map(seconds => ({
+      time: new Date(at(10) + seconds * 1000).toISOString(), lat: 38.7, lon: -9.2 - seconds / 10_000,
+    }));
+    const shortTrip = buildScrapbookStory([
+      stop('a', 38.7, -9.15, 0),
+      stop('b', 38.7, -9.2, 10),
+      { ...stop('c', 38.7, -9.2045, 10.75),
+        routeFromPrevious: { fromId: 'b', path: shortPath },
+        travelFromPrevious: { fromId: 'b', mode: 'bike', source: 'recorded' } },
+    ]);
+    const opened = deriveModel(shortTrip).memories;
+    for (const plan of [scrapbookPlan(shortTrip, opened, false)!, playbackFor(shortTrip, opened, false)!.legs]) {
+      expect(plan.map(leg => leg.path)).toEqual([undefined, shortPath]);
+      expect(travelLabel(plan[1]!)).toBe('Cycling · Recorded');
+    }
+    const renamed = opened.map(m => ({ ...m, id: 'copy-' + m.id }));
+    expect(withRecordedRoutes(travelLegs(renamed), shortTrip)?.map(leg => leg.path)).toEqual([undefined, shortPath]);
+  });
+
   it('shows a journey with any other track as before, with no estimates', () => {
     const day = [...path, { lat: 38.6925, lon: -9.4215, time: new Date(at(79)).toISOString() }];
     const track = (id: string, samples = path) => ({ ...story, items: [{ id, type: 'track' as const, path: samples }] });

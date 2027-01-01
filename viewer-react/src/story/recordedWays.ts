@@ -70,9 +70,9 @@ export function recordedWays(story: Pick<Story, 'items'> | null | undefined): (f
 const SLACK = 60_000;
 
 /** Whether a recorded way, in the order of time, lies in the time of a leg. */
-export function liesInLeg(leg: TravelLeg, path: readonly TrackSample[]): boolean {
+export function liesInLeg(leg: TravelLeg, path: readonly TrackSample[], slack = SLACK): boolean {
   return path.length > 1 && leg.mode !== 'invalid'
-    && leg.startMs - SLACK <= Date.parse(path[0]!.time) && Date.parse(path.at(-1)!.time) <= leg.endMs + SLACK;
+    && leg.startMs - slack <= Date.parse(path[0]!.time) && Date.parse(path.at(-1)!.time) <= leg.endMs + slack;
 }
 
 /**
@@ -85,11 +85,17 @@ export function withRecordedRoutes(legs: readonly TravelLeg[], story: Pick<Story
   const tracks = (story?.items ?? []).filter((item) => item.type === 'track' && item.path.length > 1);
   if (!tracks.length) return [...legs];
   const ways = new Map<TravelLeg, TrackSample[]>();
+  const byDestination = new Map(legs.map(leg => [leg.to.id, leg]));
   for (const track of tracks) {
     if (track.type !== 'track' || !track.id.startsWith(RECORDED_ROUTE_ID)) return undefined;
     const path = [...track.path].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-    const leg = legs.find((one) => liesInLeg(one, path));
-    if (!leg) return undefined;
+    // A short recording may fit the previous leg's rounding allowance too. Use its saved
+    // destination first. When a copy has new scene IDs, prefer an exact time match.
+    const destination = 'sb-' + track.id.slice(RECORDED_ROUTE_ID.length);
+    const leg = byDestination.get(destination)
+      ?? legs.find(one => liesInLeg(one, path, 0))
+      ?? legs.find(one => liesInLeg(one, path));
+    if (!leg || !liesInLeg(leg, path)) return undefined;
     ways.set(leg, [...(ways.get(leg) ?? []), ...path]);
   }
   return legs.map((leg) => {

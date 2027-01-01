@@ -136,6 +136,17 @@ describe('recordedLeg', () => {
     expect(recordedLeg(points('WALKING').map((p) => ({ ...p, lat: p.lat + 2.45 })), ride)).toBeUndefined();
   });
 
+  it('ignores distant interpolated endpoints and their modes when the real fixes reach the stops', () => {
+    const fix = (min: number, lon: number, activityType = 'WALKING') =>
+      ({ ms: START + min * MIN, lat: 0, lon, activityType });
+    const walk = [fix(3, 1), fix(3.5, 1.005), fix(4, 1.01)];
+    const leg = recordedLeg([fix(-1, 0.92, 'IN_TRAIN'), ...walk, fix(6, 1.09)], {
+      from: { lat: 0, lon: 1 }, to: { lat: 0, lon: 1.01 }, startMs: START, endMs: START + 5 * MIN,
+    });
+    expect(leg?.path.map(p => p.lon)).toEqual(walk.map(p => p.lon));
+    expect(leg?.mode).toBe('walk');
+  });
+
   it('lets the recording begin a little way from the stop', () => {
     // The first point is 3 km down the line.
     expect(recordedLeg(points('IN_TRAIN').slice(1), ride)?.mode).toBe('train');
