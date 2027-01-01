@@ -103,6 +103,28 @@ describe('public read paths stay open', () => {
     expect(res.statusCode).toBe(200);
   });
 
+  it('a shared story leaves out the stop at home and the photo in it, except for its owner', async () => {
+    const { id } = await store.createStory({
+      title: 'Lisbon weekend',
+      media: [{ id: 'm-home', kind: 'image', uri: 'https://example.test/sofa.jpg', location: { lat: 38.7213, lon: -9.1453 } }],
+      scenes: [
+        { id: 's-home', title: 'Leaving home', camera: { location: { lat: 38.7211, lon: -9.1456 } }, mediaIds: ['m-home'] },
+        { id: 's-castle', title: 'Castle', camera: { location: { lat: 38.7139, lon: -9.1334 } } },
+      ],
+      access: { visibility: 'unlisted', oidcSubject: 'user_alice' },
+    } as Parameters<typeof store.createStory>[0]);
+    // What publishing keeps with it.
+    await store.updateStory(id, { sharing: { places: [{ kind: 'home', lat: 38.7211, lon: -9.1456 }], putBack: [] } });
+
+    for (const headers of [{}, mallory]) {
+      const res = await app.inject({ method: 'GET', url: `/api/public/stories/${id}`, headers });
+      expect(res.json()).toMatchObject({ media: [], scenes: [{ id: 's-castle' }] });
+      expect(res.body).not.toMatch(/sofa|Leaving home|"sharing"|38\.721/);
+    }
+    const own = await app.inject({ method: 'GET', url: `/api/stories/${id}`, headers: alice });
+    expect(own.json()).toMatchObject({ media: [{ id: 'm-home' }], scenes: [{ id: 's-home' }, { id: 's-castle' }] });
+  });
+
   it('GET /api/stories tells a stranger about the public stories only', async () => {
     const hidden = [await seed('user_alice', 'private'), await seed('user_alice', 'unlisted')];
     const open = await seed('user_alice', 'public');

@@ -10,6 +10,7 @@ import { loadStory } from '@companion-atlas/story';
 
 import app, { type Env } from '../src/worker.js';
 import { subjectPrefix } from '../src/object-store.js';
+import type { Story } from '../src/schema.js';
 import { D1Store } from '../src/store-d1.js';
 import { BODIES_WITH_MORE, PUBLISH_TEXTS, READABLE_BODIES, UNREADABLE_BODIES } from './bodies.js';
 import { DEPLOYED_VARS, fakeD1, fakeR2, NOT_FOUND_HANDLING, RATE_LIMITS, workerEnv } from './fake-worker-env.js';
@@ -245,6 +246,33 @@ describe('deleting', () => {
 });
 
 describe('a story read by somebody else', () => {
+  it('leaves out what is near the home of its owner, who still gets all of it', async () => {
+    const env = deployment({ DB: fakeD1() });
+    const store = new D1Store(env.DB);
+    const { id } = await store.createStory({
+      title: 'Lisbon weekend',
+      media: [
+        { id: 'm-home', kind: 'image', uri: 'https://example.test/sofa.jpg', location: { lat: 38.7213, lon: -9.1453 } },
+        { id: 'm-cafe', kind: 'image', uri: 'https://example.test/cafe.jpg', location: { lat: 38.7139, lon: -9.1334 } },
+      ],
+      scenes: [
+        { id: 's-home', title: 'Leaving home', camera: { location: { lat: 38.7211, lon: -9.1456 } }, mediaIds: ['m-home'] },
+        { id: 's-cafe', title: 'Coffee', camera: { location: { lat: 38.7139, lon: -9.1334 } }, mediaIds: ['m-cafe'] },
+      ],
+      access: { visibility: 'unlisted', oidcSubject: 'user_alice' },
+    } as Partial<Story> & { title: string });
+    // What publishing keeps with it.
+    await store.updateStory(id, { sharing: { places: [{ kind: 'home', lat: 38.7211, lon: -9.1456 }], putBack: [] } });
+
+    for (const [path, headers] of [[`/api/public/stories/${id}`, {}], [`/api/stories/${id}`, mallory]] as const) {
+      const text = await (await call(env, path, { headers })).text();
+      expect(JSON.parse(text)).toMatchObject({ media: [{ id: 'm-cafe' }], scenes: [{ id: 's-cafe' }] });
+      expect(text).not.toMatch(/sofa|Leaving home|"sharing"|38\.721/);
+    }
+    const whole = JSON.parse(await (await call(env, `/api/stories/${id}`, { headers: alice })).text());
+    expect(whole).toMatchObject({ media: [{ id: 'm-home' }, { id: 'm-cafe' }], scenes: [{ id: 's-home' }, { id: 's-cafe' }], sharing: {} });
+  });
+
   it('does not say whose account it is, or what came with a photo', async () => {
     const env = deployment({ DB: fakeD1() });
     const { id } = await new D1Store(env.DB).createStory({

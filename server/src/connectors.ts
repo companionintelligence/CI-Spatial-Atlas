@@ -17,8 +17,8 @@
  * `HERMES_URL`, and the OIDC settings come from env (.env.default).
  */
 
-import type { Story } from '@companion-atlas/story';
-import { queryLocatedMedia, saveStoryMemory, type CiMemoryClientConfig } from './ci-memory-client.js';
+import type { PrivatePlace, Story } from '@companion-atlas/story';
+import { queryLocatedMedia, queryPrivatePlaces, saveStoryMemory, type CiMemoryClientConfig } from './ci-memory-client.js';
 import type { MediaItem } from './schema.js';
 
 /** A photo or video in Memory. It is a source for `ingest()` as it is. */
@@ -39,6 +39,9 @@ export interface MemoryQuery {
 
 /** Saving takes up to four requests, and somebody waits for the link meanwhile. */
 const SAVE_TIMEOUT_MS = 10_000;
+
+/** Home and work are one request and the visits a page of 100 each. Nothing is published until they come. */
+const PLACES_TIMEOUT_MS = 10_000;
 
 /** Memory reads a day, month or year as its first moment and leaves out everything later. This is its last. */
 function lastMoment(stop: string): string {
@@ -109,6 +112,15 @@ export class CiMemoryConnector {
     // A dedicated single-media lookup is a follow-up; the search query already
     // returns absolutized media/thumbnail URLs for the seeded set.
     return null;
+  }
+
+  /**
+   * Home and work, for what a published story leaves out. Null when this server has no Memory to ask.
+   * Throws when Memory is there but does not say.
+   */
+  async privatePlaces(story: Story, token?: string): Promise<PrivatePlace[] | null> {
+    if (!this.configured) return null;
+    return queryPrivatePlaces({ ...this.cfg(token), signal: AbortSignal.timeout(PLACES_TIMEOUT_MS) }, story);
   }
 
   /** Persist a finished story back into memory. The same story again updates its event. */

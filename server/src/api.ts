@@ -300,7 +300,10 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
       if (!story) return reply;
       const body = typeof req.body === 'string' ? parseText(req.body) : req.body;
       if (!isPublishBody(body)) return reply.code(400).send({ error: 'invalid_body' });
-      return (await publishStory(deps, story, body, req.auth)) ?? reply.code(404).send({ error: 'not_found' });
+      const published = await publishStory(deps, story, body, req.auth);
+      if (!published) return reply.code(404).send({ error: 'not_found' });
+      // Memory is there and did not say where home and work are, so the story stays as it was.
+      return 'refused' in published ? reply.code(502).send(published.refused) : published;
     }
   );
 

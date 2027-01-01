@@ -556,7 +556,9 @@ app.post('/api/stories/:id/publish', requireAuth, async (c) => {
     apiBaseUrl: c.env.ATLAS_API_BASE_URL ?? new URL('/api', c.req.url).toString(),
   };
   const published = await publishStory(deps, story, body, c.get('auth'));
-  return published ? c.json(published) : c.json({ error: 'not_found' }, 404);
+  if (!published) return c.json({ error: 'not_found' }, 404);
+  // Memory is there and did not say where home and work are, so the story stays as it was.
+  return 'refused' in published ? c.json(published.refused, 502) : c.json(published);
 });
 
 // Jobs carry a story's reconstruction state, so they are scoped to that

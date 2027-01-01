@@ -145,6 +145,16 @@ export const Basemap = z.object({
 
 export const Visibility = z.enum(['private', 'unlisted', 'public']);
 
+/**
+ * What a published story leaves out for everyone but its owner: stops, photos and routes near the owner's
+ * home and work, from Companion Memory when it was published, except what the owner put back. Only the owner
+ * gets to see it.
+ */
+export const Sharing = z.object({
+  places: z.array(z.object({ kind: z.enum(['home', 'work']), lat: z.number(), lon: z.number() })),
+  putBack: z.array(z.string()),
+});
+
 export const Story = z.object({
   schema: z.literal('companion.atlas/story@1'),
   id: z.string(),
@@ -159,6 +169,7 @@ export const Story = z.object({
   layers: z.array(Layer).optional(),
   scenes: z.array(Scene),
   access: z.object({ visibility: Visibility, oidcSubject: z.string().optional() }).optional(),
+  sharing: Sharing.optional(),
   provenance: z
     .object({ source: z.string().optional(), memoryQuery: z.string().optional(), agent: z.string().optional() })
     .optional()
@@ -171,5 +182,6 @@ export type Layer = z.infer<typeof Layer>;
 export type LayerAttribution = z.infer<typeof LayerAttribution>;
 export type LayerFormat = z.infer<typeof LayerFormat>;
 export type Derived3d = z.infer<typeof Derived3d>;
+export type Sharing = z.infer<typeof Sharing>;
 
 export const STORY_SCHEMA_ID = 'companion.atlas/story@1' as const;

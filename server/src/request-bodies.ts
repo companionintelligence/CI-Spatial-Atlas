@@ -43,7 +43,10 @@ const AddScene = ViewerScene.pick({ narrative: true, camera: true }).extend({
   transition: ViewerScene.shape.transition.nullable(),
 });
 
-const Publish = z.object({ visibility: Visibility.nullish() });
+/** The keys of `leftOut` in a publish answer, for what the owner shares after all. */
+export const PutBack = z.array(z.string().max(300)).max(1000);
+
+const Publish = z.object({ visibility: Visibility.nullish(), putBack: PutBack.optional() });
 
 export interface CreateStoryBody {
   title: string;
@@ -61,6 +64,8 @@ export type AddSceneBody = Partial<Scene> & { title: string };
 export interface PublishBody {
   visibility?: Visibility | null;
   notify?: unknown;
+  /** Replaces what was put back before. Without it, that stays. */
+  putBack?: string[];
 }
 
 const isObject = (body: unknown): body is Record<string, unknown> => typeof body === 'object' && body !== null;

@@ -33,6 +33,7 @@
  *   atlas_publish_story     publish, return a shareable viewer URL and save a copy to Companion Memory
  */
 
+import { PRIVATE_RADIUS_M } from '@companion-atlas/story';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
@@ -40,7 +41,7 @@ import { canRead, canWrite, isAuthenticated, type AuthContext } from './auth.js'
 import { composed, framed } from './compose.js';
 import { ingest, reconstruct } from './pipeline.js';
 import { publishStory, type PublishDeps } from './publish.js';
-import { MAX_DESCRIPTION, MAX_TITLE, MediaSource } from './request-bodies.js';
+import { MAX_DESCRIPTION, MAX_TITLE, MediaSource, PutBack } from './request-bodies.js';
 import { Iso8601, LayerAttribution, LayerFormat, TimeInterval } from './schema.js';
 import type { Layer, Scene, Story } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
@@ -376,21 +377,27 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Publish story',
       description:
-        'Publish a story and return a shareable web viewer URL. Saves a copy to the user\'s Companion Memory as well: savedToMemory says whether that worked, and memoryError why not. It sends the link to nobody, so give it to the user.',
+        'Publish a story and return a shareable web viewer URL. Saves a copy to the user\'s Companion Memory as well: savedToMemory says whether that worked and memoryError why not. It sends the link to nobody, so give it to the user. ' +
+        `Whoever opens the link sees the story without the stops, photos and pins within ${PRIVATE_RADIUS_M} m of the user's home and work (from Companion Memory) and its routes stop short of them. leftOut lists what that took out and leftOutNote says it in a sentence: tell the user. ` +
+        'To share one of them after all, publish again with its key in putBack. When Memory is connected but cannot say where home and work are, nothing is published and the answer says why.',
       inputSchema: {
         storyId: z.string(),
         visibility: z
           .enum(['private', 'unlisted', 'public'])
           .optional()
           .describe('unlisted (the default) opens for everyone who has the link, public is also in the list of stories'),
-        notify: z.string().optional().describe('Whom to send the link to. Not possible yet: the answer then says notified: false')
+        notify: z.string().optional().describe('Whom to send the link to. Not possible yet: the answer then says notified: false'),
+        putBack: PutBack.optional().describe(
+          'Keys from leftOut that the user chose to share after all. Replaces the list from the last time; without it, that list stays. [] leaves everything out again.',
+        ),
       }
     },
-    async ({ storyId, visibility, notify }) => {
+    async ({ storyId, visibility, notify, putBack }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
-      const published = await publishStory(deps, gate.story, { visibility, notify }, auth);
-      return published ? ok(published) : err(`No such story: ${storyId}`);
+      const published = await publishStory(deps, gate.story, { visibility, notify, putBack }, auth);
+      if (!published) return err(`No such story: ${storyId}`);
+      return 'refused' in published ? err(published.refused.message) : ok(published);
     }
   );
 
