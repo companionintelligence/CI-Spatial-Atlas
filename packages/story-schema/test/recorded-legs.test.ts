@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  POSITION_TRACK_BATCH, POSITION_TRACK_QUERIES, positionTrackInput, readRecordedLegs, recordedLeg,
+  LEG_PAD_MS, POSITION_TRACK_BATCH, POSITION_TRACK_QUERIES, positionTrackInput, readRecordedLegs, recordedLeg,
   recordedPointsFromMemory, travelModeOf, type LegWindow, type RecordedPoint,
 } from '../src/index.js';
 
@@ -60,9 +60,10 @@ describe('POSITION_TRACK_QUERIES', () => {
 });
 
 describe('positionTrackInput', () => {
-  it('asks for the time between the stops in a box well around both', () => {
+  it('asks for the time between the stops and ten minutes past each in a box well around both', () => {
     const input = positionTrackInput(ride);
-    expect(input).toMatchObject({ startTime: '2026-06-03T10:00:00.000Z', endTime: '2026-06-03T10:35:00.000Z', maxPoints: 200 });
+    expect(LEG_PAD_MS).toBe(10 * MIN);
+    expect(input).toMatchObject({ startTime: '2026-06-03T09:50:00.000Z', endTime: '2026-06-03T10:45:00.000Z', maxPoints: 200 });
     const [west, south, east, north] = input.bbox;
     for (const [lat, lon] of STATIONS) expect(lon > west && lon < east && lat > south && lat < north).toBe(true);
     expect(input.bbox).toEqual([-9.6921, 38.4272, -8.8716, 38.9796]);
@@ -138,6 +139,63 @@ describe('recordedLeg', () => {
   it('lets the recording begin a little way from the stop', () => {
     // The first point is 3 km down the line.
     expect(recordedLeg(points('IN_TRAIN').slice(1), ride)?.mode).toBe('train');
+  });
+});
+
+describe('recordedLeg with a fix every four minutes, as a Google Timeline trip has', () => {
+  // A made-up ride that leaves Cais do Sodré at 10:00, two minutes after the stop there ends. A photo
+  // is taken on the train at 10:20, between the fixes of 10:16 and 10:20. Those are 5.6 km apart.
+  const trip: RecordedPoint[] = ([
+    [4, 38.7036, -9.1722], [8, 38.699, -9.199], [12, 38.6966, -9.225], [16, 38.6945, -9.248],
+    [20, 38.6864, -9.311], [24, 38.68, -9.335], [28, 38.686, -9.359], [32, 38.705, -9.397], [36, 38.702, -9.415],
+  ] as const).map(([m, lat, lon]) => ({ ms: START + m * MIN + 17_000, lat, lon, activityType: 'IN_TRAIN' }));
+  const cais = { lat: 38.7061, lon: -9.1451 };
+  const photo = { lat: 38.6864, lon: -9.311 };
+  const cascais = { lat: 38.7007, lon: -9.4186 };
+  const toPhoto: LegWindow = { from: cais, to: photo, startMs: START - 2 * MIN, endMs: START + 20 * MIN };
+  const fromPhoto: LegWindow = { from: photo, to: cascais, startMs: START + 20 * MIN, endMs: START + 40 * MIN };
+  const times = (leg: { path: { time: string }[] } | undefined) => leg?.path.map((p) => p.time.slice(11, 19));
+
+  it('reaches a photo taken between two fixes from where the trail was at its time', () => {
+    const leg = recordedLeg(trip, toPhoto);
+    expect(leg?.mode).toBe('train');
+    expect(times(leg)).toEqual(['10:04:17', '10:08:17', '10:12:17', '10:16:17', '10:20:00']);
+    // 223 of the 240 seconds from the fix at 10:16 to the one at 10:20, about 400 m from the photo.
+    expect(leg!.path.at(-1)!.lat).toBeCloseTo(38.687, 3);
+    expect(leg!.path.at(-1)!.lon).toBeCloseTo(-9.3065, 3);
+  });
+
+  it('needs the fix past the stop for that', () => {
+    // What Atlas asked for before: nothing after 10:20, so the last fix is the one 5.6 km back.
+    expect(recordedLeg(trip.filter((p) => p.ms <= toPhoto.endMs), toPhoto)).toBeUndefined();
+  });
+
+  it('goes on from the photo the same way', () => {
+    const leg = recordedLeg(trip, fromPhoto);
+    expect(leg?.mode).toBe('train');
+    expect(times(leg)).toEqual(['10:20:00', '10:20:17', '10:24:17', '10:28:17', '10:32:17', '10:36:17']);
+    expect(leg!.path[0]).toEqual(recordedLeg(trip, toPhoto)!.path.at(-1));
+  });
+
+  it('still has nothing for a trail that does not pass the stops', () => {
+    // The same times on another day's ride in Porto.
+    const porto = trip.map((p) => ({ ...p, lat: p.lat + 2.45 }));
+    expect(recordedLeg(porto, toPhoto)).toBeUndefined();
+    expect(recordedLeg(porto, fromPhoto)).toBeUndefined();
+    // A photo with a time from the ride and a place in Cascais: the trail was about 10 km away then.
+    expect(recordedLeg(trip, { ...toPhoto, to: cascais })).toBeUndefined();
+    // The phone stopped recording halfway and began again after the train came in. The two fixes
+    // around the arrival are 32 minutes apart, too far to tell where the train was in between.
+    const halfway = [...trip.slice(0, 4), { ...trip[8]!, ms: START + 48 * MIN + 17_000, ...cascais }];
+    expect(recordedLeg(halfway, { ...toPhoto, to: cascais, endMs: START + 40 * MIN })).toBeUndefined();
+  });
+
+  it('leaves the fixes past the stop out of the way and out of its mode', () => {
+    // A walk recorded after the photo would not count for the ride up to it.
+    const walkAfter = trip.map((p) => (p.ms > toPhoto.endMs ? { ...p, activityType: 'WALKING' } : p));
+    const leg = recordedLeg(walkAfter, toPhoto)!;
+    expect(leg.mode).toBe('train');
+    expect(leg.path.every((p) => Date.parse(p.time) <= toPhoto.endMs)).toBe(true);
   });
 });
 

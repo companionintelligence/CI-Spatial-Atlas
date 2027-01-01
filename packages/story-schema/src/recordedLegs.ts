@@ -55,6 +55,12 @@ export interface RecordedLeg {
 export const LEG_MAX_POINTS = 200;
 /** Fewer than this is too little to show a way that a straight line would not. */
 export const LEG_MIN_POINTS = 3;
+/**
+ * How far past each end of a leg Atlas asks for points. The fixes on either side of a stop may be at
+ * most this far apart for Atlas to tell where the trail was at the stop's time. A Google Timeline
+ * trip has a fix every few minutes, so a photo taken on the train lies between two of them.
+ */
+export const LEG_PAD_MS = 10 * 60_000;
 
 /** Degrees around both stops that the box for a leg reaches at least, about 11 km. */
 const LEG_MARGIN = 0.1;
@@ -76,11 +82,14 @@ function legBox({ from, to }: LegWindow): [number, number, number, number] {
   return [round(west - margin), round(Math.max(-90, south - margin)), round(east + margin), round(Math.min(90, north + margin))];
 }
 
-/** The `PositionTrackInput` for one leg. Memory counts `startTime` in and `endTime` out. */
+/**
+ * The `PositionTrackInput` for one leg, `LEG_PAD_MS` longer at each end for the fixes on the far side
+ * of its stops. Memory counts `startTime` in and `endTime` out.
+ */
 export function positionTrackInput(leg: LegWindow, maxPoints = LEG_MAX_POINTS) {
   return {
-    startTime: new Date(leg.startMs).toISOString(),
-    endTime: new Date(leg.endMs).toISOString(),
+    startTime: new Date(leg.startMs - LEG_PAD_MS).toISOString(),
+    endTime: new Date(leg.endMs + LEG_PAD_MS).toISOString(),
     bbox: legBox(leg),
     maxPoints,
   };
@@ -102,29 +111,57 @@ function metresAcross(a: LegWindow['from'], b: LegWindow['from']): number {
 const reach = (leg: LegWindow): number => Math.max(2_000, metresAcross(leg.from, leg.to) / 4);
 
 /**
+ * Where the trail was at a moment between two of its fixes, on the straight line between them, with
+ * the activity of the earlier one. Nothing when a fix has that very time, when there is no fix on one
+ * side or when the two are more than `LEG_PAD_MS` apart: the phone was not recording then.
+ */
+function trailAt(points: readonly RecordedPoint[], ms: number): RecordedPoint | undefined {
+  const after = points.findIndex((p) => p.ms >= ms);
+  if (after < 1 || points[after]!.ms === ms) return undefined;
+  const a = points[after - 1]!;
+  const b = points[after]!;
+  if (b.ms - a.ms > LEG_PAD_MS) return undefined;
+  const share = (ms - a.ms) / (b.ms - a.ms);
+  // The short way round over the date line.
+  const east = ((b.lon - a.lon + 540) % 360) - 180;
+  const lon = ((a.lon + east * share + 540) % 360) - 180;
+  const at: RecordedPoint = { ms, lat: a.lat + (b.lat - a.lat) * share, lon };
+  return a.activityType ? { ...at, activityType: a.activityType } : at;
+}
+
+/**
  * The recorded way of a leg, from the points Memory has between its times. Nothing when there are
- * too few of them, or when they begin or end away from the stops: then Atlas estimates the leg as
- * it did before. The mode is the one recorded for most of the time between the points. Each point
- * counts until the next one. A point without a mode Atlas knows counts for none.
+ * too few of them, or when the trail is away from a stop: then Atlas estimates the leg as it did
+ * before. A stop is on the trail when the nearest fix inside the leg is close to it, as when a
+ * recording begins a little after the train leaves. It is also on the trail when the place where the
+ * trail was at the stop's time, between the fixes on either side, is close. A phone that records
+ * every few minutes can have its last fix before a photo taken on the train kilometres back down
+ * the line. The way then runs on to that place. The mode is the one recorded for most of the time
+ * of the way. Each point counts until the next one. A point without a mode Atlas knows counts for none.
  */
 export function recordedLeg(points: readonly RecordedPoint[], leg: LegWindow): RecordedLeg | undefined {
-  const inside = points
-    .filter((p) => p.ms >= leg.startMs && p.ms <= leg.endMs)
+  const sorted = [...points]
     .sort((a, b) => a.ms - b.ms)
     .filter((p, i, all) => i === 0 || p.ms > all[i - 1]!.ms);
+  const inside = sorted.filter((p) => p.ms >= leg.startMs && p.ms <= leg.endMs);
   if (inside.length < LEG_MIN_POINTS) return undefined;
   const near = reach(leg);
-  if (metresBetween(inside[0]!, leg.from) > near || metresBetween(inside.at(-1)!, leg.to) > near) return undefined;
+  const start = trailAt(sorted, leg.startMs);
+  const end = trailAt(sorted, leg.endMs);
+  const meets = (fix: RecordedPoint, then: RecordedPoint | undefined, stop: LegWindow['from']) =>
+    metresBetween(fix, stop) <= near || (!!then && metresBetween(then, stop) <= near);
+  if (!meets(inside[0]!, start, leg.from) || !meets(inside.at(-1)!, end, leg.to)) return undefined;
 
+  const way = [...(start ? [start] : []), ...inside, ...(end ? [end] : [])];
   const time = new Map<RecordedMode, number>();
-  for (let i = 0; i < inside.length - 1; i += 1) {
-    const mode = travelModeOf(inside[i]!.activityType);
-    if (mode) time.set(mode, (time.get(mode) ?? 0) + inside[i + 1]!.ms - inside[i]!.ms);
+  for (let i = 0; i < way.length - 1; i += 1) {
+    const mode = travelModeOf(way[i]!.activityType);
+    if (mode) time.set(mode, (time.get(mode) ?? 0) + way[i + 1]!.ms - way[i]!.ms);
   }
   let mode: RecordedMode | undefined;
   for (const [one, ms] of time) if (!mode || ms > time.get(mode)!) mode = one;
 
-  const path = inside.map(({ lat, lon, ms }) => ({ lat, lon, time: new Date(ms).toISOString() }));
+  const path = way.map(({ lat, lon, ms }) => ({ lat, lon, time: new Date(ms).toISOString() }));
   return mode ? { path, mode } : { path };
 }
 

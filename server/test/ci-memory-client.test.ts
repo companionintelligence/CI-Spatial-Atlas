@@ -124,7 +124,8 @@ describe('queryRecordedLegs', () => {
     const [, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const sent = JSON.parse((init as { body: string }).body);
     expect(sent.query).toContain('leg1: positionTrack(input: $leg1)');
-    expect(sent.variables.leg1).toMatchObject({ startTime: '2026-06-03T10:00:00.000Z', maxPoints: 200 });
+    // Ten minutes before the leg, for the fix on the far side of its first stop.
+    expect(sent.variables.leg1).toMatchObject({ startTime: '2026-06-03T09:50:00.000Z', maxPoints: 200 });
   });
 
   it('throws when Memory has no positionTrack', async () => {

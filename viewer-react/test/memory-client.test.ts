@@ -141,7 +141,8 @@ describe('Companion Memory client', () => {
     expect(error).toBeUndefined();
     expect(legs.map(l => [l?.mode, l?.path.length])).toEqual([['train', 4], ['train', 4]]);
     expect(lastQuery).toBe(POSITION_TRACK_QUERIES[1]);
-    expect(lastVariables).toMatchObject({ leg0: { startTime: '2026-06-03T10:00:00.000Z', endTime: '2026-06-03T10:35:00.000Z', maxPoints: 200 } });
+    // Ten minutes past each stop, for the fixes on the far side of it.
+    expect(lastVariables).toMatchObject({ leg0: { startTime: '2026-06-03T09:50:00.000Z', endTime: '2026-06-03T10:45:00.000Z', maxPoints: 200 } });
     await expect(memoryGraphQL({ ...src, historyScope: true }, PLACES_QUERY)).rejects.toThrow(/located history only/);
     mode = 'gqlerror';
     const older = await fetchRecordedLegs(src, [leg]);
