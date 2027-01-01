@@ -258,20 +258,93 @@ describe('sharedCopy: put back', () => {
 });
 
 describe('sharedCopy: the recorded way between two stops', () => {
-  const way = (points: { lat: number; lon: number }[]) => ({ ...track('sb-route:sb-castle', points), title: 'Recorded route' });
+  // A journey names the way to the stop `sb-castle` as `sb-route:castle`.
+  const way = (points: { lat: number; lon: number }[], to = 'castle') => ({ ...track(`sb-route:${to}`, points), title: 'Recorded route' });
+  const CASTLE = { lat: 38.7139, lon: -9.1335 };
+  const BELEM = { lat: 38.6916, lon: -9.216 };
+  /** The mode that a journey recorded for the leg to a stop (`source: 'recorded'`), or that the person chose. */
+  const recorded = (story: Story, to: string, fromId: string, by: 'recorded' | 'person' = 'recorded'): Story => ({
+    ...story,
+    scenes: story.scenes.map((scene) => (scene.id === to
+      ? { ...scene, travelFromPrevious: { fromId, mode: 'train', ...(by === 'recorded' ? { source: by } : {}) } as Story['scenes'][number]['travelFromPrevious'] }
+      : scene)),
+  });
+  const modeTo = (story: Story, id: string) => story.scenes.find((scene) => scene.id === id)?.travelFromPrevious;
 
   it('goes whole when it comes near home, so the leg shows its estimate', () => {
-    const story = { ...journey(), items: [way([...walkFromHome(), { lat: 38.7139, lon: -9.1335 }])] };
+    const story = { ...journey(), items: [way([...walkFromHome(), CASTLE])] };
     const { story: copy, leftOut } = sharedCopy(story, [HOME]);
     expect(copy.items).toEqual([]);
-    expect(leftOut).toContainEqual({ key: 'sb-route:sb-castle@home', id: 'sb-route:sb-castle', kind: 'way', place: 'home', title: 'Recorded route' });
+    expect(leftOut).toContainEqual({ key: 'sb-route:castle@home', id: 'sb-route:castle', kind: 'way', place: 'home', title: 'Recorded route' });
     expect(leftOutLines(leftOut)).toEqual([{ place: 'home', text: '2 stops and 1 recorded route at Home are left out.' }]);
   });
 
   it('stays whole when it was put back', () => {
     const story = { ...journey(), items: [way(walkFromHome())] };
-    const { story: copy } = sharedCopy(story, [HOME], ['sb-route:sb-castle@home']);
-    expect(copy.items?.map((item) => [item.id, (item as Extract<Item, { type: 'track' }>).path.length])).toEqual([['sb-route:sb-castle', 12]]);
+    const { story: copy } = sharedCopy(story, [HOME], ['sb-route:castle@home']);
+    expect(copy.items?.map((item) => [item.id, (item as Extract<Item, { type: 'track' }>).path.length])).toEqual([['sb-route:castle', 12]]);
+  });
+
+  it('takes the recorded mode of the leg with it, so the estimate is not labelled as recorded', () => {
+    // Castle to Belém by way of work: both stops stay, the way goes.
+    const story = recorded({ ...journey(), items: [way([CASTLE, WORK, BELEM], 'belem')] }, 'sb-belem', 'sb-castle');
+    const { story: copy } = sharedCopy(story, [HOME, WORK]);
+    expect(copy.scenes.map((scene) => scene.id)).toEqual(['sb-castle', 'sb-belem']);
+    expect(copy.items).toEqual([]);
+    expect(modeTo(copy, 'sb-belem')).toBeUndefined();
+    // Put back, the way and its mode are both there.
+    const kept = sharedCopy(story, [HOME, WORK], ['sb-route:belem@work']).story;
+    expect(kept.items?.map((item) => item.id)).toEqual(['sb-route:belem']);
+    expect(modeTo(kept, 'sb-belem')).toEqual({ fromId: 'sb-castle', mode: 'train', source: 'recorded' });
+    // A mode the person chose is theirs and stays.
+    const chosen = recorded({ ...journey(), items: [way([CASTLE, WORK, BELEM], 'belem')] }, 'sb-belem', 'sb-castle', 'person');
+    expect(modeTo(sharedCopy(chosen, [HOME, WORK]).story, 'sb-belem')).toEqual({ fromId: 'sb-castle', mode: 'train' });
+  });
+
+  it('takes the recorded mode with a way that was never checked', () => {
+    const story = recorded({ ...journey(), items: [way([CASTLE, { lat: 41.1496, lon: -8.6109 }, BELEM], 'belem')] }, 'sb-belem', 'sb-castle');
+    const { story: copy, notChecked } = sharedCopy(story, [], [], { checked: checkedFor(journey()) });
+    expect(notChecked).toEqual([{ id: 'sb-route:belem', kind: 'way', title: 'Recorded route' }]);
+    expect(modeTo(copy, 'sb-belem')).toBeUndefined();
+  });
+
+  it('says that a way put back for home stays out while it also passes work', () => {
+    // From the flat past the office to the castle, with a recorded mode.
+    const story = recorded({ ...journey(), items: [way([...walkFromHome(150), WORK, CASTLE])] }, 'sb-castle', 'sb-leave');
+    const first = sharedCopy(story, [HOME, WORK]);
+    const home = keysAt(first.leftOut, 'home');
+    expect(home).toEqual(['stop:sb-media-leave', 'stop:sb-media-back', 'sb-route:castle@home']);
+
+    const { story: copy, leftOut, putBack } = sharedCopy(story, [HOME, WORK], home);
+    expect(copy.scenes.map((scene) => scene.id)).toEqual(['sb-leave', 'sb-castle', 'sb-belem', 'sb-back']);
+    expect(copy.items).toEqual([]);
+    expect(modeTo(copy, 'sb-castle')).toBeUndefined();
+    expect(leftOut).toEqual([{ key: 'sb-route:castle@work', id: 'sb-route:castle', kind: 'way', place: 'work', title: 'Recorded route' }]);
+    expect(putBack).toContainEqual({
+      key: 'sb-route:castle@home', id: 'sb-route:castle', kind: 'way', place: 'home', title: 'Recorded route', stillOutFor: ['work'],
+    });
+    expect(leftOutLines(putBack, true)).toEqual([{
+      place: 'home',
+      text: '2 stops at Home are put back. The recorded route at Home also passes Work. It stays out until Work is put back too.',
+    }]);
+    expect(leftOutLines(leftOut)).toEqual([{ place: 'work', text: '1 recorded route at Work is left out.' }]);
+
+    // Work put back too: the way and its mode are in the copy and nothing is held back.
+    const both = sharedCopy(story, [HOME, WORK], [...home, 'sb-route:castle@work']);
+    expect(both.story.items?.map((item) => item.id)).toEqual(['sb-route:castle']);
+    expect(modeTo(both.story, 'sb-castle')).toEqual({ fromId: 'sb-leave', mode: 'train', source: 'recorded' });
+    expect(both.putBack.some((entry) => entry.stillOutFor)).toBe(false);
+    expect(leftOutLines(both.putBack, true)).toEqual([
+      { place: 'home', text: '2 stops and 1 recorded route at Home are put back.' },
+      { place: 'work', text: '1 recorded route at Work is put back.' },
+    ]);
+  });
+
+  it('speaks of several ways that another place keeps out', () => {
+    const held = (id: string) => ({ key: `${id}@home`, id, kind: 'way' as const, place: 'home' as const, stillOutFor: ['work' as const] });
+    expect(leftOutLines([held('a'), held('b')], true)).toEqual([{
+      place: 'home', text: '2 recorded routes at Home also pass Work. They stay out until Work is put back too.',
+    }]);
   });
 });
 

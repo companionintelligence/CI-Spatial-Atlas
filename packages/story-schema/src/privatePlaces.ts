@@ -53,6 +53,11 @@ export interface LeftOut {
   kind: LeftOutKind;
   place: PrivateKind;
   title?: string;
+  /**
+   * On a recorded way that was put back for `place`: the places it also comes near that are not put back.
+   * A way goes whole, so it stays out until they are put back too.
+   */
+  stillOutFor?: PrivateKind[];
 }
 
 /** Left out because it was never checked against home and work (`SharedCopyOptions.checked`). */
@@ -175,8 +180,17 @@ const POSITIONED: Record<string, LeftOutKind> = {
  * The ID of the way a journey recorded between two stops. It goes whole rather than cut: its pieces would no
  * longer fit the leg between the two stops, a moving dot would cross the gap and a journey made again from
  * the copy would keep one piece. The leg shows its estimate instead.
+ *
+ * This is `RECORDED_ROUTE_ID` from the scrapbook's recorded routes (CI-Spatial-Atlas#194), which is not on
+ * this branch yet. Use that constant here once it is.
  */
 const RECORDED_WAY = 'sb-route:';
+
+/** The stop that a recorded way leads to: `sb-route:<entry>` ends at the stop `sb-<entry>`. */
+const wayTo = (id: string) => `sb-${id.slice(RECORDED_WAY.length)}`;
+
+/** Whether a leg's mode came with the recorded way (`source: 'recorded'`), not from the person. */
+const recordedMode = (travel: Scene['travelFromPrevious']) => (travel as { source?: string } | undefined)?.source === 'recorded';
 
 function cameraPoint(camera: Scene['camera']): LatLon | undefined {
   const point = camera?.location ?? (camera ? { lat: camera.lat, lon: camera.lon } : undefined);
@@ -259,7 +273,8 @@ function coverage({ areas, days }: Checked): (points: readonly LatLon[], times: 
  * - A recorded route or drawn line is cut where it comes near one: at either end and where it passes by.
  *   The pieces that are left are separate routes, so no line is drawn across the gap. The recorded way
  *   between two stops of a journey goes whole.
- * - The next stop loses its travel choice when the one before it went, since that leg is not there now.
+ * - The next stop loses its travel choice when the one before it went, since that leg is not there now. It
+ *   loses a recorded mode when the recorded way to it went, so an estimate is not labelled as recorded.
  * - The story's own camera and cover go when they show what went.
  * - With `checked`, whatever was not checked goes as well (`notChecked`) and cannot be put back.
  *
@@ -359,6 +374,8 @@ export function sharedCopy<S extends Story>(
   // Routes, cut short of the places that are not put back for them.
   const items: Item[] = [];
   const pieceIds = new Map<string, string[]>();
+  // The stops whose recorded way went.
+  const wayGone = new Set<string>();
   for (const item of story.items ?? []) {
     if (goneThings.has(item.id)) continue;
     if (item.type !== 'track' && item.type !== 'line') {
@@ -370,17 +387,21 @@ export function sharedCopy<S extends Story>(
     const title = titled(item.title ?? item.placeName);
     if (!covered(alongPath(path), itemTimes(item))) {
       goneThings.add(item.id);
+      if (way) wayGone.add(wayTo(item.id));
       notChecked.push({ id: item.id, kind: way ? 'way' : 'route', ...title });
       continue;
     }
     const came = cut(path, zones, radius).kinds;
+    const outFor = [...came].filter((kind) => !chosen.has(`${item.id}@${kind}`));
     for (const kind of came) {
       const entry: LeftOut = { key: `${item.id}@${kind}`, id: item.id, kind: way ? 'way' : 'route', place: kind, ...title };
-      (chosen.has(entry.key) ? keptOnPurpose : leftOut).push(entry);
+      if (!chosen.has(entry.key)) leftOut.push(entry);
+      else keptOnPurpose.push(way && outFor.length ? { ...entry, stillOutFor: outFor } : entry);
     }
-    const avoid = zones.filter(({ kind }) => came.has(kind) && !chosen.has(`${item.id}@${kind}`));
+    const avoid = zones.filter(({ kind }) => outFor.includes(kind));
     if (way && avoid.length) {
       goneThings.add(item.id);
+      wayGone.add(wayTo(item.id));
       continue;
     }
     const { pieces } = avoid.length ? cut(path, avoid, radius) : { pieces: undefined };
@@ -411,8 +432,10 @@ export function sharedCopy<S extends Story>(
       ...(scene.mediaIds ? { mediaIds: refsNow(scene.mediaIds) } : {}),
       ...(scene.itemIds ? { itemIds: refsNow(scene.itemIds) } : {}),
       ...(scene.items ? { items: refsNow(scene.items) } : {}),
-      // The leg from a stop that went is not there now and a choice for it would land on another.
-      ...(travelFromPrevious && travelFromPrevious.fromId === previous?.id ? { travelFromPrevious } : {}),
+      // The leg from a stop that went is not there now and a choice for it would land on another. A mode
+      // that came with a recorded way that went would label the estimate as recorded.
+      ...(travelFromPrevious && travelFromPrevious.fromId === previous?.id
+        && !(recordedMode(travelFromPrevious) && wayGone.has(scene.id)) ? { travelFromPrevious } : {}),
     });
   }
 
@@ -705,7 +728,7 @@ const listed = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).jo
 
 /**
  * One line for each place, such as "2 stops at Home are left out." or, with `kept`, "2 stops at Home are
- * put back." A route says where it ends now.
+ * put back." A route says where it ends now. A recorded way that another place still keeps out says so.
  */
 export function leftOutLines(entries: readonly LeftOut[], kept = false): { place: PrivateKind; text: string }[] {
   const lines: { place: PrivateKind; text: string }[] = [];
@@ -713,7 +736,8 @@ export function leftOutLines(entries: readonly LeftOut[], kept = false): { place
     const here = entries.filter((entry) => entry.place === place);
     if (!here.length) continue;
     const name = PLACE_NAMES[place];
-    const counts = counted(here);
+    const held = kept ? here.filter((entry) => entry.stillOutFor?.length) : [];
+    const counts = counted(here.filter((entry) => !held.includes(entry)));
     const routes = here.filter((entry) => entry.kind === 'route').length;
     const things = counts.length
       ? `${listed(counts)} at ${name} ${counts.length === 1 && counts[0]!.startsWith('1 ') ? 'is' : 'are'} ${kept ? 'put back' : 'left out'}.`
@@ -721,7 +745,12 @@ export function leftOutLines(entries: readonly LeftOut[], kept = false): { place
     const route = !routes ? ''
       : kept ? `${routes === 1 ? 'A route runs' : `${routes} routes run`} all the way to ${name}.`
         : `${routes === 1 ? 'A route stops' : `${routes} routes stop`} short of ${name}.`;
-    lines.push({ place, text: [things, route].filter(Boolean).join(' ') });
+    const others = listed((['home', 'work'] as const).filter((kind) => held.some((entry) => entry.stillOutFor!.includes(kind)))
+      .map((kind) => PLACE_NAMES[kind]));
+    const still = !held.length ? ''
+      : `${held.length === 1 ? 'The recorded route' : `${held.length} recorded routes`} at ${name} also ${held.length === 1 ? 'passes' : 'pass'} ${others}. `
+        + `${held.length === 1 ? 'It stays' : 'They stay'} out until ${others} ${others.includes(' and ') ? 'are' : 'is'} put back too.`;
+    lines.push({ place, text: [things, route, still].filter(Boolean).join(' ') });
   }
   return lines;
 }

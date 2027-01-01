@@ -172,8 +172,9 @@ Companion Memory.
 
 Whoever opens the link sees the story without what is within 300 m of the owner's home and
 work: the stops there, the photos, videos and pins there and the ends of routes that lead
-there or pass by. The recorded way between two stops of a journey goes whole. The copy that
-publishing saves in Memory records the link, so it holds what the link shows.
+there or pass by. The recorded way between two stops of a journey goes whole, with the mode
+recorded for that leg, so the leg shows an estimate. The copy that publishing saves in Memory
+records the link, so it holds what the link shows.
 
 Home and work come from the owner's Companion Memory: its `knownPlaces` of kind `home` or
 `work`, the homes and workplaces it guessed (`knownPlaceCandidates`) and the Google Timeline
@@ -205,8 +206,10 @@ To share one of them after all, publish again with its key in `putBack`. A stop'
 what it shows (`stop:<media ids>`, or where and when it is when it shows nothing), so the
 choice stays with that stop when `atlas_auto_compose` numbers the stops again. What was put
 back is in `putBack` in the answer and stays put back until `putBack` says otherwise; `[]`
-leaves everything out again. A story without anything near home and work answers as before,
-without these fields.
+leaves everything out again. A recorded way that passes both home and work stays out until
+both its keys are put back; while only one is, its `putBack` entry has `"stillOutFor": ["work"]`
+(or `["home"]`) and the note says so. A story without anything near home and work answers as
+before, without these fields.
 
 When the server has a Companion Memory and it does not say where home and work are (it is not
 there, a request takes more than ten seconds or all of them more than thirty, it refuses, or it
