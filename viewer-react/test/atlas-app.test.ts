@@ -458,8 +458,37 @@ it('leaves the stop at home out of the journey file and the export and keeps it 
   } finally { await memory.close(); }
 }, 120_000);
 
-it('does not hand out the journey while Memory does not say where home and work are', async () => {
+it('names a journey that it exports after the stops that are left', async () => {
+  const memory = await startFakeMemory({
+    events: [markerEvent(1, { title: 'Sofa' }), markerEvent(5, { title: 'Pier' })],
+    knownPlaces: [{ id: 'kp-home', kind: 'home', label: null, coordinates: { lat: 37.71, lng: -122.49 } }],
+  });
+  try {
+    at(`/?memory=${encodeURIComponent(memory.url)}`);
+    const app = await start();
+    for (const place of ['Sofa', 'Pier']) {
+      await app.press('Memories');
+      await app.pick(place);
+      await app.press('Save');
+    }
+    await app.press('Scrapbook');
+    await until(() => expect(app.says()).toContain('1 stop at Home is left out.'));
+    await app.press('Play journey');
+    await openPanel(app);
+    await until(() => expect(app.says()).toContain('1 stop at Home is left out.'));
+    expect(app.says()).toContain('Sofa → Pier');
+    const exported = await exportedStory(app);
+    expect(exported.scenes.map(({ title }) => title)).toEqual(['Pier']);
+    expect(exported.title).not.toMatch(/Sofa/);
+    expect(JSON.stringify(exported)).not.toMatch(/Sofa|"lat":37\.71\b/);
+    app.unmount();
+  } finally { await memory.close(); }
+}, 120_000);
+
+it('does not hand out the journey while Memory does not say where home and work are, unless somebody says to', async () => {
   const memory = await startFakeMemory({ events: [markerEvent(1, { title: 'Sofa' })], knownPlaces: null });
+  const confirm = vi.fn(() => true);
+  (globalThis as { confirm?: unknown }).confirm = confirm;
   try {
     at(`/?memory=${encodeURIComponent(memory.url)}`);
     const app = await start();
@@ -469,10 +498,23 @@ it('does not hand out the journey while Memory does not say where home and work 
     await app.press('Scrapbook');
     await until(() => expect(app.says()).toContain('Companion Memory did not say where they are.'));
     expect(app.button('Download story file')!.props.disabled).toBe(true);
+
+    await app.press('Download anyway');
+    expect(confirm).toHaveBeenCalledOnce();
+    await until(() => expect(app.says()).toContain('Home and work are not checked'));
+    expect(app.button('Download story file')!.props.disabled).toBeFalsy();
+    await app.press('Download story file');
+    expect((JSON.parse(await saved.text()) as Story).scenes.map(({ title }) => title)).toEqual(['Sofa']);
+
+    // The export asks on its own.
     await openPanel(app);
     expect(all(app.page, 'button').find((b) => words(b).includes('Export story JSON'))!.props.disabled).toBe(true);
+    expect(app.button('Export anyway')).toBeDefined();
     app.unmount();
-  } finally { await memory.close(); }
+  } finally {
+    delete (globalThis as { confirm?: unknown }).confirm;
+    await memory.close();
+  }
 }, 120_000);
 
 it('leaves open what somebody taps while Atlas is drawing the files', async () => {

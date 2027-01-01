@@ -8,7 +8,7 @@ import { photoDrafts, type PhotoEdit } from '../scrapbook/storyPhotos.js';
 import { downloadBlob, fileStem } from '../interop/exportFile.js';
 import { historyFile, HistoryFileError } from '../scrapbook/historyFile.js';
 import { recordingType, makeFilm } from '../scrapbook/film.js';
-import { LeavingContext, leavingCopy, usePrivatePlaces } from '../memory/privatePlaces.js';
+import { LeavingContext, leavingCopy, usePrivatePlaces, type LeavingCopy } from '../memory/privatePlaces.js';
 import { PlayIcon, PinIcon } from './icons.js';
 import { PrivatePlacesNote } from './PrivatePlacesNote.js';
 import './historyStudio.css';
@@ -23,7 +23,7 @@ type Props = {
 };
 
 /** The stops as a story, to find those near home and work. Each scene has the id of its memory. */
-function stopsStory(rows: readonly AtlasMemory[]): Story {
+export function stopsStory(rows: readonly AtlasMemory[]): Story {
   return {
     schema: STORY_SCHEMA_ID, id: 'history-studio', title: '', media: [],
     scenes: rows.map((m) => ({
@@ -32,6 +32,13 @@ function stopsStory(rows: readonly AtlasMemory[]): Story {
       ...(m.lat != null && m.lon != null ? { camera: { location: { lat: m.lat, lon: m.lon } } } : {}),
     })),
   } as Story;
+}
+
+/** The stops that the file and the film may hold: all but those the copy left out. Null while it waits for Memory. */
+export function rowsThatLeave<T extends { id: string }>(rows: readonly T[], copy: LeavingCopy): T[] | null {
+  if (!copy.story) return null;
+  const gone = new Set(copy.leftOut.map(({ id }) => id));
+  return rows.filter((m) => !gone.has(m.id));
 }
 
 function spokenVoice() {
@@ -85,11 +92,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
   const stops = useMemo(() => stopsStory(cut), [cut]);
   const privacy = usePrivatePlaces(leaving.memory, stops);
   const copy = useMemo(() => leavingCopy(stops, privacy.state, leaving.putBack), [stops, privacy.state, leaving.putBack]);
-  const out = useMemo(() => {
-    if (!copy.story) return null;
-    const gone = new Set(copy.leftOut.map(({ key }) => key));
-    return cut.filter((m) => !gone.has(m.id));
-  }, [copy, cut]);
+  const out = useMemo(() => rowsThatLeave(cut, copy), [copy, cut]);
   const name = title.trim() || historyTitle(cut);
   /** A title that Atlas made is made from the stops that the file has. */
   const outName = title.trim() || historyTitle(out ?? cut);
@@ -251,6 +254,7 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
         </div>
         <PrivatePlacesNote state={privacy.state} leftOut={copy.leftOut} putBack={copy.putBack}
           onPutBack={leaving.add} onLeaveOut={leaving.remove} onRetry={privacy.retry}
+          onAnyway={privacy.anyway} anywayLabel="Save anyway"
           lineClass="studio-private" buttonClass="studio-private-button" />
         {vision && !!photos.length && <p id="studio-photo-notice">{photoNotice(vision)} Original memories stay unchanged.</p>}
         {!!movie && <button className="studio-play" onClick={()=>downloadBlob(movie,fileStem(outName,'atlas')+(movie.type==='video/mp4'?'.mp4':'.webm'))}>Save film</button>}

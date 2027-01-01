@@ -80,6 +80,8 @@ export interface FakeMemoryServer {
   places: FakePlace[];
   /** `knownPlaces`. Null is a server that does not have them. */
   knownPlaces: FakeKnownPlace[] | null;
+  /** `knownPlaceCandidates`: the homes and workplaces Memory guessed. */
+  knownPlaceCandidates: { kind: string; lat: number; lng: number }[];
   /** The variables of every search for Home and Work visits, which `searches` leaves out. */
   visitSearches: Record<string, unknown>[];
   /** What `createEvent` made a row from, in order — the export assertions read this. */
@@ -148,6 +150,7 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
     events: init.events ?? [],
     places: init.places ?? [],
     knownPlaces: init.knownPlaces === undefined ? [] : init.knownPlaces,
+    knownPlaceCandidates: init.knownPlaceCandidates ?? [],
     visitSearches: [],
     created: [],
     searches: [],
@@ -254,6 +257,7 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
       });
     }
 
+    if (/\bknownPlaceCandidates\b/.test(query)) return send(200, { data: { knownPlaceCandidates: state.knownPlaceCandidates } });
     if (/\bknownPlaces\b/.test(query)) {
       if (!state.knownPlaces) return gqlError('Cannot query field "knownPlaces" on type "Query".');
       return send(200, { data: { knownPlaces: state.knownPlaces } });

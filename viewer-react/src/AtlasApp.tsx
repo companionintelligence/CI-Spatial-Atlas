@@ -10,7 +10,7 @@ import { coversPlace, savedMap, serverMaps, rememberMap, type MapPack } from './
 import { BootScreen } from './ui/BootScreen.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
-import { buildScrapbookStory, curateJourney, instantMs, scrapbookId, storyEntities, withPictures, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
+import { buildScrapbookStory, curateJourney, instantMs, layersLine, scrapbookId, storyEntities, withPictures, type Camera, type Item, type ScrapbookEntry, type Story, type Place } from '@companion-atlas/story';
 import { useStory } from './story/useStory.js';
 import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
@@ -2254,11 +2254,13 @@ export function AtlasApp() {
 
   /** Without the files that are still on their way, their map would leave Atlas incomplete. */
   const complete = !onMyMap || files.ready;
-  // What Export KML and Export story JSON hand out, without what is near home and work.
+  // What Export KML and Export story JSON hand out, without what is near home and work. During a journey
+  // its title, which Atlas made from the first and last stop, is made again from the stops that are left.
   const ioLeaving = interopOpen && complete ? exportStory : null;
   const ioPrivate = usePrivatePlaces(memory, ioLeaving);
-  const ioCopy = useMemo(() => ioLeaving && leavingCopy(ioLeaving, ioPrivate.state, keptBack.putBack),
-    [ioLeaving, ioPrivate.state, keptBack.putBack]);
+  const ioCopy = useMemo(() => ioLeaving
+    && withJourneyTitle(leavingCopy(ioLeaving, ioPrivate.state, keptBack.putBack), ioLeaving, journeySources.map(toEntry)),
+  [ioLeaving, ioPrivate.state, keptBack.putBack, journeySources]);
   const viewInAR = directViewInAR && complete
     ? () => { void handoffToXR(directViewInAR); }
     : undefined;
@@ -2677,7 +2679,7 @@ export function AtlasApp() {
         downloadBlocked={!sbCopy?.story}
         privacy={sbCopy && <PrivatePlacesNote
           state={sbPrivate.state} leftOut={sbCopy.leftOut} putBack={sbCopy.putBack}
-          onPutBack={keptBack.add} onLeaveOut={keptBack.remove} onRetry={sbPrivate.retry}
+          onPutBack={keptBack.add} onLeaveOut={keptBack.remove} onRetry={sbPrivate.retry} onAnyway={sbPrivate.anyway}
           lineClass="sb-status" buttonClass="sb-browse"
         />}
         onClose={closeScrapbook}
@@ -2806,6 +2808,7 @@ export function AtlasApp() {
         privacy={ioCopy && <PrivatePlacesNote
           state={ioPrivate.state} leftOut={ioCopy.leftOut} putBack={ioCopy.putBack}
           onPutBack={keptBack.add} onLeaveOut={keptBack.remove} onRetry={ioPrivate.retry}
+          onAnyway={ioPrivate.anyway} anywayLabel="Export anyway" layers={ioCopy.story ? layersLine(ioCopy.story) : ''}
           lineClass="io-note" buttonClass="io-link" dimClass="" errClass="warn"
         />}
         files={imported.files}
