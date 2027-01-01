@@ -1,6 +1,8 @@
 import {
   LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, TooLargeForMemory, createEventInputFromStory, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
+  journeyStops, spanSearchVariables, tripSearchVariables, tripsFromMemory, withoutMovement,
+  type JourneyStop, type MemorySpan, type MemoryTrip,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
 import { deviceToken } from '../auth/deviceKey.js';
@@ -178,6 +180,47 @@ export interface PartialMemory {
   total: number;
 }
 
+/** What a located search found over all its pages, the newest first. */
+interface LocatedPages {
+  edges: unknown[];
+  totalCount: number;
+  /** Memory has more than Atlas read. */
+  partial: boolean;
+}
+
+/**
+ * Every page of a located search, the newest first, up to `maxItems` events. `variables` filter it; the
+ * question is the field-limited one for a `history` sign-in.
+ */
+async function locatedPages(src: MemorySource, variables: Record<string, unknown>, maxItems: number): Promise<LocatedPages> {
+  // Page through the whole located set. `first: 200` was silently clamped to 100
+  // server-side and never paged, so anyone with more than 100 located memories
+  // just never saw the rest — with CI-Server's timed cursor, the native
+  // newest-first order is the reliable direction for collecting every page.
+  const first = Math.max(1, Math.min(src.first ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE, maxItems));
+  const edges: unknown[] = [];
+  let after: string | undefined;
+  let totalCount = 0;
+  let pages = 0;
+
+  do {
+    const data = await memoryGraphQL<SearchEnvelope>(src, src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY, {
+      first, after, ...variables,
+    });
+    const search = data?.search;
+    if (typeof search?.totalCount === 'number') totalCount = Math.max(totalCount, search.totalCount);
+    const page = Array.isArray(search?.edges) ? search.edges : [];
+    edges.push(...page.slice(0, maxItems - edges.length));
+    const info = search?.pageInfo;
+    after = info?.hasNextPage && info.endCursor ? info.endCursor : undefined;
+    pages += 1;
+    if (page.length === 0) break; // defensive: a server that lies about hasNextPage
+  } while (after && edges.length < maxItems && pages < 50);
+
+  // A total alone proves nothing: Atlas has to have stopped before the last page.
+  return { edges, totalCount, partial: totalCount > edges.length && (!!after || edges.length === maxItems) };
+}
+
 /**
  * Fetch located Companion Memory from a CI-Server `search()` and return a
  * renderable `Story`. This is the app's connection to real memory — point the
@@ -191,36 +234,12 @@ export async function fetchMemoryStory(
   opts: { onPartial?: (cut: PartialMemory) => void } = {},
 ): Promise<Story> {
   const { origin } = endpointOf(src.url);
-  // Page through the whole located set. `first: 200` was silently clamped to 100
-  // server-side and never paged, so anyone with more than 100 located memories
-  // just never saw the rest — with CI-Server's timed cursor, the native
-  // newest-first order is the reliable direction for collecting every page.
   const maxItems = Math.max(1, Math.min(src.maxItems ?? HARD_CAP, HARD_CAP));
-  const first = Math.max(1, Math.min(src.first ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE, maxItems));
-  const edges: unknown[] = [];
-  let after: string | undefined;
-  let totalCount = 0;
-  let pages = 0;
-
-  do {
-    const data = await memoryGraphQL<SearchEnvelope>(src, src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY, {
-      first, after,
-      ...(src.startTime ? { startTime: src.startTime } : {}),
-      ...(src.endTime ? { endTime: src.endTime } : {}),
-      ...(src.bbox ? { bbox: src.bbox } : {}),
-    });
-    const search = data?.search;
-    if (typeof search?.totalCount === 'number') totalCount = Math.max(totalCount, search.totalCount);
-    const page = Array.isArray(search?.edges) ? search.edges : [];
-    edges.push(...page.slice(0, maxItems - edges.length));
-    const info = search?.pageInfo;
-    after = info?.hasNextPage && info.endCursor ? info.endCursor : undefined;
-    pages += 1;
-    if (page.length === 0) break; // defensive: a server that lies about hasNextPage
-  } while (after && edges.length < maxItems && pages < 50);
-
-  // A total alone proves nothing: Atlas has to have stopped before the last page.
-  const partial = totalCount > edges.length && (!!after || edges.length === maxItems);
+  const { edges, totalCount, partial } = await locatedPages(src, {
+    ...(src.startTime ? { startTime: src.startTime } : {}),
+    ...(src.endTime ? { endTime: src.endTime } : {}),
+    ...(src.bbox ? { bbox: src.bbox } : {}),
+  }, maxItems);
   // Ask CI-Server for newest-first pages because that is the direction its
   // timed keyset cursor can page reliably. Restore chronological order before
   // handing the result to the canonical Story mapper and the time machine.
@@ -229,6 +248,43 @@ export async function fetchMemoryStory(
   const story = memoryToStory({ search: { totalCount, edges } }, { origin, title: 'Companion Memory' });
   if (partial) opts.onPartial?.({ shown: (story.media?.length ?? 0) + (story.items?.length ?? 0), total: totalCount });
   return story;
+}
+
+/** The most trips that Atlas lists. Google makes a few a year. */
+const MOST_TRIPS = 500;
+
+/**
+ * The trips that Google Timeline recognized, the newest first: Memory's `journey` events. None in a Memory without
+ * them. Only those with a place, because a `history` sign-in may search for nothing else; Memory places a trip at
+ * its first destination that a visit in the same export has.
+ */
+export async function fetchTrips(src: MemorySource): Promise<MemoryTrip[]> {
+  const { edges } = await locatedPages(src, tripSearchVariables(), MOST_TRIPS);
+  return tripsFromMemory({ search: { edges } });
+}
+
+/** What Memory has in a span, to make a journey of. */
+export interface MemorySpanStops {
+  /** Its memories, with neither travel nor trips, projected as the globe projects them. */
+  story: Story;
+  /** The stops, in time order (`journeyStops`). */
+  stops: JourneyStop[];
+  /** Memory has more with a place in it than Atlas reads at once: then the earliest are missing. */
+  partial?: PartialMemory;
+}
+
+/** Everything with a place in a span, as stops of a journey. Rejects a span that is none. */
+export async function fetchSpanStops(src: MemorySource, span: MemorySpan): Promise<MemorySpanStops> {
+  const { origin } = endpointOf(src.url);
+  const { edges, totalCount, partial } = await locatedPages(src, spanSearchVariables(span), HARD_CAP);
+  edges.reverse();
+  const result = withoutMovement({ search: { totalCount, edges } });
+  const story = memoryToStory(result, { origin, title: 'Companion Memory' });
+  return {
+    story,
+    stops: journeyStops(result),
+    ...(partial ? { partial: { shown: (story.media?.length ?? 0) + (story.items?.length ?? 0), total: totalCount } } : {}),
+  };
 }
 
 interface PlacesQueryEnvelope {

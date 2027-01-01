@@ -1,3 +1,4 @@
+import { spanKey, type MemorySpan } from '@companion-atlas/story';
 import { isDrawingId } from '../authoring/store.js';
 import type { FileName, FileNames } from '../interop/fileNames.js';
 import { CORRECTED_METRES, haversineMetres } from '../location/logic.js';
@@ -36,6 +37,12 @@ export interface Book {
   travel: readonly TravelEdit[];
   /** The Companion has written the texts of this set. Any change to the set ends that. */
   curated: boolean;
+  /**
+   * The trips and days that stops came from, all at once (see `useJourneys.ts`). Their memories are read again each
+   * time the Memory opens, because the globe need not have them: it loads only the newest. Only when there are any, so
+   * that a scrapbook without them is kept as it was before.
+   */
+  spans?: readonly MemorySpan[];
   /**
    * What came from the drafts of version 0.3.4 and earlier, with a mark of what was written there. Each comes
    * once, so what was taken out stays out, and once more after somebody wrote something else there.
@@ -103,13 +110,38 @@ function readEntry(value: unknown): Entry[] {
 
 export const readEntries = (value: unknown): Entry[] => [...new Map(list(value).flatMap(readEntry).map((entry) => [entry.id, entry])).values()];
 
+/** The spans that can be read, each once. */
+export function readSpans(value: unknown): MemorySpan[] {
+  const spans = new Map<string, MemorySpan>();
+  for (const one of list(value)) {
+    const { start, end } = (one ?? {}) as Record<string, unknown>;
+    try {
+      const span = { start: text(start), end: text(end) };
+      const key = spanKey(span);
+      if (!spans.has(key)) spans.set(key, span);
+    } catch { /* Not a span. */ }
+  }
+  return [...spans.values()];
+}
+
+/** The spans of a book: none are not written down. */
+export const spansField = (spans: readonly MemorySpan[] | undefined): Pick<Book, 'spans'> => (spans?.length ? { spans } : {});
+
+/** Both sets of spans, each once. The first one's when there is nothing to add. */
+export function withSpans(spans: readonly MemorySpan[], more: readonly MemorySpan[]): readonly MemorySpan[] {
+  const known = new Set(spans.map(spanKey));
+  const added = more.filter((span) => !known.has(spanKey(span)));
+  return added.length ? [...spans, ...added] : spans;
+}
+
 export function readBook(scope: string | null): Book {
-  const { title, entries, travel, curated, joined } = scope ? parse(keyFor(scope)) : {};
+  const { title, entries, travel, curated, spans, joined } = scope ? parse(keyFor(scope)) : {};
   return {
     title: text(title),
     entries: readEntries(entries),
     travel: list(travel).filter(isTravelEdit),
     curated: curated === true,
+    ...spansField(readSpans(spans)),
     joined: Object.fromEntries(Object.entries((joined ?? {}) as object).filter(([, mark]) => typeof mark === 'string')),
   };
 }
@@ -296,6 +328,7 @@ export function withDraft(book: Book, draft: Book): Book {
     entries: [...entries.values()],
     travel: [...book.travel, ...draft.travel.filter(({ fromId, toId }) => !chosen.has(`${fromId} > ${toId}`))],
     curated: !book.entries.length && draft.curated,
+    ...spansField(withSpans(book.spans ?? [], draft.spans ?? [])),
     joined: book.joined,
   };
 }
@@ -468,6 +501,7 @@ export function withOlder(book: Book, scope: string | null, map?: OnMap): Book {
       entries,
       travel,
       curated: first ? old.curated && !waits.size : all.curated && !news.length,
+      ...spansField(all.spans),
       joined: { ...joined, ...Object.fromEntries([...(hasTitle ? [''] : []), ...news, ...newWays.map(([way]) => way)].map((id) => [nameOf(id), marks[nameOf(id)]!])) },
     };
   }
