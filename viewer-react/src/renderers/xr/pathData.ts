@@ -22,9 +22,9 @@ const MAX_SEGMENTS = 6000;
 const MAX_POINTS_PER_PATH = 2048;
 const HEX = /^#[0-9a-f]{3,8}$/i;
 
-function sampled(points: readonly PathPoint[]): PathPoint[] {
-  if (points.length <= MAX_POINTS_PER_PATH) return [...points];
-  const step = Math.ceil((points.length - 1) / (MAX_POINTS_PER_PATH - 1));
+function sampled(points: readonly PathPoint[], most = MAX_POINTS_PER_PATH): PathPoint[] {
+  if (points.length <= most) return [...points];
+  const step = Math.ceil((points.length - 1) / (most - 1));
   const result = points.filter((_, i) => i % step === 0);
   if (result.at(-1) !== points.at(-1)) result.push(points.at(-1)!);
   return result;
@@ -35,17 +35,22 @@ function sampled(points: readonly PathPoint[]): PathPoint[] {
 export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory[], legs?: TravelLeg[]): StoryPath[] {
   const result: StoryPath[] = [];
   let segments = 0;
-  const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2, onGround = false) => {
+  const entities = storyEntities(story);
+  // The recorded ways of a journey's legs share half of what can be drawn. A way left out for want of
+  // room would leave its leg with no line at all, because the links below skip every leg that has one.
+  const ways = legs?.some((leg) => leg.path) ? entities.filter((item) => item.type === 'track').length : 0;
+  const wayPoints = ways ? Math.max(2, Math.min(MAX_POINTS_PER_PATH, Math.floor(MAX_SEGMENTS / 2 / ways) + 1)) : MAX_POINTS_PER_PATH;
+  const add = (id: string, title: string | undefined, color: string | undefined, raw: readonly PathPoint[], closed: boolean, width = 2, onGround = false, most = MAX_POINTS_PER_PATH) => {
     if (raw.length < 2 || segments >= MAX_SEGMENTS) return;
-    const points = onGround ? sampled(raw).map(({ lat, lon }) => ({ lat, lon })) : sampled(raw);
+    const points = onGround ? sampled(raw, most).map(({ lat, lon }) => ({ lat, lon })) : sampled(raw, most);
     const needed = points.length - 1 + Number(closed);
     if (segments + needed > MAX_SEGMENTS) return;
     result.push({ id, title: title || 'Imported route', color: color && HEX.test(color) ? color : '#e8f2f4', points, closed, width });
     segments += needed;
   };
 
-  for (const item of storyEntities(story)) {
-    if (item.type === 'track') add(item.id, item.title, item.color, item.path, false, 3, liesOnGround(item));
+  for (const item of entities) {
+    if (item.type === 'track') add(item.id, item.title, item.color, item.path, false, 3, liesOnGround(item), wayPoints);
     if (item.type === 'line') add(item.id, item.title, item.color, item.positions, false, item.width ?? 2, liesOnGround(item));
     if (item.type === 'polygon') {
       if ((item.outlineWidth ?? 2) > 0) {
@@ -57,7 +62,7 @@ export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory
   if (!result.length && fallbackMemories) return journeyLinks(fallbackMemories, !!legs || isScrapbook(story), legs);
   // A journey whose tracks are the recorded ways of some legs links the others as before.
   if (fallbackMemories && legs?.some((leg) => leg.path)) {
-    result.push(...journeyLinks(fallbackMemories, true, legs.filter((leg) => !leg.path)));
+    result.push(...journeyLinks(fallbackMemories, true, legs.filter((leg) => !leg.path), MAX_SEGMENTS - segments));
   }
   return result;
 }
@@ -121,8 +126,9 @@ export function journeyHeight(leg: TravelLeg, fraction: number) {
 }
 
 /** Link dated places with a raised great-circle arc when no GPS path exists.
- * Every arc moves with the globe, so a long history keeps only its newest ones. */
-export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false, legs?: TravelLeg[]): StoryPath[] {
+ * Every arc moves with the globe, so a long history keeps only its newest ones.
+ * `budget` is how many segments are left for them. */
+export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false, legs?: TravelLeg[], budget = MAX_SEGMENTS): StoryPath[] {
   const result: StoryPath[] = [];
   const all = [...connections(memories, scrapbook, legs)];
   let segments = 0;
@@ -138,7 +144,7 @@ export function journeyLinks(memories: readonly AtlasMemory[], scrapbook = false
     if (!leg && angle < 1e-4) continue;
     const steps = Math.max(12, Math.min(96, Math.ceil(angle * 64)));
     segments += steps;
-    if (segments > MAX_SEGMENTS) break;
+    if (segments > budget) break;
     const sine = Math.sin(angle);
     const points: PathPoint[] = [];
     for (let j = 0; j <= steps; j++) {

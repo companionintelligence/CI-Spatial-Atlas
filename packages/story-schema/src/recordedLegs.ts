@@ -12,10 +12,13 @@ import type { GeoPoint, TrackSample, TravelFromPrevious } from './schema.js';
 
 export type RecordedMode = Exclude<TravelFromPrevious['mode'], 'skip'>;
 
-/** Google's activity types (Android and old Takeout) and GPX track types spelled the same way. */
+/**
+ * Google's activity types (Android and old Takeout, whose raw activity says `ON_FOOT` and `ON_BICYCLE`)
+ * and GPX track types spelled the same way.
+ */
 const MODES: Record<string, RecordedMode> = {
-  WALKING: 'walk', RUNNING: 'walk', HIKING: 'walk',
-  CYCLING: 'bike',
+  WALKING: 'walk', RUNNING: 'walk', HIKING: 'walk', ON_FOOT: 'walk',
+  CYCLING: 'bike', ON_BICYCLE: 'bike',
   IN_PASSENGER_VEHICLE: 'car', IN_VEHICLE: 'car', IN_TAXI: 'car', MOTORCYCLING: 'car',
   IN_BUS: 'bus',
   IN_TRAIN: 'train', IN_SUBWAY: 'train', IN_TRAM: 'train',

@@ -178,10 +178,14 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
   }));
 
   // The same rule for a recorded way: it belongs to this pair of stops. A hidden connection has none.
+  // Its points are already in Memory's location history, so an export to Memory does not write them again.
   const routes = sorted.flatMap((e, i): Item[] => (
     e.routeFromPrevious && e.routeFromPrevious.fromId === sorted[i - 1]?.id && e.routeFromPrevious.path.length > 1
       && !(e.travelFromPrevious?.fromId === e.routeFromPrevious.fromId && e.travelFromPrevious.mode === 'skip')
-      ? [{ id: RECORDED_ROUTE_ID + e.id, type: 'track', title: 'Recorded route', path: e.routeFromPrevious.path }]
+      ? [{
+        id: RECORDED_ROUTE_ID + e.id, type: 'track', title: 'Recorded route', path: e.routeFromPrevious.path,
+        source: { kind: 'ci-memory' },
+      }]
       : []));
 
   const dated = sorted.filter((e) => !e.undated);

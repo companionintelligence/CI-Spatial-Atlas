@@ -20,8 +20,8 @@ If the points carry an activity, as a Google Timeline import writes one for each
 
 | Activity in the history | Mode |
 |---|---|
-| `WALKING`, `RUNNING`, `HIKING` | Walk |
-| `CYCLING` | Bike |
+| `WALKING`, `RUNNING`, `HIKING`, `ON_FOOT` | Walk |
+| `CYCLING`, `ON_BICYCLE` | Bike |
 | `IN_PASSENGER_VEHICLE`, `IN_VEHICLE`, `IN_TAXI`, `MOTORCYCLING` | Car |
 | `IN_BUS` | Bus |
 | `IN_TRAIN`, `IN_SUBWAY`, `IN_TRAM` | Train |

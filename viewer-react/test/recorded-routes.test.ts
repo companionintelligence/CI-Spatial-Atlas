@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import { describe, expect, it } from 'vitest';
 import { buildScrapbookStory, type RecordedLeg } from '@companion-atlas/story';
+import { planExport } from '../src/memory/export.js';
 import { deriveModel, type AtlasMemory } from '../src/model/atlasModel.js';
 import { addTravelLayer, scrapbookPlan } from '../src/renderers/journeyTravel.js';
 import { playbackFor } from '../src/renderers/xr/journeyPlayback.js';
@@ -113,7 +114,7 @@ describe('a journey with recorded ways', () => {
 
   it('saves each way on its own and nothing for a journey without any', () => {
     expect(entries.map(e => e.routeFromPrevious)).toEqual([undefined, { fromId: 'cais', path }, undefined]);
-    expect(story.items).toEqual([{ id: 'sb-route:cascais', type: 'track', title: 'Recorded route', path }]);
+    expect(story.items).toEqual([{ id: 'sb-route:cascais', type: 'track', title: 'Recorded route', path, source: { kind: 'ci-memory' } }]);
     expect(withRoutes(stops, legs, new Map())).toBe(stops);
     expect(buildScrapbookStory(withRoutes(stops, legs, new Map())).items).toBeUndefined();
   });
@@ -151,5 +152,39 @@ describe('a journey with recorded ways', () => {
     expect(journeyHeight(journey.legs[1]!, 0.5)).toBeGreaterThan(0);
     const lines = storyPaths(story, memories, journey.legs);
     expect(lines.map(line => [line.id, !!line.inferred])).toEqual([['sb-route:cascais', false], [expect.any(String), true]]);
+  });
+
+  // A walk along the coast with a stop every hour and 200 recorded points between two of them.
+  const walk = (stops: number, recorded: number) => {
+    const many = Array.from({ length: stops }, (_, i) => stop(`s${i}`, 38.7, -9.1 - i * 0.05, i * 60));
+    const walked = new Map(travelLegs(many).slice(0, recorded).map((leg): [string, RecordedLeg] => [legKey(leg), {
+      path: Array.from({ length: 200 }, (_, j) => ({
+        lat: 38.7, lon: leg.from.lon! - (j + 1) * 0.05 / 201,
+        time: new Date(leg.startMs + Math.round((j + 1) * (leg.endMs - leg.startMs) / 201)).toISOString(),
+      })),
+    }]));
+    const long = buildScrapbookStory(withRoutes(many, travelLegs(many), walked));
+    const { memories: all } = deriveModel(long);
+    const journey = playbackFor(long, all, false)!;
+    return { journey, lines: storyPaths(long, all, journey.legs) };
+  };
+  const segments = (lines: { points: unknown[] }[]) => lines.reduce((sum, line) => sum + line.points.length - 1, 0);
+
+  it('keeps a line in XR for every recorded leg of a long journey', () => {
+    const { journey, lines } = walk(41, 40);
+    expect(journey.legs.filter(leg => leg.path)).toHaveLength(40);
+    expect(lines.filter(line => line.id.startsWith('sb-route:'))).toHaveLength(40);
+    expect(segments(lines)).toBeLessThanOrEqual(6000);
+  });
+
+  it('draws the links of the other legs within what is left in XR', () => {
+    const { lines } = walk(401, 40);
+    expect(lines.filter(line => line.id.startsWith('sb-route:'))).toHaveLength(40);
+    expect(lines.filter(line => line.inferred).length).toBeGreaterThan(100);
+    expect(segments(lines)).toBeLessThanOrEqual(6000);
+  });
+
+  it('leaves the recorded ways out of an export to Memory, which has their points already', () => {
+    expect(planExport(story).media.map(event => (event.metadata!.item as { id: string }).id)).not.toContain('sb-route:cascais');
   });
 });

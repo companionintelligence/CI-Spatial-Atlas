@@ -24,8 +24,8 @@ const HISTORY_FIELDS = new Set(['points', 'hasNextPage', 'bucketSeconds', 'endCu
 
 describe('travelModeOf', () => {
   it.each([
-    ['WALKING', 'walk'], ['RUNNING', 'walk'], ['HIKING', 'walk'], ['walking', 'walk'],
-    ['CYCLING', 'bike'], ['cycling', 'bike'],
+    ['WALKING', 'walk'], ['RUNNING', 'walk'], ['HIKING', 'walk'], ['walking', 'walk'], ['ON_FOOT', 'walk'],
+    ['CYCLING', 'bike'], ['cycling', 'bike'], ['ON_BICYCLE', 'bike'],
     ['IN_PASSENGER_VEHICLE', 'car'], ['IN_VEHICLE', 'car'], ['IN_TAXI', 'car'], ['MOTORCYCLING', 'car'], ['in passenger vehicle', 'car'],
     ['IN_BUS', 'bus'], ['in bus', 'bus'],
     ['IN_TRAIN', 'train'], ['IN_SUBWAY', 'train'], ['IN_TRAM', 'train'], ['in train', 'train'],

@@ -86,7 +86,7 @@ describe('a leg recorded in the location history', () => {
     const story = build([{ ...recorded, routeFromPrevious: { fromId: first.id, path } }, first]);
     const saved = loadStory(JSON.parse(JSON.stringify(createEventInputFromStory(story).metadata!.story)));
     expect(saved.scenes[1]!.travelFromPrevious).toEqual({ fromId: 'sb-start', mode: 'train', source: 'recorded' });
-    expect(saved.items).toEqual([{ id: 'sb-route:end', type: 'track', title: 'Recorded route', path }]);
+    expect(saved.items).toEqual([{ id: 'sb-route:end', type: 'track', title: 'Recorded route', path, source: { kind: 'ci-memory' } }]);
   });
 
   it('keeps neither for another pair of stops and no way for a hidden connection', () => {
