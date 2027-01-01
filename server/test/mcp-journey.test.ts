@@ -109,6 +109,10 @@ it('adds one scene for each stop of a trip, in time order, with the photo taken 
   expect(story.scenes[1]!.mediaIds).toEqual([story.media![0]!.id]);
   expect(story.scenes.filter(({ mediaIds }) => mediaIds?.length)).toHaveLength(1);
 
+  // A narrower search returning only the second part of the hotel stay must not add it again.
+  const checkout = { start: '2026-06-02T08:35:00Z', stop: '2026-06-02T09:20:00Z' };
+  expect(await call('atlas_add_journey', { storyId, timeRange: checkout })).toMatchObject({ added: 0, stops: 1 });
+
   // Asked again, nothing comes twice.
   expect(await call('atlas_add_journey', { storyId, timeRange: TRIP })).toMatchObject({ added: 0, stops: 3, sceneCount: 3 });
   expect(loadStory(await call('atlas_get_story', { storyId })).media).toHaveLength(1);
@@ -127,6 +131,22 @@ it('adds a stop once when a later read over other days makes another memory stan
   const { storyId: other } = await call('atlas_create_story', { title: 'Lisbon again' });
   await call('atlas_add_journey', { storyId: other, timeRange: TRIP });
   expect(await call('atlas_add_journey', { storyId: other, timeRange: morning })).toMatchObject({ added: 0, stops: 2, sceneCount: 3 });
+});
+
+it('keeps visits to other places when adding overlapping or adjacent ranges', async () => {
+  const visits = fakeMemory([
+    visit('hotel', 'Hotel', HOTEL, '2026-06-02T09:00:00.000Z', '2026-06-02T10:00:00.000Z'),
+    visit('cafe', 'Cafe next door', HOTEL, '2026-06-02T09:40:00.000Z', '2026-06-02T09:50:00.000Z'),
+    visit('museum', 'Museum', MUSEUM, '2026-06-02T10:00:00.000Z', '2026-06-02T11:00:00.000Z'),
+  ]);
+  vi.stubGlobal('fetch', visits.fetch);
+  const { storyId } = await call('atlas_create_story', { title: 'Morning' });
+  const add = (start: string, stop: string) => call('atlas_add_journey', { storyId, timeRange: { start, stop } });
+  expect(await add('2026-06-02T09:00:00Z', '2026-06-02T09:30:00Z')).toMatchObject({ added: 1 });
+  expect(await add('2026-06-02T09:30:00Z', '2026-06-02T11:00:00Z')).toMatchObject({ added: 2 });
+  expect(await add('2026-06-02T09:00:00Z', '2026-06-02T11:00:00Z')).toMatchObject({ added: 0 });
+  expect(loadStory(await call('atlas_get_story', { storyId })).scenes.map(({ id }) => id))
+    .toEqual(['scene_stop_hotel', 'scene_stop_cafe', 'scene_stop_museum']);
 });
 
 it('takes a range of days, each whole', async () => {

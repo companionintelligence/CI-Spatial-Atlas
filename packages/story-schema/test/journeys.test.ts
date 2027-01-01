@@ -135,11 +135,11 @@ describe('the stops of a span', () => {
   it('are in time order, one for each place, with the pictures taken there', () => {
     expect(journeyStops(search(week))).toEqual([
       {
-        id: 'mem:hotel1', memberIds: ['mem:hotel1', 'mem:hotel2'], title: 'Casa do Rio', place: 'Casa do Rio',
+        id: 'mem:hotel1', visit: true, memberIds: ['mem:hotel1', 'mem:hotel2'], title: 'Casa do Rio', place: 'Casa do Rio',
         start: '2026-06-01T15:00:00.000Z', end: '2026-06-02T09:00:00.000Z', lat: 38.711, lon: -9.1285,
       },
       {
-        id: 'mem:museum', memberIds: ['mem:museum', 'mem:tiles1', 'mem:tiles2', 'mem:tiles3'], pictureId: 'mem:tiles1',
+        id: 'mem:museum', visit: true, memberIds: ['mem:museum', 'mem:tiles1', 'mem:tiles2', 'mem:tiles3'], pictureId: 'mem:tiles1',
         title: 'Museu do Azulejo', start: '2026-06-02T09:40:00.000Z', end: '2026-06-02T11:30:00.000Z', lat: 38.7246, lon: -9.1136,
       },
       {
@@ -147,7 +147,7 @@ describe('the stops of a span', () => {
         start: '2026-06-02T17:00:00.000Z', end: '2026-06-02T17:20:00.000Z', lat: 38.7118, lon: -9.13,
       },
       {
-        id: 'mem:station', memberIds: ['mem:station'], title: 'Santa Apolónia',
+        id: 'mem:station', visit: true, memberIds: ['mem:station'], title: 'Santa Apolónia',
         start: '2026-06-09T17:30:00.000Z', end: '2026-06-09T18:05:00.000Z', lat: 38.7137, lon: -9.1225,
       },
     ]);

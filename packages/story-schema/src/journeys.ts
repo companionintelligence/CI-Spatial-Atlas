@@ -44,6 +44,8 @@ export interface JourneyStop {
   id: string;
   /** Every memory in the stop, in time order. `id` is one of them. */
   memberIds: string[];
+  /** The stop is represented by a Timeline visit, even when its picture is a photo. */
+  visit?: boolean;
   /** The first photo or video in the stop, when `id` has none of its own. */
   pictureId?: string;
   title?: string;
@@ -57,7 +59,7 @@ export interface JourneyStop {
 
 /**
  * Two memories further apart than this are at different places: about the size of a large building. Two cafes on one
- * street can be closer than this. Timeline gives each of them a place id of its own (see `samePlace`).
+ * street can be closer than this. Timeline gives each of them a place id of its own (see `sameJourneyPlace`).
  */
 export const SAME_PLACE_METRES = 100;
 /** A stop goes on when the next memory at its place follows within this: Timeline splits a stay, a camera takes a burst. */
@@ -227,11 +229,13 @@ function metresApart(a: Pick<Candidate, 'lat' | 'lon'>, b: Pick<Candidate, 'lat'
   return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+type JourneyPlace = Pick<JourneyStop, 'visit' | 'title' | 'lat' | 'lon'> & { placeId?: string };
+
 /**
  * Whether two memories are at one place. The place that Memory linked both to decides. Without one, two visits that
  * have different names are two places, however close: a hotel and the cafe next door. Else they are close.
  */
-function samePlace(a: Candidate, b: Candidate): boolean {
+export function sameJourneyPlace(a: JourneyPlace, b: JourneyPlace): boolean {
   if (a.placeId && b.placeId) return a.placeId === b.placeId;
   if (a.visit && b.visit && a.title && b.title && a.title !== b.title) return false;
   return metresApart(a, b) <= SAME_PLACE_METRES;
@@ -273,7 +277,7 @@ function candidates(result: unknown, pictures?: readonly MediaItem[]): Candidate
  *
  * - the stop has a visit, the memory is no visit and it began before that visit ended: a photo taken there, or
  *   anything else that happened during the stay, wherever the phone put it; or
- * - it began at most `SAME_STOP_GAP_MINUTES` after the stop ended, at the same place (`samePlace`, measured from the
+ * - it began at most `SAME_STOP_GAP_MINUTES` after the stop ended, at the same place (`sameJourneyPlace`, measured from the
  *   memory that stands for the stop, so that a walk does not drift from one place to the next).
  *
  * Only a visit makes a stop last: a booking that spans the whole week at the hotel must not swallow the days in it.
@@ -290,7 +294,7 @@ export function journeyStops(result: unknown, pictures?: readonly MediaItem[]): 
   for (const memory of candidates(result, pictures)) {
     const last = stops.at(-1);
     const during = last?.visitEndMs !== undefined && !memory.visit && memory.startMs <= last.visitEndMs;
-    const next = !!last && memory.startMs - last.reachMs <= SAME_STOP_GAP_MINUTES * 60_000 && samePlace(last.lead, memory);
+    const next = !!last && memory.startMs - last.reachMs <= SAME_STOP_GAP_MINUTES * 60_000 && sameJourneyPlace(last.lead, memory);
     if (!last || !(during || next)) {
       stops.push({ lead: memory, members: [memory], reachMs: reach(memory), ...(memory.visit ? { visitEndMs: memory.endMs } : {}) });
       continue;
@@ -308,6 +312,7 @@ export function journeyStops(result: unknown, pictures?: readonly MediaItem[]): 
     return {
       id: lead.id,
       memberIds: members.map(({ id }) => id),
+      ...(lead.visit ? { visit: true } : {}),
       ...(picture ? { pictureId: picture } : {}),
       ...(lead.title || lead.place ? { title: lead.title ?? lead.place } : {}),
       ...(lead.place ? { place: lead.place } : {}),

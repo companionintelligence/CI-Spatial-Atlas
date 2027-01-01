@@ -3,7 +3,7 @@
  * make a stop and which are folded into one is `journeyStops` in the story schema, the same as in the viewer.
  */
 
-import type { JourneyStop } from '@companion-atlas/story';
+import { sameJourneyPlace, type JourneyStop } from '@companion-atlas/story';
 
 import type { MediaItem, Scene, Story } from './schema.js';
 
@@ -21,13 +21,13 @@ const msOf = (text: string): number => Date.parse(text);
  *
  * - one of its memories has a stop scene of its own, or is the picture of one (a wider read found the visit that a
  *   photo stood for); or
- * - it begins while a stop scene that is there lasts (a narrower read cut off the visit of that scene. The photos
- *   taken during it came on their own).
+ * - it falls within an existing stop (a narrower read can return just the photos or part of a split visit).
+ *   A visit must also match the place. Distinct visits can overlap or meet at the same instant.
  */
 function stopsThere(story: Pick<Story, 'scenes' | 'media'>): (stop: JourneyStop) => boolean {
   const memoryOfMedia = new Map(story.media.flatMap((item) => (item.sourceMemoryId ? [[item.id, item.sourceMemoryId] as const] : [])));
   const named = new Set<string>();
-  const lasting: Array<{ start: number; stop: number }> = [];
+  const lasting: Array<{ start: number; stop: number; scene: Scene }> = [];
   for (const scene of story.scenes) {
     if (!scene.id.startsWith('scene_stop_')) continue;
     named.add(scene.id);
@@ -37,13 +37,18 @@ function stopsThere(story: Pick<Story, 'scenes' | 'media'>): (stop: JourneyStop)
     }
     if (scene.time && typeof scene.time === 'object') {
       const [start, stop] = [msOf(scene.time.start), msOf(scene.time.stop)];
-      if (Number.isFinite(start) && Number.isFinite(stop) && stop > start) lasting.push({ start, stop });
+      if (Number.isFinite(start) && Number.isFinite(stop) && stop > start) lasting.push({ start, stop, scene });
     }
   }
   return (stop) => {
     if (stop.memberIds.some((id) => named.has(stopSceneId({ id })))) return true;
     const at = msOf(stop.start);
-    return lasting.some((scene) => scene.start <= at && at <= scene.stop);
+    const end = stop.end ? msOf(stop.end) : at;
+    return lasting.some(({ start, stop: until, scene }) => {
+      if (at < start || end > until) return false;
+      if (!stop.visit) return true;
+      return !!scene.camera && sameJourneyPlace({ ...scene.camera.location, title: scene.title, visit: true }, stop);
+    });
   };
 }
 
