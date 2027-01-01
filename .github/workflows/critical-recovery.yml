@@ -82,6 +82,16 @@ jobs:
           test -n "$(ls -A viewer-react/dist/cesium/ThirdParty/Workers)"
       - name: Open the map and the VR page in Chrome
         run: node viewer-react/scripts/check-start.mjs
+      - name: Verify Atlas map controls at 320, 390 and 1440 pixels
+        run: node viewer-react/scripts/check-map-controls.mjs "$RUNNER_TEMP/map-controls"
+      - name: Keep the screenshots for review
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atlas-map-controls
+          path: ${{ runner.temp }}/map-controls/*.png
+          retention-days: 7
+          if-no-files-found: ignore
       # From here on every step runs, so that one failure does not hide the others.
       - name: Test the web app
         if: ${{ !cancelled() }}

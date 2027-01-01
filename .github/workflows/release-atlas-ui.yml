@@ -1,4 +1,4 @@
-# One-time release of the viewer changes in #190 on the code serving atlas.ci.computer.
+# Map control update on the verified viewer and Worker serving atlas.ci.computer.
 # A dry run never opens the production environment. See docs/atlas-ui-release.md.
 name: Release Atlas viewer on the existing Worker
 
@@ -63,6 +63,13 @@ jobs:
           git switch --detach 0814c092b90619ea4aa1b8a59a6772c82fd385bb
           git apply --index "$RUNNER_TEMP/ui.patch"
           test "$(git write-tree)" = 502796727c07008cc71707ec965e08b6c3fcb85b
+          # All five files were identical in #190 and the base of this review.
+          # Pin the entire resulting tree before loading any production build credentials.
+          for file in viewer-react/src/theme/clarity.css viewer-react/src/ui/{GlobeControls.tsx,GlobeControls.css,Overlays.tsx,cardPlace.ts}; do
+            cp "../controls/$file" "$file"
+            git add -- "$file"
+          done
+          test "$(git write-tree)" = f351dfc42ea66a38704da418f4fe2a7e6abf116b
           git diff --exit-code HEAD -- server packages
 
       - name: Install the pinned dependencies
@@ -100,6 +107,12 @@ jobs:
       - name: Open the map and the VR page in Chrome
         working-directory: atlas
         run: node viewer-react/scripts/check-start.mjs
+
+      - name: Check target sizes and compare the isolated build with the reviewed map controls
+        working-directory: atlas
+        run: |
+          cp ../controls/viewer-react/scripts/check-map-controls.mjs viewer-react/scripts/
+          node viewer-react/scripts/check-map-controls.mjs "$RUNNER_TEMP/map-controls" ../controls/docs/screenshots/map-controls
 
       # The Worker must match the bytes from the Cloudflare content API before any upload.
       - name: Verify the local Worker bundle

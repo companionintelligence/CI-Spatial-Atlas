@@ -91,7 +91,8 @@ test('use only a unique Wrangler version-upload receipt for the intended Worker'
 });
 
 test('check both new scripts, headset privacy, manifest, Android links and API health', async () => {
-  const html = path => '<script src="/assets/' + (path.includes('headset') ? 'headset' : 'index') + '-build.js"></script>';
+  const html = path => '<script src="/assets/' + (path.includes('headset') ? 'headset' : 'index') + '-build.js"></script>' +
+    '<link href="/assets/' + (path.includes('headset') ? 'headset' : 'styles') + '-build.css">';
   const responses = {
     '/': ['text/html', html('/')],
     '/headset/': ['text/html', html('/headset/')],
@@ -99,18 +100,32 @@ test('check both new scripts, headset privacy, manifest, Android links and API h
     '/.well-known/assetlinks.json': ['application/json', '[]'],
     '/healthz': ['application/json', '{"ok":true,"service":"companion-atlas"}'],
   };
+  const assets = {
+    '/assets/index-build.js': ['text/javascript', './mapApp-view.js'],
+    '/assets/mapApp-view.js': ['application/javascript', 'map'],
+    '/assets/styles-build.css': ['text/css', 'map style'],
+    '/assets/headset-build.js': ['text/javascript', 'headset'],
+    '/assets/headset-build.css': ['text/css', 'headset style'],
+  };
+  Object.assign(responses, structuredClone(assets));
+  const read = path => path.endsWith('.html') ? html(path) : Buffer.from(assets[path.replace('../viewer-react/dist', '')][1]);
   const request = url => {
     const [type, body] = responses[new URL(url).pathname];
     return new Response(body, { headers: { 'Content-Type': type } });
   };
-  await checkSite(request, html);
+  await checkSite(request, read);
+  for (const path of Object.keys(assets)) {
+    responses[path][1] = 'previous revision';
+    await assert.rejects(checkSite(request, read), /Wrong asset revision/);
+    responses[path][1] = assets[path][1];
+  }
   await assert.rejects(checkSite(request, path => html(path).replace('build', 'other')), /not live/);
   responses['/healthz'][1] = '{}';
-  await assert.rejects(checkSite(request, html), /health check/);
+  await assert.rejects(checkSite(request, read), /health check/);
   responses['/.well-known/assetlinks.json'][0] = 'text/html';
-  await assert.rejects(checkSite(request, html), /assetlinks/);
+  await assert.rejects(checkSite(request, read), /assetlinks/);
   responses['/headset/'][1] += 'cloudflareinsights';
-  await assert.rejects(checkSite(request, html), /analytics/);
+  await assert.rejects(checkSite(request, read), /analytics/);
 });
 
 test('workflow is manual, dry by default and excludes migration and trigger changes', () => {
