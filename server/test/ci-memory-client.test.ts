@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { forgetTimelineFilter, queryLocatedMedia, saveStoryMemory, type CiMemoryClientConfig } from '../src/ci-memory-client.js';
+import { forgetTimelineFilter, queryLocatedMedia, queryRecordedLegs, saveStoryMemory, type CiMemoryClientConfig } from '../src/ci-memory-client.js';
+import { CiMemoryConnector } from '../src/connectors.js';
 import { loadStory } from '@companion-atlas/story';
 
 function mockFetch(body: unknown, ok = true, status = 200): typeof fetch {
@@ -167,5 +168,42 @@ describe('saveStoryMemory', () => {
     expect(sent.variables.input.locationCoordinates).toEqual({ type: 'Point', coordinates: [2, 1] });
     expect(update.query).toContain('updateEvent');
     expect(update.variables.input).toEqual({ id: 'evt_saved', metadata: sent.variables.input.metadata });
+  });
+});
+
+describe('queryRecordedLegs', () => {
+  // A made-up ride along the coast line from Cais do Sodré to Cascais.
+  const leg = {
+    from: { lat: 38.7061, lon: -9.1451 }, to: { lat: 38.7007, lon: -9.4186 },
+    startMs: Date.parse('2026-06-03T10:00:00Z'), endMs: Date.parse('2026-06-03T10:35:00Z'),
+  };
+  const points = [[0, 38.7061, -9.1451], [10, 38.6966, -9.2037], [20, 38.6864, -9.311], [35, 38.7007, -9.4186]]
+    .map(([m, latitude, longitude]) => ({ startTime: new Date(leg.startMs + m! * 60_000).toISOString(), latitude, longitude, activityType: 'IN_TRAIN' }));
+
+  it('asks for every leg in one request and maps the answer', async () => {
+    const fetchImpl = mockFetch({ data: { leg0: { points, hasNextPage: false }, leg1: { points: [], hasNextPage: false } } });
+    const legs = await queryRecordedLegs({ endpoint, token: 'portal-token', fetchImpl }, [leg, leg]);
+    expect(legs.map((l) => l && [l.mode, l.path.length])).toEqual([['train', 4], null]);
+    const [, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    const sent = JSON.parse((init as { body: string }).body);
+    expect(sent.query).toContain('leg1: positionTrack(input: $leg1)');
+    // Ten minutes before the leg, for the fix on the far side of its first stop.
+    expect(sent.variables.leg1).toMatchObject({ startTime: '2026-06-03T09:50:00.000Z', maxPoints: 200 });
+  });
+
+  it('throws when Memory has no positionTrack', async () => {
+    const cfg: CiMemoryClientConfig = { endpoint, fetchImpl: mockFetch({ errors: [{ message: 'Cannot query field "positionTrack"' }] }) };
+    await expect(queryRecordedLegs(cfg, [leg])).rejects.toThrow(/positionTrack/);
+  });
+
+  it('asks nothing of a Memory that is not set up', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      expect(await new CiMemoryConnector('').recordedLegs([leg])).toEqual([undefined]);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

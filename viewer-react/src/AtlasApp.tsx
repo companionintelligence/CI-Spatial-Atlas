@@ -3,6 +3,8 @@ import { linkPhotoWeather, retainWeatherDay } from './memory/stationWeather.js';
 import { isScrapbook } from './story/travelDisplay.js';
 import { activeLeg, travelLegs } from './story/travel.js';
 import { applyTravelEdits, canTrace } from './story/travelDisplay.js';
+import { savedRoutes, withRecordedModes, withRecordedPaths, withRoutes } from './story/recordedRoutes.js';
+import { useRecordedRoutes } from './story/useRecordedRoutes.js';
 import { scrapbookPlan, showTravelPosition } from './renderers/journeyTravel.js';
 import { TravelReadout } from './ui/TravelReadout.js';
 import { reloadAtlas } from './ui/AppStopped.js';
@@ -282,9 +284,11 @@ export function AtlasApp() {
   }, [story, journey, baseModel, historyGrantActive, memImport]);
   const travel = useMemo(() => scrapbookPlan(story, model?.memories ?? [], !!journey), [model, story, journey]);
   // Compress long diary gaps only in a scrapbook. Preserve the normal
-  // linear clock for archives, recorded tracks and authored timelines.
+  // linear clock for archives, recorded tracks and authored timelines. The
+  // recorded way of one leg is no such track: it plays in that leg's beat.
   const beats = useMemo(() => {
-    if (!model || !travel || story?.timeline?.multiplier || story?.items?.some(i => i.type === 'track')) return;
+    if (!model || !travel || story?.timeline?.multiplier) return;
+    if (story?.items?.some(i => i.type === 'track') && !travel.some(leg => leg.path)) return;
     const { startMs, stopMs } = model.timeline;
     const times = storyStops([startMs, ...model.memories.map(m => m.timeMs)
       .filter(ms => ms > startMs && ms < stopMs), stopMs]);
@@ -1598,7 +1602,7 @@ export function AtlasApp() {
    * `journeySources[i]` and silently mispairs the two the moment they disagree
    * about order.
    */
-  const journeySources = useMemo(() => {
+  const chosenSources = useMemo(() => {
     // A collected memory and a checked-in scene can name the SAME id: when a
     // story already has scenes, `deriveModel` renders each one as an ordinary
     // pin (this is the primary "scenes become memories" path, unrelated to
@@ -1614,7 +1618,18 @@ export function AtlasApp() {
     const memories = sbEntries.filter((m) => !checkedIn.has(m.id));
     return applyTravelEdits([...memories, ...journeySceneMemories].sort(byTime), sb.draft.travel);
   }, [sbEntries, journeySceneMemories, sb.draft.travel]);
-  const draftLegs = useMemo(() => travelLegs(journeySources), [journeySources]);
+  // The way between two stops as Memory's location history recorded it. Its recorded mode goes
+  // where the person chose none. `legKey` leaves the mode out, so a choice asks nothing again.
+  // Between two scenes of a saved journey the way is the one that journey kept.
+  const chosenLegs = useMemo(() => travelLegs(chosenSources), [chosenSources]);
+  const askedRoutes = useRecordedRoutes(memory, chosenLegs);
+  const recordedRoutes = useMemo(() => {
+    const kept = savedRoutes(chosenLegs, baseStory);
+    return kept.size ? new Map([...kept, ...askedRoutes]) : askedRoutes;
+  }, [chosenLegs, baseStory, askedRoutes]);
+  const journeySources = useMemo(
+    () => withRecordedModes(chosenSources, chosenLegs, recordedRoutes), [chosenSources, chosenLegs, recordedRoutes]);
+  const draftLegs = useMemo(() => withRecordedPaths(travelLegs(journeySources), recordedRoutes), [journeySources, recordedRoutes]);
 
   // The document actually on screen — not just `loadedStory`, which is only the
   // `?story=` and bundled-demo path. On a Companion Memory session the story on
@@ -1703,7 +1718,7 @@ export function AtlasApp() {
    */
   const journeyBase = useCallback(
     (curated: boolean): Story => {
-      const entries = journeySources.map(toEntry);
+      const entries = withRoutes(journeySources.map(toEntry), draftLegs, recordedRoutes);
       // Two opened files can use the same ids, and a newer version of one has others. The ids of their events stay.
       const events = new Map(importedItems.map((item) => [item.id, item.source?.sourceId]));
       const opts = { title: sb.draft.title || undefined, nameOf: (id: string) => events.get(id) ?? id };
@@ -1713,7 +1728,7 @@ export function AtlasApp() {
       // null input, and `base`/`withItems` are never null here.
       return layerControl.toStory(withItems)!;
     },
-    [journeySources, importedItems, sb.draft.title, draw.items, layerControl.toStory],
+    [journeySources, draftLegs, recordedRoutes, importedItems, sb.draft.title, draw.items, layerControl.toStory],
   );
 
   const draftStory = useCallback(

@@ -30,6 +30,7 @@ The first version for the app stores: iPhone, iPad, Android, Meta Quest, macOS a
 - The desktop app opens map files from the file manager, has a menu bar and remembers its window. On the Mac it asks where to save an export. On Windows the installers make it the default app for these files. There are ARM64 builds for Windows and Linux.
 - **A credit for your own layers.** The form that adds a layer has a field for it, and the map shows it.
 - The Atlas server can delete an uploaded file, a story with its files, and everything it keeps for an account.
+- **The way you went between scrapbook stops.** When both stops come from Companion Memory and its location history has the points between them, the journey follows those points instead of a straight line. The leg shows the mode that the history recorded, such as Train from a Google Timeline import. What you choose for a leg still wins.
 
 ### Changed
 - **The maps come from EOX.** Satellite, streets and terrain need no key now. Esri asks for an account, which an app from a store cannot carry; set `VITE_ARCGIS_API_KEY` to use Esri's pictures. OpenStreetMap's own tile server and CARTO's dark layer are gone. The satellite map ends at ten meters a pixel, so journeys and searches stop a little higher, where it is sharp.

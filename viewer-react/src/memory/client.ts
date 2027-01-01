@@ -2,6 +2,7 @@ import {
   LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY_EXCLUDING, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY,
   TIMELINE_EVENT_TYPES, TooLargeForMemory, createEventInputFromStory, lacksExcludeEventTypes, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
+  POSITION_TRACK_QUERIES, readRecordedLegs, type LegWindow,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
 import { deviceToken } from '../auth/deviceKey.js';
@@ -45,10 +46,6 @@ interface Answer<T> {
 const refused = ({ res, json }: Answer<unknown>): boolean =>
   res.status === 401 || !!json?.errors?.some((error) => error.extensions?.code === 'UNAUTHENTICATED');
 
-/** What a `history` token may send: the located history (also with `excludeEventTypes`, which a
- *  Memory from before it refuses) and fresh media links. */
-const HISTORY_QUERIES = new Set([LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY]);
-
 /** A GraphQL *validation* failure — the server does not have that field/arg —
  *  as opposed to a runtime error, which retrying with fewer fields won't fix. */
 const UNKNOWN_FIELD = /cannot query field|unknown field|unknown type|unknown argument|has no field|is not defined by type|did you mean/i;
@@ -63,6 +60,11 @@ export function isSchemaGap(e: unknown): boolean {
 
 const TOO_LARGE = 'This is more than Companion Memory takes at once. Download it as a file instead.';
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
+
+/** What an addressed history grant may ask: located events, signed media links and the location trail. */
+const HISTORY_QUERIES: ReadonlySet<string> = new Set([
+  LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY, ...POSITION_TRACK_QUERIES,
+]);
 
 /**
  * POST one GraphQL operation to Companion Memory. The single transport for
@@ -320,6 +322,19 @@ export async function fetchPlaces(src: MemorySource): Promise<Place[]> {
   } while (after && edges.length < HARD_CAP && pages < 50);
 
   return placesFromResponse({ places: { edges } });
+}
+
+/**
+ * The recorded way and mode of each leg from Memory's location history, ten legs a request, one
+ * request after another. See `readRecordedLegs`: a leg that was not asked, because a request before
+ * it failed, is undefined. The error comes back with the rest.
+ */
+export function fetchRecordedLegs(
+  src: MemorySource,
+  legs: readonly LegWindow[],
+  opts: { signal?: AbortSignal } = {},
+): ReturnType<typeof readRecordedLegs> {
+  return readRecordedLegs((query, variables) => memoryGraphQL(src, query, variables, opts), legs);
 }
 
 /** How long a save that gets no answer can hold up the next one. */

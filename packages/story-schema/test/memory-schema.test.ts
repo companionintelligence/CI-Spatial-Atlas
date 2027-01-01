@@ -28,6 +28,14 @@ describe('the queries Atlas sends to Companion Memory', () => {
     ]));
   });
 
+  it('validates every batch of recorded legs on both Memory schemas', () => {
+    expect(story.POSITION_TRACK_QUERIES).toHaveLength(story.POSITION_TRACK_BATCH);
+    for (const query of story.POSITION_TRACK_QUERIES) {
+      expect(refusals(MAIN, query)).toEqual([]);
+      expect(refusals(WITH_EXCLUDE, query)).toEqual([]);
+    }
+  });
+
   for (const [name, query] of queries) {
     if (name.endsWith('_EXCLUDING')) {
       it(`${name} needs excludeEventTypes and says so to a Memory without it`, () => {

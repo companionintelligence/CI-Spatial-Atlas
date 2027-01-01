@@ -16,8 +16,11 @@ import {
   lacksExcludeEventTypes,
   mediaItemsFromMemory,
   createEventInputFromStory,
+  readRecordedLegs,
   writeMemoryEvent,
+  type LegWindow,
   type MediaItem,
+  type RecordedLeg,
   type Story,
 } from '@companion-atlas/story';
 
@@ -145,6 +148,20 @@ async function locatedMedia(cfg: CiMemoryClientConfig, params: LocatedMediaParam
     after = endCursor;
   }
   return found.slice(0, limit);
+}
+
+/**
+ * The recorded way and mode of each leg from Memory's location history, ten legs a request. Null for
+ * a leg that Memory has nothing usable for. Rejects when the first request fails. A leg stays
+ * undefined when a later one does.
+ */
+export async function queryRecordedLegs(
+  cfg: CiMemoryClientConfig,
+  legs: readonly LegWindow[],
+): Promise<(RecordedLeg | null | undefined)[]> {
+  const read = await readRecordedLegs((query, variables) => graphql(cfg, query, variables), legs);
+  if (read.error && !read.legs.some((leg) => leg !== undefined)) throw read.error;
+  return read.legs;
 }
 
 /** Save a finished story back as a located memory. The same story again updates it. */
