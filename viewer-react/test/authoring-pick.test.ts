@@ -180,7 +180,7 @@ describe('a Timeline visit on the spot of a photo', () => {
     return { pressed: () => pressedEntity(viewer, at)?.id ?? null, hovered: () => drawnAt(viewer, at)?.id ?? null, drills };
   }
 
-  it('opens the photo under it, and points at it', () => {
+  it('opens the photo under it and points at it', () => {
     const spot = under('visit:v1', 'mem:photo-1');
     expect(spot.pressed()).toBe('mem:photo-1');
     expect(spot.hovered()).toBe('mem:photo-1');

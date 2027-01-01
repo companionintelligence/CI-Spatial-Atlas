@@ -140,9 +140,9 @@ export function viewBbox(
   rect: { west: number; south: number; east: number; north: number } | undefined,
 ): [number, number, number, number] | undefined {
   if (!rect) return undefined;
-  // To the thousandth of a degree, outwards: the box holds all of the view, and a street seen from
-  // close by is not rounded to a line, which would ask for everywhere. The float noise of the trip
-  // through radians is not a thousandth.
+  // To the thousandth of a degree, outwards: the box holds all of the view. A street seen from close
+  // by is not rounded to a line, which would ask for everywhere. The float noise of the trip through
+  // radians is not a thousandth.
   const deg = (r: number, outwards: (x: number) => number) =>
     outwards(Math.round(r * 180 / Math.PI * 1e9) / 1e6) / 1000;
   const [west, south, east, north] = [

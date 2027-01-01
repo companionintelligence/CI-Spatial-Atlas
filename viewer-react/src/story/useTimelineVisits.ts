@@ -113,8 +113,8 @@ export function useTimelineVisits(
 
 /**
  * How many Timeline visits a Memory keeps apart in the chosen dates and area, while `asking`. Null
- * until known, and for a Memory that cannot keep them apart: its visits are among the memories. One
- * visit is asked for, for its count.
+ * until known. Null too for a Memory that cannot keep them apart: its visits are among the memories.
+ * One visit is asked for, for its count.
  */
 export function useTimelineVisitCount(memory: MemorySource | null, asking: boolean): number | null {
   const [count, setCount] = useState<number | null>(null);
