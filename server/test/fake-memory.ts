@@ -28,12 +28,13 @@ export function fakeMemory(events: FakeEvent[] = []) {
   const searches: Sent[] = [];
   const saved: Sent[] = [];
 
-  function search({ query = '', first, after, startTime, endTime, eventTypes }: Record<string, any>) {
+  function search({ query = '', first, after, startTime, endTime, eventTypes, bbox }: Record<string, any>) {
+    const inside = ([lon, lat]: [number, number]) => !bbox || (lon >= bbox[0] && lat >= bbox[1] && lon <= bbox[2] && lat <= bbox[3]);
     const found = events
-      .filter(({ title, startTime: at, eventType = 'event' }) =>
+      .filter(({ title, startTime: at, eventType = 'event', at: coordinates }) =>
         title.toLowerCase().includes(query.toLowerCase()) &&
         !(startTime && new Date(at) < new Date(startTime)) && !(endTime && new Date(at) > new Date(endTime)) &&
-        !(eventTypes?.length && !eventTypes.includes(eventType)))
+        !(eventTypes?.length && !eventTypes.includes(eventType)) && inside(coordinates))
       .sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime));
     const from = Number(after ?? 0);
     const to = from + Math.min(first, 100);

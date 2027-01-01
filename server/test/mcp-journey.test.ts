@@ -78,6 +78,18 @@ it('lists the trips that Google Timeline recognized, with the timeRange to make 
   expect(trips).toEqual([{ id: 'mem:trip', title: 'Trip to Lisbon', timeRange: TRIP, location: { lat: HOTEL[1], lon: HOTEL[0] } }]);
 });
 
+it('calls a trip that the import titled Trip after the visit that placed it', async () => {
+  const unnamed = fakeMemory([
+    { id: 'trip', title: 'Trip', startTime: TRIP.start, endTime: TRIP.stop, at: HOTEL, media: 'none', eventType: 'journey' },
+    visit('hotel-1', 'Casa do Rio', HOTEL, '2026-06-01T14:00:00.000Z', '2026-06-02T08:30:00.000Z'),
+    visit('station', 'Santa Apolónia', STATION, '2026-06-09T17:00:00.000Z', '2026-06-09T17:40:00.000Z'),
+  ]);
+  vi.stubGlobal('fetch', unnamed.fetch);
+  const { trips } = await call('atlas_list_trips', {});
+  expect(trips).toEqual([{ id: 'mem:trip', title: 'Casa do Rio', place: 'Casa do Rio', location: { lat: HOTEL[1], lon: HOTEL[0] }, timeRange: TRIP }]);
+  expect(unnamed.searches.at(-1)!.variables).toMatchObject({ eventTypes: ['visit'], endTime: TRIP.stop, first: 1 });
+});
+
 it('adds one scene for each stop of a trip, in time order, with the photo taken during a visit', async () => {
   const { storyId } = await call('atlas_create_story', { title: 'Lisbon, June 2026' });
   const answer = await call('atlas_add_journey', { storyId, timeRange: TRIP });
@@ -100,6 +112,21 @@ it('adds one scene for each stop of a trip, in time order, with the photo taken 
   // Asked again, nothing comes twice.
   expect(await call('atlas_add_journey', { storyId, timeRange: TRIP })).toMatchObject({ added: 0, stops: 3, sceneCount: 3 });
   expect(loadStory(await call('atlas_get_story', { storyId })).media).toHaveLength(1);
+});
+
+it('adds a stop once when a later read over other days makes another memory stand for it', async () => {
+  const { storyId } = await call('atlas_create_story', { title: 'Lisbon, June 2026' });
+  // After ten the museum visit is cut off: its two photos come as stops of their own.
+  const morning = { start: '2026-06-02T10:10:00.000Z', stop: '2026-06-02T12:00:00.000Z' };
+  expect(await call('atlas_add_journey', { storyId, timeRange: morning })).toMatchObject({ added: 2, stops: 2 });
+  // The whole trip has the visit, with both photos in its stop.
+  expect(await call('atlas_add_journey', { storyId, timeRange: TRIP })).toMatchObject({ added: 2, stops: 3, sceneCount: 4 });
+  expect(loadStory(await call('atlas_get_story', { storyId })).scenes.map(({ id }) => id))
+    .toEqual(['scene_stop_7', 'scene_stop_8', 'scene_stop_hotel-1', 'scene_stop_station']);
+
+  const { storyId: other } = await call('atlas_create_story', { title: 'Lisbon again' });
+  await call('atlas_add_journey', { storyId: other, timeRange: TRIP });
+  expect(await call('atlas_add_journey', { storyId: other, timeRange: morning })).toMatchObject({ added: 0, stops: 2, sceneCount: 3 });
 });
 
 it('takes a range of days, each whole', async () => {
@@ -130,6 +157,27 @@ describe('the scenes of a journey', () => {
     const { scenes, media } = withJourney({ scenes: [], media: [had] }, [stop], [picture]);
     expect(media).toEqual([had]);
     expect(scenes).toMatchObject([{ id: stopSceneId(stop), title: 'Stop 1', time: stop.start, mediaIds: ['media_had'] }]);
+  });
+
+  it('are there already for a stop that one of their memories stood for', () => {
+    const photo = { ...stop, id: 'mem:7', memberIds: ['mem:7'], pictureId: undefined };
+    const { scenes } = withJourney({ scenes: [{ id: stopSceneId(photo), title: 'Blue tiles' }], media: [] }, [stop], [picture]);
+    expect(scenes.map(({ id }) => id)).toEqual(['scene_stop_7']);
+  });
+
+  it('are there already for a stop that begins while one of them lasts, or that shows its picture', () => {
+    const museum = {
+      id: stopSceneId(stop), title: 'Museu do Azulejo', mediaIds: ['media_had'],
+      time: { start: '2026-06-02T10:00:00.000Z', stop: '2026-06-02T12:30:00.000Z' },
+    };
+    const story = { scenes: [museum], media: [{ ...picture, id: 'media_had' }] };
+    const later = (id: string, start: string) => ({ ...stop, id, memberIds: [id], pictureId: undefined, start });
+    const { scenes } = withJourney(story, [
+      later('mem:7', '2026-06-02T10:20:00.000Z'),
+      later('mem:8', '2026-06-02T11:05:00.000Z'),
+      later('mem:cafe', '2026-06-02T13:00:00.000Z'),
+    ], []);
+    expect(scenes.map(({ id }) => id)).toEqual([museum.id, 'scene_stop_cafe']);
   });
 
   it('leave a stop without a picture without one', () => {

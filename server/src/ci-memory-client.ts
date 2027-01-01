@@ -15,8 +15,10 @@ import {
   createEventInputFromStory,
   journeyStops,
   spanSearchVariables,
+  tripPlaceSearchVariables,
   tripSearchVariables,
   tripsFromMemory,
+  withTripPlace,
   withoutMovement,
   writeMemoryEvent,
   type JourneyStop,
@@ -110,9 +112,29 @@ async function located(cfg: CiMemoryClientConfig, variables: Record<string, unkn
   return { edges, partial: true };
 }
 
-/** The trips that Google Timeline recognized, the newest first: Memory's `journey` events with a place. */
+/** The most trips without a name that are called after the visit that placed them, the newest first. */
+const MOST_TRIP_PLACES = 100;
+
+/**
+ * The trips that Google Timeline recognized, the newest first: Memory's `journey` events with a place. The import
+ * titles each `Trip`, so one without a place of its own is called after the visit that placed it.
+ */
 export async function queryTrips(cfg: CiMemoryClientConfig): Promise<MemoryTrip[]> {
-  return tripsFromMemory({ search: { edges: (await located(cfg, tripSearchVariables())).edges } });
+  const trips = tripsFromMemory({ search: { edges: (await located(cfg, tripSearchVariables())).edges } });
+  let next = 0;
+  const named = async () => {
+    while (next < Math.min(trips.length, MOST_TRIP_PLACES)) {
+      const at = next++;
+      const variables = tripPlaceSearchVariables(trips[at]!);
+      if (!variables) continue;
+      try {
+        const data = await graphql<SearchAnswer>(cfg, LOCATED_MEDIA_QUERY, { ...variables, first: 1 });
+        trips[at] = withTripPlace(trips[at]!, data);
+      } catch { /* Without its place a trip still has its days. */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, named));
+  return trips;
 }
 
 /** The stops of a journey over a span with the photos and videos in them. */

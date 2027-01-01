@@ -13,6 +13,40 @@ export const stopSceneId = (stop: Pick<JourneyStop, 'id'>): string => `scene_sto
 /** The id that Memory gives the memory, as a `MediaItem` has it in `sourceMemoryId`. */
 const memoryIdOf = (id: string): string => id.replace(/^mem:/, '');
 
+const msOf = (text: string): number => Date.parse(text);
+
+/**
+ * Whether the story has a scene for a stop already. A story keeps no list of the memories in each stop, so a read
+ * over other days that makes another memory stand for a stop is caught by what the scenes show:
+ *
+ * - one of its memories has a stop scene of its own, or is the picture of one (a wider read found the visit that a
+ *   photo stood for); or
+ * - it begins while a stop scene that is there lasts (a narrower read cut off the visit of that scene. The photos
+ *   taken during it came on their own).
+ */
+function stopsThere(story: Pick<Story, 'scenes' | 'media'>): (stop: JourneyStop) => boolean {
+  const memoryOfMedia = new Map(story.media.flatMap((item) => (item.sourceMemoryId ? [[item.id, item.sourceMemoryId] as const] : [])));
+  const named = new Set<string>();
+  const lasting: Array<{ start: number; stop: number }> = [];
+  for (const scene of story.scenes) {
+    if (!scene.id.startsWith('scene_stop_')) continue;
+    named.add(scene.id);
+    for (const mediaId of scene.mediaIds ?? []) {
+      const memory = memoryOfMedia.get(mediaId);
+      if (memory) named.add(stopSceneId({ id: memory }));
+    }
+    if (scene.time && typeof scene.time === 'object') {
+      const [start, stop] = [msOf(scene.time.start), msOf(scene.time.stop)];
+      if (Number.isFinite(start) && Number.isFinite(stop) && stop > start) lasting.push({ start, stop });
+    }
+  }
+  return (stop) => {
+    if (stop.memberIds.some((id) => named.has(stopSceneId({ id })))) return true;
+    const at = msOf(stop.start);
+    return lasting.some((scene) => scene.start <= at && at <= scene.stop);
+  };
+}
+
 /**
  * The story with a scene for each stop that it has no scene for yet, in time order after those it has. Each shows its
  * picture: its own photo or video, or the first one taken during its visit. A picture that the story has already is
@@ -21,11 +55,11 @@ const memoryIdOf = (id: string): string => id.replace(/^mem:/, '');
  * @param pictures What `ingest` made of the photos and videos of the stops, each with its `sourceMemoryId`.
  */
 export function withJourney(story: Pick<Story, 'scenes' | 'media'>, stops: readonly JourneyStop[], pictures: readonly MediaItem[]): Pick<Story, 'scenes' | 'media'> {
-  const scenesThere = new Set(story.scenes.map(({ id }) => id));
   const mediaThere = new Map(story.media.flatMap((item) => (item.sourceMemoryId ? [[item.sourceMemoryId, item.id] as const] : [])));
   const fresh = new Map(pictures.flatMap((item) => (item.sourceMemoryId ? [[item.sourceMemoryId, item] as const] : [])));
   const added: MediaItem[] = [];
-  const scenes = stops.filter((stop) => !scenesThere.has(stopSceneId(stop))).map((stop, i): Scene => {
+  const had = stopsThere(story);
+  const scenes = stops.filter((stop) => !had(stop)).map((stop, i): Scene => {
     const memory = memoryIdOf(stop.pictureId ?? stop.id);
     let mediaId = mediaThere.get(memory);
     const picture = mediaId ? undefined : fresh.get(memory);
