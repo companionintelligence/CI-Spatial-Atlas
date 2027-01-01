@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import type { Scene } from '@companion-atlas/story';
 import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
 import type { Away } from '../scrapbook/book.js';
@@ -109,6 +109,7 @@ function NotOnTheMap({ away, more, onRemove }: { away: readonly Away[]; more: bo
 
 export function ScrapbookDrawer({
   open, loading = false, entries, away = [], notKept = false, title, canSave, canConnect = true, canClear, saveState, undo, leftOutNote,
+  privacy, downloadBlocked = false,
   scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
   onClose, onTitle, onRemove, onRemoveAway, onClear, onCurate, onPlay, onSave, onDownload,
@@ -139,6 +140,10 @@ export function ScrapbookDrawer({
   saveState: SaveState;
   /** Which layers of the map the downloaded file goes without, and why. */
   leftOutNote?: string | null;
+  /** What the downloaded file goes without near home and work and the way to put it back. */
+  privacy?: ReactNode;
+  /** Companion Memory has not said yet where home and work are, so nothing is downloaded. */
+  downloadBlocked?: boolean;
   onClose: () => void;
   onTitle: (t: string) => void;
   onRemove: (id: string) => void;
@@ -268,7 +273,7 @@ export function ScrapbookDrawer({
           <span className="sb-action-full">{saveState.s === 'saving' ? 'Saving…' : 'Save to Memory'}</span>
           <span className="sb-action-short" aria-hidden="true">{saveState.s === 'saving' ? 'Saving' : 'Save'}</span>
         </button>}
-        <button className="atlas-btn" title="Download an Atlas story file" aria-label="Download story file" onClick={onDownload}><DownloadIcon /><span className="sb-action-full">Download story</span><span className="sb-action-short" aria-hidden="true">Export</span></button>
+        <button className="atlas-btn" disabled={downloadBlocked} title="Download an Atlas story file" aria-label="Download story file" onClick={onDownload}><DownloadIcon /><span className="sb-action-full">Download story</span><span className="sb-action-short" aria-hidden="true">Export</span></button>
         </>}
         {/* Gate Clear on the raw draft, not on resolvable entries: a draft whose
             ids this story can't resolve renders zero rows, and disabling Clear
@@ -277,6 +282,7 @@ export function ScrapbookDrawer({
       </div>}
 
       {leftOutNote && !nothingToSave && <p className="sb-status">{leftOutNote}</p>}
+      {!nothingToSave && privacy}
       {saveState.s === 'done' && (
         <p className="sb-status ok" role="status">{saveState.withoutPhotos
           ? 'Saved to Companion Memory without its photos, which are too large to send. The downloaded story has them.'

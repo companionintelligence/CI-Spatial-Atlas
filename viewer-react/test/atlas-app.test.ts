@@ -419,6 +419,62 @@ it('leaves a layer with an access key out of both story files, and says so besid
   app.unmount();
 }, 120_000);
 
+it('leaves the stop at home out of the journey file and the export and keeps it out until somebody puts it back', async () => {
+  // A made-up home and a pier six kilometres away.
+  const memory = await startFakeMemory({
+    events: [markerEvent(1, { title: 'Sofa' }), markerEvent(5, { title: 'Pier' })],
+    knownPlaces: [{ id: 'kp-home', kind: 'home', label: null, coordinates: { lat: 37.71, lng: -122.49 } }],
+  });
+  const stops = async () => (JSON.parse(await saved.text()) as Story).scenes.map(({ title }) => title);
+  try {
+    at(`/?memory=${encodeURIComponent(memory.url)}`);
+    let app = await start();
+    for (const place of ['Sofa', 'Pier']) {
+      await app.press('Memories');
+      await app.pick(place);
+      await app.press('Save');
+    }
+    await app.press('Scrapbook');
+    await until(() => expect(app.says()).toContain('1 stop at Home is left out.'));
+    await app.press('Download story file');
+    expect(await stops()).toEqual(['Pier']);
+    expect(await saved.text()).not.toMatch(/Sofa|37\.71,|"lat":37\.71\b/);
+    // On the globe and in the scrapbook it is still there.
+    expect(app.button('Remove Sofa')).toBeDefined();
+
+    await app.press('Put back');
+    await until(() => expect(app.says()).toContain('1 stop at Home is put back.'));
+    await app.press('Download story file');
+    expect(await stops()).toEqual(['Sofa', 'Pier']);
+    app.unmount();
+
+    // The next time it is still put back, until somebody leaves it out again.
+    app = await start();
+    await app.press('Scrapbook');
+    await until(() => expect(app.says()).toContain('1 stop at Home is put back.'));
+    await app.press('Leave out');
+    await until(() => expect(app.says()).toContain('1 stop at Home is left out.'));
+    app.unmount();
+  } finally { await memory.close(); }
+}, 120_000);
+
+it('does not hand out the journey while Memory does not say where home and work are', async () => {
+  const memory = await startFakeMemory({ events: [markerEvent(1, { title: 'Sofa' })], knownPlaces: null });
+  try {
+    at(`/?memory=${encodeURIComponent(memory.url)}`);
+    const app = await start();
+    await app.press('Memories');
+    await app.pick('Sofa');
+    await app.press('Save');
+    await app.press('Scrapbook');
+    await until(() => expect(app.says()).toContain('Companion Memory did not say where they are.'));
+    expect(app.button('Download story file')!.props.disabled).toBe(true);
+    await openPanel(app);
+    expect(all(app.page, 'button').find((b) => words(b).includes('Export story JSON'))!.props.disabled).toBe(true);
+    app.unmount();
+  } finally { await memory.close(); }
+}, 120_000);
+
 it('leaves open what somebody taps while Atlas is drawing the files', async () => {
   const { says, button, unmount } = await ownMap();
   globeOff();

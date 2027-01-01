@@ -1,6 +1,7 @@
 import {
   LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, TooLargeForMemory, createEventInputFromStory, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
+  KNOWN_PLACES_QUERY, PRIVATE_VISITS_QUERY,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
 import { deviceToken } from '../auth/deviceKey.js';
@@ -56,6 +57,9 @@ export function isSchemaGap(e: unknown): boolean {
   return UNKNOWN_FIELD.test(e instanceof Error ? e.message : String(e));
 }
 
+/** What the addressed history grant may ask. Memory allows the fields of each of them to it. */
+const HISTORY_QUERIES = new Set([LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, KNOWN_PLACES_QUERY, PRIVATE_VISITS_QUERY]);
+
 const TOO_LARGE = 'This is more than Companion Memory takes at once. Download it as a file instead.';
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
@@ -72,8 +76,9 @@ export async function memoryGraphQL<T>(
 ): Promise<T> {
   // An addressed history grant is deliberately narrower than the ordinary
   // Memory connection. Keep every other query/mutation off this bearer even
-  // when a future UI accidentally calls the generic transport with it.
-  if (src.historyScope && query !== LOCATED_HISTORY_QUERY && query !== REFRESH_MEDIA_QUERY) {
+  // when a future UI accidentally calls the generic transport with it. Home and
+  // work are in it too: without them, nothing from that history may leave.
+  if (src.historyScope && !HISTORY_QUERIES.has(query)) {
     throw new Error('This Companion approval permits located history only.');
   }
   const { endpoint } = endpointOf(src.url);

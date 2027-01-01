@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { STORY_SCHEMA_ID, type Story } from '@companion-atlas/story';
 import { type AtlasMemory, mediaThumb } from '../model/atlasModel.js';
 import { askHistory, chapters, highlights, historyTitle, placesByVisits, routeSummary } from '../scrapbook/history.js';
 import { browserWriter, captionSeed, polishCaption } from '../scrapbook/captions.js';
@@ -7,7 +8,9 @@ import { photoDrafts, type PhotoEdit } from '../scrapbook/storyPhotos.js';
 import { downloadBlob, fileStem } from '../interop/exportFile.js';
 import { historyFile, HistoryFileError } from '../scrapbook/historyFile.js';
 import { recordingType, makeFilm } from '../scrapbook/film.js';
+import { LeavingContext, leavingCopy, usePrivatePlaces } from '../memory/privatePlaces.js';
 import { PlayIcon, PinIcon } from './icons.js';
+import { PrivatePlacesNote } from './PrivatePlacesNote.js';
 import './historyStudio.css';
 
 type Props = {
@@ -18,6 +21,18 @@ type Props = {
   onVisit: (m: AtlasMemory) => void;
   onPlay: (rows: AtlasMemory[], title: string) => void;
 };
+
+/** The stops as a story, to find those near home and work. Each scene has the id of its memory. */
+function stopsStory(rows: readonly AtlasMemory[]): Story {
+  return {
+    schema: STORY_SCHEMA_ID, id: 'history-studio', title: '', media: [],
+    scenes: rows.map((m) => ({
+      id: m.id,
+      ...(m.undated ? {} : { time: new Date(m.timeMs).toISOString() }),
+      ...(m.lat != null && m.lon != null ? { camera: { location: { lat: m.lat, lon: m.lon } } } : {}),
+    })),
+  } as Story;
+}
 
 function spokenVoice() {
   return typeof window.speechSynthesis !== 'undefined'
@@ -65,7 +80,19 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
   const cut = useMemo(() => highlights(selection).filter(m=>!excluded.has(m.id)),[selection,excluded]);
   const photos = cut.filter(m=>m.media?.kind==='image' && !suggestions.has(m.id));
   const route = useMemo(() => routeSummary(selection),[selection]);
+  // The file and the film leave Atlas, so they go without the stops near home and work.
+  const leaving = useContext(LeavingContext);
+  const stops = useMemo(() => stopsStory(cut), [cut]);
+  const privacy = usePrivatePlaces(leaving.memory, stops);
+  const copy = useMemo(() => leavingCopy(stops, privacy.state, leaving.putBack), [stops, privacy.state, leaving.putBack]);
+  const out = useMemo(() => {
+    if (!copy.story) return null;
+    const gone = new Set(copy.leftOut.map(({ key }) => key));
+    return cut.filter((m) => !gone.has(m.id));
+  }, [copy, cut]);
   const name = title.trim() || historyTitle(cut);
+  /** A title that Atlas made is made from the stops that the file has. */
+  const outName = title.trim() || historyTitle(out ?? cut);
   const caption = (m: AtlasMemory) => notes.get(m.id) ?? (m.narrative || m.place || '').slice(0,600);
 
   function stopReading() {
@@ -133,12 +160,14 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
           palettes && 'Sampled colors from '+palettes+(palettes === 1 ? ' photo.' : ' photos.'),
           edits.size ? 'Review before sharing.' : 'No captions changed.', failure].filter(Boolean).join(' '));
       } else if (action==='save') {
-        const file = await historyFile(cut.map(m=>({...m,narrative:caption(m)})), name, control.signal, setMessage);
+        if (!out) return;
+        const file = await historyFile(out.map(m=>({...m,narrative:caption(m)})), outName, control.signal, setMessage);
         control.signal.throwIfAborted();
-        downloadBlob(file, fileStem(name, 'journey') + '.story.json');
+        downloadBlob(file, fileStem(outName, 'journey') + '.story.json');
         setMessage('Story file prepared. Keep this copy private.');
       } else if (action==='film') {
-        const result=await makeFilm(cut.map(memory=>({memory,caption:caption(memory)})),control.signal,setMessage);
+        if (!out) return;
+        const result=await makeFilm(out.map(memory=>({memory,caption:caption(memory)})),control.signal,setMessage);
         if (!control.signal.aborted) { setMovie(result); setMessage('Your silent, captioned film is ready.'); }
       } else {
         const drafts=new Map<string,string>();
@@ -211,17 +240,20 @@ export function HistoryStudio({ memories, sample, initial, onPlay, onVisit, onBa
           onPlay(cut.map(m=>({...m,narrative:caption(m)})), name);
         }}><PlayIcon/> Play on the globe</button>
         <div className="studio-options">
-          <button disabled={!cut.length} onClick={()=>void run('save')}>Save story file</button>
+          <button disabled={!out?.length} onClick={()=>void run('save')}>Save story file</button>
           <button disabled={!cut.length} onClick={()=>void run('caption')}>Draft captions</button>
           {vision && !!photos.length && <button aria-describedby="studio-photo-notice" onClick={()=>void run('photos')}>
             {vision==='ios'?'Suggest scenes or colors':'Describe photos with AI'}
           </button>}
           {voice && <button disabled={!cut.length} onClick={read}>{speaking?'Stop reading':'Read aloud'}</button>}
-          {!sample && recordingType() && <button disabled={!cut.length} onClick={()=>void run('film')}>Make silent film</button>}
+          {!sample && recordingType() && <button disabled={!out?.length} onClick={()=>void run('film')}>Make silent film</button>}
           {!!excluded.size && <button onClick={()=>{edit();setExcluded(new Set());}}>Restore stops</button>}
         </div>
+        <PrivatePlacesNote state={privacy.state} leftOut={copy.leftOut} putBack={copy.putBack}
+          onPutBack={leaving.add} onLeaveOut={leaving.remove} onRetry={privacy.retry}
+          lineClass="studio-private" buttonClass="studio-private-button" />
         {vision && !!photos.length && <p id="studio-photo-notice">{photoNotice(vision)} Original memories stay unchanged.</p>}
-        {!!movie && <button className="studio-play" onClick={()=>downloadBlob(movie,fileStem(name,'atlas')+(movie.type==='video/mp4'?'.mp4':'.webm'))}>Save film</button>}
+        {!!movie && <button className="studio-play" onClick={()=>downloadBlob(movie,fileStem(outName,'atlas')+(movie.type==='video/mp4'?'.mp4':'.webm'))}>Save film</button>}
       </>}
     </fieldset>
     {message && <p role="status">{message}</p>}

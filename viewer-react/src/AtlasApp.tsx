@@ -72,6 +72,9 @@ import { AboutAtlas } from './ui/AboutAtlas.js';
 import { publicHref } from './native/publicHref.js';
 import { Lightbox } from './ui/Lightbox.js';
 import { useScrapbook } from './scrapbook/useScrapbook.js';
+import { usePutBack } from './scrapbook/putBack.js';
+import { LeavingContext, leavingCopy, usePrivatePlaces, withJourneyTitle } from './memory/privatePlaces.js';
+import { PrivatePlacesNote } from './ui/PrivatePlacesNote.js';
 import { isUserLayer, useLayers } from './layers/index.js';
 import { Presenter } from './ui/Presenter.js';
 import type { DeckSlide } from './ui/sceneDeck.js';
@@ -525,9 +528,13 @@ export function AtlasApp() {
     memories: baseModel.memories, covered: baseModel.covered, names,
     drafts: usingLocalStory ? names.stories : linkedId ? [linkedId] : [],
   } : undefined, [baseModel, names, usingLocalStory, linkedId]);
-  const sb = useScrapbook(
-    baseStory && source === 'memory' ? localHandoffScope(baseStory, source, memory)
-      : usingLocalStory ? OWN_MAP : sharedStory ? ownWork : baseStory?.id ?? null, onMap);
+  const sbScope = baseStory && source === 'memory' ? localHandoffScope(baseStory, source, memory)
+    : usingLocalStory ? OWN_MAP : sharedStory ? ownWork : baseStory?.id ?? null;
+  const sb = useScrapbook(sbScope, onMap);
+  // What they chose to share near home and work after all, for every copy that leaves this map.
+  const keptBack = usePutBack(sbScope);
+  const leaving = useMemo(() => ({ memory, putBack: keptBack.putBack, add: keptBack.add, remove: keptBack.remove }),
+    [memory, keptBack.putBack, keptBack.add, keptBack.remove]);
 
   // Detail opens only for a memory the reader chooses. An implicit featured
   // memory left a stale inspector over the map after Explore or a time scrub.
@@ -1775,12 +1782,24 @@ export function AtlasApp() {
     }
   }, [draftStory, withPhotos, memory, sb.draft.curated]);
 
-  const downloadScrapbook = useCallback(() => {
+  // The journey as a downloaded file has it, while the scrapbook is open. Home and work are asked for
+  // then, so the drawer can say what the file goes without before anybody downloads it.
+  const sbLeaving = useMemo(() => {
+    if (!sbOpen) return null;
     const s = draftStory(sb.draft.curated);
+    return s && withPhotos(s);
+  }, [sbOpen, draftStory, withPhotos, sb.draft.curated]);
+  const sbPrivate = usePrivatePlaces(memory, sbLeaving);
+  const sbCopy = useMemo(() => sbLeaving
+    && withJourneyTitle(leavingCopy(sbLeaving, sbPrivate.state, keptBack.putBack), sbLeaving, journeySources.map(toEntry)),
+  [sbLeaving, sbPrivate.state, keptBack.putBack, journeySources]);
+
+  const downloadScrapbook = useCallback(() => {
+    const s = sbCopy?.story;
     if (!s) return;
-    const blob = new Blob([storyFileText(withPhotos(s))], { type: 'application/json' });
+    const blob = new Blob([storyFileText(s)], { type: 'application/json' });
     downloadBlob(blob, `${fileStem(s.title, 'journey')}.story.json`);
-  }, [draftStory, withPhotos, sb.draft.curated]);
+  }, [sbCopy]);
 
   // ⌘K / Ctrl-K toggles the command palette (never behind the lightbox or a
   // dialog, which sit above it — an invisible focused palette would steal
@@ -2235,6 +2254,11 @@ export function AtlasApp() {
 
   /** Without the files that are still on their way, their map would leave Atlas incomplete. */
   const complete = !onMyMap || files.ready;
+  // What Export KML and Export story JSON hand out, without what is near home and work.
+  const ioLeaving = interopOpen && complete ? exportStory : null;
+  const ioPrivate = usePrivatePlaces(memory, ioLeaving);
+  const ioCopy = useMemo(() => ioLeaving && leavingCopy(ioLeaving, ioPrivate.state, keptBack.putBack),
+    [ioLeaving, ioPrivate.state, keptBack.putBack]);
   const viewInAR = directViewInAR && complete
     ? () => { void handoffToXR(directViewInAR); }
     : undefined;
@@ -2650,6 +2674,12 @@ export function AtlasApp() {
         }}
         saveState={saveState}
         leftOutNote={leftOutNote(layerControl.storyLayers)}
+        downloadBlocked={!sbCopy?.story}
+        privacy={sbCopy && <PrivatePlacesNote
+          state={sbPrivate.state} leftOut={sbCopy.leftOut} putBack={sbCopy.putBack}
+          onPutBack={keptBack.add} onLeaveOut={keptBack.remove} onRetry={sbPrivate.retry}
+          lineClass="sb-status" buttonClass="sb-browse"
+        />}
         onClose={closeScrapbook}
         onTitle={sb.setTitle}
         onRemove={sb.remove}
@@ -2667,7 +2697,7 @@ export function AtlasApp() {
       {chrome.people && (
         <PeoplePanel open={peopleOpen} groups={peopleGroups} onClose={closePeople} onPlayPerson={playPersonJourney} />
       )}
-      {journalOpen && !presenting && chrome.topBar &&
+      {journalOpen && !presenting && chrome.topBar && <LeavingContext.Provider value={leaving}>
         <AtlasJournal story={story} memories={memoriesNamed} selected={focusedId} onClose={() => setJournalOpen(false)}
           places={otherPlaces} onPlace={goToPlace}
           onMakeStory={journey ? undefined : (rows, title) => {
@@ -2676,7 +2706,8 @@ export function AtlasApp() {
             playStory(selection, rows);
           }}
           loading={!complete} sample={displaySample} onSelect={inspectFromList} onPlay={() => startPresent(true)}
-          onMedia={(m, group) => { setGallery(group); setLightbox(m); }} />}
+          onMedia={(m, group) => { setGallery(group); setLightbox(m); }} />
+      </LeavingContext.Provider>}
       {connectOpen && <ConnectMemorySheet connectedUrl={memory?.url} onClose={() => setConnectOpen(false)} />}
       {memory && source === 'memory' && !chrome.embedded && <EarlierWork memory={memory} />}
       {aboutOpen && <AboutAtlas onClose={() => setAboutOpen(false)} />}
@@ -2771,6 +2802,12 @@ export function AtlasApp() {
         open={interopOpen}
         onClose={closeInterop}
         story={complete ? exportStory : null}
+        shared={ioCopy?.story ?? null}
+        privacy={ioCopy && <PrivatePlacesNote
+          state={ioPrivate.state} leftOut={ioCopy.leftOut} putBack={ioCopy.putBack}
+          onPutBack={keptBack.add} onLeaveOut={keptBack.remove} onRetry={ioPrivate.retry}
+          lineClass="io-note" buttonClass="io-link" dimClass="" errClass="warn"
+        />}
         files={imported.files}
         kept={onMyMap}
         inJourney={journey !== null}

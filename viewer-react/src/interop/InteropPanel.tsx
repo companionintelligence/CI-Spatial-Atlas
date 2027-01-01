@@ -11,7 +11,7 @@
  * network's worth of state (progress, warnings, a lossiness report) that has
  * nothing to do with reading a dropped file.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { storyEntities, type Story } from '@companion-atlas/story';
 import { INTEROP_ACCEPT } from './detectFormat.js';
 import { importFiles, type ImportedFile } from './importFile.js';
@@ -42,6 +42,13 @@ export interface InteropPanelProps {
   onClose: () => void;
   /** The story as currently rendered, including anything already imported. None while the files of a kept map load. */
   story: Story | null;
+  /**
+   * What Export KML and Export story JSON hand out: `story` without what is near home and work. Null while
+   * Companion Memory has not said where those are. Without it, they hand out `story`.
+   */
+  shared?: Story | null;
+  /** What the exported files go without near home and work and the way to put it back. */
+  privacy?: ReactNode;
   files: ImportedFile[];
   /** The files belong to a map kept on this device, and are kept with it. */
   kept?: boolean;
@@ -92,7 +99,7 @@ export interface InteropPanelProps {
 }
 
 export function InteropPanel({
-  open, onClose, story, files, kept = false, inJourney = false, onImported, onRemoveFile, onClearImported, onExported, onFrameImported,
+  open, onClose, story, shared = story, privacy, files, kept = false, inJourney = false, onImported, onRemoveFile, onClearImported, onExported, onFrameImported,
   memory, onMemoryImported, onConnectMemory, onOpenStory, shareUrl, uploadPosition, onShare,
 }: InteropPanelProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -307,14 +314,15 @@ export function InteropPanel({
               : `KML for Google Earth, without scenes; story JSON for the ${without ? '' : 'full '}Atlas story.`}
         </p>
         <div className="io-actions">
-          <button className="atlas-btn" disabled={!story || onlyScenes} onClick={() => story && downloadKml(story)}>
+          <button className="atlas-btn" disabled={!shared || onlyScenes} onClick={() => shared && downloadKml(shared)}>
             <DownloadIcon />Export KML
           </button>
-          <button className="atlas-btn" disabled={!story} onClick={() => story && downloadStoryJson(story)}>
+          <button className="atlas-btn" disabled={!shared} onClick={() => shared && downloadStoryJson(shared)}>
             <DownloadIcon />Export story JSON
           </button>
         </div>
         {without && <p className="io-note">{without}</p>}
+        {privacy}
       </section>
 
       {!memory?.historyScope && <MemoryExportSection transfer={transfer} story={story} />}
