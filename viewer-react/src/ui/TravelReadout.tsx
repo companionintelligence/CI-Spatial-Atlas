@@ -45,7 +45,7 @@ export function TravelReadout({ title, leg, ms, playing, following, toggleFollow
     <div className="travel-details" id={details} hidden={!leg || !more}>
       {leg && <>
         <div>{legMetrics(leg)}</div>
-        {position && <div>Estimated position · {position.lat.toFixed(3)}°, {position.lon.toFixed(3)}°</div>}
+        {position && <div>{leg.path ? 'On the recorded way' : 'Estimated position'} · {position.lat.toFixed(3)}°, {position.lon.toFixed(3)}°</div>}
         <p>{travelExplanation(leg)}</p>
       </>}
     </div>

@@ -1,6 +1,6 @@
 import * as Cesium from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
-import { notePointer, pickEntityPosition, pickGlobePoint, pressedEntity } from '../src/authoring/pick.js';
+import { drawnAt, notePointer, pickEntityPosition, pickGlobePoint, pressedEntity } from '../src/authoring/pick.js';
 
 /** A globe seen from so far away that its flat tiles lie 1.4 km below the ellipsoid. */
 function viewer(terrainProvider: unknown, show = true) {
@@ -155,6 +155,46 @@ describe('what a press on the map means', () => {
     expect(press('touch')).toBe('mem:a');
     find('mem:a')!.show = false;
     expect(press('touch')).toBeUndefined();
+  });
+});
+
+describe('a Timeline visit on the spot of a photo', () => {
+  /** What Cesium finds under a press, top first. A visit's ring is drawn over the pin it shares a spot with. */
+  function under(...ids: string[]) {
+    const stack = ids.map((id) => new Cesium.Entity({ id, position: Cesium.Cartesian3.fromDegrees(-9.14, 38.71), point: { pixelSize: 7 } }));
+    const canvas = {} as HTMLCanvasElement;
+    notePointer(canvas, { pointerType: 'mouse' });
+    const drills: number[] = [];
+    const viewer = {
+      isDestroyed: () => false, clock: { currentTime: new Cesium.JulianDate() }, dataSources: { length: 0, get: () => undefined },
+      scene: {
+        canvas,
+        pick: () => (stack[0] ? { id: stack[0] } : undefined),
+        drillPick: (_: Cesium.Cartesian2, limit: number) => {
+          drills.push(limit);
+          return stack.slice(0, limit).map((id) => ({ id }));
+        },
+      },
+    } as unknown as Cesium.Viewer;
+    const at = new Cesium.Cartesian2(100, 100);
+    return { pressed: () => pressedEntity(viewer, at)?.id ?? null, hovered: () => drawnAt(viewer, at)?.id ?? null, drills };
+  }
+
+  it('opens the photo under it and points at it', () => {
+    const spot = under('visit:v1', 'mem:photo-1');
+    expect(spot.pressed()).toBe('mem:photo-1');
+    expect(spot.hovered()).toBe('mem:photo-1');
+  });
+
+  it('is nothing where there are only visits', () => {
+    expect(under('visit:v1', 'visit:v2').pressed()).toBeNull();
+    expect(under('visit:v1').hovered()).toBeNull();
+  });
+
+  it('looks no further when the photo is on top', () => {
+    const spot = under('mem:photo-1', 'visit:v1');
+    expect(spot.pressed()).toBe('mem:photo-1');
+    expect(spot.drills).toEqual([]);
   });
 });
 

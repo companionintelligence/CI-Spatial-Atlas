@@ -33,9 +33,22 @@ export function applyTravelEdits(ordered: AtlasMemory[], edits?: readonly Travel
   });
 }
 
+/** What the person chose for a leg. A mode from their location history is no choice of theirs: see `recordedMode`. */
 export function chosenMode(leg: TravelLeg): TravelChoice {
   const saved = leg.to.travelFromPrevious;
-  return saved && saved.fromId === leg.from.id && Object.hasOwn(choices, saved.mode) ? saved.mode : 'auto';
+  return saved && saved.fromId === leg.from.id && !saved.source && Object.hasOwn(choices, saved.mode) ? saved.mode : 'auto';
+}
+
+/**
+ * The mode that the person's location history recorded for a leg, if any. Only on a leg drawn along
+ * its recorded way: a shared copy can leave the way out (near home, say) and keep the mode. That leg
+ * is an estimate again and reads like one.
+ */
+export function recordedMode(leg: TravelLeg): Exclude<TravelChoice, 'auto' | 'skip'> | undefined {
+  if ((leg.path?.length ?? 0) < 2) return undefined;
+  const saved = leg.to.travelFromPrevious;
+  return saved?.source === 'recorded' && saved.fromId === leg.from.id && saved.mode !== 'skip'
+    && Object.hasOwn(choices, saved.mode) ? saved.mode : undefined;
 }
 
 const auto = {
@@ -45,7 +58,9 @@ const auto = {
 };
 export function travelLabel(leg: TravelLeg): string {
   const mode = chosenMode(leg);
-  return mode === 'auto' ? auto[leg.mode] : mode === 'skip' ? choices.skip : choices[mode] + ' · Selected';
+  const recorded = recordedMode(leg);
+  if (mode === 'auto') return recorded ? choices[recorded] + ' · Recorded' : auto[leg.mode];
+  return mode === 'skip' ? choices.skip : choices[mode] + ' · Selected';
 }
 
 export function legMetrics(leg: TravelLeg): string {
@@ -65,6 +80,8 @@ export function legMetrics(leg: TravelLeg): string {
 
 export function travelExplanation(leg: TravelLeg): string {
   if (chosenMode(leg) === 'skip') return 'This connection is hidden in your scrapbook.';
+  if (leg.path) return 'The line follows the way your location history recorded between these stops.' +
+    (recordedMode(leg) && chosenMode(leg) === 'auto' ? ' The mode is the one it recorded for most of that time.' : '');
   if (leg.mode === 'stay') return 'These memories are close enough to be at the same place.';
   if (leg.mode === 'invalid') return leg.minimumKmh === null
     ? 'Missing or overlapping times leave no reliable travel window.'
@@ -76,7 +93,7 @@ export function travelExplanation(leg: TravelLeg): string {
 }
 
 export function canTrace(leg: TravelLeg) {
-  return chosenMode(leg) !== 'skip' && leg.mode !== 'invalid' && leg.mode !== 'gap' && leg.mode !== 'stay';
+  return chosenMode(leg) !== 'skip' && leg.mode !== 'invalid' && (!!leg.path || (leg.mode !== 'gap' && leg.mode !== 'stay'));
 }
 
 export function estimatedPosition(leg: TravelLeg | undefined, ms: number) {

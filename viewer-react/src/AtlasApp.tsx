@@ -3,6 +3,8 @@ import { linkPhotoWeather, retainWeatherDay } from './memory/stationWeather.js';
 import { isScrapbook } from './story/travelDisplay.js';
 import { activeLeg, travelLegs } from './story/travel.js';
 import { applyTravelEdits, canTrace } from './story/travelDisplay.js';
+import { savedRoutes, withRecordedModes, withRecordedPaths, withRoutes } from './story/recordedRoutes.js';
+import { useRecordedRoutes } from './story/useRecordedRoutes.js';
 import { scrapbookPlan, showTravelPosition } from './renderers/journeyTravel.js';
 import { TravelReadout } from './ui/TravelReadout.js';
 import { reloadAtlas } from './ui/AppStopped.js';
@@ -14,6 +16,7 @@ import { buildScrapbookStory, curateJourney, instantMs, scrapbookId, storyEntiti
 import { useStory } from './story/useStory.js';
 import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
+import { useTimelineVisitCount, useTimelineVisits, visitsNote } from './story/useTimelineVisits.js';
 import { drawnByTools, filePlaces, isFilePlace, isHidden, withoutDrawn } from './story/filePlaces.js';
 import { isPin } from './renderers/filePins.js';
 import { northUp, tiltView } from './renderers/turnView.js';
@@ -298,9 +301,11 @@ export function AtlasApp() {
   }, [story, journey, baseModel, historyGrantActive, memImport]);
   const travel = useMemo(() => scrapbookPlan(story, model?.memories ?? [], !!journey), [model, story, journey]);
   // Compress long diary gaps only in a scrapbook. Preserve the normal
-  // linear clock for archives, recorded tracks and authored timelines.
+  // linear clock for archives, recorded tracks and authored timelines. The
+  // recorded way of one leg is no such track: it plays in that leg's beat.
   const beats = useMemo(() => {
-    if (!model || !travel || story?.timeline?.multiplier || story?.items?.some(i => i.type === 'track')) return;
+    if (!model || !travel || story?.timeline?.multiplier) return;
+    if (story?.items?.some(i => i.type === 'track') && !travel.some(leg => leg.path)) return;
     const { startMs, stopMs } = model.timeline;
     const times = storyStops([startMs, ...model.memories.map(m => m.timeMs)
       .filter(ms => ms > startMs && ms < stopMs), stopMs]);
@@ -427,6 +432,12 @@ export function AtlasApp() {
   // Named-places layer: opt-in (the memory layer is the primary surface), and
   // its own focus state — independent of `focusedId`/`focused`, which are memory-only.
   const [showPlaces, setShowPlaces] = useState(false);
+  // Off by default. A Google Timeline import has thousands of visits. They load only when asked for.
+  const [showVisits, setShowVisits] = useState(false);
+  // An import from the Import drawer keeps the layer to its own dates and area.
+  const timelineVisits = useTimelineVisits(memory, viewer, showVisits && !displaySample, memImport ? memImport.asked ?? {} : undefined);
+  // The globe's own load leaves Timeline visits out. Come back empty, it may be that they are all there is.
+  const visitsOnly = useTimelineVisitCount(memory, source === 'memory' && !loading && !memImport && model?.memories.length === 0);
   const [focusedPlace, setFocusedPlace] = useState<Place | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<GeoPlace | null>(null);
   // The camera can show the whole journey or a freely explored area while the
@@ -791,6 +802,18 @@ export function AtlasApp() {
    *  the title or the card that belongs to it is on the screen, because the places go beside it. */
   const [framing, setFraming] = useState<{ points?: Cesium.Cartesian3[] } | null>(null);
 
+  // "Show Timeline visits" on a globe with nothing else: the camera goes to them once they are in.
+  // From far away a town's visits are one ring.
+  const frameVisits = useRef(false);
+  const showOnlyVisits = useCallback(() => { frameVisits.current = true; setShowVisits(true); }, []);
+  useEffect(() => {
+    if (!frameVisits.current || timelineVisits.loading) return;
+    if (timelineVisits.error || timelineVisits.unsupported) { frameVisits.current = false; return; }
+    if (!timelineVisits.visits.length) return;
+    frameVisits.current = false;
+    setFraming({ points: timelineVisits.visits.map((v) => Cesium.Cartesian3.fromDegrees(v.position.lon, v.position.lat)) });
+  }, [timelineVisits]);
+
   const flyToGeoPlace = useCallback((gp: GeoPlace) => {
     if (!viewer || viewer.isDestroyed()) return;
     const terrain = viewer.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(gp.lon, gp.lat)) ?? 0;
@@ -833,6 +856,7 @@ export function AtlasApp() {
     setFocusedPlace(place);
   }, []);
   const togglePlaces = useCallback(() => setShowPlaces((v) => !v), []);
+  const toggleVisits = useCallback(() => setShowVisits((v) => !v), []);
 
   const scrub = useCallback((ms: number) => {
     if (!Number.isFinite(ms)) return;
@@ -1598,7 +1622,7 @@ export function AtlasApp() {
    * `journeySources[i]` and silently mispairs the two the moment they disagree
    * about order.
    */
-  const journeySources = useMemo(() => {
+  const chosenSources = useMemo(() => {
     // A collected memory and a checked-in scene can name the SAME id: when a
     // story already has scenes, `deriveModel` renders each one as an ordinary
     // pin (this is the primary "scenes become memories" path, unrelated to
@@ -1614,7 +1638,18 @@ export function AtlasApp() {
     const memories = sbEntries.filter((m) => !checkedIn.has(m.id));
     return applyTravelEdits([...memories, ...journeySceneMemories].sort(byTime), sb.draft.travel);
   }, [sbEntries, journeySceneMemories, sb.draft.travel]);
-  const draftLegs = useMemo(() => travelLegs(journeySources), [journeySources]);
+  // The way between two stops as Memory's location history recorded it. Its recorded mode goes
+  // where the person chose none. `legKey` leaves the mode out, so a choice asks nothing again.
+  // Between two scenes of a saved journey the way is the one that journey kept.
+  const chosenLegs = useMemo(() => travelLegs(chosenSources), [chosenSources]);
+  const askedRoutes = useRecordedRoutes(memory, chosenLegs);
+  const recordedRoutes = useMemo(() => {
+    const kept = savedRoutes(chosenLegs, baseStory);
+    return kept.size ? new Map([...kept, ...askedRoutes]) : askedRoutes;
+  }, [chosenLegs, baseStory, askedRoutes]);
+  const journeySources = useMemo(
+    () => withRecordedModes(chosenSources, chosenLegs, recordedRoutes), [chosenSources, chosenLegs, recordedRoutes]);
+  const draftLegs = useMemo(() => withRecordedPaths(travelLegs(journeySources), recordedRoutes), [journeySources, recordedRoutes]);
 
   // The document actually on screen — not just `loadedStory`, which is only the
   // `?story=` and bundled-demo path. On a Companion Memory session the story on
@@ -1703,7 +1738,7 @@ export function AtlasApp() {
    */
   const journeyBase = useCallback(
     (curated: boolean): Story => {
-      const entries = journeySources.map(toEntry);
+      const entries = withRoutes(journeySources.map(toEntry), draftLegs, recordedRoutes);
       // Two opened files can use the same ids, and a newer version of one has others. The ids of their events stay.
       const events = new Map(importedItems.map((item) => [item.id, item.source?.sourceId]));
       const opts = { title: sb.draft.title || undefined, nameOf: (id: string) => events.get(id) ?? id };
@@ -1713,7 +1748,7 @@ export function AtlasApp() {
       // null input, and `base`/`withItems` are never null here.
       return layerControl.toStory(withItems)!;
     },
-    [journeySources, importedItems, sb.draft.title, draw.items, layerControl.toStory],
+    [journeySources, draftLegs, recordedRoutes, importedItems, sb.draft.title, draw.items, layerControl.toStory],
   );
 
   const draftStory = useCallback(
@@ -2420,6 +2455,8 @@ export function AtlasApp() {
               <label className="vis-row"><input type="checkbox" checked={showTrail} onChange={() => setShowTrail(v => !v)} />Route between memories</label>
               {!displaySample && <>
                 <label className="vis-row"><input type="checkbox" checked={showPlaces} onChange={togglePlaces}/>Named places</label>
+                {memory && <label className="vis-row"><input type="checkbox" checked={showVisits} onChange={toggleVisits}/>Timeline visits</label>}
+                {memory && showVisits && <p className="vis-note" role="status">{visitsNote(timelineVisits)}</p>}
                 <div className="lay-head">Drawings & media</div>
                 <VisibilityToggles inline open hidden={hiddenCategories} onToggleCategory={toggleVisibilityCategory}
                   onToggle={() => {}} onClose={() => {}}/>
@@ -2457,7 +2494,8 @@ export function AtlasApp() {
           <section ref={setRouteIntro} className={`route-intro${displaySample ? " sample" : ""}`} aria-label="Current journey">
             <span>{displaySample ? 'Sample journey' : onMyMap ? 'On this device' : sharedStory ? 'Shared story' : 'My history'}</span>
             {source === 'memory' && !memImport && model.memories.length === 0 && <>
-              <NoLocatedMemories change={() => setMemoryOpen(true)}/>
+              <NoLocatedMemories change={() => setMemoryOpen(true)}
+                visits={visitsOnly === null ? null : { count: visitsOnly, shown: showVisits, show: showOnlyVisits }}/>
               {chrome.interop && <button className="start-journey" onClick={() => toggleDrawer('interop')}>Import memories</button>}
             </>}
             <h1>{story.title}</h1>
@@ -2488,6 +2526,7 @@ export function AtlasApp() {
           story={story}
           memories={markedMemories}
           places={showPlaces ? places : []}
+          visits={timelineVisits.visits}
           focusedId={focused?.id ?? null}
           basemap={basemap}
           offlinePack={offlinePack}

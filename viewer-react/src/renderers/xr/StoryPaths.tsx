@@ -43,7 +43,7 @@ export function StoryPaths({ story, memories, world, journey, instant }: StoryPa
       <cylinderGeometry args={[1, 1, 1, 6]} />
       <meshBasicMaterial transparent depthTest={false} depthWrite={false} toneMapped={false} />
     </instancedMesh>
-    {journey && instant && lines[0]?.inferred &&
+    {journey && instant && (lines[0]?.inferred || journey.legs.some((leg) => leg.path)) &&
       <Traveler world={world} journey={journey} instant={instant} />}
   </>;
 }

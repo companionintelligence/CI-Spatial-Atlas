@@ -17,9 +17,9 @@
  * `HERMES_URL`, and the OIDC settings come from env (.env.default).
  */
 
-import type { MemoryTrip, Story } from '@companion-atlas/story';
+import type { LegWindow, MemoryTrip, RecordedLeg, Story } from '@companion-atlas/story';
 import {
-  queryJourney, queryLocatedMedia, queryTrips, saveStoryMemory, type CiMemoryClientConfig, type JourneyAnswer,
+  queryJourney, queryLocatedMedia, queryRecordedLegs, queryTrips, saveStoryMemory, type CiMemoryClientConfig, type JourneyAnswer,
 } from './ci-memory-client.js';
 import type { MediaItem } from './schema.js';
 
@@ -115,6 +115,15 @@ export class CiMemoryConnector {
   async journey(timeRange: { start: string; stop: string }, token?: string): Promise<JourneyAnswer | null> {
     if (!this.configured) return null;
     return queryJourney(this.cfg(token), { start: timeRange.start, end: lastMoment(timeRange.stop) });
+  }
+
+  /**
+   * The way the person went between two stops and how, as their location history in Memory has
+   * it: one answer for each leg, in the same order. See `queryRecordedLegs`.
+   */
+  async recordedLegs(legs: readonly LegWindow[], token?: string): Promise<(RecordedLeg | null | undefined)[]> {
+    if (!this.configured || legs.length === 0) return legs.map(() => undefined);
+    return queryRecordedLegs(this.cfg(token), legs);
   }
 
   /** Resolve a `ci-memory://<id>` reference into a fetchable media URL. */

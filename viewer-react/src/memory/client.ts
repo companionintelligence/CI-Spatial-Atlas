@@ -1,8 +1,10 @@
 import {
-  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, TooLargeForMemory, createEventInputFromStory, writeMemoryEvent,
+  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY_EXCLUDING, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY,
+  TIMELINE_EVENT_TYPES, TooLargeForMemory, createEventInputFromStory, lacksExcludeEventTypes, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
   journeyStops, spanSearchVariables, tripPlaceSearchVariables, tripSearchVariables, tripsFromMemory, withTripPlace, withoutMovement,
   type JourneyStop, type MemorySpan, type MemoryTrip,
+  POSITION_TRACK_QUERIES, readRecordedLegs, type LegWindow,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
 import { deviceToken } from '../auth/deviceKey.js';
@@ -61,6 +63,11 @@ export function isSchemaGap(e: unknown): boolean {
 const TOO_LARGE = 'This is more than Companion Memory takes at once. Download it as a file instead.';
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
+/** What an addressed history grant may ask: located events, signed media links and the location trail. */
+const HISTORY_QUERIES: ReadonlySet<string> = new Set([
+  LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY, ...POSITION_TRACK_QUERIES,
+]);
+
 /**
  * POST one GraphQL operation to Companion Memory. The single transport for
  * every memory call in the viewer — import, export, places — so the auth,
@@ -75,7 +82,7 @@ export async function memoryGraphQL<T>(
   // An addressed history grant is deliberately narrower than the ordinary
   // Memory connection. Keep every other query/mutation off this bearer even
   // when a future UI accidentally calls the generic transport with it.
-  if (src.historyScope && query !== LOCATED_HISTORY_QUERY && query !== REFRESH_MEDIA_QUERY) {
+  if (src.historyScope && !HISTORY_QUERIES.has(query)) {
     throw new Error('This Companion approval permits located history only.');
   }
   const { endpoint } = endpointOf(src.url);
@@ -147,6 +154,52 @@ export async function memoryGraphQL<T>(
   return json.data as T;
 }
 
+/**
+ * Per endpoint: does this Memory take `SearchInput.excludeEventTypes`? Learnt from its first answer
+ * and kept while the page is open, so an older Memory costs one refused request and no more.
+ */
+const timelineFilter = new Map<string, boolean>();
+
+/** Test seam: forget which Memories can leave the Timeline out. */
+export function forgetTimelineFilter(): void {
+  timelineFilter.clear();
+}
+
+/** Whether this Memory can leave kinds of event out: undefined until Atlas has asked it, then true
+ *  or false. */
+export function leavesOutTimeline(src: MemorySource): boolean | undefined {
+  return timelineFilter.get(endpointOf(src.url).endpoint);
+}
+
+/**
+ * Run a located search that leaves the Timeline kinds out (`run(true)`). A Memory from before
+ * `excludeEventTypes` refuses it. Then it runs once more as before (`run(false)`). That Memory gets
+ * the older query from then on. Any other error is thrown as it is.
+ */
+export async function withoutTimeline<T>(src: MemorySource, run: (exclude: boolean) => Promise<T>): Promise<T> {
+  const key = endpointOf(src.url).endpoint;
+  if (timelineFilter.get(key) !== false) {
+    try {
+      const out = await run(true);
+      timelineFilter.set(key, true);
+      return out;
+    } catch (e) {
+      if (!lacksExcludeEventTypes(e)) throw e;
+      timelineFilter.set(key, false);
+    }
+  }
+  return run(false);
+}
+
+/** The located query for this source with the variable that leaves the Timeline out of it. */
+function locatedQuery(src: MemorySource, exclude: boolean): { query: string; leaveOut: Record<string, unknown> } {
+  if (!exclude) return { query: src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY, leaveOut: {} };
+  return {
+    query: src.historyScope ? LOCATED_HISTORY_QUERY_EXCLUDING : LOCATED_MEDIA_QUERY_EXCLUDING,
+    leaveOut: { excludeEventTypes: [...TIMELINE_EVENT_TYPES] },
+  };
+}
+
 /** CI-Server clamps `first` to this; asking for more silently returns 100. */
 export const MAX_PAGE_SIZE = 100;
 /** Stop runaway paging on a very large memory. */
@@ -193,8 +246,9 @@ interface LocatedPages {
  * question is the field-limited one for a `history` sign-in.
  */
 async function locatedPages(
-  src: MemorySource, variables: Record<string, unknown>, maxItems: number, signal?: AbortSignal,
+  src: MemorySource, variables: Record<string, unknown>, maxItems: number, signal?: AbortSignal, excludeTimeline = false,
 ): Promise<LocatedPages> {
+  const { query, leaveOut } = locatedQuery(src, excludeTimeline);
   // Page through the whole located set. `first: 200` was silently clamped to 100
   // server-side and never paged, so anyone with more than 100 located memories
   // just never saw the rest — with CI-Server's timed cursor, the native
@@ -206,8 +260,8 @@ async function locatedPages(
   let pages = 0;
 
   do {
-    const data = await memoryGraphQL<SearchEnvelope>(src, src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY, {
-      first, after, ...variables,
+    const data = await memoryGraphQL<SearchEnvelope>(src, query, {
+      first, after, ...variables, ...leaveOut,
     }, { signal });
     const search = data?.search;
     if (typeof search?.totalCount === 'number') totalCount = Math.max(totalCount, search.totalCount);
@@ -237,11 +291,12 @@ export async function fetchMemoryStory(
 ): Promise<Story> {
   const { origin } = endpointOf(src.url);
   const maxItems = Math.max(1, Math.min(src.maxItems ?? HARD_CAP, HARD_CAP));
-  const { edges, totalCount, partial } = await locatedPages(src, {
+  // The globe reserves space for photos. Journey reads still include Timeline events.
+  const { edges, totalCount, partial } = await withoutTimeline(src, exclude => locatedPages(src, {
     ...(src.startTime ? { startTime: src.startTime } : {}),
     ...(src.endTime ? { endTime: src.endTime } : {}),
     ...(src.bbox ? { bbox: src.bbox } : {}),
-  }, maxItems);
+  }, maxItems, undefined, exclude));
   // Ask CI-Server for newest-first pages because that is the direction its
   // timed keyset cursor can page reliably. Restore chronological order before
   // handing the result to the canonical Story mapper and the time machine.
@@ -372,6 +427,19 @@ export async function fetchPlaces(src: MemorySource): Promise<Place[]> {
   } while (after && edges.length < HARD_CAP && pages < 50);
 
   return placesFromResponse({ places: { edges } });
+}
+
+/**
+ * The recorded way and mode of each leg from Memory's location history, ten legs a request, one
+ * request after another. See `readRecordedLegs`: a leg that was not asked, because a request before
+ * it failed, is undefined. The error comes back with the rest.
+ */
+export function fetchRecordedLegs(
+  src: MemorySource,
+  legs: readonly LegWindow[],
+  opts: { signal?: AbortSignal } = {},
+): ReturnType<typeof readRecordedLegs> {
+  return readRecordedLegs((query, variables) => memoryGraphQL(src, query, variables, opts), legs);
 }
 
 /** How long a save that gets no answer can hold up the next one. */

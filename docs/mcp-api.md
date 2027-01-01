@@ -152,8 +152,8 @@ the stop's place, time and title. A memory joins the stop before it when it bega
 stop's visit, or no more than 15 minutes after it at the same place: the same place in Memory,
 or within 100 m for a memory without one. A visit shows the first photo taken during it. Asked
 again for the same range, it adds only the stops that are new. A stop is there already when one
-of its memories has a scene of its own or is the picture of one, or when it begins while a stop
-scene lasts: a later range that cuts a visit off does not add its photos again. When `partial` is `true`, Memory
+of its memories has a scene of its own or is the picture of one, or when it falls within a stop
+scene. A visit must also match the place. A later range that cuts a visit off does not add its photos again. When `partial` is `true`, Memory
 had more in that time than one search reads and the earliest stops are missing. Ask again with
 the start of the first stop as the `stop`.
 

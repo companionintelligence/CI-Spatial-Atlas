@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import { heightOf, splitLongLegs, type GeoPoint } from '@companion-atlas/story';
 import { pinPosition } from '../renderers/pinVisibility.js';
+import { VISIT_PREFIX } from '../renderers/visitsLayer.js';
 import { parsePickedId, PIN_PREFIX } from './ids.js';
 
 /**
@@ -145,9 +146,25 @@ export function notePointer(canvas: HTMLCanvasElement, { pointerType }: Pick<Poi
   else fingers.delete(canvas);
 }
 
-/** What is drawn at a place on the screen, or closest to it in a square of that size. */
-function drawnAt({ scene }: Cesium.Viewer, at: Cesium.Cartesian2, size?: number): Cesium.Entity | null {
-  return (scene.pick(at, size, size) as { id?: Cesium.Entity } | undefined)?.id ?? null;
+/** How many things a press looks through, past Timeline visits, for one that opens. */
+const LOOK_THROUGH = 8;
+
+const entityOf = (picked: unknown): Cesium.Entity | null => (picked as { id?: Cesium.Entity } | undefined)?.id ?? null;
+const isVisit = (entity: Cesium.Entity | null): boolean => typeof entity?.id === 'string' && entity.id.startsWith(VISIT_PREFIX);
+
+/**
+ * What is drawn at a place on the screen, or closest to it in a square of that size. A Timeline visit
+ * opens nothing. Its ring is see-through, so Cesium draws it after the pins and it is on top where it
+ * shares a spot with a photo. The press then goes on to what lies under it.
+ */
+export function drawnAt({ scene }: Cesium.Viewer, at: Cesium.Cartesian2, size?: number): Cesium.Entity | null {
+  const top = entityOf(scene.pick(at, size, size));
+  if (!isVisit(top)) return top;
+  for (const picked of scene.drillPick(at, LOOK_THROUGH, size, size)) {
+    const entity = entityOf(picked);
+    if (entity && !isVisit(entity)) return entity;
+  }
+  return null;
 }
 
 const kindOf = (entity: Cesium.Entity) => (typeof entity.id === 'string' ? parsePickedId(entity.id)?.kind : undefined);

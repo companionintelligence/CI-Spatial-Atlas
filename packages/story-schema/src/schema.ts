@@ -350,6 +350,11 @@ export const SceneView = z.object({
 export const TravelFromPrevious = z.object({
   fromId: z.string().min(1),
   mode: z.enum(['walk', 'bike', 'car', 'bus', 'train', 'ferry', 'flight', 'skip']),
+  /**
+   * `recorded`: the mode comes from the activity in the person's location history (Google Timeline
+   * writes one for each part of a trip), not from the person. Without it the person chose the mode.
+   */
+  source: z.enum(['recorded']).optional(),
 });
 
 export const Scene = z.object({

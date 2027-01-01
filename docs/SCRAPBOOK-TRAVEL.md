@@ -24,6 +24,28 @@ Walking, cycling, road or rail, and flight are broad suggestions based on speed 
 
 Missing coordinates break the path. Imported placeholder dates, conflicting times, very long gaps, implausible speeds and stays in the same area do not get a moving dot. A known mode can still be recorded for a gap. A story with a recorded track uses that geometry in preference to an estimate.
 
+## The way your location history recorded
+
+When both stops of a leg come from Companion Memory, Atlas asks Memory for the location history between their times and ten minutes past each (its `positionTrack` query). With at least three points between the stops that start near the first stop and end near the second, the line and the dot follow those points instead of the arc. A phone that records every few minutes can have its last fix before a photo taken on the train kilometres back down the line. So a stop also counts as reached when the trail came near it at the stop's time, on the straight line between the fixes on either side of it. Those two fixes may be at most ten minutes apart. The way then runs on to the point where the trail was at that time. The trip summary says **On the recorded way**. In XR the way lies on the ground.
+
+If the points carry an activity, as a Google Timeline import writes one for each part of a trip, the leg reads for example **Train · Recorded**. That is the mode that covers most of the time between the stops:
+
+| Activity in the history | Mode |
+|---|---|
+| `WALKING`, `RUNNING`, `HIKING`, `ON_FOOT` | Walk |
+| `CYCLING`, `ON_BICYCLE` | Bike |
+| `IN_PASSENGER_VEHICLE`, `IN_VEHICLE`, `IN_TAXI`, `MOTORCYCLING` | Car |
+| `IN_BUS` | Bus |
+| `IN_TRAIN`, `IN_SUBWAY`, `IN_TRAM` | Train |
+| `IN_FERRY`, `BOATING`, `SAILING` | Ferry |
+| `FLYING` | Flight |
+
+Lower case and spaces count the same (`in passenger vehicle`, `walking`). `STILL`, `UNKNOWN_ACTIVITY_TYPE` and anything else give no mode. A mode you choose for the leg wins over the recorded one. **Auto** goes back to it.
+
+Atlas asks for ten legs in one request and for each leg once, so a journey of 200 stops takes 20 requests. A leg with no points, too few or points that end far from a stop keeps its estimate. So does every leg when Memory has no `positionTrack` or does not answer. Atlas then stops asking until the connection changes.
+
 ## What gets saved
 
 The draft remembers corrections for the ordered pair of stops. Saving or downloading the story carries explicit choices on the arriving scene in `travelFromPrevious`, including the departure ID. Adding a stop in between breaks the match. Returning to Auto clears the manual choice on export. Estimated modes and intermediate positions are never written as observations.
+
+A recorded mode is saved in `travelFromPrevious` with `source: "recorded"`, so a story never passes it off as your choice. A recorded way is saved as a `track` item with the ID `sb-route:` followed by the arriving stop's ID. It holds the points Memory recorded and, where a stop fell between two fixes, the point on the line between them at the stop's time. A downloaded or shared journey therefore holds those points. A hidden connection saves no way. A story opened later draws each such track as its leg and estimates the others. A leg whose way a shared copy left out reads as an estimate, even when the copy kept its recorded mode. A new journey made from its scenes keeps the way between two scenes that follow each other, with its recorded mode. Without the way, the recorded mode goes too. A story with any other track shows it as before, with no estimates.
