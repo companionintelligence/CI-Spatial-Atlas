@@ -2,8 +2,9 @@
  * The recorded ways between the stops of a journey that is being put together and what they change
  * in it. `useRecordedRoutes` asks Memory for them. See `readRecordedLegs` in the story package.
  */
-import type { LegWindow, RecordedLeg, ScrapbookEntry } from '@companion-atlas/story';
+import { RECORDED_ROUTE_ID, type LegWindow, type RecordedLeg, type ScrapbookEntry, type Story } from '@companion-atlas/story';
 import type { AtlasMemory } from '../model/atlasModel.js';
+import { liesInLeg } from './recordedWays.js';
 import type { TravelLeg } from './travel.js';
 
 /** Which leg: its stops and the time between them. The mode chosen for it does not change it. */
@@ -25,21 +26,54 @@ export const windowOf = ({ from, to, startMs, endMs }: TravelLeg): LegWindow =>
   ({ from: { lat: from.lat!, lon: from.lon! }, to: { lat: to.lat!, lon: to.lon! }, startMs, endMs });
 
 /**
+ * The recorded ways that a saved journey keeps (`RECORDED_ROUTE_ID`), for the legs between its own
+ * scenes when those are stops of the journey being put together. Memory is not asked for these legs,
+ * because a scene is no memory from it. A way goes only to the leg between the two scenes that it
+ * joined and in its time, with the mode that was recorded for it.
+ */
+export function savedRoutes(
+  legs: readonly TravelLeg[], story: Pick<Story, 'items' | 'scenes'> | null | undefined,
+): Map<string, RecordedLeg> {
+  const found = new Map<string, RecordedLeg>();
+  const scenes = story?.scenes ?? [];
+  const ways = new Map((story?.items ?? []).flatMap((item) => (
+    item.type === 'track' && item.id.startsWith(RECORDED_ROUTE_ID) ? [['sb-' + item.id.slice(RECORDED_ROUTE_ID.length), item.path] as const] : [])));
+  if (!ways.size) return found;
+  for (const leg of legs) {
+    const at = scenes.findIndex((scene) => scene.id === leg.to.id);
+    const way = ways.get(leg.to.id);
+    if (at < 1 || !way || scenes[at - 1]!.id !== leg.from.id) continue;
+    const path = [...way].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+    if (!liesInLeg(leg, path)) continue;
+    const saved = scenes[at]!.travelFromPrevious;
+    const mode = saved?.source === 'recorded' && saved.fromId === leg.from.id && saved.mode !== 'skip' ? saved.mode : undefined;
+    found.set(legKey(leg), mode ? { path, mode } : { path });
+  }
+  return found;
+}
+
+/**
  * The stops with the mode that the location history recorded for the leg to each one. What the
- * person chose stays: a recorded mode goes only where no mode is chosen.
+ * person chose stays: a recorded mode goes only where no mode is chosen. A recorded mode that came
+ * back from a saved journey without its way goes: it would put "Recorded" on an estimate.
  */
 export function withRecordedModes(
   ordered: AtlasMemory[], legs: readonly TravelLeg[], routes: ReadonlyMap<string, RecordedLeg>,
 ): AtlasMemory[] {
-  const modes = new Map<string, NonNullable<AtlasMemory['travelFromPrevious']>>();
+  const modes = new Map<string, AtlasMemory['travelFromPrevious']>();
   for (const leg of legs) {
-    const mode = routes.get(legKey(leg))?.mode;
-    if (mode && !leg.to.travelFromPrevious) modes.set(leg.to.id, { fromId: leg.from.id, mode, source: 'recorded' });
+    const route = routes.get(legKey(leg));
+    const saved = leg.to.travelFromPrevious;
+    if (route?.mode && !saved) modes.set(leg.to.id, { fromId: leg.from.id, mode: route.mode, source: 'recorded' });
+    else if (saved?.source === 'recorded' && !route) modes.set(leg.to.id, undefined);
   }
   if (!modes.size) return ordered;
   return ordered.map((memory) => {
+    if (!modes.has(memory.id)) return memory;
     const travelFromPrevious = modes.get(memory.id);
-    return travelFromPrevious ? { ...memory, travelFromPrevious } : memory;
+    if (travelFromPrevious) return { ...memory, travelFromPrevious };
+    const { travelFromPrevious: _dropped, ...rest } = memory;
+    return rest;
   });
 }
 

@@ -6,11 +6,13 @@ import { deriveModel, type AtlasMemory } from '../src/model/atlasModel.js';
 import { addTravelLayer, scrapbookPlan } from '../src/renderers/journeyTravel.js';
 import { playbackFor } from '../src/renderers/xr/journeyPlayback.js';
 import { journeyHeight, storyPaths } from '../src/renderers/xr/pathData.js';
-import { askable, legKey, windowOf, withRecordedModes, withRecordedPaths, withRoutes } from '../src/story/recordedRoutes.js';
+import {
+  askable, legKey, savedRoutes, windowOf, withRecordedModes, withRecordedPaths, withRoutes,
+} from '../src/story/recordedRoutes.js';
 import { withRecordedRoutes } from '../src/story/recordedWays.js';
 import { travelLegs, travelPoint } from '../src/story/travel.js';
 import {
-  applyTravelEdits, canTrace, chosenMode, travelExplanation, travelLabel,
+  applyTravelEdits, canTrace, chosenMode, travelExplanation, travelLabel, type TravelEdit,
 } from '../src/story/travelDisplay.js';
 
 // A made-up morning in Lisbon: the coast train from Cais do Sodré to Cascais, then a walk to a café.
@@ -186,5 +188,47 @@ describe('a journey with recorded ways', () => {
 
   it('leaves the recorded ways out of an export to Memory, which has their points already', () => {
     expect(planExport(story).media.map(event => (event.metadata!.item as { id: string }).id)).not.toContain('sb-route:cascais');
+  });
+});
+
+describe('a journey put together from the scenes of a saved one', () => {
+  // The scenes of a saved journey come back with their recorded modes but as no memories from Memory,
+  // so Memory is not asked for their legs. The saved journey has the ways.
+  const saved = buildScrapbookStory(withRoutes(withRecordedModes(stops, legs, routes).map(m => ({ ...m })), legs, routes));
+  const rebuild = (story = saved, ids = story.scenes.map(sc => sc.id), edits: TravelEdit[] = []) => {
+    const chosen = applyTravelEdits(deriveModel({ ...story, scenes: story.scenes.filter(sc => ids.includes(sc.id)) }).memories, edits);
+    const chosenLegs = travelLegs(chosen);
+    const kept = savedRoutes(chosenLegs, story);
+    const sources = withRecordedModes(chosen, chosenLegs, kept);
+    const drawn = withRecordedPaths(travelLegs(sources), kept);
+    return { kept, drawn, again: buildScrapbookStory(withRoutes(sources.map(m => ({ ...m })), drawn, kept)) };
+  };
+
+  it('keeps the way and the mode that the saved journey recorded', () => {
+    const { drawn, again } = rebuild();
+    expect(drawn.map(leg => [travelLabel(leg), leg.path])).toEqual([['Train · Recorded', path], ['Possible walk', undefined]]);
+    expect(again.items).toEqual([{ id: 'sb-route:sb-cascais', type: 'track', title: 'Recorded route', path, source: { kind: 'ci-memory' } }]);
+    expect(again.scenes[1]!.travelFromPrevious).toEqual({ fromId: 'sb-sb-cais', mode: 'train', source: 'recorded' });
+    expect(rebuild(again).drawn[0]!.path).toEqual(path);
+  });
+
+  it('keeps the way under a chosen mode and goes back to the recorded one on Auto', () => {
+    const bus = { fromId: 'sb-cais', toId: 'sb-cascais', mode: 'bus' } as const;
+    const chosen = rebuild(saved, undefined, [bus]).drawn[0]!;
+    expect([travelLabel(chosen), chosen.path]).toEqual(['Bus · Selected', path]);
+    const auto = rebuild(saved, undefined, [{ ...bus, mode: 'auto' }]).drawn[0]!;
+    expect([travelLabel(auto), auto.path]).toEqual(['Train · Recorded', path]);
+  });
+
+  it('gives a way only to the two scenes it joined', () => {
+    const { kept, drawn } = rebuild(saved, ['sb-cais', 'sb-cafe']);
+    expect(kept.size).toBe(0);
+    expect(drawn[0]!.path).toBeUndefined();
+  });
+
+  it('drops a recorded mode whose way is not there, rather than label an estimate with it', () => {
+    const { drawn, again } = rebuild({ ...saved, items: undefined });
+    expect(drawn.map(travelLabel)).toEqual(['Possibly road or rail', 'Possible walk']);
+    expect(JSON.stringify(again)).not.toContain('travelFromPrevious');
   });
 });

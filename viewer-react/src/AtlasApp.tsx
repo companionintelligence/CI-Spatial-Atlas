@@ -3,7 +3,7 @@ import { linkPhotoWeather, retainWeatherDay } from './memory/stationWeather.js';
 import { isScrapbook } from './story/travelDisplay.js';
 import { activeLeg, travelLegs } from './story/travel.js';
 import { applyTravelEdits, canTrace } from './story/travelDisplay.js';
-import { withRecordedModes, withRecordedPaths, withRoutes } from './story/recordedRoutes.js';
+import { savedRoutes, withRecordedModes, withRecordedPaths, withRoutes } from './story/recordedRoutes.js';
 import { useRecordedRoutes } from './story/useRecordedRoutes.js';
 import { scrapbookPlan, showTravelPosition } from './renderers/journeyTravel.js';
 import { TravelReadout } from './ui/TravelReadout.js';
@@ -1600,8 +1600,13 @@ export function AtlasApp() {
   }, [sbEntries, journeySceneMemories, sb.draft.travel]);
   // The way between two stops as Memory's location history recorded it. Its recorded mode goes
   // where the person chose none. `legKey` leaves the mode out, so a choice asks nothing again.
+  // Between two scenes of a saved journey the way is the one that journey kept.
   const chosenLegs = useMemo(() => travelLegs(chosenSources), [chosenSources]);
-  const recordedRoutes = useRecordedRoutes(memory, chosenLegs);
+  const askedRoutes = useRecordedRoutes(memory, chosenLegs);
+  const recordedRoutes = useMemo(() => {
+    const kept = savedRoutes(chosenLegs, baseStory);
+    return kept.size ? new Map([...kept, ...askedRoutes]) : askedRoutes;
+  }, [chosenLegs, baseStory, askedRoutes]);
   const journeySources = useMemo(
     () => withRecordedModes(chosenSources, chosenLegs, recordedRoutes), [chosenSources, chosenLegs, recordedRoutes]);
   const draftLegs = useMemo(() => withRecordedPaths(travelLegs(journeySources), recordedRoutes), [journeySources, recordedRoutes]);
