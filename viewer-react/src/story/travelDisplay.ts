@@ -39,8 +39,13 @@ export function chosenMode(leg: TravelLeg): TravelChoice {
   return saved && saved.fromId === leg.from.id && !saved.source && Object.hasOwn(choices, saved.mode) ? saved.mode : 'auto';
 }
 
-/** The mode that the person's location history recorded for a leg, if any. */
+/**
+ * The mode that the person's location history recorded for a leg, if any. Only on a leg drawn along
+ * its recorded way: a shared copy can leave the way out (near home, say) and keep the mode. That leg
+ * is an estimate again and reads like one.
+ */
 export function recordedMode(leg: TravelLeg): Exclude<TravelChoice, 'auto' | 'skip'> | undefined {
+  if ((leg.path?.length ?? 0) < 2) return undefined;
   const saved = leg.to.travelFromPrevious;
   return saved?.source === 'recorded' && saved.fromId === leg.from.id && saved.mode !== 'skip'
     && Object.hasOwn(choices, saved.mode) ? saved.mode : undefined;

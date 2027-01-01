@@ -56,8 +56,10 @@ describe('which legs Atlas asks Memory about', () => {
 
 describe('a leg that the location history recorded', () => {
   it('reads with the mode it recorded, which stays no choice of the person', () => {
-    const recorded = travelLegs(withRecordedModes(stops, legs, routes));
+    const recorded = withRecordedPaths(travelLegs(withRecordedModes(stops, legs, routes)), routes);
     expect(recorded.map(travelLabel)).toEqual(['Train · Recorded', 'Possible walk']);
+    // Without its way the leg is an estimate again and reads like one.
+    expect(travelLabel(travelLegs(withRecordedModes(stops, legs, routes))[0]!)).toBe('Possibly road or rail');
     expect(recorded.map(chosenMode)).toEqual(['auto', 'auto']);
     expect(recorded[0]!.to.travelFromPrevious).toEqual({ fromId: 'cais', mode: 'train', source: 'recorded' });
     expect(withRecordedModes(stops, legs, new Map())).toBe(stops);
@@ -73,7 +75,7 @@ describe('a leg that the location history recorded', () => {
     expect(travelLabel(skipped[0]!)).toBe('Travel hidden');
     expect(canTrace(skipped[0]!)).toBe(false);
     const auto = applyTravelEdits(chosen, [{ ...edit, mode: 'auto' }]);
-    expect(travelLabel(travelLegs(withRecordedModes(auto, travelLegs(auto), routes))[0]!)).toBe('Train · Recorded');
+    expect(travelLabel(withRecordedPaths(travelLegs(withRecordedModes(auto, travelLegs(auto), routes)), routes)[0]!)).toBe('Train · Recorded');
   });
 
   it('follows the recorded way and says so', () => {
@@ -145,6 +147,19 @@ describe('a journey with recorded ways', () => {
     }
     expect(withRecordedRoutes(legs, { items: [] })).toEqual(legs);
     expect(withRecordedRoutes(legs, undefined)).toEqual(legs);
+  });
+
+  it('reads a leg as an estimate in an opened copy that kept the recorded mode but left out the way', () => {
+    // A shared copy leaves out a way near home or work.
+    const copy = { ...story, items: undefined };
+    expect(copy.scenes[1]!.travelFromPrevious).toEqual({ fromId: 'sb-cais', mode: 'train', source: 'recorded' });
+    const { memories: opened } = deriveModel(copy);
+    const plan = scrapbookPlan(copy, opened, false)!;
+    expect(plan.map(leg => [travelLabel(leg), !!leg.path])).toEqual([['Possibly road or rail', false], ['Possible walk', false]]);
+    expect(travelExplanation(plan[0]!)).not.toContain('recorded');
+    const journey = playbackFor(copy, opened, false)!;
+    expect(journey.legs.map(travelLabel)).toEqual(['Possibly road or rail', 'Possible walk']);
+    expect(storyPaths(copy, opened, journey.legs).map(line => line.title)).toEqual(['Possibly road or rail', 'Possible walk']);
   });
 
   it('puts the recorded way on the ground in XR and links the other stops', () => {
