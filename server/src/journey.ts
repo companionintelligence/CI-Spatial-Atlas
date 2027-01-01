@@ -46,7 +46,9 @@ function stopsThere(story: Pick<Story, 'scenes' | 'media'>): (stop: JourneyStop)
     const end = stop.end ? msOf(stop.end) : at;
     return lasting.some(({ start, stop: until, scene }) => {
       if (at < start || end > until) return false;
-      if (!scene.camera) return false;
+      // Older stop scenes may have only a time window. Keep their photo deduplication,
+      // but never discard a distinct visit when we cannot compare the places.
+      if (!scene.camera) return !stop.visit;
       const place = { ...scene.camera.location, title: scene.title, visit: true };
       return stop.visit ? sameJourneyPlace(place, stop) : nearJourneyVisit(place, stop);
     });
