@@ -17,8 +17,8 @@
  * `HERMES_URL`, and the OIDC settings come from env (.env.default).
  */
 
-import type { Story } from '@companion-atlas/story';
-import { queryLocatedMedia, saveStoryMemory, type CiMemoryClientConfig } from './ci-memory-client.js';
+import type { LegWindow, RecordedLeg, Story } from '@companion-atlas/story';
+import { queryLocatedMedia, queryRecordedLegs, saveStoryMemory, type CiMemoryClientConfig } from './ci-memory-client.js';
 import type { MediaItem } from './schema.js';
 
 /** A photo or video in Memory. It is a source for `ingest()` as it is. */
@@ -101,6 +101,15 @@ export class CiMemoryConnector {
     return media.map(({ id, uri, thumbnailUri, kind, caption, capturedAt, timeEstimated, location, sourceMemoryId }) => ({
       id, uri, thumbnailUri, kind, caption, capturedAt, timeEstimated, location, sourceMemoryId,
     }));
+  }
+
+  /**
+   * The way the person went between two stops and how, as their location history in Memory has
+   * it: one answer for each leg, in the same order. See `queryRecordedLegs`.
+   */
+  async recordedLegs(legs: readonly LegWindow[], token?: string): Promise<(RecordedLeg | null | undefined)[]> {
+    if (!this.configured || legs.length === 0) return legs.map(() => undefined);
+    return queryRecordedLegs(this.cfg(token), legs);
   }
 
   /** Resolve a `ci-memory://<id>` reference into a fetchable media URL. */

@@ -1,6 +1,7 @@
 import {
   LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, TooLargeForMemory, createEventInputFromStory, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
+  POSITION_TRACK_QUERIES, readRecordedLegs, type LegWindow,
 } from '@companion-atlas/story';
 import type { MemoryScope } from './scope.js';
 import { deviceToken } from '../auth/deviceKey.js';
@@ -59,6 +60,9 @@ export function isSchemaGap(e: unknown): boolean {
 const TOO_LARGE = 'This is more than Companion Memory takes at once. Download it as a file instead.';
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
+/** What an addressed history grant may ask: located events, signed media links and the location trail. */
+const HISTORY_QUERIES: ReadonlySet<string> = new Set([LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY, ...POSITION_TRACK_QUERIES]);
+
 /**
  * POST one GraphQL operation to Companion Memory. The single transport for
  * every memory call in the viewer — import, export, places — so the auth,
@@ -73,7 +77,7 @@ export async function memoryGraphQL<T>(
   // An addressed history grant is deliberately narrower than the ordinary
   // Memory connection. Keep every other query/mutation off this bearer even
   // when a future UI accidentally calls the generic transport with it.
-  if (src.historyScope && query !== LOCATED_HISTORY_QUERY && query !== REFRESH_MEDIA_QUERY) {
+  if (src.historyScope && !HISTORY_QUERIES.has(query)) {
     throw new Error('This Companion approval permits located history only.');
   }
   const { endpoint } = endpointOf(src.url);
@@ -263,6 +267,19 @@ export async function fetchPlaces(src: MemorySource): Promise<Place[]> {
   } while (after && edges.length < HARD_CAP && pages < 50);
 
   return placesFromResponse({ places: { edges } });
+}
+
+/**
+ * The recorded way and mode of each leg from Memory's location history, ten legs a request, one
+ * request after another. See `readRecordedLegs`: a leg that was not asked, because a request before
+ * it failed, is undefined. The error comes back with the rest.
+ */
+export function fetchRecordedLegs(
+  src: MemorySource,
+  legs: readonly LegWindow[],
+  opts: { signal?: AbortSignal } = {},
+): ReturnType<typeof readRecordedLegs> {
+  return readRecordedLegs((query, variables) => memoryGraphQL(src, query, variables, opts), legs);
 }
 
 /** How long a save that gets no answer can hold up the next one. */

@@ -4,15 +4,17 @@ import { toCartesians } from '../authoring/pick.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { clockMs } from '../model/cesiumClock.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../story/travel.js';
+import { withRecordedRoutes } from '../story/recordedWays.js';
 import { routeLines } from '../story/routeLines.js';
 import { canTrace, estimatedPosition, isScrapbook } from '../story/travelDisplay.js';
 
 /** The existing CZML layer owns timed tracks. Never draw a second invented
- * cursor alongside the actual samples in a track-bearing document. */
+ * cursor alongside the actual samples in a track-bearing document. A track
+ * that lies in one leg's time is that leg's way. The others still get
+ * estimates (see `withRecordedRoutes`). */
 export function scrapbookPlan(story: Story | null, memories: AtlasMemory[], live: boolean) {
   if (!story || (!live && !isScrapbook(story))) return undefined;
-  if (story.items?.some(item => item.type === 'track' && item.path.length > 1)) return [];
-  return travelLegs(memories);
+  return withRecordedRoutes(travelLegs(memories), story) ?? [];
 }
 
 const TRACE_HEIGHT = 30;
@@ -29,8 +31,9 @@ export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[], e
   const material = new Cesium.PolylineDashMaterialProperty({
     color: mint, gapColor: dark.withAlpha(0.5), dashLength: 14,
   });
+  // The story's CZML draws a recorded way and moves its own point along it.
   const runs = routeLines(
-    legs.filter(canTrace).map((leg) => [leg.from as Located, leg.to as Located] as const), everyStop);
+    legs.filter((leg) => canTrace(leg) && !leg.path).map((leg) => [leg.from as Located, leg.to as Located] as const), everyStop);
   if (!runs.length) return;
   runs.forEach((run, i) => ds.entities.add({
     id: `atlas-estimate-${i}`,
@@ -50,7 +53,7 @@ export function addTravelLayer(ds: Cesium.CustomDataSource, legs: TravelLeg[], e
       const ms = clockMs(time);
       const leg = activeLeg(legs, ms);
       const p = estimatedPosition(leg, ms);
-      if (!p || !leg) return;
+      if (!p || !leg || leg.path) return;
       return Cesium.Cartesian3.fromDegrees(p.lon, p.lat, TRACE_HEIGHT, undefined, result);
     }, false),
     point: {

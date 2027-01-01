@@ -1,11 +1,11 @@
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { TooLargeForMemory, type Story } from '@companion-atlas/story';
-import { fetchMemoryStory, memoryOrigin, saveStoryToMemory } from '../src/memory/client.js';
+import { PLACES_QUERY, POSITION_TRACK_QUERIES, TooLargeForMemory, type Story } from '@companion-atlas/story';
+import { fetchMemoryStory, fetchRecordedLegs, memoryGraphQL, memoryOrigin, saveStoryToMemory } from '../src/memory/client.js';
 
 const PORT = 4611;
 const N = 250; // deliberately more than one server page
-let mode: 'ok' | 'gqlerror' | 'unauth' | 'save' = 'ok';
+let mode: 'ok' | 'gqlerror' | 'unauth' | 'save' | 'track' = 'ok';
 let lastHeaders: http.IncomingHttpHeaders = {};
 let lastQuery = '';
 let lastVariables: Record<string, unknown> = {};
@@ -45,6 +45,14 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(tooLarge ? 413 : 200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(tooLarge ? { statusCode: 413, message: 'request entity too large' }
       : { data: { createEvent: { id: 'e1', title: 'Trip' }, updateEvent: { id: 'e1' } } }));
+  }
+  if (mode === 'track') { // a made-up ride along the coast line from Cais do Sodré, each leg the same
+    const ride = [[0, 38.7061, -9.1451], [10, 38.6966, -9.2037], [20, 38.6864, -9.311], [35, 38.7007, -9.4186]];
+    const points = ride.map(([m, latitude, longitude]) => ({
+      startTime: new Date(Date.parse('2026-06-03T10:00:00Z') + m! * 60_000).toISOString(), latitude, longitude, activityType: 'IN_TRAIN',
+    }));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ data: Object.fromEntries(Object.keys(variables).map(alias => [alias, { points, hasNextPage: false }])) }));
   }
   const first = Math.min(variables.first ?? 100, 100); // the server CLAMPS to 100
   const start = variables.after ? Number(String(variables.after).slice(1)) + 1 : 0;
@@ -121,6 +129,24 @@ describe('Companion Memory client', () => {
     expect(lastQuery).toContain('hasLocation: true');
     expect(lastQuery).not.toMatch(/\bdescription\b|\bparticipantEntityIds\b|\bquery\s*:/);
     expect(story.media?.[0]?.uri).toContain('/media/');
+  });
+
+  it('asks a history grant for the location trail between stops and for nothing else', async () => {
+    mode = 'track';
+    const leg = {
+      from: { lat: 38.7061, lon: -9.1451 }, to: { lat: 38.7007, lon: -9.4186 },
+      startMs: Date.parse('2026-06-03T10:00:00Z'), endMs: Date.parse('2026-06-03T10:35:00Z'),
+    };
+    const { legs, error } = await fetchRecordedLegs({ ...src, historyScope: true }, [leg, leg]);
+    expect(error).toBeUndefined();
+    expect(legs.map(l => [l?.mode, l?.path.length])).toEqual([['train', 4], ['train', 4]]);
+    expect(lastQuery).toBe(POSITION_TRACK_QUERIES[1]);
+    expect(lastVariables).toMatchObject({ leg0: { startTime: '2026-06-03T10:00:00.000Z', endTime: '2026-06-03T10:35:00.000Z', maxPoints: 200 } });
+    await expect(memoryGraphQL({ ...src, historyScope: true }, PLACES_QUERY)).rejects.toThrow(/located history only/);
+    mode = 'gqlerror';
+    const older = await fetchRecordedLegs(src, [leg]);
+    expect(older.legs).toEqual([undefined]);
+    expect(String(older.error)).toMatch(/Unknown argument/);
   });
 
   it('surfaces a GraphQL error returned with HTTP 400', async () => {

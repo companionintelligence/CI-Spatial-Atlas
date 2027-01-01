@@ -55,6 +55,10 @@ export function storyPaths(story: Story, fallbackMemories?: readonly AtlasMemory
     }
   }
   if (!result.length && fallbackMemories) return journeyLinks(fallbackMemories, !!legs || isScrapbook(story), legs);
+  // A journey whose tracks are the recorded ways of some legs links the others as before.
+  if (fallbackMemories && legs?.some((leg) => leg.path)) {
+    result.push(...journeyLinks(fallbackMemories, true, legs.filter((leg) => !leg.path)));
+  }
   return result;
 }
 
@@ -112,7 +116,8 @@ function* connections(memories: readonly AtlasMemory[], scrapbook: boolean, legs
 /** Ground-level ends for nearby paths. A fixed 80 km offset hides the
  * whole line behind the viewer when an urban scrapbook comes into focus. */
 export function journeyHeight(leg: TravelLeg, fraction: number) {
-  return Math.sin(Math.PI * fraction) * Math.min(400_000, leg.distanceKm * 35);
+  // A recorded way lies on the ground, like the track that draws it.
+  return leg.path ? 0 : Math.sin(Math.PI * fraction) * Math.min(400_000, leg.distanceKm * 35);
 }
 
 /** Link dated places with a raised great-circle arc when no GPS path exists.

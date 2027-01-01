@@ -1,3 +1,4 @@
+import type { TrackSample } from '@companion-atlas/story';
 import { EARTH_RADIUS_METRES, haversineMetres, validLatLon, type LatLon } from '../location/logic.js';
 import type { AtlasMemory } from '../model/atlasModel.js';
 import { byTime } from '../model/storyClock.js';
@@ -12,6 +13,8 @@ export interface TravelLeg {
   /** Lower bound based on direct distance and the full available interval. */
   minimumKmh: number | null;
   mode: 'walk' | 'bike' | 'motor' | 'flight' | 'unknown' | 'gap' | 'stay' | 'invalid';
+  /** The way between the stops as the person's location history recorded it, in the order of time. */
+  path?: readonly TrackSample[];
 }
 
 const HOUR = 3_600_000;
@@ -74,17 +77,36 @@ export function activeLeg(legs: readonly TravelLeg[], timeMs: number): TravelLeg
   return leg && leg.startMs <= timeMs ? leg : undefined;
 }
 
+/** Where the recorded way was at a moment. Before its first point and after its last one, the way
+ * leads from the stop and to the next one. */
+function alongPath(path: readonly TrackSample[], a: LatLon, b: LatLon, startMs: number, endMs: number, timeMs: number): LatLon {
+  const way = [{ ...a, ms: startMs }, ...path.map(p => ({ lat: p.lat, lon: p.lon, ms: Date.parse(p.time) })), { ...b, ms: endMs }];
+  let lo = 0, hi = way.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >>> 1;
+    if (way[mid]!.ms <= timeMs) lo = mid; else hi = mid;
+  }
+  const one = way[lo]!, next = way[hi]!;
+  const share = next.ms > one.ms ? Math.min(1, Math.max(0, (timeMs - one.ms) / (next.ms - one.ms))) : 0;
+  // The short way round, also over the date line.
+  const east = ((next.lon - one.lon + 540) % 360) - 180;
+  const lon = one.lon + east * share;
+  return { lat: one.lat + (next.lat - one.lat) * share, lon: lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon };
+}
+
 /** A constant-speed position along the short great-circle arc. This is a
- * playback estimate. No street route or intermediate GPS fix is implied. */
+ * playback estimate. No street route or intermediate GPS fix is implied.
+ * A leg with a recorded path follows that instead. */
 export function travelPoint(leg: TravelLeg, timeMs: number): LatLon | undefined {
-  const { from, to, startMs, endMs, mode } = leg;
-  if (mode === 'invalid' || mode === 'gap' || mode === 'stay' ||
+  const { from, to, startMs, endMs, mode, path } = leg;
+  if (mode === 'invalid' || (!path && (mode === 'gap' || mode === 'stay')) ||
       !Number.isFinite(timeMs) || timeMs < startMs || timeMs > endMs || endMs <= startMs) return;
   const a = validLatLon(from.lat, from.lon);
   const b = validLatLon(to.lat, to.lon);
   if (!a || !b) return;
   if (timeMs === startMs) return a;
   if (timeMs === endMs) return b;
+  if (path?.length) return alongPath(path, a, b, startMs, endMs, timeMs);
 
   // Interpolating the unit vectors avoids jumping across Greenwich on
   // journeys that cross ±180°. An antipodal pair has no unique arc.

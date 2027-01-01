@@ -38,6 +38,8 @@ const TravelEditor = memo(function TravelEditor({ travel, onTravelMode }: Travel
         <span>{edits ? `${edits} edited` : 'Auto'}</span>
       </summary>
       <p>Atlas estimates transport from direct distance and time between stops. Speeds are minimums. Choose a mode or hide a connection.</p>
+      {travel.some(leg => leg.path) &&
+        <p>Where your location history in Companion Memory has the way between two stops, the map follows it and shows the mode it recorded.</p>}
       <ol>
         {travel.map(leg => {
           const { from, to } = leg;

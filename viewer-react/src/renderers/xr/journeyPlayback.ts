@@ -3,6 +3,7 @@ import type { Story } from '@companion-atlas/story';
 import { activeMemoryAt, type AtlasMemory } from '../../model/atlasModel.js';
 import { byTime, momentIn, storyFraction, storyPlaybackDuration, storyStops } from '../../model/storyClock.js';
 import { activeLeg, travelLegs, type TravelLeg } from '../../story/travel.js';
+import { withRecordedRoutes } from '../../story/recordedWays.js';
 import { chosenMode, isScrapbook, legMetrics, travelLabel } from '../../story/travelDisplay.js';
 import { haversineMetres } from '../../location/logic.js';
 import { EARTH_RADIUS_M } from './worldTransform.js';
@@ -28,12 +29,13 @@ export function journeyRoute(stops: readonly AtlasMemory[], times: readonly numb
 }
 
 /** Personal history and scrapbooks share the web clock. Keep missing locations
- * in the travel input so two nonadjacent observations never become a leg. */
+ * in the travel input so two nonadjacent observations never become a leg.
+ * A track-bearing story has no estimated legs, unless each track is the
+ * recorded way of one leg (the same rule as the web globe, `scrapbookPlan`). */
 export function playbackFor(story: Story, memories: AtlasMemory[], fromMemory: boolean): JourneyPlayback | null {
   if (!fromMemory && !isScrapbook(story)) return null;
   const times = storyStops(onTheWay(locatedStops(memories)).map(m => m.timeMs));
-  const tracked = story.items?.some(item => item.type === 'track' && item.path.length > 1);
-  return { times, duration: storyPlaybackDuration(times.length), legs: tracked ? [] : travelLegs(memories) };
+  return { times, duration: storyPlaybackDuration(times.length), legs: withRecordedRoutes(travelLegs(memories), story) ?? [] };
 }
 
 /** A map opens at a stop. One without a date is at no end of the clock, which then starts from its beginning. */
