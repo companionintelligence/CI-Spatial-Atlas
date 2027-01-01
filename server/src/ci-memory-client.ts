@@ -10,8 +10,8 @@
  * is just the transport.
  */
 import {
-  LEGACY_LOCATED_MEDIA_QUERY,
   LOCATED_MEDIA_QUERY,
+  LOCATED_MEDIA_QUERY_EXCLUDING,
   TIMELINE_EVENT_TYPES,
   lacksExcludeEventTypes,
   mediaItemsFromMemory,
@@ -133,7 +133,7 @@ export async function queryLocatedMedia(cfg: CiMemoryClientConfig, params: Locat
 
 async function locatedMedia(cfg: CiMemoryClientConfig, params: LocatedMediaParams, exclude: boolean): Promise<MediaItem[]> {
   const { text, limit = 100, first = 100, startTime, endTime, bbox } = params;
-  const query = exclude ? LOCATED_MEDIA_QUERY : LEGACY_LOCATED_MEDIA_QUERY;
+  const query = exclude ? LOCATED_MEDIA_QUERY_EXCLUDING : LOCATED_MEDIA_QUERY;
   const leaveOut = exclude ? { excludeEventTypes: [...TIMELINE_EVENT_TYPES] } : {};
   const found: MediaItem[] = [];
   let after = params.after;

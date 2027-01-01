@@ -32,11 +32,9 @@ export const TIMELINE_EVENT_TYPES: readonly string[] = ['visit', 'travel', 'jour
  *  takes its "timed" path;
  *  `includeTypes:["event"]` + `hasLocation:true` restricts to located events
  *  (the MapView surface). Full-story callers reverse the collected pages after
- *  paging so the canonical Story remains chronological.
- *  `$excludeEventTypes` leaves kinds out (`TIMELINE_EVENT_TYPES`). A Memory from before it refuses
- *  the whole query. `LEGACY_LOCATED_MEDIA_QUERY` is the one to send it then. */
+ *  paging so the canonical Story remains chronological. */
 export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
-  query AtlasLocatedMedia($query: String = "", $first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!], $excludeEventTypes: [String!]) {
+  query AtlasLocatedMedia($query: String = "", $first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
     search(
       input: {
         query: $query
@@ -52,7 +50,6 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
         # located event is a memory worth placing. Callers that genuinely want
         # only photos/videos can pass $eventTypes.
         eventTypes: $eventTypes
-        excludeEventTypes: $excludeEventTypes
         hasLocation: true
         startTime: $startTime
         endTime: $endTime
@@ -110,11 +107,10 @@ export const LOCATED_MEDIA_QUERY = /* GraphQL */ `
  * never relax the Memory server guard to make an Atlas query pass.
  */
 export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
-  query AtlasLocatedHistory($first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!], $excludeEventTypes: [String!]) {
+  query AtlasLocatedHistory($first: Int = 100, $after: String, $startTime: String, $endTime: String, $bbox: [Float!], $eventTypes: [String!]) {
     search(input: {
       includeTypes: ["event"]
       eventTypes: $eventTypes
-      excludeEventTypes: $excludeEventTypes
       hasLocation: true
       startTime: $startTime
       endTime: $endTime
@@ -155,18 +151,27 @@ export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
   }
 `;
 
-/** The same query without `excludeEventTypes`, for a Memory that does not have it yet. */
-function withoutExclusion(query: string): string {
-  const older = query.replace(', $excludeEventTypes: [String!]', '').replace(/\n\s*excludeEventTypes: \$excludeEventTypes/, '');
-  if (older === query || older.includes('excludeEventTypes')) throw new Error('This located query has no exclusion to take out.');
-  return older;
+/**
+ * A located query that may leave kinds of event out as well (`$excludeEventTypes`, for
+ * `TIMELINE_EVENT_TYPES`). A Memory from before `SearchInput.excludeEventTypes` refuses the whole
+ * query, so only a caller that then sends the plain query uses one (see `lacksExcludeEventTypes`).
+ * The plain queries stay as they were: everything else sends them to any Memory.
+ */
+function withExclusion(query: string): string {
+  const out = query
+    .replace('$eventTypes: [String!])', '$eventTypes: [String!], $excludeEventTypes: [String!])')
+    .replace(/\n([ \t]*)eventTypes: \$eventTypes\n/, '\n$1eventTypes: $eventTypes\n$1excludeEventTypes: $excludeEventTypes\n');
+  if (!out.includes(', $excludeEventTypes: [String!])') || !/\n[ \t]*excludeEventTypes: \$excludeEventTypes\n/.test(out)) {
+    throw new Error('This located query has no eventTypes to put an exclusion beside.');
+  }
+  return out;
 }
 
-/** `LOCATED_MEDIA_QUERY` as a Memory from before `excludeEventTypes` takes it. Its answer has the
- *  Timeline visits in it, so on such a Memory they fill the globe as they did before. */
-export const LEGACY_LOCATED_MEDIA_QUERY = withoutExclusion(LOCATED_MEDIA_QUERY);
-/** `LOCATED_HISTORY_QUERY` for a Memory from before `excludeEventTypes`. */
-export const LEGACY_LOCATED_HISTORY_QUERY = withoutExclusion(LOCATED_HISTORY_QUERY);
+/** `LOCATED_MEDIA_QUERY` with `$excludeEventTypes`. For the globe's own load and the API server's
+ *  connector, which send `LOCATED_MEDIA_QUERY` to a Memory that refuses this one. */
+export const LOCATED_MEDIA_QUERY_EXCLUDING = withExclusion(LOCATED_MEDIA_QUERY);
+/** `LOCATED_HISTORY_QUERY` with `$excludeEventTypes`, for a `history` token. The same fallback. */
+export const LOCATED_HISTORY_QUERY_EXCLUDING = withExclusion(LOCATED_HISTORY_QUERY);
 
 /**
  * Whether Memory refused a query because it has no `SearchInput.excludeEventTypes`. It then says

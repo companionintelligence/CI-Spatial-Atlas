@@ -1,5 +1,5 @@
 import {
-  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, LEGACY_LOCATED_MEDIA_QUERY, LEGACY_LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY,
+  LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY_EXCLUDING, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY,
   TIMELINE_EVENT_TYPES, TooLargeForMemory, createEventInputFromStory, lacksExcludeEventTypes, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
 } from '@companion-atlas/story';
@@ -45,9 +45,9 @@ interface Answer<T> {
 const refused = ({ res, json }: Answer<unknown>): boolean =>
   res.status === 401 || !!json?.errors?.some((error) => error.extensions?.code === 'UNAUTHENTICATED');
 
-/** What a `history` token may send: the located history (also as a Memory from before
- *  `excludeEventTypes` takes it) and fresh media links. */
-const HISTORY_QUERIES = new Set([LOCATED_HISTORY_QUERY, LEGACY_LOCATED_HISTORY_QUERY, REFRESH_MEDIA_QUERY]);
+/** What a `history` token may send: the located history (also with `excludeEventTypes`, which a
+ *  Memory from before it refuses) and fresh media links. */
+const HISTORY_QUERIES = new Set([LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY]);
 
 /** A GraphQL *validation* failure — the server does not have that field/arg —
  *  as opposed to a runtime error, which retrying with fewer fields won't fix. */
@@ -189,9 +189,9 @@ export async function withoutTimeline<T>(src: MemorySource, run: (exclude: boole
 
 /** The located query for this source with the variable that leaves the Timeline out of it. */
 function locatedQuery(src: MemorySource, exclude: boolean): { query: string; leaveOut: Record<string, unknown> } {
-  if (!exclude) return { query: src.historyScope ? LEGACY_LOCATED_HISTORY_QUERY : LEGACY_LOCATED_MEDIA_QUERY, leaveOut: {} };
+  if (!exclude) return { query: src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY, leaveOut: {} };
   return {
-    query: src.historyScope ? LOCATED_HISTORY_QUERY : LOCATED_MEDIA_QUERY,
+    query: src.historyScope ? LOCATED_HISTORY_QUERY_EXCLUDING : LOCATED_MEDIA_QUERY_EXCLUDING,
     leaveOut: { excludeEventTypes: [...TIMELINE_EVENT_TYPES] },
   };
 }

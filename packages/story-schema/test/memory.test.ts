@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  LEGACY_LOCATED_HISTORY_QUERY, LEGACY_LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY, TIMELINE_EVENT_TYPES,
+  LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY_EXCLUDING, LOCATED_MEDIA_QUERY, LOCATED_MEDIA_QUERY_EXCLUDING, TIMELINE_EVENT_TYPES,
   lacksExcludeEventTypes, gatewayMediaPath, mediaItemsFromMemory, memoryToStory, readGeoJsonPoint,
   createEventInputFromStory, loadStory, storyEntities, timelineBounds, TooLargeForMemory, writeMemoryEvent,
 } from '../src/index.js';
@@ -148,22 +148,21 @@ describe('memoryToStory (read path)', () => {
     expect(LOCATED_HISTORY_QUERY).not.toMatch(/\bquery:/);
   });
 
-  it('leaves the Timeline kinds out when asked and keeps the older query for a Memory that cannot', () => {
+  it('leaves the Timeline kinds out only in queries of their own, the plain ones as they were', () => {
     expect(TIMELINE_EVENT_TYPES).toEqual(['visit', 'travel', 'journey']);
-    for (const query of [LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY]) {
-      expect(query).toContain('$eventTypes: [String!], $excludeEventTypes: [String!])');
-      expect(query).toMatch(/\n\s+excludeEventTypes: \$excludeEventTypes\n/);
-    }
-    const pairs = [[LEGACY_LOCATED_MEDIA_QUERY, LOCATED_MEDIA_QUERY], [LEGACY_LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY]];
-    for (const [older, query] of pairs) {
-      expect(older).not.toContain('excludeEventTypes');
+    // Trip lists, day ranges and the rest send the plain queries to any Memory.
+    for (const query of [LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY]) expect(query).not.toContain('excludeEventTypes');
+    const pairs = [[LOCATED_MEDIA_QUERY, LOCATED_MEDIA_QUERY_EXCLUDING], [LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY_EXCLUDING]];
+    for (const [plain, excluding] of pairs) {
+      expect(excluding).toContain('$eventTypes: [String!], $excludeEventTypes: [String!])');
+      expect(excluding).toMatch(/\n\s+eventTypes: \$eventTypes\n\s+excludeEventTypes: \$excludeEventTypes\n/);
       // Nothing else differs: the same variables, filters and fields.
-      const without = query!.split('\n')
+      const without = excluding!.split('\n')
         .filter((line) => !/^\s*excludeEventTypes: /.test(line))
         .map((line) => line.replace(', $excludeEventTypes: [String!]', ''));
-      expect(older!.split('\n')).toEqual(without);
+      expect(plain!.split('\n')).toEqual(without);
     }
-    expect(LEGACY_LOCATED_HISTORY_QUERY).not.toMatch(/\bquery:|\bdescription\b|\bparticipantEntityIds\b/);
+    expect(LOCATED_HISTORY_QUERY_EXCLUDING).not.toMatch(/\bquery:|\bdescription\b|\bparticipantEntityIds\b/);
   });
 
   it('tells a Memory without excludeEventTypes from any other refusal', () => {

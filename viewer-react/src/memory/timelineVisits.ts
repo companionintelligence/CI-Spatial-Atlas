@@ -4,10 +4,12 @@
  * the newest of them filled the whole cap before a single photo.
  *
  * The layer asks for the area on screen and the dates the person chose, with a cap of its own. It
- * reads with `LOCATED_HISTORY_QUERY`, which a `history` token may send too. That query selects
- * nothing such a token may not see.
+ * reads with `LOCATED_HISTORY_QUERY_EXCLUDING`, which a `history` token may send too. That query
+ * selects nothing such a token may not see. It leaves nothing out here: a Memory from before
+ * `excludeEventTypes` refuses it, which is how the layer learns that such a Memory has its visits
+ * among the memories.
  */
-import { LOCATED_HISTORY_QUERY, readGeoJsonPoint, type GeoPoint } from '@companion-atlas/story';
+import { LOCATED_HISTORY_QUERY_EXCLUDING, readGeoJsonPoint, type GeoPoint } from '@companion-atlas/story';
 import { MAX_PAGE_SIZE, leavesOutTimeline, memoryGraphQL, withoutTimeline, type MemorySource } from './client.js';
 
 /** The most visits the layer draws at once. Zooming in brings the rest. */
@@ -109,7 +111,7 @@ export async function fetchTimelineVisits(
     let after: string | undefined;
     let pages = 0;
     do {
-      const data = await memoryGraphQL<SearchEnvelope>(src, LOCATED_HISTORY_QUERY, {
+      const data = await memoryGraphQL<SearchEnvelope>(src, LOCATED_HISTORY_QUERY_EXCLUDING, {
         first, after,
         eventTypes: [VISIT_EVENT_TYPE],
         ...(area.startTime ? { startTime: area.startTime } : {}),
