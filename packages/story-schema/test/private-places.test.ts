@@ -1,8 +1,9 @@
 /** Home and work stay out of what leaves Atlas. All places here are made up. */
 import { describe, expect, it } from 'vitest';
 import {
-  KNOWN_PLACES_QUERY, PRIVATE_VISITS_QUERY, PrivatePlacesUnknown, buildScrapbookStory, keysAt, leftOutLines, placesAnything,
-  placesAround, privatePlacesFromMemory, sharedCopy, storyToKml, type Item, type PrivatePlace, type ScrapbookEntry, type Story,
+  KNOWN_PLACE_CANDIDATES_QUERY, KNOWN_PLACES_QUERY, PRIVATE_VISITS_QUERY, PrivatePlacesUnknown, anythingNotChecked, buildScrapbookStory,
+  checkedFor, keysAt, layersLine, leftOutLines, notCheckedLine, placesAnything, placesAround, privatePlacesChecked, privatePlacesFromMemory,
+  sharedCopy, storyToKml, type Item, type PrivatePlace, type ScrapbookEntry, type Story,
 } from '../src/index.js';
 
 /** A made-up flat in Lisbon and a made-up office. */
@@ -41,7 +42,7 @@ const walkFromHome = (metresApart = 100, count = 12) =>
 describe('sharedCopy', () => {
   it('gives the story back as it is when there is no home or work', () => {
     const story = journey();
-    expect(sharedCopy(story, [])).toEqual({ story, leftOut: [], putBack: [] });
+    expect(sharedCopy(story, [])).toEqual({ story, leftOut: [], putBack: [], notChecked: [] });
     expect(sharedCopy(story, []).story).toBe(story);
   });
 
@@ -62,8 +63,8 @@ describe('sharedCopy', () => {
     expect(story.scenes.map((s) => s.id)).toEqual(['sb-castle', 'sb-belem']);
     expect(story.media?.map((m) => m.id)).toEqual(['sb-media-castle', 'sb-media-belem']);
     expect(leftOut).toEqual([
-      { key: 'sb-leave', kind: 'stop', place: 'home', title: 'Leaving the flat' },
-      { key: 'sb-back', kind: 'stop', place: 'home', title: 'Back home' },
+      { key: 'stop:sb-media-leave', id: 'sb-leave', kind: 'stop', place: 'home', title: 'Leaving the flat' },
+      { key: 'stop:sb-media-back', id: 'sb-back', kind: 'stop', place: 'home', title: 'Back home' },
     ]);
     // Castle to Belém is still the leg it was.
     expect(story.scenes[1]!.travelFromPrevious).toEqual({ fromId: 'sb-castle', mode: 'train' });
@@ -119,12 +120,23 @@ describe('sharedCopy', () => {
     ]);
   });
 
+  it('drops a cover that is the picture of a photo pin at home', () => {
+    const story: Story = {
+      schema: 'companion.atlas/story@1', id: 's', title: 'Pins', scenes: [],
+      items: [{ id: 'sofa', type: 'photo', position: at(HOME, 10), media: { url: 'https://photos.test/sofa.jpg' } }],
+      cover: 'https://photos.test/sofa.jpg',
+    };
+    const { story: copy } = sharedCopy(story, [HOME]);
+    expect(copy.items).toEqual([]);
+    expect(copy.cover).toBeUndefined();
+  });
+
   it('keeps a stop that the person put back, with its photo', () => {
-    const { story, leftOut, putBack } = sharedCopy(journey(), [HOME], ['sb-back']);
+    const { story, leftOut, putBack } = sharedCopy(journey(), [HOME], ['stop:sb-media-back']);
     expect(story.scenes.map((s) => s.id)).toEqual(['sb-castle', 'sb-belem', 'sb-back']);
     expect(story.media?.map((m) => m.id)).toContain('sb-media-back');
-    expect(leftOut.map((e) => e.key)).toEqual(['sb-leave']);
-    expect(putBack).toEqual([{ key: 'sb-back', kind: 'stop', place: 'home', title: 'Back home' }]);
+    expect(leftOut.map((e) => e.id)).toEqual(['sb-leave']);
+    expect(putBack).toEqual([{ key: 'stop:sb-media-back', id: 'sb-back', kind: 'stop', place: 'home', title: 'Back home' }]);
   });
 
   it('gives back the same story when everything near home was put back', () => {
@@ -151,7 +163,7 @@ describe('sharedCopy', () => {
     // 0 to 220 m are inside the circle; the rest, 330 to 1,210 m, is kept.
     expect(walk!.path).toHaveLength(9);
     expect(walk!.path[0]!.lat).toBeCloseTo(HOME.lat + north(330), 6);
-    expect(leftOut).toContainEqual({ key: 'walk@home', kind: 'route', place: 'home', title: 'Walk' });
+    expect(leftOut).toContainEqual({ key: 'walk@home', id: 'walk', kind: 'route', place: 'home', title: 'Walk' });
   });
 
   it('cuts where a route passes home, into two routes that the stops keep', () => {
@@ -206,7 +218,110 @@ describe('sharedCopy', () => {
     const story: Story = { ...journey(), view: { camera: { location: at(HOME) }, basemap: 'satellite' } };
     expect(sharedCopy(story, [HOME]).story.view).toEqual({ basemap: 'satellite' });
     const overview: Story = { schema: 'companion.atlas/story@1', id: 'o', title: 'Overview', scenes: [], view: { camera: { location: at(HOME) } } };
-    expect(sharedCopy(overview, [HOME])).toEqual({ story: { ...overview, view: {} }, leftOut: [], putBack: [] });
+    expect(sharedCopy(overview, [HOME])).toEqual({ story: { ...overview, view: {} }, leftOut: [], putBack: [], notChecked: [] });
+  });
+});
+
+describe('sharedCopy: put back', () => {
+  /** Stops made one for each photo, numbered in time order as Atlas composes them. */
+  const composedAt = (photos: { id: string; iso: string; where: { lat: number; lon: number } }[]): Story => ({
+    schema: 'companion.atlas/story@1', id: 's', title: 'Weekend',
+    media: photos.map(({ id, iso, where }) => ({ id, kind: 'image', uri: `https://photos.test/${id}.jpg`, capturedAt: iso, location: where })),
+    scenes: photos.map(({ id, iso }, i) => ({ id: `scene_auto_${i}`, title: `Stop ${i + 1}`, time: iso, mediaIds: [id] })),
+  });
+  const FRIDAY = { id: 'm-fri', iso: '2026-06-05T08:00:00Z', where: at(HOME, 20) };
+  const SUNDAY = { id: 'm-sun', iso: '2026-06-07T19:00:00Z', where: at(HOME, -20) };
+  const THURSDAY = { id: 'm-thu', iso: '2026-06-04T21:00:00Z', where: at(HOME, 5) };
+
+  it('keeps the choice on the stop it was made for when the stops are numbered again', () => {
+    const before = composedAt([FRIDAY, SUNDAY]);
+    const friday = sharedCopy(before, [HOME]).leftOut.find((entry) => entry.id === 'scene_auto_0')!;
+    expect(friday.key).toBe('stop:m-fri');
+    expect(sharedCopy(before, [HOME], [friday.key]).story.scenes.map((scene) => scene.mediaIds)).toEqual([['m-fri']]);
+    // A photo from Thursday night at home comes first now and takes the number the Friday stop had.
+    const after = composedAt([THURSDAY, FRIDAY, SUNDAY]);
+    const { story, leftOut, putBack } = sharedCopy(after, [HOME], [friday.key]);
+    expect(story.scenes.map((scene) => [scene.id, scene.mediaIds])).toEqual([['scene_auto_1', ['m-fri']]]);
+    expect(putBack.map((entry) => entry.id)).toEqual(['scene_auto_1']);
+    expect(leftOut.map((entry) => entry.key)).toEqual(['stop:m-thu', 'stop:m-sun']);
+  });
+
+  it('keys a stop that shows nothing on where and when it is', () => {
+    const story: Story = {
+      schema: 'companion.atlas/story@1', id: 's', title: 'Stops',
+      scenes: [{ id: 'a', title: 'Front door', time: '2026-06-05T08:00:00Z', camera: { location: at(HOME, 10) } }],
+    };
+    const [entry] = sharedCopy(story, [HOME]).leftOut;
+    expect(entry!.key).toBe(`stop@${at(HOME, 10).lat.toFixed(4)},${HOME.lon.toFixed(4)}@2026-06-05T08:00:00.000Z`);
+    expect(sharedCopy({ ...story, scenes: [{ ...story.scenes[0]!, id: 'b' }] }, [HOME], [entry!.key]).story.scenes).toHaveLength(1);
+  });
+});
+
+describe('sharedCopy: the recorded way between two stops', () => {
+  const way = (points: { lat: number; lon: number }[]) => ({ ...track('sb-route:sb-castle', points), title: 'Recorded route' });
+
+  it('goes whole when it comes near home, so the leg shows its estimate', () => {
+    const story = { ...journey(), items: [way([...walkFromHome(), { lat: 38.7139, lon: -9.1335 }])] };
+    const { story: copy, leftOut } = sharedCopy(story, [HOME]);
+    expect(copy.items).toEqual([]);
+    expect(leftOut).toContainEqual({ key: 'sb-route:sb-castle@home', id: 'sb-route:sb-castle', kind: 'way', place: 'home', title: 'Recorded route' });
+    expect(leftOutLines(leftOut)).toEqual([{ place: 'home', text: '2 stops and 1 recorded route at Home are left out.' }]);
+  });
+
+  it('stays whole when it was put back', () => {
+    const story = { ...journey(), items: [way(walkFromHome())] };
+    const { story: copy } = sharedCopy(story, [HOME], ['sb-route:sb-castle@home']);
+    expect(copy.items?.map((item) => [item.id, (item as Extract<Item, { type: 'track' }>).path.length])).toEqual([['sb-route:sb-castle', 12]]);
+  });
+});
+
+describe('sharedCopy: what was checked', () => {
+  const PORTO = { lat: 41.1496, lon: -8.6109 };
+  const photo = (id: string, where: { lat: number; lon: number }, capturedAt = '2026-06-06T12:00:00Z') =>
+    ({ id, kind: 'image' as const, uri: `https://photos.test/${id}.jpg`, capturedAt, location: where });
+
+  it('leaves out what was added somewhere that was not checked, even when it is put back', () => {
+    const story = journey();
+    const checked = checkedFor(story);
+    expect(anythingNotChecked(story, checked)).toBe(false);
+    const later: Story = {
+      ...story,
+      media: [...story.media!, photo('porto', PORTO), photo('alfama', { lat: 38.7118, lon: -9.1300 })],
+      scenes: [...story.scenes, { id: 'porto-stop', title: 'Ribeira', mediaIds: ['porto'] }],
+    };
+    expect(anythingNotChecked(later, checked)).toBe(true);
+    const { story: copy, notChecked } = sharedCopy(later, [HOME], ['porto', 'stop:porto'], { checked });
+    expect(copy.media?.map((m) => m.id)).toEqual(['sb-media-castle', 'sb-media-belem', 'alfama']);
+    expect(copy.scenes.map((scene) => scene.id)).toEqual(['sb-castle', 'sb-belem']);
+    expect(notChecked).toEqual([{ id: 'porto-stop', kind: 'stop', title: 'Ribeira' }]);
+    expect(notCheckedLine(notChecked)).toBe('1 stop is not shared yet. Atlas has not checked it against home and work.');
+    // Checked again, it is shared.
+    expect(sharedCopy(later, [HOME], [], { checked: checkedFor(later) }).notChecked).toEqual([]);
+  });
+
+  it('leaves out a route that runs on into an area that was not checked and a camera that looks there', () => {
+    const story: Story = { ...journey(), items: [track('ride', [{ lat: 38.7139, lon: -9.1335 }, PORTO])], view: { camera: { location: PORTO } } };
+    const { story: copy, notChecked } = sharedCopy(story, [], [], { checked: checkedFor(journey()) });
+    expect(copy.items).toEqual([]);
+    expect(copy.view).toEqual({});
+    expect(notChecked).toEqual([{ id: 'ride', kind: 'route', title: 'Walk' }]);
+  });
+
+  it('leaves out what is on a day that Memory was not asked about when only some days were', () => {
+    const story = journey();
+    const checked = checkedFor(story, [{ startTime: '2026-06-04T00:00:00Z', endTime: '2026-06-08T23:59:59Z' }]);
+    const later = { ...story, media: [...story.media!, photo('june', { lat: 38.7118, lon: -9.13 }), photo('march', { lat: 38.7118, lon: -9.13 }, '2026-03-01T12:00:00Z')] };
+    expect(sharedCopy(later, [], [], { checked }).notChecked.map((entry) => entry.id)).toEqual(['march']);
+  });
+});
+
+describe('layersLine', () => {
+  it('speaks of layers that put something on the map and not of map imagery', () => {
+    expect(layersLine({ layers: [{ id: 'sat', kind: 'imagery' }] })).toBe('');
+    expect(layersLine({ layers: [{ id: 'walk', kind: 'geojson', format: 'kml' }, { id: 'sat', kind: 'imagery' }] }))
+      .toBe('The layer you added is shared as it is. Atlas does not check layers for home and work.');
+    expect(layersLine({ layers: [{ id: 'a', kind: 'geojson' }, { id: 'b', kind: '3d-tiles' }] }))
+      .toBe('The 2 layers you added are shared as they are. Atlas does not check layers for home and work.');
   });
 });
 
@@ -214,10 +329,11 @@ describe('leftOutLines', () => {
   it('counts per place and says what happened to routes', () => {
     const { leftOut } = sharedCopy({ ...journey(), items: [track('walk', walkFromHome())] }, [HOME]);
     expect(leftOutLines(leftOut)).toEqual([{ place: 'home', text: '2 stops at Home are left out. A route stops short of Home.' }]);
-    expect(leftOutLines([{ key: 'p', kind: 'photo', place: 'work' }])).toEqual([{ place: 'work', text: '1 photo at Work is left out.' }]);
+    expect(leftOutLines([{ key: 'p', id: 'p', kind: 'photo', place: 'work' }])).toEqual([{ place: 'work', text: '1 photo at Work is left out.' }]);
     expect(leftOutLines([
-      { key: 'a', kind: 'stop', place: 'home' }, { key: 'b', kind: 'photo', place: 'home' }, { key: 'c', kind: 'pin', place: 'home' },
-    ], true)).toEqual([{ place: 'home', text: '1 stop, 1 photo and 1 pin at Home are put back.' }]);
+      { key: 'a', id: 'a', kind: 'stop', place: 'home' }, { key: 'b', id: 'b', kind: 'photo', place: 'home' },
+      { key: 'c', id: 'c', kind: 'pin', place: 'home' }, { key: 'd@home', id: 'd', kind: 'way', place: 'home' },
+    ], true)).toEqual([{ place: 'home', text: '1 stop, 1 photo, 1 pin and 1 recorded route at Home are put back.' }]);
   });
 });
 
@@ -227,6 +343,15 @@ describe('placesAround / placesAnything', () => {
     expect(placesAround([HOME, WORK, porto], journey())).toEqual([HOME, WORK]);
     expect(placesAnything(journey())).toBe(true);
     expect(placesAnything({ schema: 'companion.atlas/story@1', id: 'x', title: 'Words', scenes: [{ id: 'a', narrative: 'no place' }] })).toBe(false);
+  });
+});
+
+describe('placesAround', () => {
+  it('keeps a place that a long straight stretch of a route runs past, far from both ends', () => {
+    // Two samples 110 km apart, with home halfway between them.
+    const story: Story = { schema: 'companion.atlas/story@1', id: 's', title: 'Drive', scenes: [], items: [track('drive', [at(HOME, -55_000), at(HOME, 55_000)])] };
+    expect(placesAround([HOME], story)).toEqual([HOME]);
+    expect(sharedCopy(story, placesAround([HOME], story)).leftOut.map((entry) => entry.key)).toEqual(['drive@home']);
   });
 });
 
@@ -259,7 +384,7 @@ describe('privatePlacesFromMemory', () => {
       [
         { id: 'k1', kind: 'home', coordinates: { lat: HOME.lat, lng: HOME.lon } },
         { id: 'k2', kind: 'school', coordinates: { lat: 38.75, lng: -9.15 } },
-        { id: 'k3', kind: 'work', coordinates: null },
+        { id: 'k3', kind: 'gym', coordinates: null },
       ],
       [[
         visit('Work', WORK),
@@ -292,6 +417,41 @@ describe('privatePlacesFromMemory', () => {
     await expect(privatePlacesFromMemory(send, journey())).rejects.toBeInstanceOf(PrivatePlacesUnknown);
     const windows = sent.filter((s) => s.variables.startTime).map((s) => [s.variables.startTime, s.variables.endTime]);
     expect(windows[0]).toEqual(['2026-06-04T08:10:00.000Z', '2026-06-08T19:45:00.000Z']);
+  });
+
+  it('counts a home that Memory knows without saying where it is as Memory not saying', async () => {
+    const { send } = memory([{ id: 'k', kind: 'home', coordinates: null }], [[]]);
+    await expect(privatePlacesFromMemory(send, journey())).rejects.toThrow('Companion Memory did not say where home and work are.');
+  });
+
+  it('takes the homes and workplaces Memory guessed when asked to and goes on without them when they do not come', async () => {
+    const guessed = [{ kind: 'home', lat: HOME.lat, lng: HOME.lon }, { kind: 'other', lat: 38.7, lng: -9.2 }, { kind: 'work', lat: WORK.lat, lng: WORK.lon }];
+    const asking = (answer: () => Promise<unknown>) => {
+      const { send, sent } = memory([], [[]]);
+      return { sent, send: (query: string, variables: Record<string, unknown>) => (query === KNOWN_PLACE_CANDIDATES_QUERY ? answer() : send(query, variables)) };
+    };
+    const one = asking(async () => ({ knownPlaceCandidates: guessed }));
+    expect(await privatePlacesFromMemory(one.send, journey(), { candidates: true })).toEqual([HOME, WORK]);
+    const without = asking(async () => ({ knownPlaceCandidates: guessed }));
+    expect(await privatePlacesFromMemory(without.send, journey())).toEqual([]);
+    const failing = asking(async () => { throw new Error('Companion Memory did not answer.'); });
+    expect(await privatePlacesFromMemory(failing.send, journey(), { candidates: true })).toEqual([]);
+    expect(KNOWN_PLACE_CANDIDATES_QUERY).not.toMatch(/sampleEvents|label|locationId/);
+  });
+
+  it('says which days it asked about when it could not read every visit', async () => {
+    const all = memory([], [[visit('Home', HOME)]]);
+    expect(await privatePlacesChecked(all.send, journey())).toEqual({ places: [HOME] });
+    let pages = 0;
+    const { send } = memory([], [[visit('Home', HOME)]], { more: true });
+    const narrowed = await privatePlacesChecked(async (query, variables) => {
+      // Endless without days, one page for them.
+      if (query === PRIVATE_VISITS_QUERY && variables.startTime) return { search: { pageInfo: { hasNextPage: false }, edges: [visit('Work', WORK)] } };
+      pages++;
+      return send(query, variables);
+    }, journey());
+    expect(pages).toBe(21);
+    expect(narrowed).toEqual({ places: [HOME, WORK], days: [{ startTime: '2026-06-04T08:10:00.000Z', endTime: '2026-06-08T19:45:00.000Z' }] });
   });
 
   it('says so when Memory does not answer with known places', async () => {
