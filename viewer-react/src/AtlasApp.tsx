@@ -14,6 +14,7 @@ import { buildScrapbookStory, curateJourney, instantMs, scrapbookId, storyEntiti
 import { useStory } from './story/useStory.js';
 import { framePoints, importedOverlayIds, OWN_MAP, WHOLE_GLOBE } from './story/localStory.js';
 import { usePlaces } from './story/usePlaces.js';
+import { useTimelineVisits, visitsNote } from './story/useTimelineVisits.js';
 import { drawnByTools, filePlaces, isFilePlace, isHidden, withoutDrawn } from './story/filePlaces.js';
 import { isPin } from './renderers/filePins.js';
 import { northUp, tiltView } from './renderers/turnView.js';
@@ -410,6 +411,9 @@ export function AtlasApp() {
   // Named-places layer: opt-in (the memory layer is the primary surface), and
   // its own focus state — independent of `focusedId`/`focused`, which are memory-only.
   const [showPlaces, setShowPlaces] = useState(false);
+  // Off by default. A Google Timeline import has thousands of visits. They load only when asked for.
+  const [showVisits, setShowVisits] = useState(false);
+  const timelineVisits = useTimelineVisits(memory, viewer, showVisits && !displaySample);
   const [focusedPlace, setFocusedPlace] = useState<Place | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<GeoPlace | null>(null);
   // The camera can show the whole journey or a freely explored area while the
@@ -813,6 +817,7 @@ export function AtlasApp() {
     setFocusedPlace(place);
   }, []);
   const togglePlaces = useCallback(() => setShowPlaces((v) => !v), []);
+  const toggleVisits = useCallback(() => setShowVisits((v) => !v), []);
 
   const scrub = useCallback((ms: number) => {
     if (!Number.isFinite(ms)) return;
@@ -2389,6 +2394,8 @@ export function AtlasApp() {
               <label className="vis-row"><input type="checkbox" checked={showTrail} onChange={() => setShowTrail(v => !v)} />Route between memories</label>
               {!displaySample && <>
                 <label className="vis-row"><input type="checkbox" checked={showPlaces} onChange={togglePlaces}/>Named places</label>
+                {memory && <label className="vis-row"><input type="checkbox" checked={showVisits} onChange={toggleVisits}/>Timeline visits</label>}
+                {memory && showVisits && <p className="vis-note" role="status">{visitsNote(timelineVisits)}</p>}
                 <div className="lay-head">Drawings & media</div>
                 <VisibilityToggles inline open hidden={hiddenCategories} onToggleCategory={toggleVisibilityCategory}
                   onToggle={() => {}} onClose={() => {}}/>
@@ -2457,6 +2464,7 @@ export function AtlasApp() {
           story={story}
           memories={markedMemories}
           places={showPlaces ? places : []}
+          visits={timelineVisits.visits}
           focusedId={focused?.id ?? null}
           basemap={basemap}
           offlinePack={offlinePack}

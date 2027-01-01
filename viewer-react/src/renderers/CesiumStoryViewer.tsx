@@ -28,6 +28,8 @@ import type { FilePlace } from '../story/filePlaces.js';
 import { recordedWays } from '../story/recordedWays.js';
 import { routeLines, wayThrough } from '../story/routeLines.js';
 import { buildPinLayer, choosePin, pinNames } from './filePins.js';
+import { buildVisitsLayer } from './visitsLayer.js';
+import type { TimelineVisit } from '../memory/timelineVisits.js';
 import { cropNoteLabel } from '../authoring/draft.js';
 import { MEMORY_PREFIX, PIN_PREFIX, PLACE_PREFIX } from '../authoring/ids.js';
 import { notePointer, pressedEntity, toCartesians } from '../authoring/pick.js';
@@ -244,6 +246,7 @@ export function attachPhotorealisticTiles(
 const EMPTY_IDS: readonly string[] = [];
 const NOTHING: ReadonlySet<string> = new Set();
 const NO_PLACES: readonly FilePlace[] = [];
+const NO_VISITS: readonly TimelineVisit[] = [];
 
 /** What a screen reader says about a picture it cannot describe. */
 export function mapName(memories: number, mode: SceneModeName, places = 0): string {
@@ -341,7 +344,7 @@ export function frameProjection(viewer: Cesium.Viewer, mode: Cesium.SceneMode, v
 }
 
 export function CesiumStoryViewer({
-  story, memories, places = [], focusedId, basemap = DEFAULT_BASEMAP, offlinePack = null, sunLighting = false,
+  story, memories, places = [], visits = NO_VISITS, focusedId, basemap = DEFAULT_BASEMAP, offlinePack = null, sunLighting = false,
   weather = null, weatherLocation = null, weatherEffects = true, atmosphere = true, onAtmosphere, mapFocus = null,
   buildings = false, overview = null, filePlaces = NO_PLACES, focusedPlaceId = null, leftOut = NOTHING,
   onViewer, onPick, onPickPlace, onHover, onInteract, onBuildingsUnavailable, onBuildingSource, onSatelliteSource,
@@ -352,6 +355,8 @@ export function CesiumStoryViewer({
   story: Story;
   memories: AtlasMemory[];
   places?: Place[];
+  /** Google Timeline visits, drawn under the memories. Empty unless the Timeline layer is on. */
+  visits?: readonly TimelineVisit[];
   focusedId: string | null;
   /** Basemap id from BASEMAPS. */
   basemap?: string;
@@ -802,6 +807,19 @@ export function CesiumStoryViewer({
       void added.then((d) => { if (!viewer.isDestroyed()) viewer.dataSources.remove(d ?? ds, true); });
     };
   }, [viewer, places]);
+
+  // ---- Google Timeline visits (opt-in, empty by default), under everything else ----
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed() || !visits.length) return;
+    const ds = buildVisitsLayer(visits);
+    bindPinVisibility(ds, viewer.scene, true, undefined, pinRoom(viewer.scene));
+    const added = viewer.dataSources.add(ds);
+    // A photo on the spot of a visit stays on top of it.
+    void added.then((d) => { if (!viewer.isDestroyed() && viewer.dataSources.contains(d)) viewer.dataSources.lowerToBottom(d); });
+    return () => {
+      void added.then((d) => { if (!viewer.isDestroyed()) viewer.dataSources.remove(d ?? ds, true); });
+    };
+  }, [viewer, visits]);
 
   // ---- pins and notes of opened files ----
   useEffect(() => {
