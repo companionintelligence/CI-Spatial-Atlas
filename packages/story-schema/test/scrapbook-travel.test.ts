@@ -70,3 +70,45 @@ it('publishes the same travel fields as the runtime schema', () => {
   }
   expect(scenes.items.properties.travelFromPrevious).toEqual(scene.travelFromPrevious);
 });
+
+describe('a leg recorded in the location history', () => {
+  const path = [
+    { lat: 50, lon: 0, time: '2026-01-01T10:13:00.000Z' },
+    { lat: 50.02, lon: 0.25, time: '2026-01-01T10:40:00.000Z' },
+    { lat: 50, lon: 0.5, time: '2026-01-01T10:59:00.000Z' },
+  ];
+  const recorded = { ...last, travelFromPrevious: { fromId: first.id, mode: 'train' as const, source: 'recorded' as const } };
+
+  it.each([
+    { name: 'manual', build: buildScrapbookStory },
+    { name: 'curated', build: curateJourney },
+  ])('saves its mode as recorded and its way as a track ($name)', ({ build }) => {
+    const story = build([{ ...recorded, routeFromPrevious: { fromId: first.id, path } }, first]);
+    const saved = loadStory(JSON.parse(JSON.stringify(createEventInputFromStory(story).metadata!.story)));
+    expect(saved.scenes[1]!.travelFromPrevious).toEqual({ fromId: 'sb-start', mode: 'train', source: 'recorded' });
+    expect(saved.items).toEqual([{ id: 'sb-route:end', type: 'track', title: 'Recorded route', path }]);
+  });
+
+  it('keeps neither for another pair of stops and no way for a hidden connection', () => {
+    const middle = { id: 'extra', title: 'Park', timeMs: first.timeMs + 60_000, lat: 50, lon: 0.1 };
+    const moved = buildScrapbookStory([first, middle, { ...recorded, routeFromPrevious: { fromId: first.id, path } }]);
+    expect(moved.items).toBeUndefined();
+    expect(JSON.stringify(moved)).not.toContain('travelFromPrevious');
+    const hidden = buildScrapbookStory([first, {
+      ...last, travelFromPrevious: { fromId: first.id, mode: 'skip' }, routeFromPrevious: { fromId: first.id, path },
+    }]);
+    expect(hidden.items).toBeUndefined();
+    expect(hidden.scenes[1]!.travelFromPrevious).toEqual({ fromId: 'sb-start', mode: 'skip' });
+  });
+
+  it('writes a journey without any of it as before', () => {
+    const story = buildScrapbookStory([first, last]);
+    expect(Object.keys(story)).not.toContain('items');
+    expect(story.scenes[1]).not.toHaveProperty('travelFromPrevious');
+  });
+
+  it('takes no other source for a mode', () => {
+    expect(Scene.safeParse({ id: 'b', travelFromPrevious: { fromId: 'a', mode: 'train', source: 'recorded' } }).success).toBe(true);
+    expect(Scene.safeParse({ id: 'b', travelFromPrevious: { fromId: 'a', mode: 'train', source: 'guess' } }).success).toBe(false);
+  });
+});

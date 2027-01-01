@@ -144,6 +144,60 @@ export const LOCATED_HISTORY_QUERY = /* GraphQL */ `
   }
 `;
 
+/**
+ * Legs of a journey asked for in one request. Memory refuses a query that counts more than 150 (one
+ * for each field it selects, so 8 for each leg below) or has more than 200 aliases.
+ */
+export const POSITION_TRACK_BATCH = 10;
+
+/**
+ * Memory's location history (`ci.position`) between the stops of one to `POSITION_TRACK_BATCH` legs:
+ * `POSITION_TRACK_QUERIES[n - 1]` asks for `n`, under the aliases `leg0` to `leg<n-1>`, each with its
+ * own `PositionTrackInput`. Every field and input here is one that a Portal `history` token may use
+ * (CI-Memory `historyScope.ts`). Each point's `activityType` is what the source recorded: Google
+ * Timeline's upper snake case (`IN_TRAIN`), its iPhone spelling (`in passenger vehicle`), or a GPX
+ * track's type. A point stands for a time bucket when Memory thins the read out. Its place is then
+ * the bucket's first fix.
+ */
+export const POSITION_TRACK_QUERIES: readonly string[] = Array.from({ length: POSITION_TRACK_BATCH }, (_, size) => {
+  const legs = Array.from({ length: size + 1 }, (__, i) => `leg${i}`);
+  return /* GraphQL */ `
+  query AtlasRecordedLegs(${legs.map((leg) => `$${leg}: PositionTrackInput`).join(', ')}) {
+${legs.map((leg) => `    ${leg}: positionTrack(input: $${leg}) { points { startTime endTime latitude longitude activityType } hasNextPage }`).join('\n')}
+  }
+`;
+});
+
+/** One point of Memory's location history. */
+export interface RecordedPoint {
+  /** When it was there: the first fix of its bucket. */
+  ms: number;
+  lat: number;
+  lon: number;
+  /** As its source recorded it, when it did. */
+  activityType?: string;
+}
+
+/**
+ * The points that `POSITION_TRACK_QUERIES` answered under one alias, in the order of their times.
+ * Null for an answer of another shape or one with more points than fit on a page: a part of the
+ * way is not drawn as the way. Points without a usable time or place are left out.
+ */
+export function recordedPointsFromMemory(answer: unknown, alias: string): RecordedPoint[] | null {
+  const track = (answer as Record<string, { points?: unknown; hasNextPage?: unknown } | null | undefined> | null)?.[alias];
+  if (!track || !Array.isArray(track.points) || track.hasNextPage === true) return null;
+  const points: RecordedPoint[] = [];
+  for (const raw of track.points as { startTime?: unknown; latitude?: unknown; longitude?: unknown; activityType?: unknown }[]) {
+    const ms = typeof raw?.startTime === 'string' ? Date.parse(raw.startTime) : NaN;
+    const at = typeof raw?.latitude === 'number' && typeof raw.longitude === 'number'
+      && !(raw.latitude === 0 && raw.longitude === 0) ? pointAt(raw.latitude, raw.longitude) : undefined;
+    if (!Number.isFinite(ms) || !at) continue;
+    const activityType = typeof raw.activityType === 'string' && raw.activityType.trim() ? raw.activityType : undefined;
+    points.push({ ms, lat: at.lat, lon: at.lon, ...(activityType ? { activityType } : {}) });
+  }
+  return points.sort((a, b) => a.ms - b.ms);
+}
+
 /** Sign media links again, at most 100 at a time, in the same order. Null for one that is not the
  *  caller's file. A `history` token may ask too. */
 export const REFRESH_MEDIA_QUERY = /* GraphQL */ `

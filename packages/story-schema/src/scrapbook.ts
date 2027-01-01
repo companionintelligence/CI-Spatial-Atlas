@@ -6,8 +6,13 @@
  * `ScrapbookEntry` is deliberately plain data (no viewer types) so agents and
  * other surfaces can call these too.
  */
-import { STORY_SCHEMA_ID, type MediaItem, type Story, type TravelFromPrevious, type Visibility } from './schema.js';
+import {
+  STORY_SCHEMA_ID, type Item, type MediaItem, type Story, type TrackSample, type TravelFromPrevious, type Visibility,
+} from './schema.js';
 import { dayOnly, dayOnlyName, loadStory, yearName, type DayOnly } from './normalize.js';
+
+/** The id of a track that a journey keeps for the recorded way to one stop: this, then the stop's entry id. */
+export const RECORDED_ROUTE_ID = 'sb-route:';
 
 export interface ScrapbookEntry {
   id: string;
@@ -25,6 +30,8 @@ export interface ScrapbookEntry {
   durationMinutes?: number;
   /** Explicit choice using the source entry id, before scene ids are assigned. */
   travelFromPrevious?: TravelFromPrevious;
+  /** The way from the previous entry as the person's location history recorded it (see ./recordedLegs). */
+  routeFromPrevious?: { fromId: string; path: TrackSample[] };
   lat?: number;
   lon?: number;
   people?: string[];
@@ -160,12 +167,22 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
     // Selection or reordering can change the previous stop. Never attach a
     // correction to a different leg or include the id of an omitted memory.
     ...(e.travelFromPrevious && e.travelFromPrevious.fromId === sorted[i - 1]?.id
-      ? { travelFromPrevious: { fromId: `sb-${e.travelFromPrevious.fromId}`, mode: e.travelFromPrevious.mode } }
+      ? { travelFromPrevious: {
+        fromId: `sb-${e.travelFromPrevious.fromId}`, mode: e.travelFromPrevious.mode,
+        ...(e.travelFromPrevious.source ? { source: e.travelFromPrevious.source } : {}),
+      } }
       : {}),
     ...(e.lat != null && e.lon != null
       ? { camera: { location: { lat: e.lat, lon: e.lon }, range: 1_800_000 } }
       : {}),
   }));
+
+  // The same rule for a recorded way: it belongs to this pair of stops. A hidden connection has none.
+  const routes = sorted.flatMap((e, i): Item[] => (
+    e.routeFromPrevious && e.routeFromPrevious.fromId === sorted[i - 1]?.id && e.routeFromPrevious.path.length > 1
+      && !(e.travelFromPrevious?.fromId === e.routeFromPrevious.fromId && e.travelFromPrevious.mode === 'skip')
+      ? [{ id: RECORDED_ROUTE_ID + e.id, type: 'track', title: 'Recorded route', path: e.routeFromPrevious.path }]
+      : []));
 
   const dated = sorted.filter((e) => !e.undated);
   const timeline = dated.length
@@ -181,6 +198,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
     // Without any date, the clock would stand at the start of 1970.
     ...(timeline ? { timeline } : { createdAt: new Date().toISOString() }),
     media,
+    ...(routes.length ? { items: routes } : {}),
     scenes,
     provenance: opts.curatedBy
       ? { kind: 'ci-memory', source: 'companion-atlas', agent: opts.curatedBy }

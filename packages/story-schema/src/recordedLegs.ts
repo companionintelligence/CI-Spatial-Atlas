@@ -1,0 +1,158 @@
+/**
+ * The way a person went between two stops of a journey and how, from the location history in
+ * Companion Memory (`positionTrack`). Google Timeline writes the points of each trip there with the
+ * mode Google recorded for it. Kept free of `fetch` like ./memory: the viewer and the server each
+ * hand `readRecordedLegs` their own transport.
+ */
+import {
+  POSITION_TRACK_BATCH, POSITION_TRACK_QUERIES, recordedPointsFromMemory, type RecordedPoint,
+} from './memory.js';
+import { metresBetween } from './ground.js';
+import type { GeoPoint, TrackSample, TravelFromPrevious } from './schema.js';
+
+export type RecordedMode = Exclude<TravelFromPrevious['mode'], 'skip'>;
+
+/** Google's activity types (Android and old Takeout) and GPX track types spelled the same way. */
+const MODES: Record<string, RecordedMode> = {
+  WALKING: 'walk', RUNNING: 'walk', HIKING: 'walk',
+  CYCLING: 'bike',
+  IN_PASSENGER_VEHICLE: 'car', IN_VEHICLE: 'car', IN_TAXI: 'car', MOTORCYCLING: 'car',
+  IN_BUS: 'bus',
+  IN_TRAIN: 'train', IN_SUBWAY: 'train', IN_TRAM: 'train',
+  IN_FERRY: 'ferry', BOATING: 'ferry', SAILING: 'ferry',
+  FLYING: 'flight',
+};
+
+/**
+ * The Atlas mode for an activity type as a source recorded it. The iPhone export writes the same
+ * words in lower case with spaces (`in passenger vehicle`). Anything else, such as `STILL` or
+ * `UNKNOWN_ACTIVITY_TYPE`, has none.
+ */
+export function travelModeOf(activityType: string | null | undefined): RecordedMode | undefined {
+  if (!activityType) return undefined;
+  const key = activityType.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return Object.hasOwn(MODES, key) ? MODES[key] : undefined;
+}
+
+/** One leg: from a stop, once the time spent there is over, to the next one. */
+export interface LegWindow {
+  from: Pick<GeoPoint, 'lat' | 'lon'>;
+  to: Pick<GeoPoint, 'lat' | 'lon'>;
+  startMs: number;
+  endMs: number;
+}
+
+/** The recorded way of a leg and the mode that most of its time was recorded with, if any. */
+export interface RecordedLeg {
+  path: TrackSample[];
+  mode?: RecordedMode;
+}
+
+/** Points asked for one leg. Memory thins a longer recording out to about this many, by time. */
+export const LEG_MAX_POINTS = 200;
+/** Fewer than this is too little to show a way that a straight line would not. */
+export const LEG_MIN_POINTS = 3;
+
+/** Degrees around both stops that the box for a leg reaches at least, about 11 km. */
+const LEG_MARGIN = 0.1;
+
+/**
+ * `[west, south, east, north]` around both stops, as wide again as the leg on every side, so that a
+ * road that bends away still fits. The short way round may cross the date line. Memory then gets an
+ * east edge past 180 and splits the box there itself.
+ */
+function legBox({ from, to }: LegWindow): [number, number, number, number] {
+  let west = Math.min(from.lon, to.lon);
+  let east = Math.max(from.lon, to.lon);
+  if (east - west > 180) [west, east] = [east, west + 360];
+  const south = Math.min(from.lat, to.lat);
+  const north = Math.max(from.lat, to.lat);
+  const margin = Math.max(LEG_MARGIN, east - west, north - south);
+  // Memory folds a longitude past ±180 back and splits the box at the date line.
+  const round = (degrees: number) => Math.round(degrees * 1e6) / 1e6;
+  return [round(west - margin), round(Math.max(-90, south - margin)), round(east + margin), round(Math.min(90, north + margin))];
+}
+
+/** The `PositionTrackInput` for one leg. Memory counts `startTime` in and `endTime` out. */
+export function positionTrackInput(leg: LegWindow, maxPoints = LEG_MAX_POINTS) {
+  return {
+    startTime: new Date(leg.startMs).toISOString(),
+    endTime: new Date(leg.endMs).toISOString(),
+    bbox: legBox(leg),
+    maxPoints,
+  };
+}
+
+/** Metres along the surface. The stops of a leg can be far apart, where `metresBetween` is not exact. */
+function metresAcross(a: LegWindow['from'], b: LegWindow['from']): number {
+  const rad = Math.PI / 180;
+  const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lon - a.lon) * rad / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * How far from its stop the recording of a leg may begin or end: a phone finds its place a little
+ * after the train leaves. A photo is taken a street away from the station. Farther than this,
+ * the stops and the points do not go together (a photo with the wrong time, say).
+ */
+const reach = (leg: LegWindow): number => Math.max(2_000, metresAcross(leg.from, leg.to) / 4);
+
+/**
+ * The recorded way of a leg, from the points Memory has between its times. Nothing when there are
+ * too few of them, or when they begin or end away from the stops: then Atlas estimates the leg as
+ * it did before. The mode is the one recorded for most of the time between the points. Each point
+ * counts until the next one. A point without a mode Atlas knows counts for none.
+ */
+export function recordedLeg(points: readonly RecordedPoint[], leg: LegWindow): RecordedLeg | undefined {
+  const inside = points
+    .filter((p) => p.ms >= leg.startMs && p.ms <= leg.endMs)
+    .sort((a, b) => a.ms - b.ms)
+    .filter((p, i, all) => i === 0 || p.ms > all[i - 1]!.ms);
+  if (inside.length < LEG_MIN_POINTS) return undefined;
+  const near = reach(leg);
+  if (metresBetween(inside[0]!, leg.from) > near || metresBetween(inside.at(-1)!, leg.to) > near) return undefined;
+
+  const time = new Map<RecordedMode, number>();
+  for (let i = 0; i < inside.length - 1; i += 1) {
+    const mode = travelModeOf(inside[i]!.activityType);
+    if (mode) time.set(mode, (time.get(mode) ?? 0) + inside[i + 1]!.ms - inside[i]!.ms);
+  }
+  let mode: RecordedMode | undefined;
+  for (const [one, ms] of time) if (!mode || ms > time.get(mode)!) mode = one;
+
+  const path = inside.map(({ lat, lon, ms }) => ({ lat, lon, time: new Date(ms).toISOString() }));
+  return mode ? { path, mode } : { path };
+}
+
+/**
+ * Ask Memory for the recorded way of each leg, `POSITION_TRACK_BATCH` legs a request, one request
+ * after another. For each leg: its `RecordedLeg`, null when Memory has nothing usable for it, or
+ * undefined when it was not asked. It stops at the first request that fails (a Memory from before
+ * `positionTrack`, a refusal, no answer) and gives that error back with what it has.
+ *
+ * @param send Sends one GraphQL operation and resolves with its `data`.
+ */
+export async function readRecordedLegs(
+  send: (query: string, variables: Record<string, unknown>) => Promise<unknown>,
+  legs: readonly LegWindow[],
+): Promise<{ legs: (RecordedLeg | null | undefined)[]; error?: unknown }> {
+  const found: (RecordedLeg | null | undefined)[] = legs.map(() => undefined);
+  for (let first = 0; first < legs.length; first += POSITION_TRACK_BATCH) {
+    const batch = legs.slice(first, first + POSITION_TRACK_BATCH);
+    let answer: unknown;
+    try {
+      answer = await send(
+        POSITION_TRACK_QUERIES[batch.length - 1]!,
+        Object.fromEntries(batch.map((leg, i) => [`leg${i}`, positionTrackInput(leg)])),
+      );
+    } catch (error) {
+      return { legs: found, error };
+    }
+    batch.forEach((leg, i) => {
+      const points = recordedPointsFromMemory(answer, `leg${i}`);
+      found[first + i] = (points && recordedLeg(points, leg)) ?? null;
+    });
+  }
+  return { legs: found };
+}
