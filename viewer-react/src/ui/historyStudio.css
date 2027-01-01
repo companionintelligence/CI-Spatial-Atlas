@@ -29,3 +29,7 @@
 .studio-compare figcaption{display:flex;justify-content:space-between;gap:6px}
 .history-studio :focus-visible,.atlas-journal .studio-create:focus-visible{outline:2px solid var(--atlas-amber);outline-offset:1px}
 @media(max-width:600px){.atlas-app .history-studio :is(select,textarea,input){font-size:16px}.history-studio button{min-height:44px}}
+.atlas-journal .studio-private{margin:0;font-size:13px}
+.atlas-journal .studio-private.dim{color:var(--atlas-fg-dim)}
+.atlas-journal .studio-private.err{color:var(--atlas-coral)}
+.atlas-app .atlas-journal .studio-private-button{margin-left:6px;background:color-mix(in srgb,currentColor 7%,transparent);padding:4px 10px;border:1px solid var(--atlas-line);font-size:13px}

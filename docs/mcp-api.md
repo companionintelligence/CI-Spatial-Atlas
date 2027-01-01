@@ -38,13 +38,17 @@ for a sequence diagram of the automatic recipe below end to end.
   For the memories of a Companion Memory, add two more to the entry: `CI_MEMORY_URL`, the address
   at which you open it in a browser (`http://localhost:8642` on the same computer), and
   `CI_MEMORY_API_KEY`, a key from its settings with access to **All areas**. `atlas_query_memory`
-  searches it, and `atlas_publish_story` saves a copy of the story there.
+  searches it and `atlas_publish_story` saves a copy of the story there. It also asks it where
+  home and work are, so that the link leaves out what is near them (see [Output](#output)).
 - **Streamable HTTP** — suite services, OIDC‑authenticated: `POST /mcp` on the
   `atlas-api` container. Send the Companion OIDC bearer token in
   `Authorization: Bearer <jwt>`. The hosted site at `atlas.ci.computer` has no
   `/mcp`, so use the address of your own server. Companion Memory does not let such a token
   search or save yet ([`INTEGRATION.md`](INTEGRATION.md)), so for a signed-in person
-  `atlas_query_memory` ends in an error, and a published story has no copy in Memory.
+  `atlas_query_memory` ends in an error. `atlas_publish_story` cannot ask where home and work
+  are then, so a story with places in it is not published when the server has a Memory, unless
+  the owner publishes it with `homeAndWorkUnchecked: true` (see [Home and work](#home-and-work)).
+  That option is there until Companion Memory accepts such a token.
   ```json
   { "mcpServers": {
       "companion-atlas": { "url": "http://localhost:8787/mcp",
@@ -94,7 +98,7 @@ may read and change every story in the file, and what they create belongs to
 | `atlas_auto_compose` | Put the media that have a place in order of time, as scenes with camera flights. Scenes that were added in another way stay, and media in one of them do not get a second scene. The clock of `atlas_set_timeline` stays too, and a story without one plays from its first date to its last | `storyId` |
 | `atlas_get_story` | Return the full story document | `storyId` |
 | `atlas_list_stories` | List the public stories and your own | `after?` (`<updatedAt>,<id>` of the last story you were given) |
-| `atlas_publish_story` | Publish; returns a shareable viewer URL, and saves a copy to Companion Memory | `storyId`, `visibility?` (`unlisted` unless you say otherwise), `notify?` |
+| `atlas_publish_story` | Publish; returns a shareable viewer URL and saves a copy to Companion Memory. The link leaves out what is near home and work | `storyId`, `visibility?` (`unlisted` unless you say otherwise), `notify?`, `putBack?` (keys from `leftOut` to share after all), `homeAndWorkUnchecked?` (publish although Memory did not say where home and work are) |
 
 Resource: `story://{id}` returns the story JSON, subject to the same read rules.
 
@@ -180,6 +184,65 @@ WebXR globe in a headset.
 `memoryError` says why, and the link works all the same. Publishing the story again brings
 the copy up to date. Atlas cannot send the link to anybody yet: with `notify`, the answer
 says `"notified": false`.
+
+### Home and work
+
+What leaves Atlas goes without what is near the owner's home and work. What stays with the
+owner keeps everything: their own view of the story and a journey they save to their own
+Companion Memory.
+
+Whoever opens the link sees the story without what is within 300 m of the owner's home and
+work: the stops there, the photos, videos and pins there and the ends of routes that lead
+there or pass by. The recorded way between two stops of a journey goes whole, with the mode
+recorded for that leg, so the leg shows an estimate. The copy that publishing saves in Memory
+records the link, so it holds what the link shows.
+
+Home and work come from the owner's Companion Memory: its `knownPlaces` of kind `home` or
+`work`, the homes and workplaces it guessed (`knownPlaceCandidates`) and the Google Timeline
+visits titled exactly `Home` or `Work`. Memory has those visits only once it imports Google
+Timeline that way ([Companion-Memory#4132](https://github.com/companionintelligence/Companion-Memory/issues/4132),
+in [Companion-Memory#4152](https://github.com/companionintelligence/Companion-Memory/pull/4152)).
+Until then the known places and the guessed ones count. Only the owner's Memory is asked.
+When somebody else publishes the story, the places from the owner's last check count. A
+story with places in it that nobody checked is not published then (`403`, `"error":
+"not_checked_by_owner"`).
+
+The server keeps the homes and workplaces within 50 km of the story and where and when it
+checked. What is added later (`atlas_ingest_media`, `atlas_add_scene`, `atlas_auto_compose`
+and their REST routes) is checked then: those answer with `shared`, in the shape below, when
+the link leaves something out. What could not be checked, because Memory did not answer or
+somebody other than the owner added it, stays off the link and is listed in `notChecked`
+until the next check. Publish again to bring everything up to date.
+
+Layers (`atlas_add_layer`: GeoJSON, KML, 3D scans, pins) are shared as they are. Atlas does
+not look into them. `leftOutNote` says so whenever a shared story has one.
+
+When something was left out, the answer says what:
+```json
+{ "leftOut": [{ "key": "stop:photo_1", "id": "scene_auto_0", "kind": "stop", "place": "home", "title": "Leaving home" },
+              { "key": "track_1@home", "id": "track_1", "kind": "route", "place": "home" }],
+  "leftOutNote": "1 stop at Home is left out. A route stops short of Home." }
+```
+To share one of them after all, publish again with its key in `putBack`. A stop's key says
+what it shows (`stop:<media ids>`, or where and when it is when it shows nothing), so the
+choice stays with that stop when `atlas_auto_compose` numbers the stops again. What was put
+back is in `putBack` in the answer and stays put back until `putBack` says otherwise; `[]`
+leaves everything out again. A recorded way that passes both home and work stays out until
+both its keys are put back; while only one is, its `putBack` entry has `"stillOutFor": ["work"]`
+(or `["home"]`) and the note says so. A story without anything near home and work answers as
+before, without these fields.
+
+When the server has a Companion Memory and it does not say where home and work are (it is not
+there, a request takes more than ten seconds or all of them more than thirty, it refuses, or it
+knows a home without saying where), nothing is published: the tool answers with an error that
+says why and the story stays as it was. `POST /api/stories/:id/publish` answers `502` with
+`"error": "home_and_work_unknown"` and the same `message`. The owner can publish anyway with
+`homeAndWorkUnchecked: true`; the answer then says `"homeAndWorkUnchecked": true` and the link
+leaves out only what is near places from an earlier check. A story with no place in it is
+published even when Memory does not answer. What is added to it later waits for a check.
+Making a story `private` again always works. A publish that waited for Memory meanwhile does
+not open it again (`409`, `"error": "changed_meanwhile"`). A server without a Memory publishes
+as before.
 
 ## REST parity
 

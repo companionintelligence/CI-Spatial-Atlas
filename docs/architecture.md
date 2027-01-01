@@ -244,14 +244,21 @@ sequenceDiagram
     Agent->>MCP: atlas_auto_compose(storyId)
     MCP->>Store: order media by capturedAt → scenes with camera flights
 
-    Agent->>MCP: atlas_publish_story(storyId, visibility)
-    MCP->>Store: set access.visibility
-    MCP->>Memory: save a copy of the story, with its link
-    MCP-->>Agent: { viewerUrl, storyJsonUrl, visibility, savedToMemory }
+    Agent->>MCP: atlas_publish_story(storyId, visibility, putBack?)
+    MCP->>Memory: the owner's known, guessed and visited homes and workplaces
+    MCP->>Store: set access.visibility, keep those within 50 km and what was checked as sharing
+    MCP->>Memory: save a copy of what the link shows, with its link
+    MCP-->>Agent: { viewerUrl, storyJsonUrl, visibility, leftOut?, savedToMemory }
 ```
 
-The link works without the copy. When Memory does not answer within ten seconds, or refuses,
-`savedToMemory` is `false` and `memoryError` says why.
+Everyone but the owner gets the story without what is within 300 m of the owner's home and work
+and without what was added where nobody checked yet (`storyFor` in `server/src/story-view.ts`,
+with `sharedCopy` from the story package). When Memory does not say where those are, nothing is
+published and the answer says why, unless the owner publishes with `homeAndWorkUnchecked`. What
+is added to a shared story later is checked then (`sharedAfterChange` in `server/src/publish.ts`).
+The link works without the copy: when saving it fails, `savedToMemory` is `false` and
+`memoryError` says why. A journey that the person saves to their own Memory from the viewer
+keeps everything, since it stays with them.
 
 ### 6.2 Image/video → 3D pipeline (`server/src/pipeline.ts`)
 

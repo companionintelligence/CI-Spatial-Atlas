@@ -5,6 +5,8 @@
  * same line between a story's owner and everyone else.
  */
 
+import { sharedCopy } from '@companion-atlas/story';
+
 import { canList, canWrite, type AuthContext } from './auth.js';
 import type { Story } from './schema.js';
 import type { StoryListQuery, StoryStore } from './store.js';
@@ -30,17 +32,20 @@ function cursor(after: unknown): StoryListQuery['after'] {
 
 /**
  * The story as this reader may see it. Whoever may edit it gets the whole
- * document. Everyone else gets it without the owner's account id, and without
- * the camera data that came with a photo.
+ * document. Everyone else gets it without the owner's account id, without
+ * the camera data that came with a photo and without what is near the
+ * owner's home and work (`sharing`, kept when it was published) or was
+ * added where nobody checked yet.
  */
 export function storyFor(reader: AuthContext, story: Story): Story {
   const owner = story.access?.oidcSubject;
   if (canWrite(owner, reader)) return story;
 
+  const shared = sharedCopy(story, story.sharing?.places ?? [], story.sharing?.putBack, { checked: story.sharing?.checked }).story;
   return {
-    ...story,
+    ...shared,
     author: story.author === owner ? undefined : story.author,
     access: story.access && { visibility: story.access.visibility },
-    media: story.media.map(({ exif: _exif, ...item }) => item),
+    media: shared.media.map(({ exif: _exif, ...item }) => item),
   };
 }

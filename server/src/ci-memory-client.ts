@@ -25,11 +25,13 @@ import {
   withTripPlace,
   withoutMovement,
   writeMemoryEvent,
+  privatePlacesChecked,
   type JourneyStop,
   type LegWindow,
   type MediaItem,
   type MemorySpan,
   type MemoryTrip,
+  type PrivatePlacesAnswer,
   type RecordedLeg,
   type Story,
 } from '@companion-atlas/story';
@@ -214,6 +216,14 @@ async function locatedMedia(cfg: CiMemoryClientConfig, params: LocatedMediaParam
     after = endCursor;
   }
   return found.slice(0, limit);
+}
+
+/**
+ * Where the person's home and work are, as far as Memory knows. Throws when Memory does not say.
+ * `signal` gives each request a signal of its own, since the visits can take twenty pages and more.
+ */
+export function queryPrivatePlaces(cfg: CiMemoryClientConfig, story: Story, signal?: () => AbortSignal): Promise<PrivatePlacesAnswer> {
+  return privatePlacesChecked((query, variables) => graphql(signal ? { ...cfg, signal: signal() } : cfg, query, variables), story, { candidates: true });
 }
 
 /**

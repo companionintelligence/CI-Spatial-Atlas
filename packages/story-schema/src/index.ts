@@ -30,3 +30,4 @@ export type {
   LegacyScrapbookScene,
   StoryFormat,
 } from './legacy.js';
+export * from './privatePlaces.js';

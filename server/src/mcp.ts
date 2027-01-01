@@ -35,6 +35,7 @@
  *   atlas_publish_story     publish, return a shareable viewer URL and save a copy to Companion Memory
  */
 
+import { PRIVATE_RADIUS_M } from '@companion-atlas/story';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
@@ -42,8 +43,8 @@ import { canRead, canWrite, isAuthenticated, type AuthContext } from './auth.js'
 import { composed, framed } from './compose.js';
 import { stopPictures, withJourney } from './journey.js';
 import { ingest, reconstruct } from './pipeline.js';
-import { publishStory, type PublishDeps } from './publish.js';
-import { MAX_DESCRIPTION, MAX_TITLE, MediaSource } from './request-bodies.js';
+import { publishStory, sharedAfterChange, type PublishDeps } from './publish.js';
+import { MAX_DESCRIPTION, MAX_TITLE, MediaSource, PutBack } from './request-bodies.js';
 import { Iso8601, LayerAttribution, LayerFormat, TimeInterval } from './schema.js';
 import type { Layer, Scene, Story } from './schema.js';
 import type { JobStore, StoryStore } from './store.js';
@@ -211,7 +212,8 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         // The earliest are missing: ask again for the days before the first stop.
         partial: found.partial,
         sceneCount: updated.scenes.length,
-        configured: true
+        configured: true,
+        ...(await sharedAfterChange(deps, storyId, auth))
       });
     }
   );
@@ -241,7 +243,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         const j = await reconstruct({ storyId, mediaIds: media.map((m) => m.id), backend }, store);
         job = j.id;
       }
-      return ok({ mediaIds: media.map((m) => m.id), media, reconstructJob: job });
+      return ok({ mediaIds: media.map((m) => m.id), media, reconstructJob: job, ...(await sharedAfterChange(deps, storyId, auth)) });
     }
   );
 
@@ -304,7 +306,7 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
         transition: { kind: 'fly', durationMs: 1800 }
       };
       const added = await store.addScene(storyId, framed(scene, gate.story.media));
-      return added ? ok({ sceneId: added.id, scene: added }) : err(`No such story: ${storyId}`);
+      return added ? ok({ sceneId: added.id, scene: added, ...(await sharedAfterChange(deps, storyId, auth)) }) : err(`No such story: ${storyId}`);
     }
   );
 
@@ -397,7 +399,10 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       }
       const updated = await store.updateStory(storyId, composed);
       if (!updated) return err(`No such story: ${storyId}`);
-      return ok({ sceneCount: updated.scenes.length, timeline: updated.timeline, story: updated });
+      const { shared } = await sharedAfterChange(deps, storyId, auth);
+      // Checking it may have changed what the story keeps about home and work, which its owner sees.
+      const story = shared ? (await store.getStory(storyId)) ?? updated : updated;
+      return ok({ sceneCount: story.scenes.length, timeline: story.timeline, story, ...(shared ? { shared } : {}) });
     }
   );
 
@@ -434,21 +439,33 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
     {
       title: 'Publish story',
       description:
-        'Publish a story and return a shareable web viewer URL. Saves a copy to the user\'s Companion Memory as well: savedToMemory says whether that worked, and memoryError why not. It sends the link to nobody, so give it to the user.',
+        'Publish a story and return a shareable web viewer URL. Saves a copy of what the link shows to the user\'s Companion Memory as well: savedToMemory says whether that worked and memoryError why not. It sends the link to nobody, so give it to the user. ' +
+        `Whoever opens the link sees the story without the stops, photos and pins within ${PRIVATE_RADIUS_M} m of the owner's home and work and its routes stop short of them. ` +
+        'Home and work are the known places of kind home or work in the owner\'s Companion Memory, the ones Memory guessed and, once Memory imports Google Timeline with them (Companion-Memory#4132), visits titled exactly Home or Work. ' +
+        'leftOut lists what that took out and leftOutNote says it in a sentence: tell the user. To share one of them after all, publish again with its key in putBack. ' +
+        'What is added to a published story later (atlas_ingest_media, atlas_add_scene, atlas_auto_compose) is checked then. Those tools answer with shared when the link leaves something out. What could not be checked stays off the link (notChecked). Layers (atlas_add_layer) are shared as they are: Atlas does not check them. ' +
+        'Only the owner\'s Memory is asked. When it is connected but cannot say where home and work are, nothing is published and the answer says why. Tell the user. Only when they then say to publish without the check, publish again with homeAndWorkUnchecked: true.',
       inputSchema: {
         storyId: z.string(),
         visibility: z
           .enum(['private', 'unlisted', 'public'])
           .optional()
           .describe('unlisted (the default) opens for everyone who has the link, public is also in the list of stories'),
-        notify: z.string().optional().describe('Whom to send the link to. Not possible yet: the answer then says notified: false')
+        notify: z.string().optional().describe('Whom to send the link to. Not possible yet: the answer then says notified: false'),
+        putBack: PutBack.optional().describe(
+          'Keys from leftOut that the user chose to share after all. Replaces the list from the last time; without it, that list stays. [] leaves everything out again.',
+        ),
+        homeAndWorkUnchecked: z.boolean().optional().describe(
+          'Publish even though Memory could not say where home and work are, so the link may show them. Only for the owner and only when the user said so after being told.',
+        ),
       }
     },
-    async ({ storyId, visibility, notify }) => {
+    async ({ storyId, visibility, notify, putBack, homeAndWorkUnchecked }) => {
       const gate = await writable(storyId);
       if ('refusal' in gate) return gate.refusal;
-      const published = await publishStory(deps, gate.story, { visibility, notify }, auth);
-      return published ? ok(published) : err(`No such story: ${storyId}`);
+      const published = await publishStory(deps, gate.story, { visibility, notify, putBack, homeAndWorkUnchecked }, auth);
+      if (!published) return err(`No such story: ${storyId}`);
+      return 'refused' in published ? err(published.refused.message) : ok(published);
     }
   );
 

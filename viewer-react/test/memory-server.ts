@@ -65,12 +65,26 @@ export interface FakePlace {
   visitStats?: { visitCount?: number; firstVisitAt?: string | null; lastVisitAt?: string | null };
 }
 
+/** A place that Memory knows the person by, such as their home. */
+export interface FakeKnownPlace {
+  id: string;
+  kind: string;
+  label?: string | null;
+  coordinates: { lat: number; lng: number } | null;
+}
+
 export type FakeMode = 'ok' | 'empty' | 'malformed' | 'stuck' | 'unauth' | 'echoauth';
 
 export interface FakeMemoryServer {
   url: string;
   events: FakeEvent[];
   places: FakePlace[];
+  /** `knownPlaces`. Null is a server that does not have them. */
+  knownPlaces: FakeKnownPlace[] | null;
+  /** `knownPlaceCandidates`: the homes and workplaces Memory guessed. */
+  knownPlaceCandidates: { kind: string; lat: number; lng: number }[];
+  /** The variables of every search for Home and Work visits, which `searches` leaves out. */
+  visitSearches: Record<string, unknown>[];
   /** What `createEvent` made a row from, in order — the export assertions read this. */
   created: { input: Record<string, unknown>; id: string }[];
   /** Every `search()` variables object the client sent, for filter assertions. */
@@ -144,6 +158,9 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
     url: '',
     events: init.events ?? [],
     places: init.places ?? [],
+    knownPlaces: init.knownPlaces === undefined ? [] : init.knownPlaces,
+    knownPlaceCandidates: init.knownPlaceCandidates ?? [],
+    visitSearches: [],
     created: [],
     searches: [],
     mode: init.mode ?? 'ok',
@@ -248,6 +265,23 @@ export async function startFakeMemory(init: Partial<FakeMemoryServer> = {}): Pro
           },
         },
       });
+    }
+
+    if (/\bknownPlaceCandidates\b/.test(query)) return send(200, { data: { knownPlaceCandidates: state.knownPlaceCandidates } });
+    if (/\bknownPlaces\b/.test(query)) {
+      if (!state.knownPlaces) return gqlError('Cannot query field "knownPlaces" on type "Query".');
+      return send(200, { data: { knownPlaces: state.knownPlaces } });
+    }
+    // Memory finds a name in `places` anywhere in the name of the place.
+    if (/AtlasPrivateVisits/.test(query)) {
+      state.visitSearches.push(variables);
+      const visits = state.events.filter((e) => !e.deleted && e.eventType === 'visit' && e.locationCoordinates &&
+        /home|work/i.test(`${e.locationName ?? ''} ${e.location?.name ?? ''}`));
+      return send(200, { data: { search: {
+        pageInfo: { hasNextPage: false, endCursor: null },
+        edges: visits.map((e) => ({ node: { __typename: 'EventType', id: e.id, eventType: e.eventType, title: e.title ?? null,
+          locationCoordinates: e.locationCoordinates, sourceSystem: e.sourceSystem ?? null } })),
+      } } });
     }
 
     if (!isSearch) return gqlError(`Unknown operation in: ${query.slice(0, 40)}`);

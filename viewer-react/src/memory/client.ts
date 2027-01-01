@@ -2,6 +2,7 @@ import {
   LOCATED_MEDIA_QUERY, LOCATED_HISTORY_QUERY, LOCATED_MEDIA_QUERY_EXCLUDING, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY,
   TIMELINE_EVENT_TYPES, TooLargeForMemory, createEventInputFromStory, lacksExcludeEventTypes, writeMemoryEvent,
   memoryToStory, type CreateEventInput, type Story, PLACES_QUERY, placesFromResponse, type Place,
+  KNOWN_PLACES_QUERY, PRIVATE_VISITS_QUERY,
   journeyStops, spanSearchVariables, tripPlaceSearchVariables, tripSearchVariables, tripsFromMemory, withTripPlace, withoutMovement,
   type JourneyStop, type MemorySpan, type MemoryTrip,
   POSITION_TRACK_QUERIES, readRecordedLegs, type LegWindow,
@@ -63,9 +64,10 @@ export function isSchemaGap(e: unknown): boolean {
 const TOO_LARGE = 'This is more than Companion Memory takes at once. Download it as a file instead.';
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
-/** What an addressed history grant may ask: located events, signed media links and the location trail. */
+/** What an addressed history grant may ask: located events, signed media links, routes and private-place checks. */
 const HISTORY_QUERIES: ReadonlySet<string> = new Set([
   LOCATED_HISTORY_QUERY, LOCATED_HISTORY_QUERY_EXCLUDING, REFRESH_MEDIA_QUERY, ...POSITION_TRACK_QUERIES,
+  KNOWN_PLACES_QUERY, PRIVATE_VISITS_QUERY,
 ]);
 
 /**
@@ -81,7 +83,8 @@ export async function memoryGraphQL<T>(
 ): Promise<T> {
   // An addressed history grant is deliberately narrower than the ordinary
   // Memory connection. Keep every other query/mutation off this bearer even
-  // when a future UI accidentally calls the generic transport with it.
+  // when a future UI accidentally calls the generic transport with it. Home and
+  // work are in it too: without them, nothing from that history may leave.
   if (src.historyScope && !HISTORY_QUERIES.has(query)) {
     throw new Error('This Companion approval permits located history only.');
   }

@@ -17,9 +17,9 @@
  * `HERMES_URL`, and the OIDC settings come from env (.env.default).
  */
 
-import type { LegWindow, MemoryTrip, RecordedLeg, Story } from '@companion-atlas/story';
+import type { LegWindow, MemoryTrip, PrivatePlacesAnswer, RecordedLeg, Story } from '@companion-atlas/story';
 import {
-  queryJourney, queryLocatedMedia, queryRecordedLegs, queryTrips, saveStoryMemory, type CiMemoryClientConfig, type JourneyAnswer,
+  queryJourney, queryLocatedMedia, queryPrivatePlaces, queryRecordedLegs, queryTrips, saveStoryMemory, type CiMemoryClientConfig, type JourneyAnswer,
 } from './ci-memory-client.js';
 import type { MediaItem } from './schema.js';
 
@@ -41,6 +41,14 @@ export interface MemoryQuery {
 
 /** Saving takes up to four requests, and somebody waits for the link meanwhile. */
 const SAVE_TIMEOUT_MS = 10_000;
+
+/**
+ * Home and work are one request and the visits a page of 100 each, up to twenty pages and twenty more for
+ * the days of the story. Each request gets this long and all of them together `PLACES_TOTAL_MS`. Nothing
+ * is published until they come.
+ */
+const PLACES_TIMEOUT_MS = 10_000;
+const PLACES_TOTAL_MS = 30_000;
 
 /** Memory reads a day, month or year as its first moment and leaves out everything later. This is its last. */
 function lastMoment(stop: string): string {
@@ -132,6 +140,17 @@ export class CiMemoryConnector {
     // A dedicated single-media lookup is a follow-up; the search query already
     // returns absolutized media/thumbnail URLs for the seeded set.
     return null;
+  }
+
+  /**
+   * Home and work, for what a published story leaves out, with the homes and workplaces Memory guessed:
+   * this server never signs in to Memory with a `history` grant. Null when this server has no Memory to ask.
+   * Throws when Memory is there but does not say.
+   */
+  async privatePlaces(story: Story, token?: string): Promise<PrivatePlacesAnswer | null> {
+    if (!this.configured) return null;
+    const total = AbortSignal.timeout(PLACES_TOTAL_MS);
+    return queryPrivatePlaces(this.cfg(token), story, () => AbortSignal.any([total, AbortSignal.timeout(PLACES_TIMEOUT_MS)]));
   }
 
   /** Persist a finished story back into memory. The same story again updates its event. */
