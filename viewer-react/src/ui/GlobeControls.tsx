@@ -1,4 +1,4 @@
-import { Compass, Layers, LocateFixed, Maximize, Minimize, Minus, Plus } from 'lucide-react';
+import { Compass, Layers, LocateFixed, Maximize, Minimize, Minus, Plus, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Viewer } from 'cesium';
 import { cameraViewTarget } from '../renderers/rooftop.js';
@@ -74,6 +74,25 @@ function ExploreViews({ options, disabled }: { options: MapExplore; disabled?: b
   </>;
 }
 
+/** Keep an action's name available when its caption is hidden on a narrow map. */
+function MapAction({ action, icon: Icon, label, caption, shortcut, pressed, disabled, onClick }: {
+  action: 'north' | 'tilt' | 'zoom' | 'fit' | 'clean';
+  icon: LucideIcon;
+  label: string;
+  caption?: string;
+  shortcut?: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return <button type="button" className={`globe-control-${action}`} aria-label={label}
+    title={shortcut ? `${label} (${shortcut})` : label} aria-keyshortcuts={shortcut}
+    aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+    <Icon aria-hidden="true" />
+    {caption && <span>{caption}</span>}
+  </button>;
+}
+
 /** The same small navigation cluster stays in reach on desktop and phone.
  * The compass keeps the current target and scale when it points north.
  * Embeds have no Explore rail, so they retain a fit action here. */
@@ -94,20 +113,15 @@ export function GlobeControls({ onZoomIn, onZoomOut, onTilt, onNorth, onFit, onQ
     <div className="atlas-globe-controls" role="group" aria-label="Map navigation">
       {explore && !quiet && <ExploreViews options={explore} disabled={disabled} />}
       {!tiltDisabled && <>
-        <button type="button" className="globe-control-north" aria-label="Point north" title="Point north (N)" aria-keyshortcuts="N" disabled={disabled} onClick={onNorth}>
-          <Compass aria-hidden="true" />
-        </button>
-        <button type="button" className="globe-control-tilt" aria-label={tilted ? 'Return to overhead view' : 'Tilt the map'} title={tilted ? 'Return to overhead view' : 'Tilt the map'} aria-pressed={Boolean(tilted)} disabled={disabled} onClick={onTilt}>
-          <Layers aria-hidden="true" />
-          <span>{tilted ? 'Overhead' : 'Tilt'}</span>
-        </button>
+        <MapAction action="north" icon={Compass} label="Point north" shortcut="N" disabled={disabled} onClick={onNorth} />
+        <MapAction action="tilt" icon={Layers} label={tilted ? 'Return to overhead view' : 'Tilt the map'}
+          caption={tilted ? 'Overhead' : 'Tilt'} pressed={Boolean(tilted)} disabled={disabled} onClick={onTilt} />
       </>}
-      <button type="button" className="globe-control-zoom" aria-label="Zoom out" title="Zoom out" disabled={disabled} onClick={onZoomOut}><Minus aria-hidden="true"/></button>
-      <button type="button" className="globe-control-zoom" aria-label="Zoom in" title="Zoom in" disabled={disabled} onClick={onZoomIn}><Plus aria-hidden="true"/></button>
-      {onFit && <button type="button" className="globe-control-fit" aria-label="Fit all places" title="Fit all places" disabled={disabled} onClick={onFit}><LocateFixed aria-hidden="true"/><span>Fit all</span></button>}
-      {onQuiet && <button type="button" className="globe-control-clean" onClick={onQuiet} aria-pressed={quiet} aria-label={quiet ? 'Show controls' : 'Hide controls'} title={quiet ? 'Show controls' : 'Hide controls'}>
-        {quiet ? <Minimize aria-hidden="true"/> : <Maximize aria-hidden="true"/>}
-      </button>}
+      <MapAction action="zoom" icon={Minus} label="Zoom out" disabled={disabled} onClick={onZoomOut} />
+      <MapAction action="zoom" icon={Plus} label="Zoom in" disabled={disabled} onClick={onZoomIn} />
+      {onFit && <MapAction action="fit" icon={LocateFixed} label="Fit all places" caption="Fit all" disabled={disabled} onClick={onFit} />}
+      {onQuiet && <MapAction action="clean" icon={quiet ? Minimize : Maximize} label={quiet ? 'Show controls' : 'Hide controls'}
+        pressed={quiet} onClick={onQuiet} />}
     </div>
   );
 }

@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
-export const original = 'a9a852bd-5c11-4a57-8cae-4196e94509c3';
+export const original = '7d11d886-4940-4b42-bf0c-30338b4a2375';
 export const etag = '5e0d402a03cbcc34352d711603535873a8afd9a6bdea89eca6b292a4ce4ab96b';
 const worker = 'ci-atlas-prod';
-const message = 'Atlas viewer #190 on production 0814c092, unchanged Worker';
+const message = 'Atlas map controls on viewer #190 and Worker 0814c092';
 
 function requireMatch(condition, message) {
   if (!condition) throw new Error(message);
@@ -86,8 +86,17 @@ export async function checkSite(request = fetch, read = readFileSync) {
     const response = await request('https://atlas.ci.computer' + path, {
       headers, signal: AbortSignal.timeout(20000), redirect: 'error',
     });
-    requireMatch(response.ok && response.headers.get('content-type')?.startsWith(type), 'Unexpected response at ' + path);
+    const mime = response.headers.get('content-type')?.split(';')[0];
+    requireMatch(response.ok && (mime === type || (type === 'text/javascript' && mime === 'application/javascript')),
+      'Unexpected response at ' + path);
     return response;
+  };
+  // A fresh HTML shell alone does not prove that the immutable assets reached the edge.
+  const checkAsset = async path => {
+    const response = await get(path, path.endsWith('.css') ? 'text/css' : 'text/javascript');
+    const local = read('../viewer-react/dist' + path);
+    requireMatch(Buffer.from(await response.arrayBuffer()).equals(local), 'Wrong asset revision at ' + path);
+    return local;
   };
   for (const path of ['/', '/headset/']) {
     const html = read('../viewer-react/dist' + path + 'index.html', 'utf8');
@@ -98,7 +107,17 @@ export async function checkSite(request = fetch, read = readFileSync) {
     }
     const live = await (await get(path, 'text/html', headers)).text();
     requireMatch(script && live.includes(script), 'Expected viewer script not live at ' + path);
-    if (path === '/headset/') requireMatch(!live.includes('cloudflareinsights'), 'Unexpected analytics on the headset page.');
+    const style = html.match(/href="(\/assets\/(?:styles|headset)-[\w-]+\.css)"/)?.[1];
+    requireMatch(style && live.includes(style), 'Expected viewer styles not live at ' + path);
+    const entry = await checkAsset(script);
+    await checkAsset(style);
+    if (path === '/') {
+      const bundle = entry.toString().match(/\bmapApp-[\w-]+\.js\b/)?.[0];
+      requireMatch(bundle, 'Missing map bundle in the viewer entry.');
+      await checkAsset('/assets/' + bundle);
+    } else {
+      requireMatch(!live.includes('cloudflareinsights'), 'Unexpected analytics on the headset page.');
+    }
   }
   await get('/headset/manifest.webmanifest', 'application/manifest+json');
   await get('/.well-known/assetlinks.json', 'application/json');
@@ -131,5 +150,5 @@ if (import.meta.main) {
       await wait(10000);
     }
   }
-  console.log('Viewer, headset, Android links and health checks passed.');
+  console.log('Verified live viewer and headset asset bytes, Android links and health.');
 }

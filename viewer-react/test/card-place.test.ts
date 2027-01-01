@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardLabel, cardPlace, type Box } from '../src/ui/cardPlace.js';
+import { cardLabel, cardPlace, pinTarget, type Box } from '../src/ui/cardPlace.js';
 
 describe('the photo cards on the globe', () => {
   it('stand above their pin, or below where the header would cover them', () => {
@@ -9,6 +9,16 @@ describe('the photo cards on the globe', () => {
     expect(cardPlace({ x: 500, y: 200 }, 1024, 768, [])).toMatchObject({ below: true, box: { top: 214 } });
     // On a phone they are smaller, and stay on the screen at its edge.
     expect(cardPlace({ x: 2, y: 400 }, 402, 874, [])).toMatchObject({ below: false, box: { left: 6, right: 80 } });
+  });
+
+  it('reserves an independent finger-sized target even when adjacent photos can face opposite ways', () => {
+    const center = { x: 500, y: 400 };
+    const first = pinTarget(center, [])!;
+    expect(first).toEqual({ left: 478, right: 522, top: 378, bottom: 422 });
+    expect(pinTarget({ x: 540, y: 405 }, [first])).toBeNull();
+    expect(pinTarget({ x: 550, y: 405 }, [first])).not.toBeNull();
+    expect(pinTarget({ x: 500, y: 455 }, [first])).not.toBeNull();
+    expect(pinTarget({ x: 500, y: 300 }, [cardPlace(center, 1024, 768, [])!.box])).toBeNull();
   });
 
   it('turn to the other side of the pin, or stay away, where something else is', () => {

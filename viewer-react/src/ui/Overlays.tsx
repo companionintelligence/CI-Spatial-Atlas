@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import { pinVisible, viewChanges } from '../renderers/pinVisibility.js';
-import { cardLabel, cardPlace, GAP, isCompact, type Box } from './cardPlace.js';
+import { cardLabel, cardPlace, GAP, isCompact, PIN_SIZE, pinTarget, type Box } from './cardPlace.js';
 import { boxOf } from './mapRooms.js';
 import { PinIcon, ImagesIcon, ClockIcon } from './icons.js';
 import { mediaThumb, whenLine, type AtlasModel, type AtlasMemory } from '../model/atlasModel.js';
@@ -132,9 +132,11 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
         if (!pinVisible(scene, carto)) continue;
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, carto);
         if (!win || win.x < 0 || win.x > width || win.y < 0 || win.y > height) continue;
+        const target = pinTarget(win, taken);
+        if (!target || target.left < 0 || target.right > width || target.top < 0 || target.bottom > (floor ?? height)) continue;
         const place = cardPlace(win, width, height, taken, floor);
         if (!place) continue;
-        taken.push(place.box);
+        taken.push(place.box, target);
         next.push({ m, x: win.x, y: win.y, below: place.below });
         if (next.length >= most) break;
       }
@@ -165,9 +167,10 @@ export function ScrapbookFrames({ memories, hoveredId, onSelect, viewer, title, 
         return (
           <button
             key={m.id}
+            type="button"
             className={`geo-print${below ? ' is-below' : ''}${m.id === hoveredId ? ' hover' : ''}`}
             onClick={() => onSelect(m)}
-            style={{ left: x, top: y }}
+            style={{ left: x, top: y, width: PIN_SIZE, height: PIN_SIZE }}
             aria-label={[m.title, m.place, whenLine(m).replace(' · ', ' ')].filter(Boolean).join(', ')}
           >
             <span className="print-paper" style={{

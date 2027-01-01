@@ -25,7 +25,7 @@
 .atlas-app .atlas-vis-pop { width: min(300px, calc(100vw - 112px)); }
 .atlas-menu-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .atlas-menu-head strong { flex: 1; font-size: 15px; color: var(--atlas-fg-hi); }
-.atlas-menu-head button { width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--atlas-fg-dim); font: 22px/1 var(--font-sans); cursor: pointer; }
+.atlas-menu-head button { width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--atlas-fg-dim); font: 22px/1 var(--font-sans); cursor: pointer; }
 .atlas-menu-head button:hover { background: var(--tint); color: var(--atlas-fg-hi); }
 .atlas-app:has(.atlas-layers-pop, .atlas-vis-pop) .atlas-place-chip { visibility: hidden; }
 .laym-tab { min-height: 36px; font-size: 12px; }
@@ -117,11 +117,13 @@
   filter: none;
 }
 .atlas-globe .cesium-credit-expand-link { white-space: nowrap; }
+.atlas-app .atlas-globe .cesium-widget-credits a {
+  display: inline-flex; align-items: center; min-height: 24px;
+}
 @media (max-width: 760px) {
   /* The logo and the link share a line, and the providers get the full width below it. */
   .atlas-app .atlas-globe .cesium-widget-credits { flex-wrap: wrap; justify-content: space-between; }
   .atlas-globe .cesium-credit-textContainer:not(:empty) { order: 1; flex: 0 0 100%; text-align: center; text-wrap: balance; }
-  .atlas-globe .cesium-credit-expand-link { padding-block: 6px; }
 }
 /* The phone's clock and the name of the app are white, and the map below them can be as light as snow. */
 .atlas-globe::after {
@@ -142,7 +144,7 @@
   cursor: pointer; border: 0; background: transparent; color: inherit; gap: var(--ci-icon-gap);
   font: 600 13px/1.3 var(--font-sans); padding: 0;
 }
-.atlas-signature { justify-self: start; gap: 10px; color: var(--atlas-fg-hi); font: 700 25px/1 var(--font-sans); letter-spacing: -.045em; filter: drop-shadow(0 0 1px #000c) drop-shadow(0 1px 7px #000c); }
+.atlas-signature { min-width: 44px; min-height: 44px; justify-self: start; gap: 10px; color: var(--atlas-fg-hi); font: 700 25px/1 var(--font-sans); letter-spacing: -.045em; filter: drop-shadow(0 0 1px #000c) drop-shadow(0 1px 7px #000c); }
 .atlas-signature svg { width: 40px; height: 40px; color: var(--atlas-amber); }
 .atlas-tools, .atlas-account, .atlas-projection, .atlas-more { display: flex; align-items: center; }
 .atlas-tools, .atlas-globe-controls, .atlas-projection {
@@ -150,7 +152,7 @@
   border: 1px solid var(--atlas-line); border-radius: var(--radius-lg);
 }
 .atlas-tools :is(button.atlas-nav-action, .atlas-icon-btn, summary) {
-  height: 40px; border-radius: var(--radius-md); min-width: 40px; width: auto; padding: 0 15px;
+  height: 44px; border-radius: var(--radius-md); min-width: 44px; width: auto; padding: 0 15px;
 }
 .atlas-tools svg, .atlas-account svg, .route-intro svg, .atlas-journal svg { width: var(--ci-icon-size); height: var(--ci-icon-size); flex-shrink: 0; }
 .atlas-tools .atlas-icon-btn::after { display: none; }
@@ -183,9 +185,9 @@
 }
 .atlas-projection:empty { display: none; }
 .atlas-projection .atlas-scenemode { margin: 0; border: 0; background: none; padding: 0; }
-.atlas-projection .atlas-scenemode-btn { height: 33px; min-width: 44px; border-radius: var(--radius-md); font-size: 12px; font-weight: 600; }
+.atlas-projection .atlas-scenemode-btn { height: 44px; min-width: 44px; border-radius: var(--radius-md); font-size: 12px; font-weight: 600; }
 .atlas-projection .atlas-scenemode-btn.active { background: var(--tint); color: var(--atlas-amber); box-shadow: none; }
-.atlas-projection .atlas-scenemode-cycle { border: 0; background: none; color: var(--atlas-fg-hi); font: 700 13px/1 var(--atlas-mono); }
+.atlas-projection .atlas-scenemode-cycle { flex: none; min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--atlas-fg-hi); font: 700 13px/1 var(--atlas-mono); }
 .atlas-projection .atlas-scenemode-cycle::after { display: none; }
 .atlas-app:has(.atlas-presenter) :is(.atlas-mast, .atlas-globe-controls, .route-intro, .atlas-load, .atlas-inspector.memory-detail),
 .atlas-app.is-quiet > :not(.atlas-stage, .atlas-starfield, .atlas-stars, .atlas-aurora),
@@ -257,7 +259,7 @@
 .geo-print {
   --paper-w: 105px; --tail: 23px;
   position: absolute; display: block; border: none; background: none;
-  height: 20px; width: 20px; padding: 0; translate: -50% -50%; z-index: 3;
+  padding: 0; translate: -50% -50%; z-index: 3; border-radius: 50%; touch-action: manipulation;
   pointer-events: auto; cursor: pointer;
 }
 .geo-print::before, .geo-print::after {
@@ -269,14 +271,15 @@
   background: var(--primary); border: 2px solid var(--foreground); box-shadow: 0 0 0 5px var(--tint), 0 1px 6px #000;
 }
 .print-paper {
-  position: absolute; display: block; margin-left: 10px; width: var(--paper-w); bottom: calc(50% + var(--tail));
+  position: absolute; display: block; margin-left: 50%; width: var(--paper-w); bottom: calc(50% + var(--tail));
   translate: -50% 0; transform-origin: bottom; border-radius: 4px; padding: 5px 5px 7px;
   background: var(--foreground); color: var(--background); box-shadow: var(--shadow-lg); transition: transform .18s ease-out;
 }
 .print-paper img { width: 100%; aspect-ratio: 1.55; object-fit: cover; display: block; border-radius: 2px; }
 .print-paper span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 5px 1px 0; font: 600 13px/1.25 var(--font-sans); overflow: hidden; overflow-wrap: anywhere; }
 .geo-print:is(:hover,:focus-visible,.hover) { z-index: 5; }
-.geo-print:is(:hover,:focus-visible,.hover) .print-paper { transform: scale(1.13); }
+.geo-print:is(:hover,.hover) .print-paper { transform: scale(1.13); }
+.geo-print:focus-visible .print-paper { outline: 3px solid var(--primary); outline-offset: 2px; }
 
 /* Inspect one thing at a time without blocking the transport. */
 .atlas-more nav, .atlas-app .atlas-journal, .atlas-app .atlas-layers-pop,
@@ -362,7 +365,6 @@
     --available: calc(100dvh - var(--content-y) - var(--deck-clear) - 8px);
   }
   .atlas-mast { grid-template-columns: auto 1fr auto; gap: 5px; }
-  .atlas-signature { width: 38px; }
   .atlas-signature span, .atlas-tools :is(.atlas-nav-action,.atlas-icon-btn) span, .atlas-tools b,
   .atlas-connect-action span, .atlas-origin { display: none; }
   .atlas-signature svg { width: 34px; height: 34px; }
@@ -410,7 +412,7 @@
   .pr-contents-btn span { display: inline; }
 }
 @media (max-width: 355px) {
-  .atlas-mast { gap: 1px; left: 4px; right: 4px; }
+  .atlas-mast { gap: 0; left: 4px; right: 4px; }
   .atlas-app .atlas-projection { left: calc(50% - 147px); }
   .route-intro .start-journey { font-size: 11px; padding: 0 10px; }
 }
@@ -607,7 +609,7 @@
 .atlas-layers-pop .laym-search input { padding-left: 36px; font-size: 13px; min-height: 40px; }
 .atlas-app .atlas-layers-pop .lay-head { margin: var(--ci-section-gap) 0 var(--ci-icon-gap); letter-spacing: .07em; }
 .atlas-app .atlas-layers-pop .lay-opt { padding: 9px 10px; }
-@media (max-width: 355px) { .atlas-tools { max-width: 222px; } }
+@media (max-width: 355px) { .atlas-tools { max-width: 224px; padding-inline: 1px; } }
 
 /* Shared browsing controls across the journal and the map search. */
 .browse-switch {
@@ -916,7 +918,7 @@
   /* Keys that a touch screen doesn't have. */
   .atlas-app kbd { display: none; }
 }
-/* These links lie right below each other. A phone held sideways has no room for more. */
-@media (pointer: coarse), (hover: none) {
-  @container atlas (height >= 18.5lh) { .route-intro .browse-moments { min-height: 36px; } }
+/* Keep the compact rows on a phone held sideways. */
+@container atlas (height >= 18.5lh) {
+  .route-intro .browse-moments { min-height: 44px; }
 }

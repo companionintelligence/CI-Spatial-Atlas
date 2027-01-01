@@ -15,6 +15,19 @@ export const GAP = 6;
 /** From the pin to its card. */
 const TAIL = 14;
 
+export const PIN_SIZE = 44;
+const free = (box: Box, taken: Box[]) => !taken.some(t =>
+  box.left < t.right + GAP && t.left < box.right + GAP &&
+  box.top < t.bottom + GAP && t.top < box.bottom + GAP);
+
+/** Reserve the control separately from the photo. Two cards above and below
+ * nearby places can fit even when their buttons would steal each other's taps. */
+export function pinTarget(pin: { x: number; y: number }, taken: Box[]) {
+  const half = PIN_SIZE / 2;
+  const box = { left: pin.x - half, right: pin.x + half, top: pin.y - half, bottom: pin.y + half };
+  return free(box, taken) ? box : null;
+}
+
 export const isCompact = (width: number, height: number) => width <= 760 || height <= 590;
 export const cardWidth = (width: number, height: number) => isCompact(width, height) ? 74 : 106;
 
@@ -32,10 +45,8 @@ export function cardPlace(pin: { x: number; y: number }, width: number, height: 
   const at = (below: boolean) => {
     const top = below ? pin.y + TAIL : pin.y - TAIL - cardH;
     const box: Box = { left: centre - cardW / 2, right: centre + cardW / 2, top, bottom: top + cardH };
-    const free = box.top >= (compact ? 66 : 79) && box.bottom <= lowest
-      && !taken.some(t => box.left < t.right + GAP && t.left < box.right + GAP
-        && box.top < t.bottom + GAP && t.top < box.bottom + GAP);
-    return free ? { below, box } : null;
+    return box.top >= (compact ? 66 : 79) && box.bottom <= lowest && free(box, taken)
+      ? { below, box } : null;
   };
   return at(pin.y < (compact ? 238 : 214)) ?? at(true);
 }
