@@ -251,6 +251,9 @@ export interface MemoryImport {
   warnings: string[];
   /** Set when `connected` is false. Already scrubbed of any credential. */
   error?: string;
+  /** The dates and area this import asked Memory for, a bad box left out. The Timeline visits layer
+   *  keeps to them while the import is on the globe. */
+  asked?: { startTime?: string; endTime?: string; bbox?: [number, number, number, number] };
 }
 
 // ---------------------------------------------------------------------------
@@ -778,6 +781,11 @@ export async function importFromMemory(
       truncated: result.truncated,
     },
     warnings,
+    asked: {
+      ...(filters.startTime ? { startTime: filters.startTime } : {}),
+      ...(filters.endTime ? { endTime: filters.endTime } : {}),
+      ...(filters.bbox ? { bbox: filters.bbox as [number, number, number, number] } : {}),
+    },
   };
 }
 

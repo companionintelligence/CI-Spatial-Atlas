@@ -196,6 +196,17 @@ describe('the layer as the globe uses it', () => {
     expect(hook.current()).toMatchObject({ loading: false, error: null, total: 1 });
   });
 
+  it('keeps to the dates and area of an import on the globe', async () => {
+    mem = await startFakeMemory({ events: [visitEvent(1), visitEvent(2)] });
+    const camera = globe([-10, 38, -9, 39]);
+    const imported = { startTime: '2019-06-01T00:00:00.000Z', endTime: '2019-06-30T23:59:59.999Z', bbox: LISBON };
+    const hook = use(() => useTimelineVisits({ url: mem.url, startTime: '2001-01-01T00:00:00.000Z' }, camera.viewer, true, imported));
+    hooks.push(hook);
+
+    await vi.waitFor(() => expect(hook.current().visits).toHaveLength(2));
+    expect(mem.searches.at(-1)).toMatchObject({ eventTypes: ['visit'], ...imported });
+  });
+
   it('draws nothing without a Memory', async () => {
     const { viewer } = globe(LISBON);
     const hook = use(() => useTimelineVisits(null, viewer, true));

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type * as Cesium from 'cesium';
 import type { MemorySource } from '../memory/client.js';
 import { memoryScopeFromSearch, type MemoryScope } from '../memory/scope.js';
-import { fetchTimelineVisits, NO_VISITS, viewBbox, type TimelineVisits } from '../memory/timelineVisits.js';
+import { fetchTimelineVisits, NO_VISITS, viewBbox, type TimelineVisits, type VisitsWindow } from '../memory/timelineVisits.js';
 
 /** How long the camera stays still before the layer asks for the new area. */
 export const SETTLE_MS = 400;
@@ -48,12 +48,15 @@ const sameBox = (a: Box | undefined, b: Box | undefined) =>
  *
  * The dates are the ones the person chose for the Memory (`memoryStart`, `memoryEnd`). The area is
  * what the camera sees once it stops moving, within the area they chose (`memoryBbox`) if they did.
- * The visits already drawn stay until the next ones are in, so a pan does not blink.
+ * While an import from the Import drawer is on the globe, `scope` is what that import asked for and
+ * takes the place of both. The visits already drawn stay until the next ones are in, so a pan does
+ * not blink.
  */
 export function useTimelineVisits(
   memory: MemorySource | null,
   viewer: Pick<Cesium.Viewer, 'camera' | 'scene' | 'isDestroyed'> | null,
   enabled: boolean,
+  scope?: VisitsWindow,
 ): TimelineVisitsState {
   // `null` until the camera has been read; `undefined` when it sees too much for one box.
   const [area, setArea] = useState<Box | undefined | null>(null);
@@ -86,7 +89,7 @@ export function useTimelineVisits(
       setState(IDLE);
       return;
     }
-    const { startTime, endTime, bbox: chosen } = chosenScope(memory);
+    const { startTime, endTime, bbox: chosen } = scope ?? chosenScope(memory);
     const bbox = overlap(area, chosen);
     if (bbox === null) {
       setState(IDLE);
@@ -103,7 +106,7 @@ export function useTimelineVisits(
     // The source is read by its parts, as `usePlaces` does: `useStory` can make a new object for the same one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, area, memory?.url, memory?.token, memory?.apiKey, memory?.historyScope, memory?.startTime, memory?.endTime,
-    memory?.bbox?.join(',')]);
+    memory?.bbox?.join(','), !scope, scope?.startTime, scope?.endTime, scope?.bbox?.join(',')]);
 
   return state;
 }

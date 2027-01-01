@@ -168,6 +168,17 @@ describe('import: Google Timeline', () => {
     expect(saved).not.toHaveProperty('excludeEventTypes');
   });
 
+  it('says which dates and area it asked for, so the visits layer keeps to them', async () => {
+    mem = await startFakeMemory({ events: [photoEvent(1)] });
+
+    const start = '2019-06-01T00:00:00.000Z';
+    const end = '2019-06-30T23:59:59.999Z';
+    const bbox: [number, number, number, number] = [-9.2, 38.68, -9.08, 38.76];
+    expect((await importFromMemory({ url: mem.url }, { start, end, bbox })).asked).toEqual({ startTime: start, endTime: end, bbox });
+    // A box the import could not send is not kept either.
+    expect((await importFromMemory({ url: mem.url }, { bbox: [-9, 39, -8, 38] })).asked).toEqual({});
+  });
+
   it('gives somebody the kinds they ask for by name, visits too', async () => {
     mem = await startFakeMemory({ events: [visitEvent(1), photoEvent(2)] });
 

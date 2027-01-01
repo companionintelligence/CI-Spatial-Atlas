@@ -413,7 +413,8 @@ export function AtlasApp() {
   const [showPlaces, setShowPlaces] = useState(false);
   // Off by default. A Google Timeline import has thousands of visits. They load only when asked for.
   const [showVisits, setShowVisits] = useState(false);
-  const timelineVisits = useTimelineVisits(memory, viewer, showVisits && !displaySample);
+  // An import from the Import drawer keeps the layer to its own dates and area.
+  const timelineVisits = useTimelineVisits(memory, viewer, showVisits && !displaySample, memImport ? memImport.asked ?? {} : undefined);
   const [focusedPlace, setFocusedPlace] = useState<Place | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<GeoPlace | null>(null);
   // The camera can show the whole journey or a freely explored area while the
