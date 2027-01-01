@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import type { Scene } from '@companion-atlas/story';
 import { mediaThumb, type AtlasMemory } from '../model/atlasModel.js';
 import type { Away } from '../scrapbook/book.js';
@@ -111,7 +111,7 @@ function NotOnTheMap({ away, more, onRemove }: { away: readonly Away[]; more: bo
 
 export function ScrapbookDrawer({
   open, loading = false, entries, away = [], notKept = false, title, canSave, canConnect = true, canClear, saveState, undo, leftOutNote,
-  scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
+  starter, readingStops = false, spanError, onRetryStops, spanNote, scenes = [], selectedSceneIds = NO_SELECTION, onToggleScene,
   travel, onTravelMode,
   onClose, onTitle, onRemove, onRemoveAway, onClear, onCurate, onPlay, onSave, onDownload,
 }: Partial<TravelEditorProps> & {
@@ -127,6 +127,16 @@ export function ScrapbookDrawer({
   canSave: boolean;
   /** This build can connect a Companion Memory. */
   canConnect?: boolean;
+  /** Where a journey starts from a trip or from some days, with a Memory connected (`JourneyStarter`). */
+  starter?: ReactNode;
+  /** Memory is reading the stops of a trip or of some days that the scrapbook has. What is known stays usable. */
+  readingStops?: boolean;
+  /** Why Memory did not give the stops that came from a trip or from some days. */
+  spanError?: string;
+  /** Reads those stops again. */
+  onRetryStops?: () => void;
+  /** What to say of those stops besides, such as that a link's selection leaves some of them out. */
+  spanNote?: string;
   /** The authored deck, offered as journey stops. Every scene here is savable
    *  content in its own right whether or not it is checked — checking one
    *  moves it INTO the journey; the rest still travel alongside it. */
@@ -186,7 +196,9 @@ export function ScrapbookDrawer({
         Not everything could be kept on this device. {nothingToSave ? 'Open the file again, then download' : 'Download'} the story before you close Atlas.
       </p>}
 
-      {loading ? <p className="sb-empty" role="status">Loading your files…</p> : empty ? (
+      {loading ? <p className="sb-empty" role="status">Loading your files…</p> : empty && readingStops ? (
+        <p className="sb-empty" role="status">Reading stops from Companion Memory…</p>
+      ) : empty ? (
         <p className="sb-empty">
           Select a moment on the globe, then use <b><SaveIcon /> Save</b> on its card to add it here.
           <button type="button" className="sb-browse" onClick={onClose}>Explore moments</button>
@@ -209,6 +221,13 @@ export function ScrapbookDrawer({
         </ul>
       )}
       {!loading && away.length > 0 && <NotOnTheMap away={away} more={!empty} onRemove={onRemoveAway} />}
+      {!loading && readingStops && !empty && <p className="sb-status dim" role="status">Reading more stops from Companion Memory…</p>}
+      {spanError && <p className="sb-status err" role="alert">
+        {`Some stops could not be read from Companion Memory. ${spanError} `}
+        {onRetryStops && <button type="button" className="sb-browse" onClick={onRetryStops}>Try again</button>}
+      </p>}
+      {spanNote && <p className="sb-status dim">{spanNote}</p>}
+      {!loading && starter}
 
       {scenes.length > 0 && (
         <div className="sb-scenes">

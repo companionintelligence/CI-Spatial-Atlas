@@ -22,6 +22,8 @@
  * Tools:
  *   atlas_create_story      create an empty story
  *   atlas_query_memory      find geotagged photos and videos in Companion Memory to seed one
+ *   atlas_list_trips        list the trips that Google Timeline recognized in Companion Memory
+ *   atlas_add_journey       add every stop of a trip or a time range from Companion Memory, in one step
  *   atlas_ingest_media      add memories, or image/image-set/video addresses → MediaItems (+ optional 3D reconstruction)
  *   atlas_get_job           poll a reconstruction/ingest job
  *   atlas_add_scene         append a narrative scene (a scrapbook page / keyframe)
@@ -38,6 +40,7 @@ import { z } from 'zod';
 
 import { canRead, canWrite, isAuthenticated, type AuthContext } from './auth.js';
 import { composed, framed } from './compose.js';
+import { stopPictures, withJourney } from './journey.js';
 import { ingest, reconstruct } from './pipeline.js';
 import { publishStory, type PublishDeps } from './publish.js';
 import { MAX_DESCRIPTION, MAX_TITLE, MediaSource } from './request-bodies.js';
@@ -155,6 +158,61 @@ export function createAtlasMcpServer(deps: AtlasDeps): McpServer {
       // Query CI-Server as the caller, not as the service account.
       const refs = await connectors.memory.query(q, auth.token);
       return ok({ count: refs.length, memories: refs, configured: connectors.memory.configured });
+    }
+  );
+
+  server.registerTool(
+    'atlas_list_trips',
+    {
+      title: 'List trips',
+      description:
+        'List the trips that Google Timeline recognized in the user\'s Companion Memory, the newest first, with their title, place and timeRange. Pass a trip\'s timeRange to atlas_add_journey to make a story of it. A Memory without Google Timeline has none: atlas_add_journey takes any range of days as well.',
+      inputSchema: {}
+    },
+    async () => {
+      if (!isAuthenticated(auth)) return err(UNAUTHENTICATED);
+      const trips = await connectors.memory.trips(auth.token);
+      return ok({
+        count: trips.length,
+        trips: trips.map(({ id, title, place, location, start, end }) => ({ id, title, place, location, timeRange: { start, stop: end } })),
+        configured: connectors.memory.configured
+      });
+    }
+  );
+
+  server.registerTool(
+    'atlas_add_journey',
+    {
+      title: 'Add a journey from Companion Memory',
+      description:
+        'Add the stops of a trip or of some days to a story in one step, one scene each in time order: every Google Timeline visit, photo, video and other memory with a place that starts in timeRange. Travel between places and the trip itself are no stops. Memories at one place a few minutes apart are one stop. A visit includes photos taken within 300 metres during that visit. The visit shows the first of them. A stop that the story has already is not added again. Give the timeRange of a trip from atlas_list_trips, or any range.',
+      inputSchema: {
+        storyId: z.string(),
+        timeRange: TimeInterval.describe('A stop without a time of day includes all of that day, month or year (UTC)')
+      }
+    },
+    async ({ storyId, timeRange }) => {
+      const gate = await writable(storyId);
+      if ('refusal' in gate) return gate.refusal;
+      const found = await connectors.memory.journey(timeRange, auth.token);
+      if (!found) return ok({ added: 0, stops: 0, configured: false });
+      // Each picture the way atlas_ingest_media takes a memory, so it keeps its place, date and caption.
+      const { media: pictures } = await ingest({
+        sources: stopPictures(found.stops, found.media).map(({ uri, kind, thumbnailUri, caption, capturedAt, timeEstimated, location, sourceMemoryId }) => ({
+          uri, kind, thumbnailUri, caption, capturedAt, timeEstimated, location, sourceMemoryId
+        }))
+      });
+      const before = gate.story.scenes.length;
+      const updated = await store.updateStory(storyId, (story) => withJourney(story, found.stops, pictures));
+      if (!updated) return err(`No such story: ${storyId}`);
+      return ok({
+        added: updated.scenes.length - before,
+        stops: found.stops.length,
+        // The earliest are missing: ask again for the days before the first stop.
+        partial: found.partial,
+        sceneCount: updated.scenes.length,
+        configured: true
+      });
     }
   );
 

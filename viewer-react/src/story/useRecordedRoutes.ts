@@ -25,7 +25,7 @@ export function useRecordedRoutes(memory: MemorySource | null, legs: readonly Tr
     stop.current = controller;
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memory?.url, memory?.token, memory?.apiKey, memory?.historyScope]);
+  }, [memory?.url, memory?.token, memory?.apiKey, memory?.historyScope, memory?.startTime, memory?.endTime, memory?.bbox]);
 
   useEffect(() => {
     const state = asked.current;

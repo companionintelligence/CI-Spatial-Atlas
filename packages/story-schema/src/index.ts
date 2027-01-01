@@ -19,6 +19,7 @@ export { dateIn, pointAt } from './mapFile.js';
 export { plainText } from './plainText.js';
 export * from './validate.js';
 export * from './memory.js';
+export * from './journeys.js';
 export * from './recordedLegs.js';
 export * from './places.js';
 export * from './scrapbook.js';

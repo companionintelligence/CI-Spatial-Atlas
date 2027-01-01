@@ -16,10 +16,20 @@ import {
   lacksExcludeEventTypes,
   mediaItemsFromMemory,
   createEventInputFromStory,
+  journeyStops,
   readRecordedLegs,
+  spanSearchVariables,
+  tripPlaceSearchVariables,
+  tripSearchVariables,
+  tripsFromMemory,
+  withTripPlace,
+  withoutMovement,
   writeMemoryEvent,
+  type JourneyStop,
   type LegWindow,
   type MediaItem,
+  type MemorySpan,
+  type MemoryTrip,
   type RecordedLeg,
   type Story,
 } from '@companion-atlas/story';
@@ -99,7 +109,63 @@ async function graphql<T>(cfg: CiMemoryClientConfig, query: string, variables: R
 }
 
 interface SearchAnswer {
-  search?: { pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } };
+  search?: { totalCount?: number; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null }; edges?: unknown[] };
+}
+
+/** Every event of a located search, the newest first, over `MAX_PAGES` pages at most. */
+async function located(cfg: CiMemoryClientConfig, variables: Record<string, unknown>): Promise<{ edges: unknown[]; partial: boolean }> {
+  const edges: unknown[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const data = await graphql<SearchAnswer>(cfg, LOCATED_MEDIA_QUERY, { ...variables, first: 100, after });
+    edges.push(...(data.search?.edges ?? []));
+    const { hasNextPage, endCursor } = data.search?.pageInfo ?? {};
+    if (!hasNextPage || !endCursor) return { edges, partial: false };
+    after = endCursor;
+  }
+  return { edges, partial: true };
+}
+
+/** The most trips without a name that are called after the visit that placed them, the newest first. */
+const MOST_TRIP_PLACES = 100;
+
+/**
+ * The trips that Google Timeline recognized, the newest first: Memory's `journey` events with a place. The import
+ * titles each `Trip`, so one without a place of its own is called after the visit that placed it.
+ */
+export async function queryTrips(cfg: CiMemoryClientConfig): Promise<MemoryTrip[]> {
+  const trips = tripsFromMemory({ search: { edges: (await located(cfg, tripSearchVariables())).edges } });
+  let next = 0;
+  const named = async () => {
+    while (next < Math.min(trips.length, MOST_TRIP_PLACES)) {
+      const at = next++;
+      const variables = tripPlaceSearchVariables(trips[at]!);
+      if (!variables) continue;
+      try {
+        const data = await graphql<SearchAnswer>(cfg, LOCATED_MEDIA_QUERY, { ...variables, first: 1 });
+        trips[at] = withTripPlace(trips[at]!, data);
+      } catch { /* Without its place a trip still has its days. */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, named));
+  return trips;
+}
+
+/** The stops of a journey over a span with the photos and videos in them. */
+export interface JourneyAnswer {
+  stops: JourneyStop[];
+  /** By id, as the stops name them. */
+  media: Map<string, MediaItem>;
+  /** Memory has more in the span than one search reads: the earliest are missing. */
+  partial: boolean;
+}
+
+/** Everything with a place in a span, as the stops of a journey (`journeyStops`). */
+export async function queryJourney(cfg: CiMemoryClientConfig, span: MemorySpan): Promise<JourneyAnswer> {
+  const { edges, partial } = await located(cfg, spanSearchVariables(span));
+  const result = withoutMovement({ search: { edges: edges.reverse() } });
+  const media = mediaItemsFromMemory(result, { origin: cfg.origin ?? originOf(cfg.endpoint) });
+  return { stops: journeyStops(result), media: new Map(media.map((item) => [item.id, item])), partial };
 }
 
 /** When each Memory without `excludeEventTypes` said so, by endpoint. This server runs for weeks and a

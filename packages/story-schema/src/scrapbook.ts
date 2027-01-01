@@ -35,7 +35,13 @@ export interface ScrapbookEntry {
   lat?: number;
   lon?: number;
   people?: string[];
-  media?: { url?: string; thumbnailUrl?: string; kind?: 'image' | 'video' | 'image-set' };
+  media?: {
+    url?: string;
+    thumbnailUrl?: string;
+    kind?: 'image' | 'video' | 'image-set';
+    /** A photo attached to a visit can have a different capture point from the stop. */
+    location?: { lat: number; lon: number };
+  };
 }
 
 export interface ScrapbookOptions {
@@ -150,7 +156,7 @@ export function buildScrapbookStory(entries: ScrapbookEntry[], opts: ScrapbookOp
       description: e.narrative,
       locationName: e.place,
       capturedAt: dateOf(e) && writtenTime(e),
-      location: { lat: e.lat, lon: e.lon },
+      location: e.media?.location ?? { lat: e.lat, lon: e.lon },
       people: e.people,
     });
   }

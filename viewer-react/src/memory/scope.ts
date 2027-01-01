@@ -69,6 +69,19 @@ function dateAt(value: string, end: boolean, zone: string): string | null {
   return parsed.slice(0, 19) === value.slice(0, 19) ? parsed : null;
 }
 
+/**
+ * From the first instant of one calendar day to the last instant of another, in a time zone: what somebody means
+ * who picks "1 to 9 June". Throws a user-facing error for a date that is not one, or a last day before the first.
+ */
+export function daysSpan(first: string, last: string, zone: string): { start: string; end: string } {
+  if (!calendarDate.test(first) || !calendarDate.test(last)) throw new Error('Choose a first and a last day.');
+  const start = dateAt(first, false, zone);
+  const end = dateAt(last, true, zone);
+  if (!start || !end) throw new Error('Choose a first and a last day.');
+  if (start > end) throw new Error('The first day must come before the last one.');
+  return { start, end };
+}
+
 /** Throw a user-facing error for an invalid filter; never issue an unfiltered fallback. */
 export function memoryScopeFromSearch(search: string): MemoryScope {
   const params = new URLSearchParams(search);
