@@ -32,7 +32,7 @@ import { buildVisitsLayer } from './visitsLayer.js';
 import type { TimelineVisit } from '../memory/timelineVisits.js';
 import { cropNoteLabel } from '../authoring/draft.js';
 import { MEMORY_PREFIX, PIN_PREFIX, PLACE_PREFIX } from '../authoring/ids.js';
-import { notePointer, pressedEntity, toCartesians } from '../authoring/pick.js';
+import { drawnAt, notePointer, pressedEntity, toCartesians } from '../authoring/pick.js';
 import { GOOGLE_ION_ASSET_ID, requestGoogleTiles } from './googleTiles.js';
 import { createStorySky } from './storySky.js';
 import { markBuildingFailure, mountAltitudeDetail, registerBuildingSurface, registerPhotorealisticSurface } from './rooftop.js';
@@ -685,7 +685,7 @@ export function CesiumStoryViewer({
         }
       }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
       handler.setInputAction((e: { endPosition: Cesium.Cartesian2 }) => {
-        const hit = targetOf((v.scene.pick(e.endPosition) as { id?: Cesium.Entity } | undefined)?.id);
+        const hit = targetOf(drawnAt(v, e.endPosition));
         // hoveredId only ever means a *memory* hover (it drives ScrapbookFrames'
         // highlight) — a hovered place still shows the pointer cursor, but
         // doesn't touch that memory-specific state.

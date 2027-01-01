@@ -2,7 +2,7 @@ import * as Cesium from 'cesium';
 import { cropNoteLabel } from '../authoring/draft.js';
 import type { TimelineVisit } from '../memory/timelineVisits.js';
 
-/** The ids of the layer's entities. Nothing picks one: a visit says where somebody was and opens nothing. */
+/** The ids of the layer's entities. A press looks through one (`drawnAt`): a visit says where somebody was and opens nothing. */
 export const VISIT_PREFIX = 'visit:';
 /** Sky blue: apart from the ivory of photos, the violet of places, the amber of the chosen moment and the
  *  teal of the route. */
