@@ -243,14 +243,18 @@ sequenceDiagram
     Agent->>MCP: atlas_auto_compose(storyId)
     MCP->>Store: order media by capturedAt → scenes with camera flights
 
-    Agent->>MCP: atlas_publish_story(storyId, visibility)
-    MCP->>Store: set access.visibility
-    MCP->>Memory: save a copy of the story, with its link
-    MCP-->>Agent: { viewerUrl, storyJsonUrl, visibility, savedToMemory }
+    Agent->>MCP: atlas_publish_story(storyId, visibility, putBack?)
+    MCP->>Memory: knownPlaces and the Home and Work visits
+    MCP->>Store: set access.visibility, keep home and work as sharing
+    MCP->>Memory: save a copy of the story without them, with its link
+    MCP-->>Agent: { viewerUrl, storyJsonUrl, visibility, leftOut?, savedToMemory }
 ```
 
-The link works without the copy. When Memory does not answer within ten seconds, or refuses,
-`savedToMemory` is `false` and `memoryError` says why.
+Everyone but the owner gets the story without what is within 300 m of the owner's home and work
+(`storyFor` in `server/src/story-view.ts`, with `sharedCopy` from the story package). When
+Memory does not say where those are, nothing is published and the answer says why. The link
+works without the copy: when saving it fails, `savedToMemory` is `false` and `memoryError`
+says why.
 
 ### 6.2 Image/video → 3D pipeline (`server/src/pipeline.ts`)
 
