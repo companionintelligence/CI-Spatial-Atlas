@@ -59,6 +59,8 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
   `companion.atlas/story@1` document loads via `?story=<url>`; legacy Atlas
   *and* CI-Earth-2 documents both normalize through `loadStory`. Places without a
   date show their names on the map and have a list of their own under **Memories**.
+- **Your own map.** **Start my own map** opens an empty map. Its notes, drawings,
+  scenes and files stay on the device.
 - **Imagery, terrain and 3D buildings** from Cesium ion, each degrading on its
   own. With no key at all the globe shows EOX's open satellite mosaic, and a
   NASA Blue Marble ships with the app for when there is no network.
@@ -97,7 +99,7 @@ Memory (CI-Server) and is part of the Companion Intelligence suite.
   are monoscopic photos with no invented depth, dated by their capture.
 - **Offline maps on a Marketplace server.** A server can save satellite imagery
   for local use in the browser and WebXR ([`docs/OFFLINE-MAPS.md`](docs/OFFLINE-MAPS.md)).
-- **MCP API.** The processing server (`server/`) exposes 11 tools —
+- **MCP API.** The processing server (`server/`) exposes 13 tools —
   `atlas_create_story`, `atlas_ingest_media`, `atlas_auto_compose`,
   `atlas_publish_story`, `atlas_query_memory` and more — over HTTP and stdio
   ([`docs/mcp-api.md`](docs/mcp-api.md)).
@@ -358,6 +360,8 @@ some releases up to 0.3.4 are test builds, each signed with a throwaway key, so
 no other version installs over them. If you have one, uninstall it before you
 install the app from Google Play. That deletes what you made in it.
 
+The iPhone and iPad app (iOS 16.4 or later) is not on the App Store yet.
+
 [`viewer-react/mobile/`](viewer-react/mobile) wraps the viewer's production
 build in a [Capacitor](https://capacitorjs.com) shell
 (`com.companionintelligence.atlas`). There is no separate mobile UI: the app
@@ -385,7 +389,8 @@ signing and the store checklist are in
 (`com.companionintelligence.atlas.quest`): an Android package, made with Meta's
 bubblewrap tool, that opens `https://atlas.ci.computer/headset/` in VR on Quest 3
 and 3S. It has no viewer of its own, so the website is deployed first, and a
-fault in `/headset/` is a fault in the app. How to build and sign it is in
+fault in `/headset/` is a fault in the app. It is not on the Meta Horizon Store
+yet. How to build and sign it is in
 [`STORE_SUBMISSION.md`](viewer-react/mobile/STORE_SUBMISSION.md).
 
 ### Install as a web app (PWA)
@@ -489,6 +494,7 @@ publishes unless asked.
 | [`critical-recovery.yml`](.github/workflows/critical-recovery.yml) | Pull requests, merges into `main`, nightly, manual | Story-persistence, Memory import and authorization tests. Except at night also: the web app builds, starts in Chrome and passes all tests, those of the server too, and the phone and desktop projects match their packages |
 | [`build.yml`](.github/workflows/build.yml) | Manual | Full test suites, viewer build, and both container images (built and booted, not pushed) |
 | [`deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml) | Manual | Builds the viewer and Worker and starts the site in Chrome; with `deploy=true`, which works only from `main`, applies D1 migrations and deploys to atlas.ci.computer. To go back, choose [Rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) for the Worker `ci-atlas-prod` in the Cloudflare dashboard. The database stays as it is |
+| [`release-atlas-ui.yml`](.github/workflows/release-atlas-ui.yml) | Manual | A one-off release of the map controls alone, from pinned commits, onto the live site ([`docs/atlas-ui-release.md`](docs/atlas-ui-release.md)) |
 | [`publish-image.yml`](.github/workflows/publish-image.yml) | Manual | Builds and smoke-tests `ghcr.io/companionintelligence/companion-atlas-viewer` and `-api`; with `publish=true`, which works only from `main`, pushes them. `:latest` moves only for the newest `vX.Y.Z` |
 | [`desktop-build.yml`](.github/workflows/desktop-build.yml) | Manual | Tauri builds for macOS, Windows and Linux, on x64 and ARM64, and the Rust tests |
 | [`mobile-build.yml`](.github/workflows/mobile-build.yml) | Manual | Debug APK and iOS Simulator `.app`, to try one build, and the Android tests on an emulator. No later build can update the APK |
